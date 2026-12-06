@@ -200,7 +200,6 @@ export function Home() {
         </motion.div>
       </Link>
 
-      <p className="text-center text-xs font-extrabold text-muted">2–10 players · free · plays on any phone</p>
 
       <nav className="mt-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-extrabold text-muted">
         <button onClick={() => setHowTo(true)} className="underline-offset-4 hover:text-ink hover:underline">
@@ -219,12 +218,6 @@ export function Home() {
         >
           Host on a TV
         </button>
-        <Link to="/packs/new" className="underline-offset-4 hover:text-ink hover:underline">
-          Make a custom pack
-        </Link>
-        <Link to="/friends" className="underline-offset-4 hover:text-ink hover:underline">
-          Friends &amp; leaderboards
-        </Link>
         {install.available && (
           <button onClick={async () => (await install.prompt()) || setInstallHelp(true)} className="underline-offset-4 hover:text-ink hover:underline">
             Install the app
