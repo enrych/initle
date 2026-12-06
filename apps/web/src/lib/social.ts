@@ -6,7 +6,7 @@ import { store } from "./storage";
 
 export type Me = { id: string; name: string; avatar: string; hidden: boolean; streak: number; best: number };
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
-export type FriendRow = { id: string; name: string; avatar: string; me: boolean; streak: number; best: number; today: TodayResult | null };
+export type FriendRow = { id: string; name: string; avatar: string; me: boolean; online?: boolean; lastSeen?: number; streak: number; best: number; today: TodayResult | null };
 export type Leaderboard = {
   day: number;
   total: number;
