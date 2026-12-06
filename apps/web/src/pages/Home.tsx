@@ -129,12 +129,7 @@ export function Home() {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-8 safe-bottom">
       <header className="flex flex-col items-center gap-3 pt-4 text-center">
         <Logo size="lg" />
-        <p className="font-display text-2xl text-cream text-shadow-hard">Every letter counts!</p>
-        <p className="max-w-xs font-bold text-muted">The party game of initials. Crack them, fake them, and fool your friends.</p>
       </header>
-
-
-
 
       <section className="space-y-3">
         <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} />
