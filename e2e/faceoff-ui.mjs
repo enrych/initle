@@ -37,9 +37,15 @@ try {
   await b.goto(`${BASE}/`);
   await b.getByText("Face-off a friend").waitFor({ timeout: 10000 });
 
-  await a.goto(`${BASE}/faceoff`);
+  // Bo's socket may connect a moment after Ada's list loads: reload until he shows as online.
   const list = a.getByRole("list", { name: "Friends to challenge" });
-  await list.getByText("Online").waitFor({ timeout: 15000 });
+  for (let tries = 0; ; tries++) {
+    await a.goto(`${BASE}/faceoff`);
+    await list.waitFor({ timeout: 15000 });
+    if (await list.getByText("Online").isVisible().catch(() => false)) break;
+    if (tries === 10) fail("Bo never showed as online");
+    await a.waitForTimeout(1500);
+  }
   await shot(a, "1-friends");
   await a.getByRole("button", { name: "Challenge Bo" }).click();
   await a.getByRole("dialog", { name: "Challenge Bo" }).waitFor();
