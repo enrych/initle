@@ -1,4 +1,4 @@
-/** Built-in pack ids are short words; custom packs are "c_" + id. */
+/** Pack ids are short lowercase words (see PACKS). */
 export type PackId = string;
 
 export type RoundType = "crack" | "fake";

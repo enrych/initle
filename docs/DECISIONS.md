@@ -79,3 +79,7 @@ Signing in moved out of the Friends page into an avatar button on every main scr
 ## Face-offs: 1-on-1 timed races between friends (2026-12-06)
 
 Rooms need a host, a code and everyone joining at once. Face-offs are a one-tap extra for friends (rooms stay for groups and strangers): pick a friend, packs and 1/2/3 minutes; both get the same endless puzzles in the same order; most solved wins (then points, then a draw). If the friend accepts while the challenger is still on the waiting screen, it's live (shared 3-second countdown, live scores); otherwise each plays whenever and the result appears once both have. Face-off state and guesses are plain HTTP against D1, server-owned clock and answers (like Solo). Presence, invites and live scores go through one new Durable Object, `Hub`, that every open tab holds a socket to. Trade-offs: a single Hub instance (fine for thousands of concurrent tabs; shard by player later); "online" means Initle is open, not a push notification; unfinished face-offs expire after a week.
+
+## Custom packs removed (2026-12-06)
+
+Player-made packs didn't fit the game: Initle is about cracking phrases everyone knows, and every pack should be curated. Removed the "Make a custom pack" page, the `/p/:id` share pages, "+ Custom pack" in the lobby, and the create/report/lookup endpoints. Pack ids are now built-in only (`PackIdSchema`). Rooms or Solo saves that still list a custom pack keep only their built-in packs. The `packs` and `pack_items` tables stay in D1, unused, with the packs people already made (nothing is deleted).

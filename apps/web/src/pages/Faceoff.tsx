@@ -49,7 +49,7 @@ function Header({ title }: { title: string }) {
 function ChallengeSheet({ friend, onClose }: { friend: FriendRow | null; onClose: () => void }) {
   const packs = usePacks();
   const saved = store.get<{ packs: string[]; durationMs: number }>(FACEOFF_SETUP_KEY, { packs: ["idioms", "movies"], durationMs: FACEOFF.DEFAULT_DURATION });
-  const [selected, setSelected] = useState(saved.packs);
+  const [selected, setSelected] = useState(() => saved.packs.filter((id) => !id.startsWith("c_")));
   const [duration, setDuration] = useState(FACEOFF.DURATIONS.includes(saved.durationMs) ? saved.durationMs : FACEOFF.DEFAULT_DURATION);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();

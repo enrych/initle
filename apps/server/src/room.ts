@@ -4,7 +4,6 @@ import {
   CONFIG,
   PACKS,
   initialRoom,
-  isBuiltInPack,
   parseClientMessage,
   pickItems,
   reduce,
@@ -17,7 +16,7 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { loadCustomPacks, recordGame } from "./db";
+import { recordGame } from "./db";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -49,6 +48,9 @@ export class Room extends Server<Env> {
         this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
       }
       if (this.state.round && (this.state.round.type as string) === "set") this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
+      // Custom packs were removed: rooms saved with one keep only built-in packs.
+      const packs = this.state.settings.packs.filter((id) => BUILT_IN_PACK_IDS.includes(id));
+      if (packs.length !== this.state.settings.packs.length) this.state = { ...this.state, settings: { ...this.state.settings, packs: packs.length ? packs : defaults.settings.packs } };
       this.gameStartedAt = saved.gameStartedAt;
     } else {
       this.state = initialRoom(this.name);
@@ -273,23 +275,14 @@ export class Room extends Server<Env> {
     this.ctx.waitUntil(recordGame(this.env.DB, row).catch((e) => console.error("recordGame failed", e)));
   }
 
-  /** Validate pack ids and collect their items. Built-in packs come from code, custom ones from D1. */
+  /** Validate pack ids and collect their items. Only built-in packs exist. */
   private async resolvePacks(ids: string[]): Promise<{ names: Record<string, string>; items: Item[] } | null> {
     const names: Record<string, string> = {};
     const items: Item[] = [];
-    const custom = ids.filter((id) => !isBuiltInPack(id));
-    for (const id of ids.filter(isBuiltInPack)) {
+    for (const id of ids) {
       if (!BUILT_IN_PACK_IDS.includes(id)) return null;
       names[id] = PACKS[id]!.name;
       items.push(...PACKS[id]!.items);
-    }
-    if (custom.length) {
-      const loaded = await loadCustomPacks(this.env.DB, custom);
-      if (loaded.length !== custom.length) return null;
-      for (const p of loaded) {
-        names[p.id] = p.name;
-        items.push(...p.items);
-      }
     }
     return { names, items };
   }

@@ -35,10 +35,6 @@ export const ROOM_CODE_LENGTH = 4;
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
 export const REACTIONS = ["😂", "🔥", "🤯", "👏", "😭", "🤔"] as const;
 
-export function isBuiltInPack(id: string): boolean {
-  return !id.startsWith("c_");
-}
-
 /** Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next). */
 export type Timers = { stageMs: number; writeMs: number; voteMs: number };
 /** "untimed": reveals, writing and voting wait for the host's Next instead of a timer. */
