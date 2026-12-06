@@ -49,14 +49,12 @@ function Section({ title, children, note }: { title: string; children: React.Rea
 }
 
 /** Every room setting in one place. Used in the lobby and, for the host, in the middle of a game. */
-export function GameSettings({ view, send, canEdit, onAddPack }: { view: View; send: Send; canEdit: boolean; onAddPack?: () => void }) {
+export function GameSettings({ view, send, canEdit }: { view: View; send: Send; canEdit: boolean }) {
   const builtIn = usePacks();
   const st = view.settings;
   const inGame = view.phase !== "lobby";
   const [showCustom, setShowCustom] = useState(st.speed === "custom");
 
-  const custom = st.packs.filter((id) => id.startsWith("c_")).map((id) => ({ id, name: view.packNames[id] ?? "Custom pack", custom: true, count: 0 }));
-  const allPacks = [...builtIn, ...custom];
   const playedRounds = view.round ? view.round.index + 1 : 0;
   const minRounds = Math.max(CONFIG.ROUNDS_MIN, playedRounds);
 
@@ -205,13 +203,7 @@ export function GameSettings({ view, send, canEdit, onAddPack }: { view: View; s
       </Section>
 
       <Section title="Packs" note={inGame ? "New packs are used for the rounds still to come." : undefined}>
-        <PackPicker packs={allPacks} selected={st.packs} onChange={setPacks} readOnly={!canEdit}>
-          {canEdit && onAddPack && (
-            <button type="button" onClick={onAddPack} className="rounded-xl border-[3px] border-dashed border-cream/30 px-3.5 py-2 text-sm font-extrabold text-muted hover:text-ink">
-              + Custom pack
-            </button>
-          )}
-        </PackPicker>
+        <PackPicker packs={builtIn} selected={st.packs} onChange={setPacks} readOnly={!canEdit} />
       </Section>
 
       <Toggle label="Family mode" description="Filter rude words in answers" checked={st.family} disabled={!canEdit} onChange={(family) => send({ type: "settings", family })} />

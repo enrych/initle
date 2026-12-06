@@ -42,11 +42,11 @@ assert(health.body.ok, "health");
 const packs = await api("/api/packs");
 assert(packs.body.packs.length >= 6, "built-in packs");
 
-const custom = await api("/api/packs", {
-  method: "POST",
-  body: JSON.stringify({ name: "Office", lines: ["Reply all disaster", "Circle back later | meetings", "Synergy is key", "Per my last email", "Let's take this offline", "x"] }),
-});
-assert(custom.status === 200 && custom.body.count === 5 && custom.body.skipped === 1, "custom pack " + JSON.stringify(custom.body));
+// Custom packs are gone: no way to make one, and pack ids are built-in only.
+const custom = await api("/api/packs", { method: "POST", body: JSON.stringify({ name: "Office", lines: ["a b", "c d", "e f", "g h", "i j"] }) });
+assert(custom.status === 404, "creating a custom pack should be gone, got " + custom.status);
+const soloCustom = await api("/api/solo/next", { method: "POST", body: JSON.stringify({ packs: ["c_abcdef12"], exclude: [] }) });
+assert(soloCustom.status === 400, "solo accepted a custom pack id: " + soloCustom.status);
 
 const daily = await api("/api/daily");
 assert(daily.body.board.length > 0, "daily board");
@@ -76,8 +76,12 @@ for (const [i, b] of bots.entries()) {
 const [host, b2, b3] = bots;
 assert(host.view.hostId === host.view.me, "first joiner is host");
 
-host.send({ type: "settings", packs: ["idioms", custom.body.id], rounds: 5, fake: true });
-await until(() => host.view.settings.packs.includes(custom.body.id), 5000, "settings");
+host.send({ type: "settings", packs: ["c_abcdef12"] });
+await until(() => host.errors.length > 0, 5000, "custom pack id rejected");
+assert(host.errors[0].code === "BAD_MESSAGE" && !host.view.settings.packs.includes("c_abcdef12"), "room accepted a custom pack id");
+host.errors.length = 0;
+host.send({ type: "settings", packs: ["idioms", "movies"], rounds: 5, fake: true });
+await until(() => host.view.settings.packs.join() === "idioms,movies", 5000, "settings");
 host.send({ type: "start" });
 await until(() => host.view.phase === "intro", 5000, "intro");
 console.log("plan:", host.view.round.total, "rounds");
@@ -123,16 +127,16 @@ stage.ws.close();
 host.send({ type: "again" });
 await until(() => host.view.phase === "lobby", 5000, "again -> lobby");
 bots.forEach((b) => b.ws.close());
-// Rate limiting: hammer the pack endpoint with bad requests until the limiter answers 429.
+// Rate limiting: create rooms until the limiter answers 429.
 let limitedAt = -1;
 for (let i = 0; i < 40; i++) {
-  const r = await api("/api/packs", { method: "POST", body: "{}" });
+  const r = await api("/api/rooms", { method: "POST" });
   if (r.status === 429) {
     limitedAt = i;
     break;
   }
 }
-assert(limitedAt > 0, "rate limiter should kick in on POST /api/packs");
+assert(limitedAt > 0, "rate limiter should kick in on POST /api/rooms");
 console.log("rate limited after", limitedAt, "requests");
 console.log("SMOKE OK");
 process.exit(0);

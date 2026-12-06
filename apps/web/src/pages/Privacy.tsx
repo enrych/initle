@@ -9,7 +9,7 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 27 November 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 6 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>Initle needs no account and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
@@ -23,11 +23,11 @@ export function PrivacyPage() {
             <b>During a party game:</b> nicknames, guesses and the phrases players write live in that room on our server. Rooms are wiped 6 hours after the last activity.
           </li>
           <li>
-            <b>Custom packs:</b> phrases you put in a pack are stored so the share link works. Don't put private information in a pack.
-          </li>
-          <li>
             <b>Friends and leaderboards:</b> when you play the Daily or open Friends, we store your nickname, avatar, a public friend code, a random device ID (hashed), your friends list, and your
             Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
+          </li>
+          <li>
+            <b>Face-offs:</b> who challenged whom, the packs and length, and each player's score. Friends can see whether you have Initle open right now and when you were last on.
           </li>
           <li>
             <b>Signing in (optional):</b> if you sign in with Google, we store only the ID number Google gives us for your account: not your email, name or photo. Signing out of a device keeps your saved player.

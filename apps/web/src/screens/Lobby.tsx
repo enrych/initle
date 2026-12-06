@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "../components/Players";
 import { QR } from "../components/QR";
 import { toast } from "../components/Toasts";
-import { Button, Card, Modal } from "../components/ui";
+import { Button, Card } from "../components/ui";
 import { GameSettings, usePacks } from "../components/GameSettings";
-import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { useRoom } from "../lib/room";
 import { inviteUrl, shareOrCopy } from "../lib/share";
@@ -16,7 +15,6 @@ export function LobbyScreen() {
   const { view, send } = useRoom();
   const isHost = view.hostId === view.me;
   const [showQr, setShowQr] = useState(false);
-  const [addPack, setAddPack] = useState(false);
   const host = view.players.find((p) => p.host);
   const connected = view.players.filter((p) => p.connected).length;
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
@@ -96,7 +94,7 @@ export function LobbyScreen() {
 
       <Card>
         <h2 className="mb-4 font-display text-2xl">Game settings</h2>
-        {isHost ? <GameSettings view={view} send={send} canEdit onAddPack={() => setAddPack(true)} /> : <SettingsSummary />}
+        {isHost ? <GameSettings view={view} send={send} canEdit /> : <SettingsSummary />}
       </Card>
 
       <div className="sticky bottom-14 z-10 mt-auto pt-2">
@@ -111,61 +109,7 @@ export function LobbyScreen() {
         )}
       </div>
 
-      <AddPackModal
-        open={addPack}
-        onClose={() => setAddPack(false)}
-        onAdd={(id) => {
-          if (view.settings.packs.includes(id)) return;
-          if (view.settings.packs.length >= CONFIG.MAX_PACKS) return toast(`Up to ${CONFIG.MAX_PACKS} packs`, "bad");
-          send({ type: "settings", packs: [...view.settings.packs, id] });
-        }}
-      />
     </div>
-  );
-}
-
-function AddPackModal({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (id: string) => void }) {
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const id = value.trim().match(/c_[a-z0-9]{6,16}/)?.[0];
-    if (!id) return toast("Paste a pack link or code (starts with c_)", "bad");
-    setBusy(true);
-    try {
-      const pack = await api.pack(id);
-      onAdd(pack.id);
-      toast(`Added “${pack.name}”`, "good");
-      setValue("");
-      onClose();
-    } catch (err) {
-      toast((err as Error).message, "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal open={open} onClose={onClose} title="Add a custom pack">
-      <form onSubmit={submit} className="space-y-3">
-        <input
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Pack link or code"
-          aria-label="Pack link or code"
-          className="h-12 w-full rounded-2xl field px-4"
-        />
-        <Button type="submit" className="w-full" disabled={busy}>
-          Add pack
-        </Button>
-        <p className="text-center text-sm text-muted">
-          No pack yet?{" "}
-          <a href="/packs/new" target="_blank" rel="noreferrer" className="text-ink underline">
-            Make one in a minute
-          </a>
-          : paste a list of phrases (inside jokes work great).
-        </p>
-      </form>
-    </Modal>
   );
 }
 
@@ -177,7 +121,7 @@ function SettingsSummary() {
   const types = (["crack", "fake"] as const).filter((t) => st[t]).map((t) => ({ crack: "Crack it", fake: "Fake it" })[t]);
   const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s reveals` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
   const builtIn = usePacks();
-  const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? (id.startsWith("c_") ? "Custom pack" : id));
+  const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? id);
   const rows: [string, string][] = [
     ["Rounds", String(st.rounds)],
     ["Round types", types.join(", ")],

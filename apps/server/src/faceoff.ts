@@ -21,7 +21,7 @@ import {
   type Item,
 } from "@initle/core";
 import { getServerByName } from "partyserver";
-import { ensureSchema, loadCustomPacks } from "./db";
+import { ensureSchema } from "./db";
 import { HUB_ROOM } from "./hub";
 import type { Player } from "./social";
 
@@ -83,7 +83,7 @@ function allowedDuration(env: Env, ms: number) {
   return FACEOFF.DURATIONS.includes(ms) || (!!env.FACEOFF_TEST_MS && Number(env.FACEOFF_TEST_MS) === ms);
 }
 
-async function loadPool(env: Env, packs: string[]): Promise<{ pool: Item[]; names: Record<string, string> }> {
+async function loadPool(_env: Env, packs: string[]): Promise<{ pool: Item[]; names: Record<string, string> }> {
   const names: Record<string, string> = {};
   const pool: Item[] = [];
   for (const id of packs) {
@@ -93,12 +93,6 @@ async function loadPool(env: Env, packs: string[]): Promise<{ pool: Item[]; name
       pool.push(...p.items);
     }
   }
-  const custom = packs.filter((p) => p.startsWith("c_"));
-  if (custom.length)
-    for (const c of await loadCustomPacks(env.DB, custom)) {
-      names[c.id] = c.name;
-      pool.push(...c.items);
-    }
   return { pool, names };
 }
 
@@ -165,7 +159,7 @@ async function summaries(env: Env, rows: Row[], runs: RunRow[], now: number): Pr
       challenger: who(row.challenger),
       opponent: who(row.opponent),
       packs,
-      packNames: packs.map((p) => PACKS[p]?.name ?? "Custom pack"),
+      packNames: packs.map((p) => PACKS[p]?.name ?? p),
       durationMs: row.duration_ms,
       status: row.status,
       live: !!row.live,
@@ -231,7 +225,7 @@ function puzzleJson(row: Row, pool: Item[], run: RunRow, names: Record<string, s
   const item = faceoffItem(pool, row.seed, run.idx);
   return {
     index: run.idx,
-    pack: names[item.pack] ?? "Custom pack",
+    pack: names[item.pack] ?? item.pack,
     wordCount: wordTokens(item.text).length,
     board: buildBoard(item.text, run.stage, new Set(JSON.parse(run.locked) as number[]), false),
     stage: run.stage,
