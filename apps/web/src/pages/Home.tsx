@@ -219,12 +219,6 @@ export function Home() {
         >
           Host on a TV
         </button>
-        <Link to="/packs/new" className="underline-offset-4 hover:text-ink hover:underline">
-          Make a custom pack
-        </Link>
-        <Link to="/friends" className="underline-offset-4 hover:text-ink hover:underline">
-          Friends &amp; leaderboards
-        </Link>
         {install.available && (
           <button onClick={async () => (await install.prompt()) || setInstallHelp(true)} className="underline-offset-4 hover:text-ink hover:underline">
             Install the app
