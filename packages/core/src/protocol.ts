@@ -99,3 +99,21 @@ export const SoloGuessBody = z.object({
 export type SoloGuessBody = z.infer<typeof SoloGuessBody>;
 
 export const SoloGiveUpBody = z.object({ id: z.string().min(1).max(40), locked: z.array(z.number().int().min(0).max(40)).max(40).default([]) });
+
+// ---------- Face-offs ----------
+
+export const CreateFaceoffBody = z.object({
+  opponent: z.string().regex(/^[A-HJ-NP-Z2-9]{6}$/),
+  packs: z.array(PackIdSchema).min(1).max(CONFIG.MAX_PACKS),
+  durationMs: z.number().int().min(5_000).max(600_000),
+});
+export type CreateFaceoffBody = z.infer<typeof CreateFaceoffBody>;
+
+/** Empty guess with reveal=true: skip ahead one stage. skip=true: give up on this puzzle and take the next. */
+export const FaceoffGuessBody = z.object({
+  index: z.number().int().min(0),
+  guess: z.string().trim().max(CONFIG.GUESS_MAX).default(""),
+  reveal: z.boolean().optional(),
+  skip: z.boolean().optional(),
+});
+export type FaceoffGuessBody = z.infer<typeof FaceoffGuessBody>;
