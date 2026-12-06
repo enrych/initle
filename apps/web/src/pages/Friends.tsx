@@ -201,6 +201,9 @@ export function FriendsPage() {
                     <span className="text-2xl">{f.avatar}</span>
                     <span className="flex-1 font-extrabold">{f.name}</span>
                     <span className="text-sm text-muted">{f.streak > 0 ? `🔥 ${f.streak}` : ""} best {f.best}</span>
+                    <Link to={`/faceoff?vs=${f.id}`} className="px-1 text-lg" aria-label={`Challenge ${f.name}`} title="Face-off">
+                      ⚔️
+                    </Link>
                     <button className="px-2 text-muted hover:text-bad" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}>
                       ✕
                     </button>

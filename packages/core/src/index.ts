@@ -7,3 +7,4 @@ export * from "./reducer";
 export * from "./view";
 export * from "./protocol";
 export * from "./packs";
+export * from "./faceoff";
