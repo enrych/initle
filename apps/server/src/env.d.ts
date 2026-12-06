@@ -6,4 +6,6 @@ interface Env {
   /** Tests only: stand-ins for Google's endpoints. */
   GOOGLE_AUTH_URL?: string;
   GOOGLE_TOKEN_URL?: string;
+  /** Tests only: an extra face-off length in ms (e.g. 12000). Never set in production. */
+  FACEOFF_TEST_MS?: string;
 }

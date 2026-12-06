@@ -11,6 +11,9 @@ const SoloPage = lazy(() => import("./pages/Solo").then((m) => ({ default: m.Sol
 const PackNewPage = lazy(() => import("./pages/Packs").then((m) => ({ default: m.PackNewPage })));
 const FriendsPage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendsPage })));
 const FriendInvitePage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendInvitePage })));
+const FaceoffHomePage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffHomePage })));
+const FaceoffPage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffPage })));
+const ChallengeInvite = lazy(() => import("./components/ChallengeInvite").then((m) => ({ default: m.ChallengeInvite })));
 const PrivacyPage = lazy(() => import("./pages/Privacy").then((m) => ({ default: m.PrivacyPage })));
 const PackLandingPage = lazy(() => import("./pages/Packs").then((m) => ({ default: m.PackLandingPage })));
 
@@ -30,6 +33,9 @@ function Layout() {
         <Outlet />
       </Suspense>
       <Toaster />
+      <Suspense fallback={null}>
+        <ChallengeInvite />
+      </Suspense>
     </>
   );
 }
@@ -73,6 +79,8 @@ export const router = createBrowserRouter([
       { path: "/privacy", element: <PrivacyPage /> },
       { path: "/friends", element: <FriendsPage /> },
       { path: "/f/:code", element: <FriendInvitePage /> },
+      { path: "/faceoff", element: <FaceoffHomePage /> },
+      { path: "/faceoff/:id", element: <FaceoffPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

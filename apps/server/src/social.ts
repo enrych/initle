@@ -148,7 +148,7 @@ export async function trackDailyGuess(db: D1Database, player: Player, day: numbe
   await db.batch(stmts);
 }
 
-type BoardRow = { id: string; name: string; avatar: string; guesses: number; solved: number; done: number; ms: number | null; cur_streak: number; best_streak: number; last_solved_day: number };
+type BoardRow = { id: string; name: string; avatar: string; last_seen?: number; guesses: number; solved: number; done: number; ms: number | null; cur_streak: number; best_streak: number; last_solved_day: number };
 
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
@@ -156,7 +156,7 @@ const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): Toda
 export async function friendsBoard(db: D1Database, me: Player, day: number, today: number) {
   const { results } = await db
     .prepare(
-      `SELECT p.id, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_day,
+      `SELECT p.id, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_day, p.last_seen,
               r.guesses, r.solved, r.done, (r.finished_at - r.started_at) AS ms
          FROM players p
          LEFT JOIN daily_results r ON r.player_id = p.id AND r.day = ?
@@ -169,6 +169,7 @@ export async function friendsBoard(db: D1Database, me: Player, day: number, toda
     name: r.name,
     avatar: r.avatar,
     me: r.id === me.id,
+    lastSeen: r.last_seen ?? 0,
     streak: liveStreak(r, today),
     best: r.best_streak,
     today: r.guesses ? toResult(r) : null,

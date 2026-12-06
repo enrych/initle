@@ -86,6 +86,10 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 - Google is off until configured: create an OAuth client (Web application) in Google Cloud with the redirect URI `https://initle.enry.ch/api/auth/google/callback`, then add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as secrets on the Worker (dashboard → Settings → Variables and Secrets, top section, then Deploy). Locally, put them in `apps/server/.dev.vars`. Code: `apps/server/src/google.ts`. Tests: `e2e/google.mjs` (HTTP, stand-in for Google) and `e2e/account.mjs` (browser).
 - Code: `apps/server/src/social.ts`, `apps/server/migrations/0002_social.sql`, `apps/web/src/lib/social.ts`, `apps/web/src/pages/Friends.tsx`. Test: `e2e/friends.mjs`.
 
+## Face-offs
+
+Challenge a friend from `/faceoff` (or ⚔️ on the Friends page): same puzzles, same order, one clock, most solved wins. Live when they accept while you wait; otherwise they play later and the result shows when both have played. State lives in D1 (`faceoffs`, `faceoff_runs`, see `apps/server/src/faceoff.ts`); the `Hub` Durable Object (`apps/server/src/hub.ts`) tracks who's online and pushes invites, starts and live scores. Rules shared by server and app are in `packages/core/src/faceoff.ts`. Tests: `e2e/faceoff.mjs` (API + hub) and `e2e/faceoff-ui.mjs` (browser, a 1-minute live race); the e2e Worker runs with `FACEOFF_TEST_MS=8000` to allow a short run.
+
 ## Ads
 
 Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher `ca-pub-4399872503638784`. Code: `apps/web/src/lib/ads.ts`.
