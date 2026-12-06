@@ -127,16 +127,16 @@ stage.ws.close();
 host.send({ type: "again" });
 await until(() => host.view.phase === "lobby", 5000, "again -> lobby");
 bots.forEach((b) => b.ws.close());
-// Rate limiting: create rooms until the limiter answers 429.
+// Rate limiting: send bad friend requests until the limiter answers 429 (its own budget, so later tests can still create rooms).
 let limitedAt = -1;
 for (let i = 0; i < 40; i++) {
-  const r = await api("/api/rooms", { method: "POST" });
+  const r = await api("/api/friends", { method: "POST", body: "{}" });
   if (r.status === 429) {
     limitedAt = i;
     break;
   }
 }
-assert(limitedAt > 0, "rate limiter should kick in on POST /api/rooms");
+assert(limitedAt > 0, "rate limiter should kick in on POST /api/friends");
 console.log("rate limited after", limitedAt, "requests");
 console.log("SMOKE OK");
 process.exit(0);
