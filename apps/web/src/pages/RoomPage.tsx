@@ -216,14 +216,6 @@ function RoomShell() {
     return () => void off();
   }, []);
 
-  // Hand-off from a custom pack page: add that pack once we're host in the lobby.
-  useEffect(() => {
-    const pending = sessionStorage.getItem("initle:pendingPack");
-    if (!pending || !isHost || view.phase !== "lobby") return;
-    sessionStorage.removeItem("initle:pendingPack");
-    send({ type: "settings", packs: [pending, ...view.settings.packs.filter((p) => p !== pending)].slice(0, CONFIG.MAX_PACKS) });
-  }, [isHost, view.phase, view.settings.packs, send]);
-
   useEffect(() => {
     store.set("initle:lastRoom", { code: view.code, at: Date.now() });
   }, [view.code]);

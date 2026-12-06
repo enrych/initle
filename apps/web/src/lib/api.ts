@@ -37,10 +37,6 @@ export const api = {
   createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST" }),
   roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
   packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
-  pack: (id: string) => call<PackSummary>(`/api/packs/${encodeURIComponent(id)}`),
-  createPack: (body: { name: string; lines: string[]; family: boolean }) =>
-    call<PackSummary & { skipped: number }>("/api/packs", { method: "POST", body: JSON.stringify(body) }),
-  reportPack: (id: string) => call<{ ok: boolean }>(`/api/packs/${encodeURIComponent(id)}/report`, { method: "POST" }),
   soloNext: (packs: string[], exclude: string[]) => call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }) }),
   soloGuess: (body: { id: string; guess: string; locked: number[]; stage: number; reveal?: boolean }) =>
     call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body) }),

@@ -62,6 +62,10 @@ await snap(tv, "stage-lobby");
 
 // Host settings: 5 rounds, Crack and Fake
 await host.getByRole("button", { name: "5", exact: true }).click();
+if ((await host.getByText("+ Custom pack").count()) > 0) {
+  console.error("The lobby still offers custom packs");
+  process.exit(1);
+}
 await snap(host, "lobby");
 await host.getByRole("button", { name: "Start game" }).click();
 
@@ -185,13 +189,9 @@ await snap(solo, "solo-missed");
 await solo.getByRole("button", { name: "Next puzzle ▸" }).click();
 await soloInput.waitFor();
 
-// Custom pack
+// Custom packs are gone: the old page is a 404.
 await solo.goto(`${BASE}/packs/new`);
-await solo.getByLabel("Pack name").fill("Office");
-await solo.getByLabel("Phrases, one per line").fill("Reply all disaster\nCircle back Monday\nThe printer is haunted\nWho ate my lunch\nPer my last email");
-await solo.getByRole("button", { name: "Create pack" }).click();
-await solo.getByText("is ready").waitFor();
-await snap(solo, "pack-created");
+await solo.getByText("Page Not Found").waitFor();
 
 console.log(`rounds played via skip: ${rounds}, fake: ${sawFake}`);
 await browser.close();

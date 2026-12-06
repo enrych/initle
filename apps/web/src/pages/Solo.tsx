@@ -43,7 +43,12 @@ function pointsFor(stage: number, streak: number): number {
 }
 
 export function SoloPage() {
-  const [st, setSt] = useState<SoloState>(() => ({ ...initial(), ...store.get<Partial<SoloState>>(KEY, {}) }));
+  const [st, setSt] = useState<SoloState>(() => {
+    const saved = { ...initial(), ...store.get<Partial<SoloState>>(KEY, {}) };
+    // Custom packs ("c_…") were removed: keep only built-in packs from older saves.
+    const packs = saved.packs.filter((id) => !id.startsWith("c_"));
+    return { ...saved, packs: packs.length ? packs : initial().packs };
+  });
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [shake, setShake] = useState(0);

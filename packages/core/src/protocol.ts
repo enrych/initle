@@ -2,7 +2,8 @@ import { z } from "zod";
 import { CONFIG, REACTIONS } from "./config";
 import type { ErrorCode, GameEvent, View } from "./types";
 
-export const PackIdSchema = z.string().regex(/^([a-z]{2,16}|c_[a-z0-9]{6,16})$/);
+/** Built-in pack ids only (custom packs were removed on 2026-12-06). */
+export const PackIdSchema = z.string().regex(/^[a-z]{2,16}$/);
 
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({
@@ -62,15 +63,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
 // ---------- HTTP API shapes ----------
 
-export const CreatePackBody = z.object({
-  name: z.string().trim().min(1).max(40),
-  lines: z.array(z.string().max(200)).min(5).max(300),
-  family: z.boolean().optional(),
-});
-export type CreatePackBody = z.infer<typeof CreatePackBody>;
 
 /** Built-in packs also carry their region (see PACK_REGIONS) and the short label shown under it. */
-export type PackSummary = { id: string; name: string; count: number; custom: boolean; description?: string; region?: string; label?: string };
+export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string; label?: string };
 
 export const DailyGuessBody = z.object({
   day: z.number().int().min(1),

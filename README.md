@@ -7,7 +7,6 @@
   - **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
 - **Stage screen** (`/stage/CODE`): a big read-only view for a TV or laptop, while phones act as controllers.
 - **Daily** (`/daily`): one puzzle a day, five guesses, a shareable emoji grid, streaks, and global stats.
-- **Custom packs** (`/packs/new`): paste a list of phrases and share it as a link.
 
 The product spec is in the Claude doc *Initle: Game & Tech Spec v2*. Every implementation decision and tradeoff is logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
@@ -20,7 +19,7 @@ packages/core   Pure TypeScript game engine shared by both: reducer, views, matc
 ```
 
 - Each room is a **Durable Object** that owns the authoritative state. It runs the pure `reduce(state, action, now)` from `packages/core`, persists after every change, schedules phase timers as DO alarms, and pushes a per-player `view` over WebSocket. Answers and other players' private text never leave the server.
-- **D1** stores only custom packs, Daily stats and game summaries. Built-in packs ship in code.
+- **D1** stores players, friends, Daily results and stats, face-offs and game summaries. All packs ship in code.
 - The Worker serves the built SPA as static assets and handles `/api/*` and `/parties/*`.
 
 ## Develop

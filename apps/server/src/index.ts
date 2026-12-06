@@ -1,7 +1,6 @@
 import {
   CONFIG,
   CreateFaceoffBody,
-  CreatePackBody,
   FaceoffGuessBody,
   DailyGuessBody,
   SoloGiveUpBody,
@@ -13,7 +12,6 @@ import {
   ROOM_CODE_LENGTH,
   buildBoard,
   cleanText,
-  containsBlocked,
   dailyItem,
   dayDate,
   dayNumber,
@@ -22,7 +20,7 @@ import {
   type PackSummary,
 } from "@initle/core";
 import { getServerByName, routePartykitRequest } from "partyserver";
-import { getDailyStats, insertCustomPack, loadCustomPacks, recordDaily, reportPack } from "./db";
+import { getDailyStats, recordDaily } from "./db";
 import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
 import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
@@ -45,11 +43,6 @@ const error = (status: number, message: string) => json({ error: message }, stat
 function randomCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(ROOM_CODE_LENGTH));
   return [...bytes].map((b) => ROOM_CODE_ALPHABET[b % ROOM_CODE_ALPHABET.length]).join("");
-}
-
-function randomId(len: number): string {
-  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
-  return [...crypto.getRandomValues(new Uint8Array(len))].map((b) => alphabet[b % alphabet.length]).join("");
 }
 
 /** Per-IP rate limit via the Workers Rate Limiting binding. Fails open if the binding errors. */
@@ -91,49 +84,7 @@ async function roomStatus(env: Env, code: string): Promise<Response> {
 // ---------- Packs ----------
 
 function builtInSummaries(): PackSummary[] {
-  return Object.values(PACKS).map((p) => ({ id: p.id, name: p.name, label: p.label, region: p.region, description: p.description, count: p.items.length, custom: false }));
-}
-
-const LINE_MAX = 80;
-const LINE_MAX_WORDS = 12;
-
-async function createPack(env: Env, req: Request): Promise<Response> {
-  const parsed = CreatePackBody.safeParse(await readJson(req));
-  if (!parsed.success) return error(400, "Give your pack a name and at least 5 lines.");
-  const { name, lines, family = false } = parsed.data;
-  const cleanName = cleanText(name);
-  if (containsBlocked(cleanName)) return error(400, "Pick a different pack name.");
-
-  const seen = new Set<string>();
-  const items: { text: string; hint: string }[] = [];
-  let skipped = 0;
-  for (const raw of lines) {
-    const [textPart = "", hintPart = ""] = raw.split("|");
-    const text = cleanText(textPart);
-    const hint = cleanText(hintPart).slice(0, 60);
-    const words = wordTokens(text).length;
-    const key = text.toLowerCase();
-    if (!text || words < 2 || words > LINE_MAX_WORDS || text.length > LINE_MAX || seen.has(key) || (family && containsBlocked(`${text} ${hint}`))) {
-      if (text) skipped++;
-      continue;
-    }
-    seen.add(key);
-    items.push({ text, hint });
-  }
-  if (items.length < 5) return error(400, `Only ${items.length} usable lines. Each line needs 2–${LINE_MAX_WORDS} words.`);
-
-  const id = `c_${randomId(8)}`;
-  await insertCustomPack(env.DB, { id, name: cleanName, family, items });
-  return json({ id, name: cleanName, count: items.length, skipped, custom: true } satisfies PackSummary & { skipped: number });
-}
-
-async function getPack(env: Env, id: string): Promise<Response> {
-  const builtIn = PACKS[id];
-  if (builtIn) return json({ id, name: builtIn.name, description: builtIn.description, count: builtIn.items.length, custom: false });
-  if (!/^c_[a-z0-9]{6,16}$/.test(id)) return error(404, "Pack not found.");
-  const [pack] = await loadCustomPacks(env.DB, [id]);
-  if (!pack) return error(404, "Pack not found.");
-  return json({ id, name: pack.name, count: pack.items.length, custom: true } satisfies PackSummary);
+  return Object.values(PACKS).map((p) => ({ id: p.id, name: p.name, label: p.label, region: p.region, description: p.description, count: p.items.length }));
 }
 
 // ---------- Daily ----------
@@ -214,24 +165,17 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 // Stateless like the Daily: the client keeps its own progress; the answer never leaves the server
 // until the puzzle is solved or given up.
 
-async function findItem(env: Env, id: string): Promise<Item | null> {
+function findItem(id: string): Item | null {
   const dash = id.lastIndexOf("-");
   if (dash <= 0) return null;
-  const pack = id.slice(0, dash);
-  if (PACKS[pack]) return PACKS[pack]!.items.find((i) => i.id === id) ?? null;
-  if (!/^c_[a-z0-9]{6,16}$/.test(pack)) return null;
-  const [custom] = await loadCustomPacks(env.DB, [pack]);
-  return custom?.items.find((i) => i.id === id) ?? null;
+  return PACKS[id.slice(0, dash)]?.items.find((i) => i.id === id) ?? null;
 }
 
 async function soloNext(env: Env, req: Request): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
   const { packs, exclude } = parsed.data;
-  const builtIn = packs.filter((p) => PACKS[p]).flatMap((p) => PACKS[p]!.items);
-  const customIds = packs.filter((p) => p.startsWith("c_"));
-  const custom = customIds.length ? (await loadCustomPacks(env.DB, customIds)).flatMap((p) => p.items) : [];
-  const pool = [...builtIn, ...custom];
+  const pool = packs.filter((p) => PACKS[p]).flatMap((p) => PACKS[p]!.items);
   if (pool.length === 0) return error(400, "Those packs have no puzzles.");
   const seen = new Set(exclude);
   const fresh = pool.filter((i) => !seen.has(i.id));
@@ -240,7 +184,7 @@ async function soloNext(env: Env, req: Request): Promise<Response> {
   const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
   return json({
     id: item.id,
-    pack: PACKS[item.pack]?.name ?? "Custom pack",
+    pack: PACKS[item.pack]?.name ?? item.pack,
     wordCount: wordTokens(item.text).length,
     stages: CONFIG.STAGES,
     board: buildBoard(item.text, 0, new Set(), false),
@@ -254,7 +198,7 @@ async function soloGuess(env: Env, req: Request): Promise<Response> {
   if (!parsed.success) return error(400, "Bad guess.");
   const { id, guess, stage, reveal } = parsed.data;
   if (!reveal && !guess) return error(400, "Type a guess.");
-  const item = await findItem(env, id);
+  const item = findItem(id);
   if (!item) return error(404, "Puzzle not found.");
   const total = wordTokens(item.text).length;
   const locked = [...new Set(parsed.data.locked.filter((i) => i < total))];
@@ -277,7 +221,7 @@ async function soloGuess(env: Env, req: Request): Promise<Response> {
 async function soloGiveUp(env: Env, req: Request): Promise<Response> {
   const parsed = SoloGiveUpBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad request.");
-  const item = await findItem(env, parsed.data.id);
+  const item = findItem(parsed.data.id);
   if (!item) return error(404, "Puzzle not found.");
   return json({ answer: item.text, hint: item.hint, board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(parsed.data.locked), true) });
 }
@@ -443,15 +387,6 @@ export default {
         if (roomMatch && req.method === "GET") return await roomStatus(env, roomMatch[1]!);
 
         if (pathname === "/api/packs" && req.method === "GET") return json({ packs: builtInSummaries() });
-        if (pathname === "/api/packs" && req.method === "POST") return (await limited(env.CREATE_LIMITER, req, "pack")) ?? (await createPack(env, req));
-        const packMatch = pathname.match(/^\/api\/packs\/([a-z0-9_]+)(\/report)?$/);
-        if (packMatch && req.method === "GET" && !packMatch[2]) return await getPack(env, packMatch[1]!);
-        if (packMatch && req.method === "POST" && packMatch[2]) {
-          const blocked = await limited(env.CREATE_LIMITER, req, "report");
-          if (blocked) return blocked;
-          await reportPack(env.DB, packMatch[1]!);
-          return json({ ok: true });
-        }
 
         if (pathname === "/api/daily" && req.method === "GET") return getDaily(url);
         if (pathname === "/api/daily/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "daily")) ?? (await dailyGuess(env, req, ctx));

@@ -8,14 +8,12 @@ const RoomPage = lazy(() => import("./pages/RoomPage").then((m) => ({ default: m
 const StagePage = lazy(() => import("./pages/Stage").then((m) => ({ default: m.StagePage })));
 const DailyPage = lazy(() => import("./pages/Daily").then((m) => ({ default: m.DailyPage })));
 const SoloPage = lazy(() => import("./pages/Solo").then((m) => ({ default: m.SoloPage })));
-const PackNewPage = lazy(() => import("./pages/Packs").then((m) => ({ default: m.PackNewPage })));
 const FriendsPage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendsPage })));
 const FriendInvitePage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendInvitePage })));
 const FaceoffHomePage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffHomePage })));
 const FaceoffPage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffPage })));
 const ChallengeInvite = lazy(() => import("./components/ChallengeInvite").then((m) => ({ default: m.ChallengeInvite })));
 const PrivacyPage = lazy(() => import("./pages/Privacy").then((m) => ({ default: m.PrivacyPage })));
-const PackLandingPage = lazy(() => import("./pages/Packs").then((m) => ({ default: m.PackLandingPage })));
 
 function Loading() {
   return (
@@ -74,8 +72,6 @@ export const router = createBrowserRouter([
       { path: "/stage/:code", element: <StagePage /> },
       { path: "/daily", element: <DailyPage /> },
       { path: "/solo", element: <SoloPage /> },
-      { path: "/packs/new", element: <PackNewPage /> },
-      { path: "/p/:id", element: <PackLandingPage /> },
       { path: "/privacy", element: <PrivacyPage /> },
       { path: "/friends", element: <FriendsPage /> },
       { path: "/f/:code", element: <FriendInvitePage /> },
