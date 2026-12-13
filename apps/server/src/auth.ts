@@ -101,10 +101,15 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
   return saved ? "ok" : "failed";
 }
 
-/** Sign this device out. The player and its saved sign-ins stay; the device starts again as a guest. */
-export async function signOut(db: D1Database, token: string) {
+/**
+ * Sign this device out. The player and its saved sign-ins stay; the device starts again as a guest.
+ * The browser's push subscription (if the page sent it) goes too, so the next player here doesn't get these invites.
+ */
+export async function signOut(db: D1Database, token: string, push?: { playerId: string; endpoint: string }) {
   await ensureSchema(db);
-  await db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(await sha256(token)).run();
+  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(await sha256(token))];
+  if (push) stmts.push(db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(push.endpoint, push.playerId));
+  await db.batch(stmts);
 }
 
 /** Which sign-ins this player has saved. */

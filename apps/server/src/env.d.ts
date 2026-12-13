@@ -10,4 +10,8 @@ interface Env {
   FACEOFF_TEST_MS?: string;
   /** Tests only: an extra Race length in ms (e.g. 8000). Never set in production. */
   RACE_TEST_MS?: string;
+  /** Web Push signing key (secret, pairs with VAPID_PUBLIC_KEY in wrangler.jsonc). Unset: no pushes are sent. */
+  VAPID_PRIVATE_KEY?: string;
+  /** Tests only: allow http: push endpoints (a local fake push service). Never set in production. */
+  PUSH_ALLOW_HTTP?: string;
 }

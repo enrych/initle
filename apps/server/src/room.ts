@@ -94,6 +94,11 @@ export class Room extends Server<Env> {
       phase: this.state.phase,
       players: this.state.order.length,
       full: this.state.order.length >= CONFIG.MAX_PLAYERS,
+      // For the invite notification's "Race · 2 min · …" / "Party game · 8 rounds" line.
+      mode: this.state.settings.mode,
+      raceMs: this.state.settings.raceMs,
+      rounds: this.state.settings.rounds,
+      packs: this.state.settings.packs,
     };
   }
 

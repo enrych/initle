@@ -1,0 +1,126 @@
+// Room invites: a player invites friends into a live room. D1 keeps the invite (for the invitee's
+// Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
+import { INVITE_TTL_MS, PACKS, type InviteTarget } from "@initle/core";
+import { getServerByName } from "partyserver";
+import { ensureSchema } from "./db";
+import { sendPush } from "./push";
+import { FRIEND_CODE_RE, type Player } from "./social";
+
+/** A room holds 10, so at most 9 others per call. */
+export const MAX_INVITES = 9;
+/** "X is in! Join now" is stale after 2 minutes. */
+const JOINED_TTL_SEC = 120;
+
+export class InviteError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const inviteId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
+
+/** The friends behind `raw` (friend codes), each with a fresh invite id. Throws unless every one is my friend. */
+export async function inviteTargets(db: D1Database, me: Player, raw: unknown): Promise<InviteTarget[]> {
+  if (!Array.isArray(raw) || raw.length > MAX_INVITES || !raw.every((c) => typeof c === "string" && FRIEND_CODE_RE.test(c)))
+    throw new InviteError(400, `Pick up to ${MAX_INVITES} friends.`);
+  const codes = [...new Set(raw as string[])];
+  if (codes.length === 0) return [];
+  await ensureSchema(db);
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.name, p.avatar FROM friends f JOIN players p ON p.id = f.friend_id WHERE f.player_id = ? AND f.friend_id IN (${codes.map(() => "?").join(", ")})`,
+    )
+    .bind(me.id, ...codes)
+    .all<{ id: string; name: string; avatar: string }>();
+  const byId = new Map((results ?? []).map((r) => [r.id, r]));
+  if (codes.some((c) => !byId.has(c))) throw new InviteError(400, "You can only invite friends.");
+  return codes.map((c) => {
+    const f = byId.get(c)!;
+    return { id: inviteId(), friendId: f.id, name: f.name, avatar: f.avatar };
+  });
+}
+
+/** "Race · 2 min · Idioms" or "Party game · 8 rounds". */
+function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: string[] }): string {
+  if (s.mode === "race") {
+    const packs = (s.packs ?? []).map((id) => PACKS[id]?.name ?? id).join(", ");
+    return `Race · ${Math.round((s.raceMs ?? 120_000) / 60_000)} min${packs ? ` · ${packs}` : ""}`;
+  }
+  return `Party game · ${s.rounds ?? 8} rounds`;
+}
+
+/** Store the invites the Room accepted and push each friend. Pushes run after the response. */
+export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player, room: string, added: InviteTarget[]) {
+  if (added.length === 0) return;
+  const now = Date.now();
+  await env.DB.batch(
+    added.map((t) =>
+      env.DB.prepare("INSERT INTO room_invites (id, room, inviter, invitee, created_at, status) VALUES (?, ?, ?, ?, ?, 'open')").bind(t.id, room, me.id, t.friendId, now),
+    ),
+  );
+  const status = await (await getServerByName(env.Room, room)).status();
+  const body = gameLine(status);
+  for (const t of added) {
+    const msg = { kind: "invite" as const, room, inviteId: t.id, title: `${me.name} invited you to play Initle`, body };
+    ctx.waitUntil(sendPush(env, t.friendId, msg, INVITE_TTL_MS / 1000));
+  }
+}
+
+/** `POST /api/rooms/:code/invites`: a seated player invites friends. Returns the friend codes invited. */
+export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, token: string, room: string, raw: unknown): Promise<string[]> {
+  const targets = await inviteTargets(env.DB, me, raw);
+  const stub = await getServerByName(env.Room, room);
+  if (!(await stub.status()).exists) throw new InviteError(404, "That room doesn't exist.");
+  if (targets.length === 0) return [];
+  // The Room checks the token holds a seat, skips friends already here or invited, and caps the room.
+  const res = await stub.addInvites(token, targets);
+  if (res.error) throw new InviteError(400, res.error);
+  const added = targets.filter((t) => res.added.includes(t.id));
+  await recordInvites(env, ctx, me, room, added);
+  return added.map((t) => t.friendId);
+}
+
+/** `GET /api/invites`: my open invites into rooms that still exist, newest first. */
+export async function listInvites(env: Env, me: Player) {
+  await ensureSchema(env.DB);
+  const { results } = await env.DB.prepare(
+    `SELECT i.id, i.room, i.created_at, p.id AS from_id, p.name, p.avatar FROM room_invites i JOIN players p ON p.id = i.inviter
+     WHERE i.invitee = ? AND i.status = 'open' AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT 20`,
+  )
+    .bind(me.id, Date.now() - INVITE_TTL_MS)
+    .all<{ id: string; room: string; created_at: number; from_id: string; name: string; avatar: string }>();
+  const rows = results ?? [];
+  const rooms = [...new Set(rows.map((r) => r.room))];
+  const live = new Set<string>();
+  await Promise.all(rooms.map(async (code) => (await (await getServerByName(env.Room, code)).status()).exists && live.add(code)));
+  return rows
+    .filter((r) => live.has(r.room))
+    .map((r) => ({ id: r.id, room: r.room, from: { id: r.from_id, name: r.name, avatar: r.avatar }, at: r.created_at, expiresAt: r.created_at + INVITE_TTL_MS }));
+}
+
+/**
+ * Accept or decline one of my invites. Only an open, unexpired invite changes: an expired or already
+ * answered one still answers with its room, because the room code works anyway (the client joins if
+ * there's space). Accepting tells the inviter "X is in" when they have no socket in the room.
+ */
+export async function answerInvite(env: Env, ctx: ExecutionContext, me: Player, id: string, status: "accepted" | "declined") {
+  await ensureSchema(env.DB);
+  const row = await env.DB.prepare("SELECT room, invitee, status FROM room_invites WHERE id = ?").bind(id).first<{ room: string; invitee: string; status: string }>();
+  if (!row || row.invitee !== me.id) throw new InviteError(404, "No such invite.");
+  // One conditional write, so two taps (or the notification and the page) can't both count.
+  const res = await env.DB.prepare("UPDATE room_invites SET status = ? WHERE id = ? AND status = 'open' AND created_at >= ?")
+    .bind(status, id, Date.now() - INVITE_TTL_MS)
+    .run();
+  if (!res.meta.changes) return { room: row.room, status: row.status === "open" ? "expired" : row.status };
+
+  const r = await (await getServerByName(env.Room, row.room)).setInviteStatus(id, status);
+  if (status === "accepted" && r.inviterFriendId && !r.inviterConnected) {
+    const msg = { kind: "joined" as const, room: row.room, inviteId: id, title: `${me.name} is in! Join now`, body: "Tap to jump into the room." };
+    ctx.waitUntil(sendPush(env, r.inviterFriendId, msg, JOINED_TTL_SEC));
+  }
+  return { room: row.room, status };
+}
