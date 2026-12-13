@@ -84,7 +84,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
       if (!msg?.room) return self.registration.showNotification("Initle", { body: "Open Initle to see what's new.", icon: "/icon-192.png" });
-      await self.registration.showNotification(msg.title, {
+      await self.registration.showNotification(msg.title || "Initle", {
         body: msg.body,
         tag: msg.inviteId, // a repeat replaces the old one
         icon: "/icon-192.png",
@@ -101,8 +101,8 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   const msg = event.notification.data;
   event.notification.close();
-  if (!msg?.room) return;
   if (event.action === "decline") {
+    if (!msg?.room) return;
     event.waitUntil(
       token()
         .then((t) => t && fetch(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { "x-initle-token": t } }))
@@ -110,9 +110,10 @@ self.addEventListener("notificationclick", (event) => {
     );
     return;
   }
-  // Play, or a tap on the notification. "X is in" goes to the inviter, who just opens the room.
-  const room = `/r/${encodeURIComponent(msg.room)}`;
-  const url = msg.kind === "invite" ? `${room}?invite=${encodeURIComponent(msg.inviteId)}` : room;
+  // Play, or a tap on the notification. "X is in" goes to the inviter, who just opens the room;
+  // the generic notification (a push we couldn't read) opens Home.
+  const room = msg?.room ? `/r/${encodeURIComponent(msg.room)}` : null;
+  const url = !room ? "/" : msg.kind === "invite" ? `${room}?invite=${encodeURIComponent(msg.inviteId)}` : room;
   event.waitUntil(
     (async () => {
       const [win] = await self.clients.matchAll({ type: "window" });

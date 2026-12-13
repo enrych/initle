@@ -117,8 +117,9 @@ try {
   assert((await bo.call("/api/me")).status === 200, "GET /api/me");
 
   // Push key and subscriptions.
-  assert((await ada.call("/api/push/key", "GET", undefined, false)).status === 401, "push key needs a player");
-  const { body: keyRes } = await ada.call("/api/push/key");
+  // Public: the page checks it before a guest has a profile.
+  const { status: keyStatus, body: keyRes } = await ada.call("/api/push/key", "GET", undefined, false);
+  assert(keyStatus === 200, "push key is public");
   const vapidKey = keyRes.key;
   assert(typeof vapidKey === "string" && fromB64url(vapidKey).length === 65, "push key " + JSON.stringify(keyRes));
   const subs = { bo: await subscription("/bo"), ada: await subscription("/ada"), cy: await subscription("/gone") };

@@ -314,10 +314,11 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
 }
 
 async function invites(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
+  const { pathname } = url;
+  // Public (it's in every subscription anyway): the page checks it before a guest has a profile.
+  if (pathname === "/api/push/key" && req.method === "GET") return json({ key: env.VAPID_PUBLIC_KEY || null });
   const me = await requirePlayer(env, req);
   if (me instanceof Response) return me;
-  const { pathname } = url;
-  if (pathname === "/api/push/key" && req.method === "GET") return json({ key: env.VAPID_PUBLIC_KEY || null });
   if (pathname === "/api/push" && req.method === "POST") {
     const sub = parseSubscription(env, await readJson(req));
     if (!sub) return error(400, "Bad push subscription.");

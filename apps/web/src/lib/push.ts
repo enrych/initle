@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "./api";
 import { getIdentity, mirrorToken } from "./identity";
 import { isIos, isStandalone } from "./pwa";
-import { authHeaders, cachedMe, ensureProfile } from "./social";
+import { authHeaders, ensureProfile } from "./social";
 import { store } from "./storage";
 
 /** What the server sends (apps/server/src/push.ts). */
@@ -17,7 +17,8 @@ const ASKED_KEY = "initle:notifyAsked";
 const SYNCED_KEY = "initle:pushSynced";
 
 let subscribed = false;
-let noServerKey = false; // the server has no VAPID key: pushes can't be sent
+/** The server's VAPID public key: undefined until fetched, null when it has none (no pushes can be sent). */
+let serverKey: string | null | undefined;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((fn) => fn());
 const inviteListeners = new Set<(m: PushMessage) => void>();
@@ -27,7 +28,8 @@ const supported = () => "serviceWorker" in navigator && "PushManager" in window 
 export function pushState(): PushState {
   // iPhone and iPad only offer push to apps added to the Home Screen.
   if (isIos() && !isStandalone()) return "needs-install";
-  if (!supported() || noServerKey) return "unsupported";
+  // Until the server's key is known, nothing offers Allow: with no key it would ask for nothing.
+  if (!supported() || !serverKey) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
   return subscribed && Notification.permission === "granted" ? "on" : "off";
 }
@@ -73,7 +75,9 @@ const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").repl
 
 /** Ask for permission, subscribe and save the subscription. False: permission refused or push unavailable. */
 export async function enablePush(): Promise<boolean> {
-  if (pushState() !== "off" && pushState() !== "on") return false;
+  // pushState() is only on/off once the key is known, so no fetch runs before the permission prompt.
+  const key = serverKey;
+  if (!key || (pushState() !== "off" && pushState() !== "on")) return false;
   // First, while the tap still counts as a user gesture (Safari only shows the prompt then).
   const permission = await Notification.requestPermission();
   changed();
@@ -81,12 +85,6 @@ export async function enablePush(): Promise<boolean> {
   const reg = await registration();
   if (!reg) return false;
   await ensureProfile();
-  const { key } = await api("GET", "/api/push/key");
-  if (!key) {
-    noServerKey = true;
-    changed();
-    return false;
-  }
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) }));
   await save(sub);
   store.set(ASKED_KEY, true); // turned on from the account sheet: no need to ask
@@ -126,10 +124,8 @@ export function initPush() {
     const sub = await reg?.pushManager.getSubscription();
     subscribed = !!sub;
     changed();
-    if (cachedMe()) {
-      noServerKey = !(await api("GET", "/api/push/key")).key;
-      changed();
-    }
+    serverKey = (await api("GET", "/api/push/key")).key ?? null;
+    changed();
     // Back from Google sign-in: this device may be another player now, and nothing may send the old
     // profile before finishGoogle adopts the new one. It calls syncPush itself.
     if (!new URLSearchParams(location.search).has("google")) await syncPush();

@@ -6,7 +6,8 @@
 // Push needs a regular (not incognito) profile and the full browser, not the headless shell: hence a
 // persistent context and channel "chromium". Playwright's Chromium subscribes at jmt17.google.com, which
 // the Worker doesn't accept (only real push services): run with CHROME_PATH set to Google Chrome (fcm.googleapis.com).
-// Usage: node e2e/invites-ui.mjs [baseUrl]
+// NO_VAPID=1: the Worker runs without a VAPID key; checks only that nothing offers notifications then.
+// Usage: [NO_VAPID=1] node e2e/invites-ui.mjs [baseUrl]
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -29,6 +30,28 @@ try {
   const page = ctx.pages()[0] ?? (await ctx.newPage());
   await page.goto(`${BASE}/daily`);
   await page.evaluate(() => navigator.serviceWorker.ready);
+
+  const { key } = await (await fetch(`${BASE}/api/push/key`)).json();
+  if (process.env.NO_VAPID) {
+    // No key: the toggle is unavailable and no permission prompt is ever triggered.
+    if (key !== null) fail("NO_VAPID set, but the Worker has a VAPID key");
+    await page.evaluate(() => {
+      window.__asked = 0;
+      Notification.requestPermission = async () => (window.__asked++, "granted");
+    });
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Invite notifications" });
+    await page.getByRole("dialog").getByText("Not available on this browser").waitFor({ timeout: 10000 });
+    if (!(await toggle.isDisabled())) fail("the notifications toggle is offered without a VAPID key");
+    await toggle.click({ force: true });
+    await page.waitForTimeout(500);
+    if (await page.evaluate(() => window.__asked)) fail("a permission prompt was triggered without a VAPID key");
+    console.log("INVITES UI E2E PASSED (no VAPID key)");
+    await ctx.close();
+    rmSync(profile, { recursive: true, force: true });
+    process.exit(0);
+  }
+  if (!key) fail("the Worker has no VAPID key (set one, or run with NO_VAPID=1)");
 
   // The service worker reads the token from IndexedDB to decline from a notification.
   const tokens = await page.evaluate(
