@@ -9,6 +9,7 @@ import { GameSettings, usePacks } from "../components/GameSettings";
 import { cn } from "../lib/cn";
 import { timeLeft } from "../lib/invites";
 import { useRoom } from "../lib/room";
+import { raceLength } from "./Race";
 import { inviteUrl } from "../lib/share";
 import { sfx } from "../lib/sound";
 
@@ -111,7 +112,7 @@ export function LobbyScreen() {
       <div className="sticky bottom-14 z-10 mt-auto pt-2">
         {isHost ? (
           <Button size="lg" className="w-full shadow-2xl" disabled={missing > 0} onClick={() => send({ type: "start" })}>
-            {missing > 0 ? `Need ${missing} more player${missing > 1 ? "s" : ""}` : "Start game"}
+            {missing > 0 ? `Need ${missing} more player${missing > 1 ? "s" : ""}` : view.settings.mode === "race" ? "Start race" : "Start game"}
           </Button>
         ) : (
           <div className="panel-sm p-4 text-center font-bold text-muted">
@@ -144,12 +145,20 @@ function SettingsSummary() {
   const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s reveals` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
   const builtIn = usePacks();
   const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? id);
-  const rows: [string, string][] = [
-    ["Rounds", String(st.rounds)],
-    ["Round types", types.join(", ")],
-    ["Speed", speed],
-    ["Packs", packs.join(", ")],
-  ];
+  const rows: [string, string][] =
+    st.mode === "race"
+      ? [
+          ["Mode", "Race"],
+          ["Time", raceLength(st.raceMs)],
+          ["Packs", packs.join(", ")],
+        ]
+      : [
+          ["Mode", "Party game"],
+          ["Rounds", String(st.rounds)],
+          ["Round types", types.join(", ")],
+          ["Speed", speed],
+          ["Packs", packs.join(", ")],
+        ];
   if (st.family) rows.push(["Family mode", "On"]);
   return (
     <div className="space-y-3">

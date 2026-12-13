@@ -20,6 +20,7 @@ import { FinalScreen } from "../screens/Final";
 import { IntroScreen } from "../screens/Intro";
 import { LobbyScreen } from "../screens/Lobby";
 import { PlayScreen } from "../screens/Play";
+import { RaceClock, RaceIntro, RaceResults, RaceScreen } from "../screens/Race";
 import { RevealScreen } from "../screens/Reveal";
 import { ScoreboardScreen } from "../screens/Scoreboard";
 import { VoteScreen, WriteScreen } from "../screens/Fake";
@@ -39,6 +40,8 @@ export function phaseTotal(view: View): number {
       return view.round?.type === "fake" ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS;
     case "scoreboard":
       return CONFIG.SCOREBOARD_MS;
+    case "race":
+      return view.settings.raceMs;
     default:
       return 0;
   }
@@ -232,7 +235,9 @@ function RoomShell() {
   const inGame = view.phase !== "lobby" && view.phase !== "final";
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   const untimed = view.settings.speed === "untimed";
-  const canNext = isHost && !view.paused && (["intro", "reveal", "scoreboard"].includes(view.phase) || (untimed && ["write", "vote"].includes(view.phase)));
+  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
+  const race = !!view.race;
+  const canNext = isHost && !race && !view.paused && (["intro", "reveal", "scoreboard"].includes(view.phase) || (untimed && ["write", "vote"].includes(view.phase)));
   const closeMenu = (fn: () => void) => () => {
     setMenu(false);
     fn();
@@ -271,7 +276,7 @@ function RoomShell() {
       case "lobby":
         return <LobbyScreen />;
       case "intro":
-        return <IntroScreen />;
+        return race ? <RaceIntro view={view} /> : <IntroScreen />;
       case "play":
         return <PlayScreen />;
       case "write":
@@ -282,8 +287,10 @@ function RoomShell() {
         return <RevealScreen />;
       case "scoreboard":
         return <ScoreboardScreen />;
+      case "race":
+        return <RaceScreen />;
       case "final":
-        return <FinalScreen />;
+        return race ? <RaceResults /> : <FinalScreen />;
     }
   })();
 
@@ -301,7 +308,11 @@ function RoomShell() {
             {view.code}
           </button>
           <div className="ml-auto flex items-center gap-1.5">
-            {view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseTotal(view)} color={color} size={40} />}
+            {view.phase === "race" && view.race ? (
+              <RaceClock view={view} offset={offset} />
+            ) : (
+              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseTotal(view)} color={color} size={40} />
+            )}
             {canPause && (
               <button
                 onClick={() => send({ type: view.paused ? "resume" : "pause" })}
@@ -372,7 +383,7 @@ function RoomShell() {
           >
             How to play
           </Button>
-          {view.phase !== "final" && (
+          {view.phase !== "final" && !(race && inGame) && (
             <Button variant="secondary" className="w-full" onClick={closeMenu(() => setSettingsOpen(true))}>
               {isHost ? "Game settings" : "View game settings"}
             </Button>
@@ -385,7 +396,7 @@ function RoomShell() {
                   {view.paused ? "▶ Resume game" : "⏸ Pause game"}
                 </Button>
               )}
-              {["intro", "play", "write", "vote"].includes(view.phase) && (
+              {!race && ["intro", "play", "write", "vote"].includes(view.phase) && (
                 <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
                   Skip this round
                 </Button>
@@ -500,7 +511,7 @@ function PhaseAnnouncer() {
       case "lobby":
         return "In the lobby.";
       case "intro":
-        return r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
+        return view.race ? "Race starting." : r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
       case "play":
         return r ? `Reveal stage ${r.stage + 1}.${r.hint ? ` Hint: ${r.hint}` : ""}` : "";
       case "write":
@@ -511,6 +522,8 @@ function PhaseAnnouncer() {
         return view.reveal ? `The answer was ${view.reveal.answer}.` : "";
       case "scoreboard":
         return "Leaderboard.";
+      case "race":
+        return "Race on. Solve as many as you can.";
       case "final":
         return "Game over.";
     }

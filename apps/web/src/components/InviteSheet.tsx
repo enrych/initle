@@ -58,7 +58,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
         <div className="space-y-5">
           <section className="space-y-2">
             <h3 className="font-display text-xl">Friends</h3>
-            {view.phase !== "lobby" && <p className="text-sm font-bold text-muted">They'll join in from the next round.</p>}
+            {view.phase !== "lobby" && <p className="text-sm font-bold text-muted">{view.race ? "They'll play the next race." : "They'll join in from the next round."}</p>}
             <FriendPicker
               exclude={[...view.players.map((p) => p.friendId), ...live.map((i) => i.friendId)].filter((x): x is string => !!x)}
               max={CONFIG.MAX_PLAYERS - view.players.length - live.length}

@@ -12,6 +12,7 @@ import { useRoomConnection } from "../lib/room";
 import { inviteUrl } from "../lib/share";
 import { Awards, Podium } from "../screens/Final";
 import { StagePips } from "../screens/Play";
+import { RaceClock, RaceIntro, RaceStandings } from "../screens/Race";
 import { RevealBody } from "../screens/Reveal";
 import { Standings } from "../screens/Scoreboard";
 import { PausedOverlay, phaseTotal } from "./RoomPage";
@@ -96,6 +97,7 @@ export function StagePage() {
           </div>
         );
       case "intro":
+        if (view.race) return <RaceIntro view={view} big />;
         return (
           <div className="flex flex-col items-center gap-8 text-center">
             <p className="font-display text-4xl text-muted">
@@ -153,7 +155,21 @@ export function StagePage() {
             <Standings view={view} big />
           </div>
         );
+      case "race":
+        return (
+          <div className="w-full max-w-4xl">
+            <h1 className="mb-8 text-center font-display text-6xl font-bold">Race!</h1>
+            <RaceStandings view={view} big />
+          </div>
+        );
       case "final":
+        if (view.race)
+          return (
+            <div className="w-full max-w-4xl">
+              <h1 className="mb-8 text-center font-display text-7xl font-bold">Time's up!</h1>
+              <RaceStandings view={view} big />
+            </div>
+          );
         return (
           <div className="flex w-full max-w-6xl flex-col gap-12">
             <h1 className="text-center font-display text-7xl font-bold">Game over!</h1>
@@ -177,7 +193,11 @@ export function StagePage() {
           </div>
         )}
         <div className="ml-auto flex items-center gap-6">
-          {view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseTotal(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />}
+          {view.phase === "race" && view.race ? (
+            <RaceClock view={view} offset={conn.offset} big />
+          ) : (
+            view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseTotal(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
+          )}
           {view.phase !== "lobby" && (
             <div className="panel-sm flex items-center gap-3 p-2 pr-4">
               <QR value={url} size={72} className="rounded-lg" />

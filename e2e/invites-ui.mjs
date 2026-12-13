@@ -10,6 +10,10 @@
 // 2. Play with friends (any Chromium): Ada picks Bo on /play and starts a room, the lobby shows Bo invited,
 //    Bo plays the invite from Home's Invites strip and lands in the room, Ada's lobby lists Bo. Guests get
 //    no picker. An invite to a room that has ended says so and never makes a room.
+// 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (the page sends 8 s instead, which a
+//    Worker run with RACE_TEST_MS=8000 allows) and starts; both see the same first board, Ada skips and reads
+//    the answer, Bo solves with it, time runs out, results rank Bo first (the TV stage shows the live
+//    scoreboard), and Play again returns to the lobby. Then a party game for the mid-game invite.
 //
 // The Worker must run with a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // NO_VAPID=1: the Worker runs without a VAPID key; checks that nothing offers notifications, then part 2.
@@ -269,7 +273,10 @@ async function playWithFriends() {
     if (await invited.count()) fail("Bo still shows as invited after joining");
     await shot(ada, "6-lobby-joined");
 
+    await race(ada, bo, code, browser);
+
     // Mid-game: a seated player invites another friend from the room code in the header.
+    await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Party game/ }).click();
     await ada.getByRole("button", { name: "Start game" }).click();
     const codeButton = ada.getByRole("button", { name: /Tap to invite friends/ });
     await ada.locator("#players-h").waitFor({ state: "detached", timeout: 15000 }); // left the lobby
@@ -313,4 +320,75 @@ async function playWithFriends() {
   } finally {
     await browser.close();
   }
+}
+
+/** A race in the lobby both are in; ends back in that lobby. */
+async function race(ada, bo, code, browser) {
+  // The UI offers 1/2/3 min; swap 1 min for 8 s on the wire (the Worker's RACE_TEST_MS lets 8 s through).
+  await ada.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === "string" && data.includes('"raceMs":60000')) data = data.replace('"raceMs":60000', '"raceMs":8000');
+      return send.call(this, data);
+    };
+  });
+  await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Race/ }).click();
+  await ada.getByRole("radiogroup", { name: "Race time" }).getByRole("radio", { name: "1 min" }).click();
+  // Bo's summary shows the length the room actually took.
+  const summary = bo.locator("dl");
+  await summary.getByText("Race", { exact: true }).waitFor({ timeout: 10000 });
+  await summary.getByText("8 s", { exact: true }).waitFor({ timeout: 10000 });
+  if (await ada.getByRole("heading", { name: "Rounds" }).count()) fail("race settings still show rounds");
+  await shot(ada, "9-race-lobby");
+  await shot(bo, "9-race-lobby-guest");
+
+  // The TV stage follows along.
+  const tv = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await tv.goto(`${BASE}/stage/${code}`);
+  await tv.getByText(code).first().waitFor({ timeout: 15000 });
+
+  await ada.getByRole("button", { name: "Start race" }).click();
+  const guess = (p) => p.getByRole("textbox", { name: "Your guess" });
+  await guess(ada).waitFor({ timeout: 15000 });
+  await guess(bo).waitFor({ timeout: 15000 });
+  const board = (p) => p.getByRole("img").first().getAttribute("aria-label");
+  const first = await board(ada);
+  if (!first || first !== (await board(bo))) fail(`different first boards: ${first} / ${await board(bo)}`);
+
+  // Ada skips: the answer flashes up, and she's on puzzle #2.
+  await ada.getByRole("button", { name: "Skip ▸" }).click();
+  const flash = ada.getByRole("status").filter({ hasText: "Skipped" });
+  await flash.waitFor({ timeout: 5000 });
+  const answer = (await flash.locator("[data-answer]").innerText()).trim();
+  await ada.getByText(/^#2 ·/).waitFor({ timeout: 5000 });
+
+  // Bo cracks it with her answer at the first stage.
+  await guess(bo).fill(answer);
+  await guess(bo).press("Enter");
+  await bo.getByText("Cracked! +500").waitFor({ timeout: 5000 });
+  await bo.getByRole("list", { name: "Scores" }).getByText(/You\s*1/).waitFor({ timeout: 5000 });
+  await shot(bo, "10-racing");
+  await shot(ada, "10-racing-host");
+  await tv.getByRole("heading", { name: "Race!" }).waitFor({ timeout: 5000 });
+  await tv.getByRole("list", { name: "Race results" }).getByText("Bo").waitFor();
+  if (SHOTS) await tv.screenshot({ path: `${SHOTS}/invites-10-tv-race.png` });
+
+  // Time's up: Bo is first on both phones.
+  for (const [p, top] of [
+    [ada, "Bo"],
+    [bo, "You"],
+  ]) {
+    await p.getByRole("heading", { name: "Time's up!" }).waitFor({ timeout: 20000 });
+    const row = p.getByRole("list", { name: "Race results" }).getByRole("listitem").first();
+    const text = await row.innerText();
+    if (!text.startsWith("1") || !text.includes(top)) fail(`results don't rank Bo first: ${text.replace(/\s+/g, " ")}`);
+  }
+  await shot(bo, "11-race-results");
+  await shot(ada, "11-race-results-host");
+  await tv.close();
+
+  await ada.getByRole("button", { name: "Play again" }).click();
+  await ada.locator("#players-h").waitFor({ timeout: 10000 });
+  await bo.getByText(/Waiting for Ada/).waitFor({ timeout: 10000 });
+  console.log("ok: race");
 }
