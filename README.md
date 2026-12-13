@@ -85,6 +85,13 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 - Google is off until configured: create an OAuth client (Web application) in Google Cloud with the redirect URI `https://initle.enry.ch/api/auth/google/callback`, then add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as secrets on the Worker (dashboard → Settings → Variables and Secrets, top section, then Deploy). Locally, put them in `apps/server/.dev.vars`. Code: `apps/server/src/google.ts`. Tests: `e2e/google.mjs` (HTTP, stand-in for Google) and `e2e/account.mjs` (browser).
 - Code: `apps/server/src/social.ts`, `apps/server/migrations/0002_social.sql`, `apps/web/src/lib/social.ts`, `apps/web/src/pages/Friends.tsx`. Test: `e2e/friends.mjs`.
 
+## Play with friends
+
+- Home and the lobby have a friend picker: invite friends into a room. Invitees get a push notification (if they turned on "Invite notifications" in the account sheet) or see the invite in-app on Home and in the lobby.
+- Race mode: everyone solves the same puzzles for a fixed time; most solved wins.
+- Push needs VAPID keys: set `VAPID_PUBLIC_KEY` in `apps/server/wrangler.jsonc` and `VAPID_PRIVATE_KEY` as a Cloudflare secret. Without them notification options are hidden; invites still work in-app. `VAPID_SUBJECT` is already set.
+- Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `RACE_TEST_MS` for the test Worker only.
+
 ## Ads
 
 Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher `ca-pub-4399872503638784`. Code: `apps/web/src/lib/ads.ts`.

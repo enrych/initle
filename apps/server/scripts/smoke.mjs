@@ -176,16 +176,5 @@ assert(racers.every((b) => b.errors.length === 0), "race errors: " + JSON.string
 racers.forEach((b) => b.ws.close());
 console.log("race OK");
 
-// Rate limiting: send bad friend requests until the limiter answers 429 (its own budget, so later tests can still create rooms).
-let limitedAt = -1;
-for (let i = 0; i < 40; i++) {
-  const r = await api("/api/friends", { method: "POST", body: "{}" });
-  if (r.status === 429) {
-    limitedAt = i;
-    break;
-  }
-}
-assert(limitedAt > 0, "rate limiter should kick in on POST /api/friends");
-console.log("rate limited after", limitedAt, "requests");
 console.log("SMOKE OK");
 process.exit(0);

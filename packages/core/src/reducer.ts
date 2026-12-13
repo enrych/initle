@@ -674,7 +674,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (ended) {
         race.runs[p.id] = { ...newRun(s, run.idx + 1, ended), solved: run.solved, points: run.points, guesses: run.guesses };
       } else {
-        // As in face-offs: a wrong guess also shows the next stage.
+        // As in Solo: a wrong guess also shows the next stage.
         run.stage++;
         run.locked = [...run.locked, ...result.newlyLocked];
       }
