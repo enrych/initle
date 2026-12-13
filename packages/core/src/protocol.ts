@@ -27,6 +27,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
         voteMs: z.number().int().optional(),
       })
       .optional(),
+    mode: z.enum(["party", "race"]).optional(),
+    raceMs: z.number().int().optional(),
   }),
   z.object({ type: z.literal("pause") }),
   z.object({ type: z.literal("resume") }),
@@ -42,6 +44,13 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("skip") }),
   z.object({ type: z.literal("kick"), target: z.string().min(1).max(64) }),
   z.object({ type: z.literal("again") }),
+  z.object({
+    type: z.literal("race"),
+    index: z.number().int().min(0),
+    guess: z.string().trim().max(CONFIG.GUESS_MAX).optional(),
+    reveal: z.boolean().optional(),
+    skip: z.boolean().optional(),
+  }),
   z.object({ type: z.literal("ping"), t: z.number() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;

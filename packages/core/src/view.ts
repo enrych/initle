@@ -1,4 +1,5 @@
 import { CONFIG } from "./config";
+import { raceRanking } from "./race";
 import { tokenize } from "./text";
 import type { Award, BoardTile, Room, View } from "./types";
 
@@ -147,8 +148,38 @@ export function toView(s: Room, me: string, now: number): View {
         }
       : null;
 
+  // Race: never touches the packs (this file is in the browser bundle); the run carries its current puzzle.
+  let race: View["race"] = null;
+  if (s.race) {
+    const run = s.race.runs[me];
+    const scores = raceRanking(
+      s.order.filter((id) => s.race!.runs[id]).map((id) => ({ id, solved: s.race!.runs[id]!.solved, points: s.race!.runs[id]!.points })),
+    );
+    let puzzle: NonNullable<View["race"]>["puzzle"] = null;
+    if (run && s.phase === "race") {
+      const board = buildBoard(run.item.text, run.stage, new Set(run.locked), false);
+      puzzle = {
+        index: run.idx,
+        pack: s.packNames[run.item.pack] ?? run.item.pack,
+        wordCount: board.filter((t) => t.kind === "word").length,
+        board,
+        stage: run.stage,
+        hint: run.stage >= 2 ? run.item.hint : null,
+      };
+    }
+    race = {
+      endsAt: s.race.endsAt,
+      sittingOut: s.phase !== "intro" && !!s.players[me] && !run,
+      puzzle,
+      last: run?.last ?? null,
+      scores,
+    };
+  }
+
   let standings: View["standings"] = null;
-  if (revealed) {
+  if (s.race && s.phase === "final") {
+    standings = race!.scores.map((r) => ({ id: r.id, score: r.points, delta: 0, rank: r.rank }));
+  } else if (revealed) {
     const sorted = [...s.order].sort((a, b) => s.players[b]!.score - s.players[a]!.score);
     let rank = 0;
     let lastScore: number | null = null;
@@ -175,5 +206,6 @@ export function toView(s: Room, me: string, now: number): View {
     reveal,
     standings,
     awards: s.phase === "final" ? computeAwards(s) : null,
+    race,
   };
 }

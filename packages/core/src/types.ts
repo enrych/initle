@@ -19,6 +19,7 @@ export type Phase =
   | "vote"
   | "reveal"
   | "scoreboard"
+  | "race"
   | "final";
 
 export type Player = {
@@ -59,6 +60,9 @@ export type RoundState = {
 };
 
 export type Settings = {
+  /** "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
+  mode: "party" | "race";
+  raceMs: number;
   packs: PackId[];
   rounds: number;
   /** Which round types are in the mix (at least one is always on). */
@@ -68,6 +72,22 @@ export type Settings = {
   speed: import("./config").Speed;
   timers: import("./config").Timers;
 };
+
+export type RaceRun = {
+  idx: number;
+  stage: number;
+  locked: number[];
+  solved: number;
+  points: number;
+  guesses: number;
+  /** The puzzle that just ended for this player. */
+  last: { answer: string; solved: boolean; points: number } | null;
+  /** What the view needs of the current puzzle (view.ts can't load the packs). Never sent as is. */
+  item: { text: string; hint: string; pack: PackId };
+};
+
+/** Only pack ids and the seed: the puzzles are derived (raceItem), so state stays small. */
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun> };
 
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
@@ -96,6 +116,7 @@ export type Room = {
   /** First player to join; gets host back if they return while in the lobby. */
   ownerId: string | null;
   paused: Paused | null;
+  race: RaceState | null;
 };
 
 export type Action =
@@ -113,6 +134,10 @@ export type Action =
       family?: boolean;
       speed?: import("./config").Speed;
       timers?: Partial<import("./config").Timers>;
+      mode?: Settings["mode"];
+      raceMs?: number;
+      /** Server-only: a race length outside RACE.DURATIONS the Room allows (tests). */
+      allowRaceMs?: number;
       /** Server-resolved puzzles when packs change mid-game. */
       pool?: Item[];
     }
@@ -129,6 +154,7 @@ export type Action =
   | { type: "hide"; playerId: string; target: string }
   | { type: "skip"; playerId: string }
   | { type: "kick"; playerId: string; target: string }
+  | { type: "race"; playerId: string; index: number; guess?: string; reveal?: boolean; skip?: boolean }
   | { type: "again"; playerId: string }
   | { type: "tick" };
 
@@ -227,4 +253,12 @@ export type View = {
   };
   standings: null | { id: string; score: number; delta: number; rank: number }[];
   awards: Award[] | null;
+  race: null | {
+    endsAt: number;
+    /** Joined after the start: watches this race, plays the next. */
+    sittingOut: boolean;
+    puzzle: { index: number; pack: string; wordCount: number; board: BoardTile[]; stage: number; hint: string | null } | null;
+    last: RaceRun["last"];
+    scores: (import("./race").RaceScore & { rank: number })[];
+  };
 };
