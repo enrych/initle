@@ -16,7 +16,7 @@ const pub = Buffer.from(await crypto.subtle.exportKey("raw", k.publicKey)).toStr
 console.log(`VAPID_PUBLIC_KEY=${pub}\nVAPID_PRIVATE_KEY=${(await crypto.subtle.exportKey("jwk", k.privateKey)).d}`);
 ' >"$VAPID_ENV"
 # Own process group so cleanup also stops wrangler's child processes (workerd).
-setsid bash -c "cd apps/server && exec npx wrangler dev --port $PORT --env-file $VAPID_ENV --var PUSH_ALLOW_HTTP:1 --var FACEOFF_TEST_MS:8000 --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
+setsid bash -c "cd apps/server && exec npx wrangler dev --port $PORT --env-file $VAPID_ENV --var PUSH_ALLOW_HTTP:1 --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
 WRANGLER=$!
 trap 'kill -- -$WRANGLER 2>/dev/null || true; rm -f "$VAPID_ENV"' EXIT
 for _ in $(seq 1 60); do curl -sf "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done
@@ -26,5 +26,3 @@ node e2e/invites.mjs "http://localhost:$PORT"
 NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/party.mjs "http://localhost:$PORT" "${SHOTS:-}"
 NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/friends.mjs "http://localhost:$PORT" "${SHOTS:-}"
 NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/account.mjs "http://localhost:$PORT" "${SHOTS:-}"
-node e2e/faceoff.mjs "http://localhost:$PORT"
-NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/faceoff-ui.mjs "http://localhost:$PORT" "${SHOTS:-}"

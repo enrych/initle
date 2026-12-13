@@ -1,7 +1,5 @@
 import {
   CONFIG,
-  CreateFaceoffBody,
-  FaceoffGuessBody,
   DailyGuessBody,
   SoloGiveUpBody,
   SoloGuessBody,
@@ -25,13 +23,10 @@ import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
 import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
 
-import { FaceoffError, createFaceoff, declineFaceoff, getFaceoff, guessFaceoff, hubOnline, listFaceoffs, playFaceoff, waitFaceoff } from "./faceoff";
-import { HUB_ROOM } from "./hub";
 import { INVITE_ID_RE, InviteError, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
 import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint } from "./push";
 
 export { Room } from "./room";
-export { Hub } from "./hub";
 
 const CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 
@@ -288,8 +283,7 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     if (me instanceof Response) return me;
     const day = dayParam(url);
     const players = await friendsBoard(env.DB, me, day, today());
-    const online = await hubOnline(env, players.filter((p) => !p.me).map((p) => p.id));
-    return json({ day, players: players.map((p) => ({ ...p, online: online.has(p.id) })) });
+    return json({ day, players });
   }
   if (pathname === "/api/friends" && req.method === "POST") {
     const blocked = await limited(env.CREATE_LIMITER, req, "friend");
@@ -311,49 +305,12 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
   }
   if (pathname.startsWith("/api/auth/") || pathname === "/api/account") return auth(env, req, url);
   if (pathname.startsWith("/api/push") || pathname.startsWith("/api/invites") || /^\/api\/rooms\/[^/]+\/invites$/.test(pathname)) return invites(env, req, url, ctx);
-  if (pathname === "/api/faceoffs" || pathname.startsWith("/api/faceoffs/")) return faceoffs(env, req, url);
   if (pathname === "/api/leaderboard" && req.method === "GET") {
     const token = readToken(req);
     const me = token ? await findPlayer(env.DB, token) : null;
     return json(await globalBoard(env.DB, dayParam(url), today(), me));
   }
   return null;
-}
-
-async function faceoffs(env: Env, req: Request, url: URL): Promise<Response> {
-  const me = await requirePlayer(env, req);
-  if (me instanceof Response) return me;
-  try {
-    const { pathname } = url;
-    if (pathname === "/api/faceoffs" && req.method === "GET") return json({ faceoffs: await listFaceoffs(env, me) });
-    if (pathname === "/api/faceoffs" && req.method === "POST") {
-      const blocked = await limited(env.CREATE_LIMITER, req, "faceoff");
-      if (blocked) return blocked;
-      const parsed = CreateFaceoffBody.safeParse(await readJson(req));
-      if (!parsed.success) return error(400, "Pick a friend, packs and a time.");
-      return json({ faceoff: await createFaceoff(env, me, parsed.data) });
-    }
-    const m = pathname.match(/^\/api\/faceoffs\/([a-z0-9]{10})(?:\/(play|wait|decline|guess))?$/);
-    if (!m) return error(404, "Not found");
-    const id = m[1]!;
-    if (!m[2] && req.method === "GET") return json(await getFaceoff(env, me, id));
-    if (req.method !== "POST") return error(404, "Not found");
-    if (m[2] === "play") return json(await playFaceoff(env, me, id));
-    if (m[2] === "decline") return json(await declineFaceoff(env, me, id));
-    if (m[2] === "wait") {
-      const body = (await readJson(req)) as { waiting?: unknown } | null;
-      return json(await waitFaceoff(env, me, id, body?.waiting !== false));
-    }
-    // Guesses are limited per player, so two friends on one Wi-Fi don't share a budget.
-    const blocked = await limited(env.GUESS_LIMITER, new Request(req.url, { headers: { "cf-connecting-ip": me.id } }), "faceoff");
-    if (blocked) return blocked;
-    const parsed = FaceoffGuessBody.safeParse(await readJson(req));
-    if (!parsed.success) return error(400, "Bad guess.");
-    return json(await guessFaceoff(env, me, id, parsed.data));
-  } catch (e) {
-    if (e instanceof FaceoffError) return error(e.status, e.message);
-    throw e;
-  }
 }
 
 async function invites(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
@@ -434,9 +391,10 @@ export default {
     const { pathname } = url;
 
     if (pathname.startsWith("/parties/")) {
+      // partyserver answers 400 for unknown namespaces (the retired Hub, say). Only Room exists.
+      if (!pathname.startsWith("/parties/room/")) return new Response("Not found", { status: 404 });
       const res = await routePartykitRequest(req, env, {
         onBeforeConnect: (_req, lobby) => {
-          if (lobby.className === "Hub") return lobby.name === HUB_ROOM ? undefined : new Response("Not found", { status: 404 });
           if (!CODE_RE.test(lobby.name)) return new Response("Invalid room code", { status: 400 });
         },
       });

@@ -6,8 +6,6 @@ interface Env {
   /** Tests only: stand-ins for Google's endpoints. */
   GOOGLE_AUTH_URL?: string;
   GOOGLE_TOKEN_URL?: string;
-  /** Tests only: an extra face-off length in ms (e.g. 12000). Never set in production. */
-  FACEOFF_TEST_MS?: string;
   /** Tests only: an extra Race length in ms (e.g. 8000). Never set in production. */
   RACE_TEST_MS?: string;
   /** Web Push signing key (secret, pairs with VAPID_PUBLIC_KEY in wrangler.jsonc). Unset: no pushes are sent. */

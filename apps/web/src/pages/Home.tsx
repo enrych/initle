@@ -7,7 +7,6 @@ import { HowToPlay } from "../components/HowToPlay";
 import { toast } from "../components/Toasts";
 import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
-import { faceoffs, myTurn } from "../lib/faceoff";
 import { cachedMe, ensureProfile } from "../lib/social";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
@@ -121,15 +120,6 @@ export function Home() {
       setSaving(false);
     }
   }
-  const [faceoffTurns, setFaceoffTurns] = useState(0);
-  useEffect(() => {
-    const me = cachedMe();
-    if (me)
-      faceoffs
-        .list()
-        .then((l) => setFaceoffTurns(l.filter((f) => f.opponent.id === me.id && myTurn(f, me.id)).length))
-        .catch(() => {});
-  }, []);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
   const [howTo, setHowTo] = useState(false);
@@ -261,11 +251,11 @@ export function Home() {
         </Link>
       </div>
 
-      <Link to="/faceoff" className="group -mt-3">
+      <Link to="/play" className="group -mt-3">
         <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-set px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
           <span>
             <span className="block font-display text-xl">⚔️ Face-off a friend</span>
-            <span className="block text-sm font-bold opacity-75">{faceoffTurns > 0 ? `${faceoffTurns} challenge${faceoffTurns > 1 ? "s" : ""} waiting for you!` : "Same puzzles, one clock. Most solved wins."}</span>
+            <span className="block text-sm font-bold opacity-75">Same puzzles, one clock. Most solved wins.</span>
           </span>
           <span className="text-2xl" aria-hidden>
             →

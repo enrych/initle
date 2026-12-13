@@ -19,7 +19,7 @@ packages/core   Pure TypeScript game engine shared by both: reducer, views, matc
 ```
 
 - Each room is a **Durable Object** that owns the authoritative state. It runs the pure `reduce(state, action, now)` from `packages/core`, persists after every change, schedules phase timers as DO alarms, and pushes a per-player `view` over WebSocket. Answers and other players' private text never leave the server.
-- **D1** stores players, friends, Daily results and stats, face-offs and game summaries. All packs ship in code.
+- **D1** stores players, friends, Daily results and stats and game summaries. All packs ship in code.
 - The Worker serves the built SPA as static assets and handles `/api/*` and `/parties/*`.
 
 ## Develop
@@ -84,10 +84,6 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 - Providers share one table, `identities (provider, subject, player_id)`, and one rule (`signInWith` in `apps/server/src/auth.ts`). Adding a provider (email, Apple) = a server module that turns a login into a stable `subject`, plus an entry in `PROVIDERS` and a button in `apps/web/src/components/Account.tsx`. Only an opaque account ID is stored.
 - Google is off until configured: create an OAuth client (Web application) in Google Cloud with the redirect URI `https://initle.enry.ch/api/auth/google/callback`, then add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as secrets on the Worker (dashboard → Settings → Variables and Secrets, top section, then Deploy). Locally, put them in `apps/server/.dev.vars`. Code: `apps/server/src/google.ts`. Tests: `e2e/google.mjs` (HTTP, stand-in for Google) and `e2e/account.mjs` (browser).
 - Code: `apps/server/src/social.ts`, `apps/server/migrations/0002_social.sql`, `apps/web/src/lib/social.ts`, `apps/web/src/pages/Friends.tsx`. Test: `e2e/friends.mjs`.
-
-## Face-offs
-
-Challenge a friend from `/faceoff` (or ⚔️ on the Friends page): same puzzles, same order, one clock, most solved wins. Live when they accept while you wait; otherwise they play later and the result shows when both have played. State lives in D1 (`faceoffs`, `faceoff_runs`, see `apps/server/src/faceoff.ts`); the `Hub` Durable Object (`apps/server/src/hub.ts`) tracks who's online and pushes invites, starts and live scores. Rules shared by server and app are in `packages/core/src/faceoff.ts`. Tests: `e2e/faceoff.mjs` (API + hub) and `e2e/faceoff-ui.mjs` (browser, a 1-minute live race); the e2e Worker runs with `FACEOFF_TEST_MS=8000` to allow a short run.
 
 ## Ads
 

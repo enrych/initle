@@ -22,3 +22,6 @@ CREATE TABLE IF NOT EXISTS room_invites (
   status TEXT NOT NULL DEFAULT 'open'
 );
 CREATE INDEX IF NOT EXISTS room_invites_invitee ON room_invites(invitee, created_at);
+-- Face-offs are gone, replaced by live rooms with invites
+DROP TABLE IF EXISTS faceoff_runs;
+DROP TABLE IF EXISTS faceoffs;
