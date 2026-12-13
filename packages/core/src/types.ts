@@ -248,8 +248,11 @@ export type View = {
   paused: Paused | null;
   serverNow: number;
   players: ViewPlayer[];
-  /** Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS. */
-  invites: { id: string; name: string; avatar: string; status: InviteStatus | "expired" }[];
+  /**
+   * Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS.
+   * friendId lets the picker leave out who's already invited; expiresAt shows the time left.
+   */
+  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number }[];
   round: null | {
     index: number;
     total: number;

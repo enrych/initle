@@ -82,12 +82,15 @@ describe("invites", () => {
   it("invite expires in the view after 5 minutes", () => {
     const sim = room();
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(1)] });
-    expect(toView(sim.s, "p1", sim.t + INVITE_TTL_MS).invites).toEqual([{ id: "inv1", name: "Friend 1", avatar: "🐼", status: "open" }]);
+    const at = sim.t;
+    expect(toView(sim.s, "p1", sim.t + INVITE_TTL_MS).invites).toEqual([
+      { id: "inv1", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: at + INVITE_TTL_MS },
+    ]);
     expect(toView(sim.s, "p1", sim.t + INVITE_TTL_MS + 1).invites[0]!.status).toBe("expired");
     // An expired invite no longer holds a place and can be sent again.
     sim.t += INVITE_TTL_MS + 1;
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [{ ...friend(1), id: "inv1b" }] });
-    expect(toView(sim.s, "p1", sim.t).invites).toEqual([{ id: "inv1b", name: "Friend 1", avatar: "🐼", status: "open" }]);
+    expect(toView(sim.s, "p1", sim.t).invites).toEqual([{ id: "inv1b", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: sim.t + INVITE_TTL_MS }]);
   });
 
   it("accepted invite leaves the list once the friend is seated", () => {
@@ -97,7 +100,7 @@ describe("invites", () => {
     sim.act({ type: "invite-status", inviteId: "inv2", status: "declined" });
     expect(toView(sim.s, "p1", sim.t).invites.map((i) => i.status)).toEqual(["accepted", "declined"]);
     sim.act({ type: "join", playerId: "p2", token: "tok-f1-xxxx", name: "Friend 1", avatar: "🐼", friendId: "F1" });
-    expect(toView(sim.s, "p1", sim.t).invites).toEqual([{ id: "inv2", name: "Friend 2", avatar: "🐼", status: "declined" }]);
+    expect(toView(sim.s, "p1", sim.t).invites).toMatchObject([{ id: "inv2", friendId: "F2", name: "Friend 2", avatar: "🐼", status: "declined" }]);
   });
 
   it("create with invites records them with the owner as inviter", () => {

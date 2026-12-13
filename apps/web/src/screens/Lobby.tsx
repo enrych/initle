@@ -1,33 +1,49 @@
 import { CONFIG } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { FriendPicker } from "../components/FriendPicker";
+import { NotifyPrompt } from "../components/NotifyPrompt";
 import { Avatar } from "../components/Players";
 import { QR } from "../components/QR";
 import { toast } from "../components/Toasts";
-import { Button, Card } from "../components/ui";
+import { Button, Card, Modal } from "../components/ui";
 import { GameSettings, usePacks } from "../components/GameSettings";
 import { cn } from "../lib/cn";
+import { inviteToRoom, timeLeft } from "../lib/invites";
+import { cachedMe } from "../lib/social";
 import { useRoom } from "../lib/room";
 import { inviteUrl, shareOrCopy } from "../lib/share";
 import { sfx } from "../lib/sound";
 
 export function LobbyScreen() {
-  const { view, send } = useRoom();
+  const { view, send, offset } = useRoom();
   const isHost = view.hostId === view.me;
   const [showQr, setShowQr] = useState(false);
   const host = view.players.find((p) => p.host);
   const connected = view.players.filter((p) => p.connected).length;
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
   const prevCount = useRef(view.players.length);
+  const [sheet, setSheet] = useState(false);
+  // Players with a profile can invite their friends; guests share the code.
+  const [player] = useState(() => !!cachedMe());
+  const openInvites = view.invites.filter((i) => i.status === "open");
+  const now = useNow(view.invites.length > 0);
 
   useEffect(() => {
     if (view.players.length > prevCount.current) sfx.join();
     prevCount.current = view.players.length;
   }, [view.players.length]);
 
-  const invite = async () => {
+  const share = async () => {
     const res = await shareOrCopy({ title: "Join my Initle room", text: `Join my Initle game! Code ${view.code}`, url: inviteUrl(view.code) });
     if (res === "copied") toast("Invite link copied", "good");
+  };
+  const invite = () => (player ? setSheet(true) : void share());
+
+  const inviteFriends = async (ids: string[]) => {
+    const { invited } = await inviteToRoom(view.code, ids);
+    toast(invited.length ? `Invited ${invited.length} friend${invited.length > 1 ? "s" : ""}` : "They're already invited", invited.length ? "good" : "info");
+    setSheet(false);
   };
 
   return (
@@ -57,7 +73,10 @@ export function LobbyScreen() {
 
       <section aria-labelledby="players-h">
         <h2 id="players-h" className="mb-2 flex items-baseline justify-between px-1 font-display text-lg font-bold">
-          Players <span className="text-sm font-normal text-muted">{view.players.length}/{CONFIG.MAX_PLAYERS}</span>
+          Players{" "}
+          <span className="text-sm font-normal text-muted">
+            {view.players.length + openInvites.length}/{CONFIG.MAX_PLAYERS}
+          </span>
         </h2>
         <ul className="grid grid-cols-2 gap-2">
           {view.players.map((p) => (
@@ -84,7 +103,16 @@ export function LobbyScreen() {
               )}
             </motion.li>
           ))}
-          {Array.from({ length: missing }, (_, i) => (
+          {view.invites.map((i) => (
+            <li key={i.id} className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5">
+              <Avatar player={i} dim />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{i.name}</div>
+                <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now + offset)}</div>
+              </div>
+            </li>
+          ))}
+          {Array.from({ length: Math.max(0, missing - openInvites.length) }, (_, i) => (
             <li key={`empty${i}`} className="flex items-center justify-center rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5 text-sm font-bold text-muted">
               Waiting…
             </li>
@@ -109,8 +137,51 @@ export function LobbyScreen() {
         )}
       </div>
 
+      <Modal open={sheet} onClose={() => setSheet(false)} title="Invite friends">
+        <div className="space-y-5">
+          <section className="space-y-2">
+            <h3 className="font-display text-xl">Friends</h3>
+            <FriendPicker
+              exclude={[...view.players.map((p) => p.friendId), ...openInvites.map((i) => i.friendId)].filter((x): x is string => !!x)}
+              max={CONFIG.MAX_PLAYERS - view.players.length - openInvites.length}
+              confirmLabel="Invite"
+              onConfirm={inviteFriends}
+            />
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-display text-xl">Anyone else</h3>
+            <p className="text-sm text-muted">Anyone with the code can join: {view.code}</p>
+            <Button variant="secondary" className="w-full" onClick={share}>
+              Share link
+            </Button>
+          </section>
+        </div>
+      </Modal>
+      {/* Asks once for notifications, the first time this player invites friends. Outside the sheet: a modal in a modal misplaces. */}
+      {sheet && player && <NotifyPrompt />}
     </div>
   );
+}
+
+type LobbyInvite = ReturnType<typeof useRoom>["view"]["invites"][number];
+
+function inviteLabel(i: LobbyInvite, now: number): string {
+  // The view only turns "expired" when something else changes in the room, so check the clock too.
+  if (i.status === "open" && i.expiresAt > now) return `Invited · ${timeLeft(i.expiresAt, now)}`;
+  if (i.status === "accepted") return "On the way";
+  if (i.status === "declined") return "Declined";
+  return "No answer"; // expired
+}
+
+/** The clock, ticking every 15 s while `on` (invite time left). */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
 }
 
 /** What guests see instead of a wall of disabled controls. */

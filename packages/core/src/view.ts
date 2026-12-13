@@ -99,9 +99,11 @@ export function toView(s: Room, me: string, now: number): View {
     .filter((i) => !seated.has(i.friendId))
     .map((i) => ({
       id: i.id,
+      friendId: i.friendId,
       name: i.name,
       avatar: i.avatar,
       status: i.status === "open" && now - i.at > INVITE_TTL_MS ? "expired" : i.status,
+      expiresAt: i.at + INVITE_TTL_MS,
     }));
 
   let round: View["round"] = null;

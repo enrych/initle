@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from "react";
 import { Link, Navigate, Outlet, createBrowserRouter } from "react-router";
+import { InviteNotice } from "./components/InviteNotice";
 import { Toaster, toast } from "./components/Toasts";
 import { Backdrop, Button, Logo, Spinner } from "./components/ui";
 import { Home } from "./pages/Home";
@@ -8,6 +9,7 @@ const RoomPage = lazy(() => import("./pages/RoomPage").then((m) => ({ default: m
 const StagePage = lazy(() => import("./pages/Stage").then((m) => ({ default: m.StagePage })));
 const DailyPage = lazy(() => import("./pages/Daily").then((m) => ({ default: m.DailyPage })));
 const SoloPage = lazy(() => import("./pages/Solo").then((m) => ({ default: m.SoloPage })));
+const PlayPage = lazy(() => import("./pages/Play").then((m) => ({ default: m.PlayPage })));
 const FriendsPage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendsPage })));
 const FriendInvitePage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendInvitePage })));
 const PrivacyPage = lazy(() => import("./pages/Privacy").then((m) => ({ default: m.PrivacyPage })));
@@ -36,6 +38,7 @@ function Layout() {
         <Outlet />
       </Suspense>
       <Toaster />
+      <InviteNotice />
     </>
   );
 }
@@ -75,6 +78,7 @@ export const router = createBrowserRouter([
       { path: "/daily", element: <DailyPage /> },
       { path: "/solo", element: <SoloPage /> },
       { path: "/privacy", element: <PrivacyPage /> },
+      { path: "/play", element: <PlayPage /> },
       { path: "/friends", element: <FriendsPage /> },
       { path: "/f/:code", element: <FriendInvitePage /> },
       { path: "/faceoff", element: <FaceoffMoved /> },

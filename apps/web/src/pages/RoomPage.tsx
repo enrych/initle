@@ -1,6 +1,6 @@
 import { CONFIG, type View } from "@initle/core/client";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ReactionBar, ReactionLayer } from "../components/Reactions";
 import { TimerRing } from "../components/Timer";
 import { toast } from "../components/Toasts";
@@ -11,6 +11,7 @@ import { cn } from "../lib/cn";
 import { motion } from "motion/react";
 import { api } from "../lib/api";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
+import { acceptInvite } from "../lib/invites";
 import { RoomContext, useRoom, useRoomConnection } from "../lib/room";
 import { inviteUrl, shareOrCopy } from "../lib/share";
 import { sfx, sound } from "../lib/sound";
@@ -49,6 +50,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 export function RoomPage() {
   const code = (useParams().code ?? "").toUpperCase();
+  // From an invite (push, Home's Invites, the pop-up): accepted once the join succeeds.
+  const invite = useSearchParams()[0].get("invite");
   const [gate, setGate] = useState<"checking" | "name" | "ready" | "missing">("checking");
   const identity = getIdentity();
   const [name, setName] = useState(identity.name || suggestName());
@@ -75,7 +78,7 @@ export function RoomPage() {
         <Spinner className="h-8 w-8" />
       </Centered>
     );
-  if (gate === "missing") return <RoomMissing code={code} />;
+  if (gate === "missing") return <RoomMissing code={code} invited={!!invite} />;
   if (gate === "name")
     return (
       <Centered>
@@ -97,10 +100,22 @@ export function RoomPage() {
         </form>
       </Centered>
     );
-  return <ConnectedRoom code={code} onBadName={() => setGate("name")} />;
+  return <ConnectedRoom code={code} invite={invite} onBadName={() => setGate("name")} />;
 }
 
-function RoomMissing({ code }: { code: string }) {
+function RoomMissing({ code, invited }: { code: string; invited?: boolean }) {
+  // An invite outlives its room: rooms are wiped a while after everyone leaves.
+  if (invited)
+    return (
+      <Centered>
+        <div className="text-6xl">🫥</div>
+        <h1 className="font-display text-2xl font-bold">This room has ended</h1>
+        <p className="text-muted">Everyone has left room {code}. Start a new one and invite them back.</p>
+        <Link to="/">
+          <Button>Home</Button>
+        </Link>
+      </Centered>
+    );
   return (
     <Centered>
       <div className="text-6xl">🫥</div>
@@ -113,11 +128,21 @@ function RoomMissing({ code }: { code: string }) {
   );
 }
 
-function ConnectedRoom({ code, onBadName }: { code: string; onBadName: () => void }) {
+function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: string | null; onBadName: () => void }) {
   const conn = useRoomConnection(code, "player");
   const navigate = useNavigate();
   const [fatal, setFatal] = useState<{ emoji: string; title: string } | null>(null);
   const joined = !!conn.view?.me;
+
+  // Accept only once seated, so "Bo is in!" never goes out for a join that failed (full, removed, ended).
+  // An expired invite still answers with the room; the seat is what counts.
+  const accepted = useRef(false);
+  useEffect(() => {
+    if (!joined || !invite || accepted.current) return;
+    accepted.current = true;
+    acceptInvite(invite).catch(() => {});
+    navigate(`/r/${code}`, { replace: true });
+  }, [joined, invite, code, navigate]);
 
   useEffect(
     () =>
@@ -146,7 +171,7 @@ function ConnectedRoom({ code, onBadName }: { code: string; onBadName: () => voi
     [conn, navigate],
   );
 
-  if (conn.status === "not-found") return <RoomMissing code={code} />;
+  if (conn.status === "not-found") return <RoomMissing code={code} invited={!!invite} />;
   if (fatal)
     return (
       <Centered>

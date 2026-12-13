@@ -6,7 +6,7 @@ import { store } from "./storage";
 
 export type Me = { id: string; name: string; avatar: string; hidden: boolean; streak: number; best: number };
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
-export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen?: number; streak: number; best: number; today: TodayResult | null };
+export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen: number; streak: number; best: number; today: TodayResult | null };
 export type Leaderboard = {
   day: number;
   total: number;
@@ -20,7 +20,7 @@ const ME_KEY = "initle:me";
 
 export const authHeaders = (): Record<string, string> => ({ "x-initle-token": getIdentity().token });
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) } });
@@ -63,6 +63,21 @@ export const social = {
   leaderboard: (day?: number) => call<Leaderboard>(`/api/leaderboard${day ? `?day=${day}` : ""}`),
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),
 };
+
+/** Presence for friends' lists ("active 3m ago"): players ping on open. The server writes at most once a minute. */
+export function touchPresence() {
+  if (cachedMe()) fetch("/api/me", { headers: authHeaders() }).catch(() => {});
+}
+
+/** "active now" (under 2 minutes), "active 12m ago", "active 3h ago", "active 2d ago". 0 = never seen. */
+export function lastSeenLabel(ms: number, now: number): string {
+  if (!ms) return "";
+  const min = Math.floor((now - ms) / 60_000);
+  if (min < 2) return "active now";
+  if (min < 60) return `active ${min}m ago`;
+  if (min < 24 * 60) return `active ${Math.floor(min / 60)}h ago`;
+  return `active ${Math.floor(min / (24 * 60))}d ago`;
+}
 
 export const friendUrl = (code: string) => `${location.origin}/f/${code}`;
 
