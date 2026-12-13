@@ -163,14 +163,20 @@ export function optionDisplay(text: string): string {
     .join(" ");
 }
 
+/** The fake is the answer itself (or one of its accepted spellings). Near-misses are fair game. */
+function isRealAnswer(item: Room["pool"][number], text: string): boolean {
+  const key = phraseKey(text);
+  return [item.text, ...item.aliases].some((t) => phraseKey(t) === key);
+}
+
 function toVote(s: Room, now: number) {
   const r = s.round!;
   const merged = new Map<string, FakeOption>();
   for (const id of s.order) {
     const text = r.fakes[id];
     if (!text) continue;
-    // A "fake" that is actually the answer is dropped silently (no oracle for the real answer).
-    if (evaluateGuess(r.item.text, r.item.aliases, text, []).solved) continue;
+    // Backstop: the real answer is turned away on submit, but never let it become a second "real" option.
+    if (isRealAnswer(r.item, text)) continue;
     const key = phraseKey(text);
     const existing = merged.get(key);
     if (existing) existing.authors.push(id);
@@ -247,9 +253,10 @@ function advance(s: Room, now: number) {
     switch (s.phase) {
       case "intro":
         if (s.round!.type === "fake") {
+          // Writing fakes is never timed: it ends when everyone has written one (or the host moves on).
           s.phase = "write";
           s.round!.startedAt = at;
-          s.deadline = timed(s, at, s.settings.timers.writeMs);
+          s.deadline = null;
         } else {
           s.phase = "play";
           s.round!.startedAt = at;
@@ -408,7 +415,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.settings.family) s.pool = s.pool.filter((i) => !containsBlocked(i.text));
       // Switching timers on or off takes effect in the current phase too.
       const nowUntimed = s.settings.speed === "untimed";
-      if (inGame && !s.paused && HOST_PACED.includes(s.phase) && wasUntimed !== nowUntimed) {
+      if (inGame && !s.paused && HOST_PACED.includes(s.phase) && s.phase !== "write" && wasUntimed !== nowUntimed) {
         s.deadline = nowUntimed ? null : now + phaseMs(s);
       }
       if (inGame) replan(s);
@@ -520,6 +527,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       const text = cleanText(action.text).slice(0, CONFIG.GUESS_MAX);
       if (!fitsInitials(r.item.text, text)) return fail(prev, p.id, "BAD_TEXT", "Your fake must match the initials, one word per letter.");
       if (s.settings.family && containsBlocked(text)) return fail(prev, p.id, "BAD_TEXT", "Family mode is on. Try different words.");
+      if (isRealAnswer(r.item, text)) return fail(prev, p.id, "REAL_ANSWER", "That's the real answer! Write a fake.");
       r.fakes[p.id] = text;
       events.push({ type: "accepted", to: p.id, what: "fake" });
       checkEarlyEnd(s, now);
