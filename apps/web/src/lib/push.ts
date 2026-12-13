@@ -26,13 +26,17 @@ const inviteListeners = new Set<(m: PushMessage) => void>();
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 export function pushState(): PushState {
+  // Until the server's key is known, nothing offers Allow (or Home Screen steps): with no key it would ask for nothing.
+  if (!serverKey) return "unsupported";
   // iPhone and iPad only offer push to apps added to the Home Screen.
   if (isIos() && !isStandalone()) return "needs-install";
-  // Until the server's key is known, nothing offers Allow: with no key it would ask for nothing.
-  if (!supported() || !serverKey) return "unsupported";
+  if (!supported()) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
   return subscribed && Notification.permission === "granted" ? "on" : "off";
 }
+
+/** Whether the server can send pushes at all (false until its key is known). */
+export const pushAvailable = () => !!serverKey;
 
 /** pushState(), re-rendering when it changes. */
 export function usePushState(): PushState {
@@ -113,6 +117,13 @@ export function onInviteMessage(fn: (m: PushMessage) => void): () => void {
 
 /** Call once at startup. */
 export function initPush() {
+  // Fetched even where push isn't supported: iPhone Safari outside the Home Screen shows install steps.
+  const key = api("GET", "/api/push/key")
+    .then((r) => {
+      serverKey = r.key ?? null;
+      changed();
+    })
+    .catch(() => {});
   if (!supported()) return;
   mirrorToken(getIdentity().token); // players from before the mirror existed
   navigator.serviceWorker.addEventListener("message", (e) => {
@@ -124,8 +135,7 @@ export function initPush() {
     const sub = await reg?.pushManager.getSubscription();
     subscribed = !!sub;
     changed();
-    serverKey = (await api("GET", "/api/push/key")).key ?? null;
-    changed();
+    await key;
     // Back from Google sign-in: this device may be another player now, and nothing may send the old
     // profile before finishGoogle adopts the new one. It calls syncPush itself.
     if (!new URLSearchParams(location.search).has("google")) await syncPush();

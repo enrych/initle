@@ -685,6 +685,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
     case "invite": {
       const inviter = s.order.map((id) => s.players[id]!).find((p) => p.token === action.inviterToken);
       if (!inviter) return fail(prev, "", "UNKNOWN_PLAYER", "Join the room first.");
+      // A seat taken as a guest has no account; the Worker's verified one lets "X is in" reach the inviter.
+      const verified = action.inviterFriendId;
+      if (verified && inviter.friendId !== verified && !seatOf(s, verified)) inviter.friendId = verified;
       const added = addInvites(s, inviter.friendId ?? "", action.list, now);
       if (added === 0 && s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS)
         return fail(prev, inviter.id, "ROOM_FULL", "This room is full.");

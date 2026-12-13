@@ -10,6 +10,11 @@ import { FRIEND_CODE_RE, type Player } from "./social";
 export const MAX_INVITES = 9;
 /** "X is in! Join now" is stale after 2 minutes. */
 const JOINED_TTL_SEC = 120;
+/**
+ * At most one invite push per inviter and friend in this window. Friending is one-sided, so anyone with a
+ * friend code could otherwise buzz someone with room after room. The invite itself still shows in the app.
+ */
+const PUSH_GAP_MS = 10 * 60 * 1000;
 
 export class InviteError extends Error {
   constructor(
@@ -57,6 +62,13 @@ function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: 
 export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player, room: string, added: InviteTarget[]) {
   if (added.length === 0) return;
   const now = Date.now();
+  // Read before the insert below, which would count as "recent" itself.
+  const { results: recent } = await env.DB.prepare(
+    `SELECT DISTINCT invitee FROM room_invites WHERE inviter = ? AND created_at >= ? AND invitee IN (${added.map(() => "?").join(", ")})`,
+  )
+    .bind(me.id, now - PUSH_GAP_MS, ...added.map((t) => t.friendId))
+    .all<{ invitee: string }>();
+  const pushed = new Set((recent ?? []).map((r) => r.invitee));
   // Invites are kept for a day, then purged here (opportunistically, on the next write).
   await env.DB.batch([
     env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - 24 * 60 * 60 * 1000),
@@ -64,9 +76,15 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
       env.DB.prepare("INSERT INTO room_invites (id, room, inviter, invitee, created_at, status) VALUES (?, ?, ?, ?, ?, 'open')").bind(t.id, room, me.id, t.friendId, now),
     ),
   ]);
-  const status = await (await getServerByName(env.Room, room)).status();
-  const body = gameLine(status);
+  // The room and invites exist by now: a failed status read only loses the game details.
+  let body = "Tap to join the game.";
+  try {
+    body = gameLine(await (await getServerByName(env.Room, room)).status());
+  } catch (e) {
+    console.error("invite status", e);
+  }
   for (const t of added) {
+    if (pushed.has(t.friendId)) continue;
     const msg = { kind: "invite" as const, room, inviteId: t.id, title: `${me.name} invited you to play Initle`, body };
     ctx.waitUntil(sendPush(env, t.friendId, msg, INVITE_TTL_MS / 1000));
   }
@@ -79,7 +97,7 @@ export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, 
   if (!(await stub.status()).exists) throw new InviteError(404, "That room doesn't exist.");
   if (targets.length === 0) return [];
   // The Room checks the token holds a seat, skips friends already here or invited, and caps the room.
-  const res = await stub.addInvites(token, targets);
+  const res = await stub.addInvites(token, targets, me.id);
   if (res.error) throw new InviteError(400, res.error);
   const added = targets.filter((t) => res.added.includes(t.id));
   await recordInvites(env, ctx, me, room, added);

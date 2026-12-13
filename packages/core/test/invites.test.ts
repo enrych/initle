@@ -55,6 +55,20 @@ describe("account seats", () => {
 });
 
 describe("invites", () => {
+  it("a guest seat takes the Worker-verified account when it invites", () => {
+    const sim = new Sim();
+    sim.act({ type: "create", code: "BCDF" });
+    // Seated before the profile existed: no account on the seat.
+    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: "🦊" });
+    sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(1)], inviterFriendId: "FA" });
+    expect(sim.s.players.p1!.friendId).toBe("FA");
+    expect(sim.s.invites[0]).toMatchObject({ id: "inv1", inviterFriendId: "FA" });
+    // Never another seat's account.
+    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼" });
+    sim.act({ type: "invite", inviterToken: "tok-bo-xxxx", list: [friend(2)], inviterFriendId: "FA" });
+    expect(sim.s.players.p2!.friendId).toBeNull();
+  });
+
   it("invite adds, skips seated and open duplicates, caps at 10", () => {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", friendId: "F1" });

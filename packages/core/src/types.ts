@@ -137,8 +137,11 @@ export type Room = {
 export type Action =
   | { type: "create"; code: string; ownerFriendId?: string; invites?: InviteTarget[] }
   | { type: "join"; playerId: string; token: string; name: string; avatar: string; friendId?: string | null }
-  /** Server-only (Worker RPC): inviterToken must hold a seat in this room. */
-  | { type: "invite"; inviterToken: string; list: InviteTarget[] }
+  /**
+   * Server-only (Worker RPC): inviterToken must hold a seat in this room. inviterFriendId is the account the
+   * Worker verified for that token: it refreshes a seat taken before the profile existed.
+   */
+  | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviterFriendId?: string }
   | { type: "invite-status"; inviteId: string; status: "accepted" | "declined" }
   | { type: "leave"; playerId: string }
   | {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PROVIDERS, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
-import { disablePush, enablePush, usePushState, type PushState } from "../lib/push";
+import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
 import { cachedMe } from "../lib/social";
 import { cn } from "../lib/cn";
 import { toast } from "./Toasts";
@@ -43,6 +43,8 @@ function NotifyRow() {
       setBusy(false);
     }
   };
+  // The server can't send pushes: nothing to turn on, on any browser.
+  if (!pushAvailable()) return null;
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
       <Toggle label="Invite notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />

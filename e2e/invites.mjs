@@ -1,5 +1,6 @@
 // HTTP test for room invites and Web Push: subscriptions, invites on room create and from a seat,
-// accept ("X is in" push to an absent inviter), decline, and a push service answering 410.
+// accept ("X is in" push to an absent inviter), decline, a push service answering 410, and at most one
+// invite push per inviter and friend in 10 minutes.
 // A local receiver on :8798 plays the push service and decrypts what the Worker sends (RFC 8291).
 // The Worker must run with PUSH_ALLOW_HTTP=1 and a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // Usage: node e2e/invites.mjs [baseUrl]
@@ -170,6 +171,13 @@ try {
   await sleep(800);
   assert(hits("/ada").length === 1, "Ada buzzed twice");
 
+  // A second room from Ada inviting Bo within 10 minutes: the invite is made (Bo sees it), but no second push.
+  const spam = await ada.call("/api/rooms", "POST", { invite: [bo.id] });
+  assert(spam.status === 200 && JSON.stringify(spam.body.invited) === JSON.stringify([bo.id]), "second room " + JSON.stringify(spam.body));
+  assert((await bo.call("/api/invites")).body.invites?.some((i) => i.room === spam.body.code), "Bo doesn't see the second invite");
+  await sleep(1000);
+  assert(hits("/bo").length === 1, `Bo got ${hits("/bo").length} invite pushes from Ada within 10 minutes`);
+
   // Ada takes her seat (her account, by token) and invites Cy from inside the room.
   const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
   let view = null;
@@ -204,13 +212,14 @@ try {
   assert(view.invites.some((x) => x.name === "Cy" && x.status === "declined"), "lobby didn't show the decline " + JSON.stringify(view.invites));
   assert((await cy.call("/api/invites")).body.invites.length === 0, "declined invite still listed");
 
-  // Re-inviting Cy: the 410'd subscription is gone, so nothing is sent to it.
+  // Re-inviting Cy is recorded (Ada's push to Cy is capped for 10 minutes anyway).
   const r2 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [cy.id] });
   assert(r2.status === 200 && r2.body.invited.length === 1, "re-invite Cy " + JSON.stringify(r2.body));
-  // Bo unsubscribes, then gets a fresh invite: nothing reaches /bo.
+  // Dee (not capped) invites Cy and Bo after Bo unsubscribes: the 410'd and the deleted subscriptions get nothing.
+  for (const f of [bo, cy]) assert((await dee.call("/api/friends", "POST", { code: f.id })).status === 200, `Dee couldn't add ${f.name}`);
   assert((await bo.call("/api/push", "DELETE", { endpoint: subs.bo.endpoint })).status === 200, "unsubscribe");
-  const r3 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [bo.id] });
-  assert(r3.status === 200 && r3.body.invited.length === 1, "re-invite Bo " + JSON.stringify(r3.body));
+  const r3 = await dee.call("/api/rooms", "POST", { invite: [bo.id, cy.id] });
+  assert(r3.status === 200 && r3.body.invited.length === 2, "Dee invites Bo and Cy " + JSON.stringify(r3.body));
   await sleep(1000);
   assert(hits("/gone").length === 1, `410'd subscription was used again (${hits("/gone").length})`);
   assert(hits("/bo").length === 1, `deleted subscription was used (${hits("/bo").length})`);

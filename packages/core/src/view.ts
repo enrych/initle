@@ -220,7 +220,8 @@ export function toView(s: Room, me: string, now: number): View {
     round,
     reveal,
     standings,
-    awards: s.phase === "final" ? computeAwards(s) : null,
+    // Awards count party-game rounds; a race has its own results.
+    awards: s.phase === "final" && s.settings.mode !== "race" ? computeAwards(s) : null,
     race,
   };
 }

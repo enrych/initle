@@ -97,6 +97,8 @@ export async function sendPush(env: Env, playerId: string, msg: PushMessage, ttl
               urgency: "high",
             },
             body: await encryptPushPayload(payload, sub),
+            // A push service doesn't redirect: treat one as a failed send rather than POST somewhere else.
+            redirect: "manual",
           });
           if (res.status === 404 || res.status === 410) {
             await drop(sub.endpoint);

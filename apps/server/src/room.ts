@@ -70,10 +70,13 @@ export class Room extends Server<Env> {
     return true;
   }
 
-  /** RPC: a seated player (by token) invites friends. Returns the invite ids actually recorded. */
-  async addInvites(inviterToken: string, list: InviteTarget[]): Promise<{ added: string[]; error?: string }> {
+  /**
+   * RPC: a seated player (by token) invites friends. `inviterFriendId` is the account the Worker verified
+   * for that token. Returns the invite ids actually recorded.
+   */
+  async addInvites(inviterToken: string, list: InviteTarget[], inviterFriendId?: string): Promise<{ added: string[]; error?: string }> {
     const before = new Set(this.state.invites.map((i) => i.id));
-    const err = await this.apply({ type: "invite", inviterToken, list });
+    const err = await this.apply({ type: "invite", inviterToken, list, inviterFriendId });
     if (err) return { added: [], error: err.message };
     const ids = new Set(list.map((t) => t.id));
     return { added: this.state.invites.filter((i) => ids.has(i.id) && !before.has(i.id)).map((i) => i.id) };

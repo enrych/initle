@@ -17,6 +17,7 @@
 //
 // The Worker must run with a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // NO_VAPID=1: the Worker runs without a VAPID key; checks that nothing offers notifications, then part 2.
+// Always: on an iPhone outside the Home Screen, install steps show only when the Worker has a key.
 // Usage: [NO_VAPID=1] [CHROME_PATH=...] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -41,6 +42,7 @@ const { key } = await (await fetch(`${BASE}/api/push/key`)).json();
 if (process.env.NO_VAPID) await noVapidChecks();
 else if (process.env.CHROME_PATH) await pushChecks();
 else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
+await iphoneChecks();
 await playWithFriends();
 console.log("INVITES UI E2E PASSED");
 
@@ -65,25 +67,57 @@ async function pushContext() {
   };
 }
 
-// No key: the toggle is unavailable and no permission prompt is ever triggered.
+// No key: the account sheet has no notifications row at all.
 async function noVapidChecks() {
   if (key !== null) fail("NO_VAPID set, but the Worker has a VAPID key");
   const { page, close } = await pushContext();
   try {
-    await page.evaluate(() => {
-      window.__asked = 0;
-      Notification.requestPermission = async () => (window.__asked++, "granted");
-    });
     await page.getByRole("button", { name: "Sign in" }).click();
-    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Invite notifications" });
-    await page.getByRole("dialog").getByText("Not available on this browser").waitFor({ timeout: 10000 });
-    if (!(await toggle.isDisabled())) fail("the notifications toggle is offered without a VAPID key");
-    await toggle.click({ force: true });
-    await page.waitForTimeout(500);
-    if (await page.evaluate(() => window.__asked)) fail("a permission prompt was triggered without a VAPID key");
+    await page.getByRole("dialog").waitFor({ timeout: 10000 });
+    await page.waitForTimeout(1000);
+    if (await page.getByRole("dialog").getByText("Invite notifications").count()) fail("the notifications row shows without a VAPID key");
     console.log("ok: no VAPID key, nothing offers notifications");
   } finally {
     await close();
+  }
+}
+
+/**
+ * iPhone Safari outside the Home Screen: "Add to Home Screen" steps only when the Worker can push. The
+ * no-key case fakes /api/push/key (as production before VAPID): no steps, no row, and the ask-once flag stays unset.
+ */
+async function iphoneChecks() {
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
+  const userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+  try {
+    for (const noKey of key ? [false, true] : [true]) {
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent })).newPage();
+      if (noKey) await page.route("**/api/push/key", (r) => r.fulfill({ json: { key: null } }));
+      await page.goto(BASE);
+      await page.getByLabel("Your name").fill("Ivy");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByText("Saved").waitFor();
+      const keyAsked = page.waitForRequest((r) => r.url().endsWith("/api/push/key"), { timeout: 15000 });
+      await page.goto(`${BASE}/play`);
+      const steps = page.getByText("Add Initle to your Home Screen to get invites");
+      if (noKey) {
+        await keyAsked;
+        await page.waitForTimeout(1500);
+        if (await steps.count()) fail("Home Screen steps shown on an iPhone without a VAPID key");
+        if (await page.evaluate(() => localStorage.getItem("initle:notifyAsked"))) fail("the ask-once flag was set without a VAPID key");
+        await page.goto(`${BASE}/daily`);
+        await page.getByRole("button", { name: "Sign in" }).click();
+        await page.getByRole("dialog").waitFor({ timeout: 10000 });
+        await page.waitForTimeout(500);
+        if (await page.getByRole("dialog").getByText("Invite notifications").count()) fail("the notifications row shows without a VAPID key");
+      } else {
+        await steps.waitFor({ timeout: 15000 });
+      }
+      await page.context().close();
+    }
+    console.log("ok: iPhone Home Screen steps only with a VAPID key");
+  } finally {
+    await browser.close();
   }
 }
 
