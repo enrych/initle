@@ -150,6 +150,7 @@ export type ErrorCode =
   | "BAD_MESSAGE"
   | "BAD_NAME"
   | "BAD_TEXT"
+  | "REAL_ANSWER"
   | "NO_ITEMS"
   | "UNKNOWN_PACK"
   | "BANNED";

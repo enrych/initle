@@ -34,7 +34,6 @@ const SPEEDS: { id: Exclude<Speed, "custom">; label: string; hint: string }[] = 
 
 const TIMER_ROWS: { key: keyof Timers; label: string; hint: string }[] = [
   { key: "stageMs", label: "Each reveal", hint: "Crack it: time between new letters" },
-  { key: "writeMs", label: "Writing fakes", hint: "Fake it: time to write" },
   { key: "voteMs", label: "Voting", hint: "Fake it: time to vote" },
 ];
 
@@ -104,7 +103,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
 
       <Section
         title="Speed"
-        note={st.speed === "custom" ? "Custom timers" : st.speed === "untimed" ? "No timers: the host taps Next to reveal more letters and to close writing and voting." : undefined}
+        note={st.speed === "custom" ? "Custom timers" : st.speed === "untimed" ? "No timers: the host taps Next to reveal more letters and to close voting." : undefined}
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Speed">
           {SPEEDS.map((s) => {
