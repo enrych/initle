@@ -200,6 +200,13 @@ async function playWithFriends() {
     await bo.getByRole("button", { name: /Add friend/ }).click();
     await bo.waitForURL(/\/daily/, { timeout: 15000 });
     const boId = await bo.evaluate(() => JSON.parse(localStorage.getItem("initle:me")).id);
+    // Cy too: invited later, mid-game.
+    const cy = await player("Cy");
+    await cy.goto(`${BASE}/f/${adaId}`);
+    await cy.getByText("wants to be friends").waitFor({ timeout: 15000 });
+    await cy.getByLabel("Your name").fill("Cy");
+    await cy.getByRole("button", { name: /Add friend/ }).click();
+    await cy.waitForURL(/\/daily/, { timeout: 15000 });
 
     // Ada's friends list: Bo is "active now", and the play link preselects him on /play.
     await ada.reload();
@@ -228,12 +235,13 @@ async function playWithFriends() {
     await invited.waitFor({ timeout: 15000 });
     await shot(ada, "3-lobby-invited");
 
-    // Inviting from the lobby: Bo is already invited, so he isn't offered again.
-    await ada.getByRole("button", { name: "Invite friends" }).click();
+    // Inviting from the lobby: Bo is already invited, so he isn't offered again; Cy is.
+    await ada.getByRole("button", { name: "Invite friends", exact: true }).click();
     const sheet = ada.getByRole("dialog", { name: "Invite friends" });
     await sheet.getByText("Share link").waitFor();
-    await sheet.getByText(/already here or invited/).waitFor({ timeout: 15000 });
+    await sheet.getByText("1 already here or invited.").waitFor({ timeout: 15000 });
     if (await sheet.getByRole("checkbox", { name: /Bo/ }).count()) fail("the lobby offers Bo again");
+    if (!(await sheet.getByRole("checkbox", { name: /Cy/ }).count())) fail("the lobby doesn't offer Cy");
     await shot(ada, "4-lobby-sheet");
     await sheet.getByRole("button", { name: "Close" }).click();
 
@@ -260,6 +268,22 @@ async function playWithFriends() {
     await ada.locator("#players-h + ul").getByText("Bo").waitFor({ timeout: 15000 });
     if (await invited.count()) fail("Bo still shows as invited after joining");
     await shot(ada, "6-lobby-joined");
+
+    // Mid-game: a seated player invites another friend from the room code in the header.
+    await ada.getByRole("button", { name: "Start game" }).click();
+    const codeButton = ada.getByRole("button", { name: /Tap to invite friends/ });
+    await ada.locator("#players-h").waitFor({ state: "detached", timeout: 15000 }); // left the lobby
+    await codeButton.click();
+    const gameSheet = ada.getByRole("dialog", { name: "Invite friends" });
+    await gameSheet.getByText("They'll join in from the next round.").waitFor();
+    await gameSheet.getByRole("checkbox", { name: /Cy/ }).click();
+    await shot(ada, "8-midgame-sheet");
+    await gameSheet.getByRole("button", { name: "Invite" }).click();
+    await ada.getByText("Invited 1 friend").waitFor({ timeout: 15000 });
+    await cy.goto(BASE);
+    await cy.getByRole("region", { name: "Invites" }).getByText("Ada invited you").waitFor({ timeout: 15000 });
+    const cyRoom = await cy.getByRole("region", { name: "Invites" }).getByRole("link", { name: "Play" }).getAttribute("href");
+    if (!cyRoom.startsWith(`/r/${code}?invite=`)) fail(`Cy's invite points at ${cyRoom}, not room ${code}`);
 
     // The invite is gone from Bo's Home.
     await bo.goto(BASE);

@@ -6,6 +6,7 @@ import { TimerRing } from "../components/Timer";
 import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Modal, ROUND_META, RoundBadge, Spinner } from "../components/ui";
 import { HowToPlay } from "../components/HowToPlay";
+import { useRoomInvite } from "../components/InviteSheet";
 import { GameSettings } from "../components/GameSettings";
 import { cn } from "../lib/cn";
 import { motion } from "motion/react";
@@ -13,7 +14,6 @@ import { api } from "../lib/api";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { acceptInvite } from "../lib/invites";
 import { RoomContext, useRoom, useRoomConnection } from "../lib/room";
-import { inviteUrl, shareOrCopy } from "../lib/share";
 import { sfx, sound } from "../lib/sound";
 import { store } from "../lib/storage";
 import { FinalScreen } from "../screens/Final";
@@ -140,7 +140,7 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
   useEffect(() => {
     if (!joined || !invite || accepted.current) return;
     accepted.current = true;
-    acceptInvite(invite).catch(() => {});
+    acceptInvite(invite).catch((e) => console.warn("accepting the invite failed", e));
     navigate(`/r/${code}`, { replace: true });
   }, [joined, invite, code, navigate]);
 
@@ -223,6 +223,8 @@ function RoomShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hostPicker, setHostPicker] = useState(false);
   const [muted, setMuted] = useState(sound.muted);
+  // The room code in the header invites friends, in the lobby and mid-game (same sheet as the lobby button).
+  const { invite, sheet } = useRoomInvite();
   const navigate = useNavigate();
   const isHost = view.hostId === view.me;
   const r = view.round;
@@ -292,12 +294,9 @@ function RoomShell() {
       <header className="sticky top-0 z-30 -mx-4 border-b-[3px] border-outline bg-bg/90 backdrop-blur">
         <div className="flex items-center gap-2 px-4 py-2">
           <button
-            onClick={async () => {
-              const res = await shareOrCopy({ title: "Join my Initle room", text: `Join my Initle game! Code ${view.code}`, url: inviteUrl(view.code) });
-              if (res === "copied") toast("Invite link copied", "good");
-            }}
+            onClick={invite}
             className="btn3d rounded-xl bg-cream px-3 py-1 font-display text-xl tracking-[0.2em] text-outline"
-            aria-label={`Room code ${view.code}. Tap to share the invite link`}
+            aria-label={`Room code ${view.code}. Tap to invite friends`}
           >
             {view.code}
           </button>
@@ -447,6 +446,7 @@ function RoomShell() {
           {view.players.filter((p) => p.id !== view.me && p.connected).length === 0 && <p className="text-muted">Nobody else is connected right now.</p>}
         </ul>
       </Modal>
+      {sheet}
       {view.paused && <PausedOverlay />}
     </div>
   );
