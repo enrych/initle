@@ -133,7 +133,7 @@ function ConnectedRoom({ code, onBadName }: { code: string; onBadName: () => voi
           if (e.code === "BANNED") return setFatal({ emoji: "👋", title: "The host removed you from this room" });
         }
         toast(e.message, "bad");
-        if (e.code === "BAD_TEXT" || e.code === "RATE_LIMITED") sfx.miss();
+        if (e.code === "BAD_TEXT" || e.code === "REAL_ANSWER" || e.code === "RATE_LIMITED") sfx.miss();
       }),
     [conn, joined, onBadName],
   );

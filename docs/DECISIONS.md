@@ -83,3 +83,7 @@ Rooms need a host, a code and everyone joining at once. Face-offs are a one-tap 
 ## Custom packs removed (2026-12-06)
 
 Player-made packs didn't fit the game: Initle is about cracking phrases everyone knows, and every pack should be curated. Removed the "Make a custom pack" page, the `/p/:id` share pages, "+ Custom pack" in the lobby, and the create/report/lookup endpoints. Pack ids are now built-in only (`PackIdSchema`). Rooms or Solo saves that still list a custom pack keep only their built-in packs. The `packs` and `pack_items` tables stay in D1, unused, with the packs people already made (nothing is deleted).
+
+## Fake it: writing has no timer; the real answer is turned away (2026-12-14)
+
+In playtests the writing timer usually ran out before most players had a fake in, so votes had two or three options and fell flat. Writing is now never timed, whatever the speed: voting starts when every connected player has written one (a player who disconnects stops holding it up; the host can still skip the round or remove someone). Voting keeps its timer. Submitting the real answer (or an accepted spelling of it) as a fake is rejected with "That's the real answer! Write a fake." instead of being silently dropped at vote time. Knowing the answer then is fine: near-misses are accepted and make the vote harder.

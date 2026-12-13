@@ -92,7 +92,7 @@ export function WriteScreen() {
         </form>
       )}
 
-      <HostCloseButton label="Close writing and vote ▸" />
+      <p className="text-center text-sm font-bold text-muted">No timer: voting starts when everyone has written a fake.</p>
       <div className="mt-auto">
         <PlayerStrip players={view.players} me={view.me} />
       </div>
