@@ -33,6 +33,12 @@ const host = await newPlayer("Ana");
 await host.goto(BASE);
 await snap(host, "home");
 await host.getByLabel("Your name").fill("Ana");
+// The name saves from Home itself (Save button), not only when entering a game.
+await host.getByRole("button", { name: "Save", exact: true }).click();
+await host.getByText("Saved").waitFor();
+await host.reload();
+if ((await host.getByLabel("Your name").inputValue()) !== "Ana") throw new Error("name wasn't saved from Home");
+if ((await host.getByRole("button", { name: "Save", exact: true }).count()) !== 0) throw new Error("Save shows with nothing to save");
 await host.getByRole("button", { name: "Create a room" }).click();
 await host.waitForURL(/\/r\/[A-Z]{4}$/);
 const code = host.url().split("/").pop();
