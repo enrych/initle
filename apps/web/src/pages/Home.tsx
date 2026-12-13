@@ -8,13 +8,30 @@ import { toast } from "../components/Toasts";
 import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { faceoffs, myTurn } from "../lib/faceoff";
-import { cachedMe } from "../lib/social";
+import { cachedMe, ensureProfile } from "../lib/social";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { store } from "../lib/storage";
 import { streakStatus } from "../lib/streak";
 
-export function NameAvatarPicker({ name, avatar, onName, onAvatar, autoFocus }: { name: string; avatar: string; onName: (v: string) => void; onAvatar: (v: string) => void; autoFocus?: boolean }) {
+export function NameAvatarPicker({
+  name,
+  avatar,
+  onName,
+  onAvatar,
+  autoFocus,
+  onSave,
+  saving,
+}: {
+  name: string;
+  avatar: string;
+  onName: (v: string) => void;
+  onAvatar: (v: string) => void;
+  autoFocus?: boolean;
+  /** When set, a Save button shows next to the name (Enter saves too). */
+  onSave?: () => void;
+  saving?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-3">
@@ -36,8 +53,20 @@ export function NameAvatarPicker({ name, avatar, onName, onAvatar, autoFocus }: 
           autoFocus={autoFocus}
           autoComplete="nickname"
           maxLength={16}
-          className="h-14 w-full rounded-2xl field px-4 text-lg"
+          enterKeyHint={onSave ? "done" : undefined}
+          onKeyDown={(e) => {
+            if (onSave && e.key === "Enter") {
+              e.preventDefault();
+              onSave();
+            }
+          }}
+          className="h-14 w-full min-w-0 rounded-2xl field px-4 text-lg"
         />
+        {onSave && (
+          <Button type="button" variant="secondary" className="h-14 shrink-0 px-4" onClick={onSave} disabled={saving}>
+            {saving ? <Spinner /> : "Save"}
+          </Button>
+        )}
       </div>
       {open && (
         <div className="panel-sm grid grid-cols-8 gap-1 p-2" role="radiogroup" aria-label="Avatar">
@@ -69,6 +98,29 @@ export function Home() {
   const initial = getIdentity();
   const [name, setName] = useState(initial.name || suggestName());
   const [avatar, setAvatar] = useState(initial.avatar);
+  const [saved, setSaved] = useState({ name: initial.name, avatar: initial.avatar });
+  const [saving, setSaving] = useState(false);
+  const dirty = name.trim() !== saved.name;
+
+  /** Save on this device and, for players with a profile (friends, leaderboards), on the server. */
+  async function saveProfile(next: { name: string; avatar: string }) {
+    const clean = { name: next.name.trim(), avatar: next.avatar };
+    if (!clean.name) return toast("Pick a name first", "bad");
+    const before = getIdentity();
+    saveIdentity(clean);
+    setSaving(true);
+    try {
+      if (cachedMe()) await ensureProfile();
+      setName(clean.name);
+      setSaved(clean);
+      toast("Saved", "good");
+    } catch (e) {
+      saveIdentity({ name: before.name, avatar: before.avatar });
+      toast((e as Error).message, "bad");
+    } finally {
+      setSaving(false);
+    }
+  }
   const [faceoffTurns, setFaceoffTurns] = useState(0);
   useEffect(() => {
     const me = cachedMe();
@@ -143,7 +195,17 @@ export function Home() {
       </header>
 
       <section className="space-y-3">
-        <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} />
+        <NameAvatarPicker
+          name={name}
+          avatar={avatar}
+          onName={setName}
+          onAvatar={(a) => {
+            setAvatar(a);
+            void saveProfile({ name: saved.name || name, avatar: a });
+          }}
+          onSave={dirty ? () => void saveProfile({ name, avatar }) : undefined}
+          saving={saving}
+        />
         <AccountLine />
         <Button size="lg" className="w-full" onClick={create} disabled={busy !== null}>
           {busy === "create" ? <Spinner /> : "Create a room"}

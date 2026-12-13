@@ -130,9 +130,12 @@ describe("host controls (v2.1)", () => {
     sim.next();
     expect(sim.s.phase).toBe("write");
     expect(sim.s.deadline).toBeNull();
-    // turning timers back on mid-phase starts the clock now
+    // writing never has a timer, so turning timers on doesn't start one
     sim.act({ type: "settings", playerId: "p1", speed: "fast" });
-    expect(sim.s.deadline! - sim.t).toBe(35_000);
+    expect(sim.s.deadline).toBeNull();
+    // the host can still close writing
+    sim.act({ type: "next", playerId: "p1" });
+    expect(sim.s.phase).not.toBe("write");
   });
 
   it("speed presets and custom timers are clamped", () => {
@@ -288,17 +291,57 @@ describe("fake rounds", () => {
     return sim;
   }
 
-  it("validates fakes against the initials; the real answer is accepted silently but never becomes an option", () => {
+  it("validates fakes against the initials and turns away the real answer until the player writes a fake", () => {
     const sim = toWrite();
     const real = sim.s.round!.item.text;
     expect(sim.act({ type: "fake", playerId: "p1", text: "totally wrong length here now" }).error?.code).toBe("BAD_TEXT");
-    expect(sim.act({ type: "fake", playerId: "p1", text: real }).error).toBeUndefined();
+    const rejected = sim.act({ type: "fake", playerId: "p1", text: real.toUpperCase() + "!" });
+    expect(rejected.error?.code).toBe("REAL_ANSWER");
+    expect(rejected.error?.message).toBe("That's the real answer! Write a fake.");
+    expect(sim.s.round!.fakes.p1).toBeUndefined();
+    const [a, b, c] = real.split(" ").map((w) => w[0]!.toLowerCase());
+    sim.act({ type: "fake", playerId: "p2", text: `${a}xx ${b}yy ${c}zz` });
+    sim.act({ type: "fake", playerId: "p3", text: `${a}qq ${b}rr ${c}ss` });
+    expect(sim.s.phase).toBe("write"); // p1 still owes a fake
+    sim.act({ type: "fake", playerId: "p1", text: `${a}oo ${b}pp ${c}tt` });
+    expect(sim.s.phase).toBe("vote");
+    expect(sim.s.round!.options!.filter((o) => o.real)).toHaveLength(1);
+    expect(sim.s.round!.options!).toHaveLength(4);
+  });
+
+  it("accepts a near-miss of the real answer as a fake", () => {
+    const sim = toWrite();
+    const real = sim.s.round!.item.text; // e.g. "Spill the beans"
+    const near = real.replace(/.$/, (ch) => (ch === "z" ? "y" : "z")); // last letter changed
+    expect(sim.act({ type: "fake", playerId: "p1", text: near }).error).toBeUndefined();
     const [a, b, c] = real.split(" ").map((w) => w[0]!.toLowerCase());
     sim.act({ type: "fake", playerId: "p2", text: `${a}xx ${b}yy ${c}zz` });
     sim.act({ type: "fake", playerId: "p3", text: `${a}qq ${b}rr ${c}ss` });
     expect(sim.s.phase).toBe("vote");
-    expect(sim.s.round!.options!.filter((o) => o.real)).toHaveLength(1);
-    expect(sim.s.round!.options!).toHaveLength(3);
+    expect(sim.s.round!.options!).toHaveLength(4);
+  });
+
+  it("writing fakes has no timer, whatever the speed; voting does", () => {
+    const sim = toWrite(); // normal speed
+    expect(sim.s.deadline).toBeNull();
+    sim.wait(30 * 60 * 1000);
+    expect(sim.s.phase).toBe("write");
+    sim.act({ type: "settings", playerId: "p1", speed: "fast" });
+    expect(sim.s.deadline).toBeNull();
+    const [a, b, c] = sim.s.round!.item.text.split(" ").map((w) => w[0]!.toLowerCase());
+    for (const [i, id] of ["p1", "p2", "p3"].entries()) sim.act({ type: "fake", playerId: id, text: `${a}x${i} ${b}y ${c}z` });
+    expect(sim.s.phase).toBe("vote");
+    expect(sim.s.deadline! - sim.t).toBe(20_000);
+  });
+
+  it("a player who leaves stops holding up the writing", () => {
+    const sim = toWrite();
+    const [a, b, c] = sim.s.round!.item.text.split(" ").map((w) => w[0]!.toLowerCase());
+    sim.act({ type: "fake", playerId: "p1", text: `${a}xx ${b}yy ${c}zz` });
+    sim.act({ type: "fake", playerId: "p2", text: `${a}qq ${b}rr ${c}ss` });
+    expect(sim.s.phase).toBe("write");
+    sim.act({ type: "leave", playerId: "p3" });
+    expect(sim.s.phase).toBe("vote");
   });
 
   it("formats every option identically so the real one doesn't stand out", () => {
