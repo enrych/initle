@@ -1,4 +1,4 @@
-import { CONFIG, SPEED_PRESETS, clampTimers } from "./config";
+import { CONFIG, INVITE_TTL_MS, SPEED_PRESETS, clampTimers } from "./config";
 import { checkName, cleanText, containsBlocked } from "./moderation";
 import { RACE, racePoints, raceItem } from "./race";
 import { racePool } from "./race-pool";
@@ -10,6 +10,7 @@ import type {
   Action,
   FakeOption,
   GameEvent,
+  InviteTarget,
   Player,
   RaceRun,
   ReduceError,
@@ -48,6 +49,8 @@ export function initialRoom(code = ""): Room {
     gamesPlayed: 0,
     banned: [],
     ownerId: null,
+    ownerFriendId: null,
+    invites: [],
     paused: null,
     race: null,
   };
@@ -89,6 +92,30 @@ function removePlayer(s: Room, id: string) {
   delete s.players[id];
   s.order = s.order.filter((p) => p !== id);
   if (s.hostId === id) s.hostId = null;
+}
+
+/** The seat held by this account, if any. */
+function seatOf(s: Room, friendId: string): Player | undefined {
+  return s.order.map((id) => s.players[id]!).find((p) => p.friendId === friendId);
+}
+
+const inviteOpen = (i: Room["invites"][number], now: number) => i.status === "open" && now - i.at <= INVITE_TTL_MS;
+
+/**
+ * Record invites, skipping friends already seated or holding an open invite. Seats plus open invites
+ * never pass MAX_PLAYERS. Returns how many were added.
+ */
+function addInvites(s: Room, inviterFriendId: string, list: InviteTarget[], now: number): number {
+  let added = 0;
+  for (const t of list) {
+    if (s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS) break;
+    if (seatOf(s, t.friendId) || s.invites.some((i) => i.friendId === t.friendId && inviteOpen(i, now))) continue;
+    // A re-invite replaces the friend's expired or answered one.
+    s.invites = s.invites.filter((i) => i.friendId !== t.friendId);
+    s.invites.push({ id: t.id, friendId: t.friendId, name: t.name, avatar: t.avatar, at: now, status: "open", inviterFriendId });
+    added++;
+  }
+  return added;
 }
 
 /** Players who can act in the current round. */
@@ -368,6 +395,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.created) return { state: prev, events };
       const fresh = initialRoom(action.code);
       fresh.created = true;
+      fresh.ownerFriendId = action.ownerFriendId ?? null;
+      // "Start room": friends are invited before the creator has a seat, so no seat check here.
+      if (action.invites) addInvites(fresh, fresh.ownerFriendId ?? "", action.invites, now);
       return { state: fresh, events };
     }
 
@@ -376,9 +406,14 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.banned.includes(action.token)) return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
       const name = checkName(action.name);
       if (!name.ok) return fail(prev, action.playerId, "BAD_NAME", name.message);
-      const existing = s.players[action.playerId];
+      const friendId = action.friendId ?? null;
+      // One seat per account: a second device takes over the seat (the Room closes the older socket).
+      const account = friendId ? seatOf(s, friendId) : undefined;
+      const existing = account ?? s.players[action.playerId];
       if (existing) {
-        if (existing.token !== action.token) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Session mismatch. Reload to rejoin.");
+        if (!account && existing.token !== action.token) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Session mismatch. Reload to rejoin.");
+        existing.token = action.token;
+        if (friendId) existing.friendId = friendId;
         existing.connected = true;
         existing.name = name.text;
         existing.avatar = action.avatar;
@@ -389,6 +424,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
           token: action.token,
           name: name.text,
           avatar: action.avatar,
+          friendId,
           score: 0,
           connected: true,
           joinedAt: now,
@@ -397,9 +433,12 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
           stats: emptyStats(),
         };
         s.order.push(action.playerId);
-        s.ownerId ??= action.playerId;
+        // A room created for an account waits for that account's seat to own it.
+        if (!s.ownerFriendId) s.ownerId ??= action.playerId;
       }
-      if (s.phase === "lobby" && action.playerId === s.ownerId) s.hostId = action.playerId;
+      const seat = existing?.id ?? action.playerId;
+      if (friendId && friendId === s.ownerFriendId) s.ownerId = seat;
+      if (s.phase === "lobby" && seat === s.ownerId) s.hostId = seat;
       ensureHost(s);
       if (s.paused?.auto) resumeGame(s, now);
       return done();
@@ -497,6 +536,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (!target || !target.connected || target.id === action.playerId) return { state: prev, events };
       s.hostId = target.id;
       s.ownerId = target.id;
+      s.ownerFriendId = target.friendId ?? null;
       return done();
     }
 
@@ -637,6 +677,22 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
         run.locked = [...run.locked, ...result.newlyLocked];
       }
       if (guess) events.push({ type: "guess-result", to: p.id, newlyLocked: result.newlyLocked.length, solved: result.solved, points: ended?.points ?? 0 });
+      return done();
+    }
+
+    case "invite": {
+      const inviter = s.order.map((id) => s.players[id]!).find((p) => p.token === action.inviterToken);
+      if (!inviter) return fail(prev, "", "UNKNOWN_PLAYER", "Join the room first.");
+      const added = addInvites(s, inviter.friendId ?? "", action.list, now);
+      if (added === 0 && s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS)
+        return fail(prev, inviter.id, "ROOM_FULL", "This room is full.");
+      return done();
+    }
+
+    case "invite-status": {
+      const invite = s.invites.find((i) => i.id === action.inviteId);
+      if (!invite) return { state: prev, events };
+      invite.status = action.status;
       return done();
     }
 

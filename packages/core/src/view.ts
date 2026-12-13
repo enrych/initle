@@ -1,4 +1,4 @@
-import { CONFIG } from "./config";
+import { CONFIG, INVITE_TTL_MS } from "./config";
 import { raceRanking } from "./race";
 import { tokenize } from "./text";
 import type { Award, BoardTile, Room, View } from "./types";
@@ -84,6 +84,7 @@ export function toView(s: Room, me: string, now: number): View {
       id,
       name: p.name,
       avatar: p.avatar,
+      friendId: p.friendId ?? null,
       score: p.score,
       connected: p.connected,
       host: s.hostId === id,
@@ -91,6 +92,17 @@ export function toView(s: Room, me: string, now: number): View {
       ready: ready(id),
     };
   });
+
+  // A friend who holds a seat is in the player list instead (rooms saved before invites have none).
+  const seated = new Set(s.order.map((id) => s.players[id]!.friendId).filter(Boolean));
+  const invites: View["invites"] = (s.invites ?? [])
+    .filter((i) => !seated.has(i.friendId))
+    .map((i) => ({
+      id: i.id,
+      name: i.name,
+      avatar: i.avatar,
+      status: i.status === "open" && now - i.at > INVITE_TTL_MS ? "expired" : i.status,
+    }));
 
   let round: View["round"] = null;
   if (r && s.phase !== "lobby") {
@@ -202,6 +214,7 @@ export function toView(s: Room, me: string, now: number): View {
     paused: s.paused,
     serverNow: now,
     players,
+    invites,
     round,
     reveal,
     standings,
