@@ -9,7 +9,7 @@ if curl -sf "http://localhost:$PORT/api/health" >/dev/null 2>&1; then
   exit 1
 fi
 # Own process group so cleanup also stops wrangler's child processes (workerd).
-setsid bash -c "cd apps/server && exec npx wrangler dev --port $PORT --var FACEOFF_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
+setsid bash -c "cd apps/server && exec npx wrangler dev --port $PORT --var FACEOFF_TEST_MS:8000 --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
 WRANGLER=$!
 trap 'kill -- -$WRANGLER 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do curl -sf "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done

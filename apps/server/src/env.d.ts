@@ -8,4 +8,6 @@ interface Env {
   GOOGLE_TOKEN_URL?: string;
   /** Tests only: an extra face-off length in ms (e.g. 12000). Never set in production. */
   FACEOFF_TEST_MS?: string;
+  /** Tests only: an extra Race length in ms (e.g. 8000). Never set in production. */
+  RACE_TEST_MS?: string;
 }

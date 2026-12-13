@@ -123,6 +123,8 @@ export type Room = {
   gamesPlayed: number;
   /** Rejoin tokens of kicked players. */
   banned: string[];
+  /** Friend codes of kicked accounts, so they can't rejoin from another device. */
+  bannedFriends: string[];
   /** First player to join; gets host back if they return while in the lobby. */
   ownerId: string | null;
   /** Account that created the room: its seat becomes owner (and lobby host) whenever it joins. */

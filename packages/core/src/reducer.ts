@@ -48,6 +48,7 @@ export function initialRoom(code = ""): Room {
     prevScores: {},
     gamesPlayed: 0,
     banned: [],
+    bannedFriends: [],
     ownerId: null,
     ownerFriendId: null,
     invites: [],
@@ -403,7 +404,8 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
 
     case "join": {
       if (!s.created) return fail(prev, action.playerId, "ROOM_NOT_FOUND", "That room doesn't exist.");
-      if (s.banned.includes(action.token)) return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
+      if (s.banned.includes(action.token) || (action.friendId && s.bannedFriends.includes(action.friendId)))
+        return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
       const name = checkName(action.name);
       if (!name.ok) return fail(prev, action.playerId, "BAD_NAME", name.message);
       const friendId = action.friendId ?? null;
@@ -735,7 +737,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
     case "kick": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can remove players.");
       if (action.target === action.playerId || !s.players[action.target]) return { state: prev, events };
-      s.banned.push(s.players[action.target]!.token);
+      const kicked = s.players[action.target]!;
+      s.banned.push(kicked.token);
+      if (kicked.friendId) s.bannedFriends.push(kicked.friendId);
       removePlayer(s, action.target);
       if (s.round) {
         delete s.round.fakes[action.target];

@@ -43,6 +43,15 @@ describe("account seats", () => {
     const v = toView(sim.s, "p2", sim.t);
     expect(v.players.map((p) => p.friendId)).toEqual([null, null]);
   });
+
+  it("a kicked account can't rejoin from another device", () => {
+    const sim = room();
+    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", friendId: "FB" });
+    sim.act({ type: "kick", playerId: "p1", target: "p2" });
+    const r = sim.act({ type: "join", playerId: "p3", token: "tok-bo-phone", name: "Bo", avatar: "🐼", friendId: "FB" });
+    expect(r.error?.code).toBe("BANNED");
+    expect(sim.s.order).toEqual(["p1"]);
+  });
 });
 
 describe("invites", () => {
