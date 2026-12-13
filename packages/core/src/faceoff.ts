@@ -1,7 +1,6 @@
 // Face-offs: two friends race through the same endless list of puzzles for a fixed total time.
 // Most solved wins. The server owns the clock and the answers; this file is the shared rulebook.
-import { CONFIG } from "./config";
-import { mulberry32, shuffle } from "./random";
+import { racePoints, raceItem } from "./race";
 import type { BoardTile, Item } from "./types";
 
 export const FACEOFF = {
@@ -20,17 +19,11 @@ export const FACEOFF = {
 } as const;
 
 /** Points for a solve at a stage: earlier is worth more, like Party mode. */
-export const faceoffPoints = (stage: number) => CONFIG.STAGE_POINTS[stage] ?? 100;
+export const faceoffPoints = racePoints;
 
-/**
- * The puzzle at `index` in a face-off. The pool is put in a fixed order first, so both players get the
- * same sequence however the packs were loaded. Endless: each pass over the pool is shuffled anew.
- */
+/** Sorts first so both players get the same sequence however the packs were loaded. */
 export function faceoffItem(pool: readonly Item[], seed: number, index: number): Item {
-  const sorted = [...pool].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const n = sorted.length;
-  const pass = Math.floor(index / n);
-  return shuffle(sorted, mulberry32((seed + pass * 0x9e3779b1) >>> 0))[index % n]!;
+  return raceItem([...pool].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), seed, index);
 }
 
 export type FaceoffScore = { solved: number; points: number };

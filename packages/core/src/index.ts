@@ -8,3 +8,4 @@ export * from "./view";
 export * from "./protocol";
 export * from "./packs";
 export * from "./faceoff";
+export * from "./race";
