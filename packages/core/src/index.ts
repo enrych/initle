@@ -9,3 +9,4 @@ export * from "./protocol";
 export * from "./packs";
 export * from "./faceoff";
 export * from "./race";
+export * from "./race-pool";
