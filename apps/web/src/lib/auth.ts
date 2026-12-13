@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "./api";
 import { resetIdentity, saveIdentity } from "./identity";
+import { pushEndpoint, syncPush } from "./push";
 import { authHeaders, ensureProfile, type Me } from "./social";
 import { store } from "./storage";
 
@@ -115,6 +116,7 @@ export async function finishGoogle(): Promise<{ ok: true; me: Me; returnTo: stri
   if (!res?.ok) throw new ApiError("Signed in with Google, but couldn't load your profile. Check your connection and try again.");
   const me = adopt((await res.json()) as Me);
   strip();
+  syncPush().catch(() => {});
   const returnTo = sessionStorage.getItem(RETURN_KEY);
   sessionStorage.removeItem(RETURN_KEY);
   accountStatus().catch(() => {});
@@ -123,9 +125,14 @@ export async function finishGoogle(): Promise<{ ok: true; me: Me; returnTo: stri
 
 // ---------- Sign out ----------
 
-/** This device forgets the player and starts again as a new guest. The player stays saved. */
+/**
+ * This device forgets the player and starts again as a new guest. The player stays saved.
+ * The server drops this browser's push subscription from the player; if notifications are on, the next
+ * page load saves it again for the new guest (lib/push initPush).
+ */
 export async function signOut(): Promise<void> {
-  await post("/api/auth/signout");
+  const endpoint = await pushEndpoint();
+  await post("/api/auth/signout", endpoint ? { endpoint } : {});
   resetIdentity();
   store.remove("initle:me");
   store.remove(ACCOUNT_KEY);
