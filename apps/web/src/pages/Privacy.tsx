@@ -27,7 +27,7 @@ export function PrivacyPage() {
             Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
           </li>
           <li>
-            <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) briefly, and friends can see when you were last active on Initle.
+            <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
           </li>
           <li>
             <b>Notifications (optional):</b> if you turn on invite notifications, we store a push subscription: an endpoint URL and encryption keys issued by your browser's push service,

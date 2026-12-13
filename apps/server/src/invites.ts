@@ -57,11 +57,13 @@ function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: 
 export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player, room: string, added: InviteTarget[]) {
   if (added.length === 0) return;
   const now = Date.now();
-  await env.DB.batch(
-    added.map((t) =>
+  // Invites are kept for a day, then purged here (opportunistically, on the next write).
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - 24 * 60 * 60 * 1000),
+    ...added.map((t) =>
       env.DB.prepare("INSERT INTO room_invites (id, room, inviter, invitee, created_at, status) VALUES (?, ?, ?, ?, ?, 'open')").bind(t.id, room, me.id, t.friendId, now),
     ),
-  );
+  ]);
   const status = await (await getServerByName(env.Room, room)).status();
   const body = gameLine(status);
   for (const t of added) {
