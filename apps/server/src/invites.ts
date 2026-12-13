@@ -117,8 +117,12 @@ export async function answerInvite(env: Env, ctx: ExecutionContext, me: Player, 
     .run();
   if (!res.meta.changes) return { room: row.room, status: row.status === "open" ? "expired" : row.status };
 
-  const r = await (await getServerByName(env.Room, row.room)).setInviteStatus(id, status);
-  if (status === "accepted" && r.inviterFriendId && !r.inviterConnected) {
+  // D1 already holds the answer: if the Room can't be told, the lobby just misses it (and no "X is in" push).
+  const r = await (await getServerByName(env.Room, row.room)).setInviteStatus(id, status).catch((e) => {
+    console.error("setInviteStatus", e);
+    return null;
+  });
+  if (status === "accepted" && r?.inviterFriendId && !r.inviterConnected) {
     const msg = { kind: "joined" as const, room: row.room, inviteId: id, title: `${me.name} is in! Join now`, body: "Tap to jump into the room." };
     ctx.waitUntil(sendPush(env, r.inviterFriendId, msg, JOINED_TTL_SEC));
   }

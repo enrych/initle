@@ -125,6 +125,11 @@ try {
   const save = (p, s) => p.call("/api/push", "POST", { endpoint: s.endpoint, keys: s.keys });
   assert((await bo.call("/api/push", "POST", { endpoint: "nope", keys: subs.bo.keys })).status === 400, "bad endpoint accepted");
   assert((await bo.call("/api/push", "POST", { endpoint: subs.bo.endpoint })).status === 400, "subscription without keys accepted");
+  // Only real push services (PUSH_ALLOW_HTTP adds just the localhost fake): no POST reflector to any host.
+  for (const endpoint of ["https://example.com/x", "https://fcm.googleapis.com.evil.test/x", "http://example.com/x"])
+    assert((await bo.call("/api/push", "POST", { endpoint, keys: subs.bo.keys })).status === 400, "accepted push endpoint " + endpoint);
+  assert((await bo.call("/api/push", "POST", { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: subs.bo.keys })).status === 200, "FCM endpoint rejected");
+  assert((await bo.call("/api/push", "DELETE", { endpoint: "https://fcm.googleapis.com/fcm/send/abc" })).status === 200, "drop FCM endpoint");
   // The endpoint moves to whoever saves it last: Dee first, then Bo.
   assert((await save(dee, subs.bo)).status === 200, "Dee saves /bo");
   for (const [p, s] of [[bo, subs.bo], [ada, subs.ada], [cy, subs.cy]]) assert((await save(p, s)).status === 200, `${p.name} saves push`);

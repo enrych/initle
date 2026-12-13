@@ -25,12 +25,19 @@ export function parseSubscription(env: Env, body: unknown): Subscription | null 
   return { endpoint, p256dh, auth };
 }
 
-/** Push services are https. Plain http only for the local fake in tests. */
+/** The browsers' push services. Anything else would let a player aim the Worker's POSTs at any host. */
+const PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|.+\.push\.apple\.com|.+\.notify\.windows\.com)$/;
+
+/**
+ * A known push service over https. With PUSH_ALLOW_HTTP (tests only), also a plain-http fake on localhost:
+ * the allowlist still applies to every other endpoint, so tests can check it.
+ */
 export function validEndpoint(env: Env, endpoint: unknown): endpoint is string {
   if (typeof endpoint !== "string" || endpoint.length > 1024) return false;
   try {
-    const { protocol } = new URL(endpoint);
-    return protocol === "https:" || (protocol === "http:" && !!env.PUSH_ALLOW_HTTP);
+    const { protocol, hostname } = new URL(endpoint);
+    if (protocol === "https:") return PUSH_HOST.test(hostname);
+    return protocol === "http:" && !!env.PUSH_ALLOW_HTTP && (hostname === "localhost" || hostname === "127.0.0.1");
   } catch {
     return false;
   }
@@ -74,10 +81,12 @@ export async function sendPush(env: Env, playerId: string, msg: PushMessage, ttl
     await ensureSchema(env.DB);
     const { results } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE player_id = ?").bind(playerId).all<Subscription>();
     const payload = new TextEncoder().encode(JSON.stringify(msg));
+    const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
     await Promise.all(
       (results ?? []).map(async (sub) => {
         try {
-          if (!validEndpoint(env, sub.endpoint)) return;
+          // Saved under an older rule (or a test setting): never sent to, and dropped.
+          if (!validEndpoint(env, sub.endpoint)) return void (await drop(sub.endpoint));
           const res = await fetch(sub.endpoint, {
             method: "POST",
             headers: {
@@ -90,12 +99,12 @@ export async function sendPush(env: Env, playerId: string, msg: PushMessage, ttl
             body: await encryptPushPayload(payload, sub),
           });
           if (res.status === 404 || res.status === 410) {
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+            await drop(sub.endpoint);
           } else if (!res.ok) {
             console.error("push: service answered", res.status, new URL(sub.endpoint).host);
           }
         } catch (e) {
-          console.error("push: send failed", new URL(sub.endpoint).host, e);
+          console.error("push: send failed", e);
         }
       }),
     );
