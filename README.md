@@ -19,7 +19,7 @@ packages/core   Pure TypeScript game engine shared by both: reducer, views, matc
 ```
 
 - Each room is a **Durable Object** that owns the authoritative state. It runs the pure `reduce(state, action, now)` from `packages/core`, persists after every change, schedules phase timers as DO alarms, and pushes a per-player `view` over WebSocket. Answers and other players' private text never leave the server.
-- **D1** stores players, friends, Daily results and stats, face-offs and game summaries. All packs ship in code.
+- **D1** stores players, friends, Daily results and stats and game summaries. All packs ship in code.
 - The Worker serves the built SPA as static assets and handles `/api/*` and `/parties/*`.
 
 ## Develop
@@ -85,9 +85,12 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 - Google is off until configured: create an OAuth client (Web application) in Google Cloud with the redirect URI `https://initle.enry.ch/api/auth/google/callback`, then add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as secrets on the Worker (dashboard → Settings → Variables and Secrets, top section, then Deploy). Locally, put them in `apps/server/.dev.vars`. Code: `apps/server/src/google.ts`. Tests: `e2e/google.mjs` (HTTP, stand-in for Google) and `e2e/account.mjs` (browser).
 - Code: `apps/server/src/social.ts`, `apps/server/migrations/0002_social.sql`, `apps/web/src/lib/social.ts`, `apps/web/src/pages/Friends.tsx`. Test: `e2e/friends.mjs`.
 
-## Face-offs
+## Play with friends
 
-Challenge a friend from `/faceoff` (or ⚔️ on the Friends page): same puzzles, same order, one clock, most solved wins. Live when they accept while you wait; otherwise they play later and the result shows when both have played. State lives in D1 (`faceoffs`, `faceoff_runs`, see `apps/server/src/faceoff.ts`); the `Hub` Durable Object (`apps/server/src/hub.ts`) tracks who's online and pushes invites, starts and live scores. Rules shared by server and app are in `packages/core/src/faceoff.ts`. Tests: `e2e/faceoff.mjs` (API + hub) and `e2e/faceoff-ui.mjs` (browser, a 1-minute live race); the e2e Worker runs with `FACEOFF_TEST_MS=8000` to allow a short run.
+- Home and the lobby have a friend picker: invite friends into a room. Invitees get a push notification (if they turned on "Invite notifications" in the account sheet) or see the invite in-app on Home and in the lobby.
+- Race mode: everyone solves the same puzzles for a fixed time; most solved wins.
+- Push needs VAPID keys: set `VAPID_PUBLIC_KEY` in `apps/server/wrangler.jsonc` and `VAPID_PRIVATE_KEY` as a Cloudflare secret. Without them notification options are hidden; invites still work in-app. `VAPID_SUBJECT` is already set.
+- Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `RACE_TEST_MS` for the test Worker only.
 
 ## Ads
 

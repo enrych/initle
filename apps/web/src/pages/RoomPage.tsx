@@ -1,24 +1,26 @@
 import { CONFIG, type View } from "@initle/core/client";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ReactionBar, ReactionLayer } from "../components/Reactions";
 import { TimerRing } from "../components/Timer";
 import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Modal, ROUND_META, RoundBadge, Spinner } from "../components/ui";
 import { HowToPlay } from "../components/HowToPlay";
+import { useRoomInvite } from "../components/InviteSheet";
 import { GameSettings } from "../components/GameSettings";
 import { cn } from "../lib/cn";
 import { motion } from "motion/react";
 import { api } from "../lib/api";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
+import { acceptInvite } from "../lib/invites";
 import { RoomContext, useRoom, useRoomConnection } from "../lib/room";
-import { inviteUrl, shareOrCopy } from "../lib/share";
 import { sfx, sound } from "../lib/sound";
 import { store } from "../lib/storage";
 import { FinalScreen } from "../screens/Final";
 import { IntroScreen } from "../screens/Intro";
 import { LobbyScreen } from "../screens/Lobby";
 import { PlayScreen } from "../screens/Play";
+import { RaceClock, RaceIntro, RaceResults, RaceScreen } from "../screens/Race";
 import { RevealScreen } from "../screens/Reveal";
 import { ScoreboardScreen } from "../screens/Scoreboard";
 import { VoteScreen, WriteScreen } from "../screens/Fake";
@@ -38,6 +40,8 @@ export function phaseTotal(view: View): number {
       return view.round?.type === "fake" ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS;
     case "scoreboard":
       return CONFIG.SCOREBOARD_MS;
+    case "race":
+      return view.settings.raceMs;
     default:
       return 0;
   }
@@ -49,6 +53,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 export function RoomPage() {
   const code = (useParams().code ?? "").toUpperCase();
+  // From an invite (push, Home's Invites, the pop-up): accepted once the join succeeds.
+  const invite = useSearchParams()[0].get("invite");
   const [gate, setGate] = useState<"checking" | "name" | "ready" | "missing">("checking");
   const identity = getIdentity();
   const [name, setName] = useState(identity.name || suggestName());
@@ -75,7 +81,7 @@ export function RoomPage() {
         <Spinner className="h-8 w-8" />
       </Centered>
     );
-  if (gate === "missing") return <RoomMissing code={code} />;
+  if (gate === "missing") return <RoomMissing code={code} invited={!!invite} />;
   if (gate === "name")
     return (
       <Centered>
@@ -97,10 +103,22 @@ export function RoomPage() {
         </form>
       </Centered>
     );
-  return <ConnectedRoom code={code} onBadName={() => setGate("name")} />;
+  return <ConnectedRoom code={code} invite={invite} onBadName={() => setGate("name")} />;
 }
 
-function RoomMissing({ code }: { code: string }) {
+function RoomMissing({ code, invited }: { code: string; invited?: boolean }) {
+  // An invite outlives its room: rooms are wiped a while after everyone leaves.
+  if (invited)
+    return (
+      <Centered>
+        <div className="text-6xl">🫥</div>
+        <h1 className="font-display text-2xl font-bold">This room has ended</h1>
+        <p className="text-muted">Everyone has left room {code}. Start a new one and invite them back.</p>
+        <Link to="/">
+          <Button>Home</Button>
+        </Link>
+      </Centered>
+    );
   return (
     <Centered>
       <div className="text-6xl">🫥</div>
@@ -113,11 +131,21 @@ function RoomMissing({ code }: { code: string }) {
   );
 }
 
-function ConnectedRoom({ code, onBadName }: { code: string; onBadName: () => void }) {
+function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: string | null; onBadName: () => void }) {
   const conn = useRoomConnection(code, "player");
   const navigate = useNavigate();
   const [fatal, setFatal] = useState<{ emoji: string; title: string } | null>(null);
   const joined = !!conn.view?.me;
+
+  // Accept only once seated, so "Bo is in!" never goes out for a join that failed (full, removed, ended).
+  // An expired invite still answers with the room; the seat is what counts.
+  const accepted = useRef(false);
+  useEffect(() => {
+    if (!joined || !invite || accepted.current) return;
+    accepted.current = true;
+    acceptInvite(invite).catch((e) => console.warn("accepting the invite failed", e));
+    navigate(`/r/${code}`, { replace: true });
+  }, [joined, invite, code, navigate]);
 
   useEffect(
     () =>
@@ -146,7 +174,7 @@ function ConnectedRoom({ code, onBadName }: { code: string; onBadName: () => voi
     [conn, navigate],
   );
 
-  if (conn.status === "not-found") return <RoomMissing code={code} />;
+  if (conn.status === "not-found") return <RoomMissing code={code} invited={!!invite} />;
   if (fatal)
     return (
       <Centered>
@@ -198,6 +226,8 @@ function RoomShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hostPicker, setHostPicker] = useState(false);
   const [muted, setMuted] = useState(sound.muted);
+  // The room code in the header invites friends, in the lobby and mid-game (same sheet as the lobby button).
+  const { invite, sheet } = useRoomInvite();
   const navigate = useNavigate();
   const isHost = view.hostId === view.me;
   const r = view.round;
@@ -205,7 +235,9 @@ function RoomShell() {
   const inGame = view.phase !== "lobby" && view.phase !== "final";
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   const untimed = view.settings.speed === "untimed";
-  const canNext = isHost && !view.paused && (["intro", "reveal", "scoreboard"].includes(view.phase) || (untimed && ["write", "vote"].includes(view.phase)));
+  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
+  const race = !!view.race;
+  const canNext = isHost && !race && !view.paused && (["intro", "reveal", "scoreboard"].includes(view.phase) || (untimed && ["write", "vote"].includes(view.phase)));
   const closeMenu = (fn: () => void) => () => {
     setMenu(false);
     fn();
@@ -244,7 +276,7 @@ function RoomShell() {
       case "lobby":
         return <LobbyScreen />;
       case "intro":
-        return <IntroScreen />;
+        return race ? <RaceIntro view={view} /> : <IntroScreen />;
       case "play":
         return <PlayScreen />;
       case "write":
@@ -255,8 +287,10 @@ function RoomShell() {
         return <RevealScreen />;
       case "scoreboard":
         return <ScoreboardScreen />;
+      case "race":
+        return <RaceScreen />;
       case "final":
-        return <FinalScreen />;
+        return race ? <RaceResults /> : <FinalScreen />;
     }
   })();
 
@@ -267,17 +301,18 @@ function RoomShell() {
       <header className="sticky top-0 z-30 -mx-4 border-b-[3px] border-outline bg-bg/90 backdrop-blur">
         <div className="flex items-center gap-2 px-4 py-2">
           <button
-            onClick={async () => {
-              const res = await shareOrCopy({ title: "Join my Initle room", text: `Join my Initle game! Code ${view.code}`, url: inviteUrl(view.code) });
-              if (res === "copied") toast("Invite link copied", "good");
-            }}
+            onClick={invite}
             className="btn3d rounded-xl bg-cream px-3 py-1 font-display text-xl tracking-[0.2em] text-outline"
-            aria-label={`Room code ${view.code}. Tap to share the invite link`}
+            aria-label={`Room code ${view.code}. Tap to invite friends`}
           >
             {view.code}
           </button>
           <div className="ml-auto flex items-center gap-1.5">
-            {view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseTotal(view)} color={color} size={40} />}
+            {view.phase === "race" && view.race ? (
+              <RaceClock view={view} offset={offset} />
+            ) : (
+              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseTotal(view)} color={color} size={40} />
+            )}
             {canPause && (
               <button
                 onClick={() => send({ type: view.paused ? "resume" : "pause" })}
@@ -348,7 +383,7 @@ function RoomShell() {
           >
             How to play
           </Button>
-          {view.phase !== "final" && (
+          {view.phase !== "final" && !(race && inGame) && (
             <Button variant="secondary" className="w-full" onClick={closeMenu(() => setSettingsOpen(true))}>
               {isHost ? "Game settings" : "View game settings"}
             </Button>
@@ -361,7 +396,7 @@ function RoomShell() {
                   {view.paused ? "▶ Resume game" : "⏸ Pause game"}
                 </Button>
               )}
-              {["intro", "play", "write", "vote"].includes(view.phase) && (
+              {!race && ["intro", "play", "write", "vote"].includes(view.phase) && (
                 <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
                   Skip this round
                 </Button>
@@ -422,6 +457,7 @@ function RoomShell() {
           {view.players.filter((p) => p.id !== view.me && p.connected).length === 0 && <p className="text-muted">Nobody else is connected right now.</p>}
         </ul>
       </Modal>
+      {sheet}
       {view.paused && <PausedOverlay />}
     </div>
   );
@@ -475,7 +511,7 @@ function PhaseAnnouncer() {
       case "lobby":
         return "In the lobby.";
       case "intro":
-        return r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
+        return view.race ? "Race starting." : r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
       case "play":
         return r ? `Reveal stage ${r.stage + 1}.${r.hint ? ` Hint: ${r.hint}` : ""}` : "";
       case "write":
@@ -486,6 +522,8 @@ function PhaseAnnouncer() {
         return view.reveal ? `The answer was ${view.reveal.answer}.` : "";
       case "scoreboard":
         return "Leaderboard.";
+      case "race":
+        return "Race on. Solve as many as you can.";
       case "final":
         return "Game over.";
     }

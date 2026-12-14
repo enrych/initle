@@ -1,4 +1,5 @@
-import { CONFIG } from "./config";
+import { CONFIG, INVITE_TTL_MS } from "./config";
+import { raceRanking } from "./race";
 import { tokenize } from "./text";
 import type { Award, BoardTile, Room, View } from "./types";
 
@@ -83,6 +84,7 @@ export function toView(s: Room, me: string, now: number): View {
       id,
       name: p.name,
       avatar: p.avatar,
+      friendId: p.friendId ?? null,
       score: p.score,
       connected: p.connected,
       host: s.hostId === id,
@@ -90,6 +92,22 @@ export function toView(s: Room, me: string, now: number): View {
       ready: ready(id),
     };
   });
+
+  // A friend who holds a seat is in the player list instead (rooms saved before invites have none).
+  const seated = new Set(s.order.map((id) => s.players[id]!.friendId).filter(Boolean));
+  // Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
+  const myAccount = s.players[me]?.friendId;
+  const invites: View["invites"] = (s.invites ?? [])
+    .filter((i) => !seated.has(i.friendId))
+    .map((i) => ({
+      id: i.id,
+      friendId: i.friendId,
+      name: i.name,
+      avatar: i.avatar,
+      status: i.status === "open" && now - i.at > INVITE_TTL_MS ? "expired" : i.status,
+      expiresAt: i.at + INVITE_TTL_MS,
+      ...(myAccount && myAccount === i.inviterFriendId ? { notified: i.notified === true } : {}),
+    }));
 
   let round: View["round"] = null;
   if (r && s.phase !== "lobby") {
@@ -147,8 +165,38 @@ export function toView(s: Room, me: string, now: number): View {
         }
       : null;
 
+  // Race: never touches the packs (this file is in the browser bundle); the run carries its current puzzle.
+  let race: View["race"] = null;
+  if (s.race) {
+    const run = s.race.runs[me];
+    const scores = raceRanking(
+      s.order.filter((id) => s.race!.runs[id]).map((id) => ({ id, solved: s.race!.runs[id]!.solved, points: s.race!.runs[id]!.points })),
+    );
+    let puzzle: NonNullable<View["race"]>["puzzle"] = null;
+    if (run && s.phase === "race") {
+      const board = buildBoard(run.item.text, run.stage, new Set(run.locked), false);
+      puzzle = {
+        index: run.idx,
+        pack: s.packNames[run.item.pack] ?? run.item.pack,
+        wordCount: board.filter((t) => t.kind === "word").length,
+        board,
+        stage: run.stage,
+        hint: run.stage >= 2 ? run.item.hint : null,
+      };
+    }
+    race = {
+      endsAt: s.race.endsAt,
+      sittingOut: s.phase !== "intro" && !!s.players[me] && !run,
+      puzzle,
+      last: run?.last ?? null,
+      scores,
+    };
+  }
+
   let standings: View["standings"] = null;
-  if (revealed) {
+  if (s.race && s.phase === "final") {
+    standings = race!.scores.map((r) => ({ id: r.id, score: r.points, delta: 0, rank: r.rank }));
+  } else if (revealed) {
     const sorted = [...s.order].sort((a, b) => s.players[b]!.score - s.players[a]!.score);
     let rank = 0;
     let lastScore: number | null = null;
@@ -171,9 +219,12 @@ export function toView(s: Room, me: string, now: number): View {
     paused: s.paused,
     serverNow: now,
     players,
+    invites,
     round,
     reveal,
     standings,
-    awards: s.phase === "final" ? computeAwards(s) : null,
+    // Awards count party-game rounds; a race has its own results.
+    awards: s.phase === "final" && s.settings.mode !== "race" ? computeAwards(s) : null,
+    race,
   };
 }

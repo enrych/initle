@@ -1,5 +1,7 @@
-import { CONFIG, SPEED_PRESETS, clampTimers } from "./config";
+import { CONFIG, INVITE_TTL_MS, SPEED_PRESETS, clampTimers } from "./config";
 import { checkName, cleanText, containsBlocked } from "./moderation";
+import { RACE, racePoints, raceItem } from "./race";
+import { racePool } from "./race-pool";
 import { mulberry32, shuffle } from "./random";
 import { evaluateGuess, fitsInitials, phraseKey, stripDiacritics, wordTokens } from "./text";
 
@@ -8,7 +10,9 @@ import type {
   Action,
   FakeOption,
   GameEvent,
+  InviteTarget,
   Player,
+  RaceRun,
   ReduceError,
   ReduceResult,
   Room,
@@ -22,6 +26,8 @@ export function initialRoom(code = ""): Room {
     created: false,
     hostId: null,
     settings: {
+      mode: "party",
+      raceMs: RACE.DEFAULT_MS,
       packs: ["idioms", "movies"],
       rounds: CONFIG.DEFAULT_ROUNDS,
       crack: true,
@@ -42,8 +48,12 @@ export function initialRoom(code = ""): Room {
     prevScores: {},
     gamesPlayed: 0,
     banned: [],
+    bannedFriends: [],
     ownerId: null,
+    ownerFriendId: null,
+    invites: [],
     paused: null,
+    race: null,
   };
 }
 
@@ -83,6 +93,30 @@ function removePlayer(s: Room, id: string) {
   delete s.players[id];
   s.order = s.order.filter((p) => p !== id);
   if (s.hostId === id) s.hostId = null;
+}
+
+/** The seat held by this account, if any. */
+function seatOf(s: Room, friendId: string): Player | undefined {
+  return s.order.map((id) => s.players[id]!).find((p) => p.friendId === friendId);
+}
+
+const inviteOpen = (i: Room["invites"][number], now: number) => i.status === "open" && now - i.at <= INVITE_TTL_MS;
+
+/**
+ * Record invites, skipping friends already seated or holding an open invite. Seats plus open invites
+ * never pass MAX_PLAYERS. Returns how many were added.
+ */
+function addInvites(s: Room, inviterFriendId: string, list: InviteTarget[], now: number): number {
+  let added = 0;
+  for (const t of list) {
+    if (s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS) break;
+    if (seatOf(s, t.friendId) || s.invites.some((i) => i.friendId === t.friendId && inviteOpen(i, now))) continue;
+    // A re-invite replaces the friend's expired or answered one.
+    s.invites = s.invites.filter((i) => i.friendId !== t.friendId);
+    s.invites.push({ id: t.id, friendId: t.friendId, name: t.name, avatar: t.avatar, at: now, status: "open", inviterFriendId, notified: t.notified === true });
+    added++;
+  }
+  return added;
 }
 
 /** Players who can act in the current round. */
@@ -226,6 +260,7 @@ function toReveal(s: Room, now: number) {
 }
 
 function toFinal(s: Room) {
+  if (s.race) for (const [id, run] of Object.entries(s.race.runs)) if (s.players[id]) s.players[id]!.score = run.points;
   s.phase = "final";
   s.deadline = null;
   s.gamesPlayed++;
@@ -252,7 +287,13 @@ function advance(s: Room, now: number) {
     const at = s.deadline;
     switch (s.phase) {
       case "intro":
-        if (s.round!.type === "fake") {
+        if (s.race) {
+          s.phase = "race";
+          s.race.endsAt = at + s.settings.raceMs;
+          // Late joiners get no run: they sit this race out.
+          for (const id of connectedIds(s)) s.race.runs[id] = newRun(s, 0);
+          s.deadline = raceDeadline(s.race);
+        } else if (s.round!.type === "fake") {
           // Writing fakes is never timed: it ends when everyone has written one (or the host moves on).
           s.phase = "write";
           s.round!.startedAt = at;
@@ -273,6 +314,9 @@ function advance(s: Room, now: number) {
       case "write":
         toVote(s, at);
         break;
+      case "race":
+        toFinal(s);
+        break;
       case "vote":
         toReveal(s, at);
         break;
@@ -292,6 +336,17 @@ function advance(s: Room, now: number) {
   }
 }
 
+/** The alarm fires after the grace period, so late guesses still land (view shows endsAt). */
+const raceDeadline = (r: NonNullable<Room["race"]>) => r.endsAt + RACE.GRACE_MS;
+
+/** The item at `idx` of this race; family mode can't change mid-race (settings are locked). */
+const raceItemAt = (s: Room, idx: number) => raceItem(racePool(s.race!.packs, s.settings.family), s.race!.seed, idx);
+
+function newRun(s: Room, idx: number, last: RaceRun["last"] = null): RaceRun {
+  const { text, hint, pack } = raceItemAt(s, idx);
+  return { idx, stage: 0, locked: [], solved: 0, points: 0, guesses: 0, last, item: { text, hint, pack } };
+}
+
 function pauseGame(s: Room, now: number, auto: boolean) {
   s.paused = { since: now, remaining: s.deadline === null ? null : Math.max(0, s.deadline - now), auto };
   s.deadline = null;
@@ -304,6 +359,11 @@ function resumeGame(s: Room, now: number) {
   if (p.remaining !== null) s.deadline = now + Math.max(1_000, p.remaining);
   // Keep "solve speed" fair: the pause doesn't count as thinking time.
   if (s.round) s.round.startedAt += now - p.since;
+  // Race: the total clock stops while paused.
+  if (s.race) {
+    s.race.endsAt += now - p.since;
+    if (s.phase === "race") s.deadline = raceDeadline(s.race);
+  }
 }
 
 function resetForLobby(s: Room) {
@@ -321,6 +381,7 @@ function resetForLobby(s: Room) {
   s.pool = [];
   s.deadline = null;
   s.paused = null;
+  s.race = null;
   s.prevScores = {};
   ensureHost(s);
 }
@@ -335,17 +396,26 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.created) return { state: prev, events };
       const fresh = initialRoom(action.code);
       fresh.created = true;
+      fresh.ownerFriendId = action.ownerFriendId ?? null;
+      // "Start room": friends are invited before the creator has a seat, so no seat check here.
+      if (action.invites) addInvites(fresh, fresh.ownerFriendId ?? "", action.invites, now);
       return { state: fresh, events };
     }
 
     case "join": {
       if (!s.created) return fail(prev, action.playerId, "ROOM_NOT_FOUND", "That room doesn't exist.");
-      if (s.banned.includes(action.token)) return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
+      if (s.banned.includes(action.token) || (action.friendId && s.bannedFriends.includes(action.friendId)))
+        return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
       const name = checkName(action.name);
       if (!name.ok) return fail(prev, action.playerId, "BAD_NAME", name.message);
-      const existing = s.players[action.playerId];
+      const friendId = action.friendId ?? null;
+      // One seat per account: a second device takes over the seat (the Room closes the older socket).
+      const account = friendId ? seatOf(s, friendId) : undefined;
+      const existing = account ?? s.players[action.playerId];
       if (existing) {
-        if (existing.token !== action.token) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Session mismatch. Reload to rejoin.");
+        if (!account && existing.token !== action.token) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Session mismatch. Reload to rejoin.");
+        existing.token = action.token;
+        if (friendId) existing.friendId = friendId;
         existing.connected = true;
         existing.name = name.text;
         existing.avatar = action.avatar;
@@ -356,6 +426,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
           token: action.token,
           name: name.text,
           avatar: action.avatar,
+          friendId,
           score: 0,
           connected: true,
           joinedAt: now,
@@ -364,9 +435,12 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
           stats: emptyStats(),
         };
         s.order.push(action.playerId);
-        s.ownerId ??= action.playerId;
+        // A room created for an account waits for that account's seat to own it.
+        if (!s.ownerFriendId) s.ownerId ??= action.playerId;
       }
-      if (s.phase === "lobby" && action.playerId === s.ownerId) s.hostId = action.playerId;
+      const seat = existing?.id ?? action.playerId;
+      if (friendId && friendId === s.ownerFriendId) s.ownerId = seat;
+      if (s.phase === "lobby" && seat === s.ownerId) s.hostId = seat;
       ensureHost(s);
       if (s.paused?.auto) resumeGame(s, now);
       return done();
@@ -378,7 +452,8 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       p.connected = false;
       ensureHost(s);
       // Everyone gone (closed laptops, dinner): freeze the game instead of letting timers run out.
-      if (connectedIds(s).length === 0 && s.deadline !== null && !s.paused) pauseGame(s, now, true);
+      // Not in Race: one shared clock, and reconnecting players just carry on.
+      if (connectedIds(s).length === 0 && s.deadline !== null && !s.paused && !s.race) pauseGame(s, now, true);
       else checkEarlyEnd(s, now);
       return done();
     }
@@ -386,6 +461,10 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
     case "settings": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can change settings.");
       if (s.phase === "final") return fail(prev, action.playerId, "BAD_PHASE", "The game is over. Play again to change settings.");
+      if (s.race) return fail(prev, action.playerId, "BAD_PHASE", "Settings are locked during a race.");
+      if (s.phase === "lobby" && action.mode) s.settings.mode = action.mode;
+      if (action.raceMs !== undefined && (RACE.DURATIONS.includes(action.raceMs) || action.raceMs === action.allowRaceMs))
+        s.settings.raceMs = action.raceMs;
       const inGame = s.phase !== "lobby";
       if (action.packs && action.packs.length > 0) {
         if (inGame && !action.pool) return fail(prev, action.playerId, "BAD_MESSAGE", "Packs couldn't be loaded.");
@@ -438,6 +517,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
 
     case "next": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can skip ahead.");
+      if (s.race && s.phase !== "final") return fail(prev, action.playerId, "BAD_PHASE", "A race runs on one clock.");
       if (s.paused || !["intro", "play", "write", "vote", "reveal", "scoreboard"].includes(s.phase)) return { state: prev, events };
       s.deadline = now;
       advance(s, now);
@@ -458,6 +538,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (!target || !target.connected || target.id === action.playerId) return { state: prev, events };
       s.hostId = target.id;
       s.ownerId = target.id;
+      s.ownerFriendId = target.friendId ?? null;
       return done();
     }
 
@@ -466,7 +547,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.phase !== "lobby") return fail(prev, action.playerId, "BAD_PHASE", "Game already started.");
       if (connectedIds(s).length < CONFIG.MIN_PLAYERS)
         return fail(prev, action.playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
-      if (action.items.length === 0) return fail(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
+      const race = s.settings.mode === "race";
+      if (race ? racePool(s.settings.packs, s.settings.family).length === 0 : action.items.length === 0)
+        return fail(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
       for (const id of [...s.order]) {
         const p = s.players[id]!;
         if (!p.connected) {
@@ -482,7 +565,14 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       s.prevScores = {};
       s.round = null;
       s.paused = null;
-      beginRounds(s, now);
+      s.race = null;
+      if (race) {
+        s.pool = [];
+        s.plan = [];
+        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + CONFIG.INTRO_MS + s.settings.raceMs, runs: {} };
+        s.phase = "intro";
+        s.deadline = now + CONFIG.INTRO_MS;
+      } else beginRounds(s, now);
       return done();
     }
 
@@ -550,6 +640,67 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       return done();
     }
 
+    case "race": {
+      const p = s.players[action.playerId];
+      if (!p) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Join the room first.");
+      const race = s.race;
+      if (s.phase !== "race" || !race) return fail(prev, p.id, "BAD_PHASE", "No race is running.");
+      if (s.paused) return fail(prev, p.id, "BAD_PHASE", "The game is paused.");
+      const run = race.runs[p.id];
+      if (!run) return fail(prev, p.id, "BAD_PHASE", "You're sitting this race out. You'll play the next one.");
+      if (now > raceDeadline(race)) return fail(prev, p.id, "BAD_PHASE", "Time's up!");
+      // A double tap or a stale tab: nothing to do.
+      if (action.index !== run.idx) return { state: prev, events };
+      const guess = action.skip || action.reveal ? "" : cleanText(action.guess ?? "");
+      if (!action.skip && !action.reveal && !guess) return fail(prev, p.id, "BAD_MESSAGE", "Type a guess.");
+      if (guess) {
+        p.guessTimes = p.guessTimes.filter((t) => now - t < CONFIG.GUESS_WINDOW_MS);
+        if (p.guessTimes.length >= CONFIG.GUESS_LIMIT) return fail(prev, p.id, "RATE_LIMITED", "Slow down: 3 guesses per 5 seconds.");
+        p.guessTimes.push(now);
+        run.guesses++;
+      }
+      const item = raceItemAt(s, run.idx);
+      const result = guess ? evaluateGuess(item.text, item.aliases, guess, run.locked) : { newlyLocked: [], solved: false };
+      let ended: RaceRun["last"] = null;
+      if (result.solved) {
+        const points = racePoints(run.stage);
+        run.solved++;
+        run.points += points;
+        ended = { answer: item.text, solved: true, points };
+        events.push({ type: "solve", playerId: p.id, stage: run.stage, first: false });
+      } else if (action.skip || run.stage >= CONFIG.STAGES - 1) {
+        ended = { answer: item.text, solved: false, points: 0 };
+      }
+      if (ended) {
+        race.runs[p.id] = { ...newRun(s, run.idx + 1, ended), solved: run.solved, points: run.points, guesses: run.guesses };
+      } else {
+        // As in Solo: a wrong guess also shows the next stage.
+        run.stage++;
+        run.locked = [...run.locked, ...result.newlyLocked];
+      }
+      if (guess) events.push({ type: "guess-result", to: p.id, newlyLocked: result.newlyLocked.length, solved: result.solved, points: ended?.points ?? 0 });
+      return done();
+    }
+
+    case "invite": {
+      const inviter = s.order.map((id) => s.players[id]!).find((p) => p.token === action.inviterToken);
+      if (!inviter) return fail(prev, "", "UNKNOWN_PLAYER", "Join the room first.");
+      // A seat taken as a guest has no account; the Worker's verified one lets "X is in" reach the inviter.
+      const verified = action.inviterFriendId;
+      if (verified && inviter.friendId !== verified && !seatOf(s, verified)) inviter.friendId = verified;
+      const added = addInvites(s, inviter.friendId ?? "", action.list, now);
+      if (added === 0 && s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS)
+        return fail(prev, inviter.id, "ROOM_FULL", "This room is full.");
+      return done();
+    }
+
+    case "invite-status": {
+      const invite = s.invites.find((i) => i.id === action.inviteId);
+      if (!invite) return { state: prev, events };
+      invite.status = action.status;
+      return done();
+    }
+
     case "react": {
       const p = s.players[action.playerId];
       if (!p || (p.lastReact > 0 && now - p.lastReact < CONFIG.REACT_MIN_MS)) return { state: prev, events };
@@ -577,6 +728,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
 
     case "skip": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can skip.");
+      if (s.race && s.phase !== "final") return fail(prev, action.playerId, "BAD_PHASE", "Players skip puzzles themselves in a race.");
       const r = s.round;
       if (!r || !["intro", "play", "write", "vote"].includes(s.phase)) return { state: prev, events };
       r.skipped = true;
@@ -588,7 +740,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
     case "kick": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can remove players.");
       if (action.target === action.playerId || !s.players[action.target]) return { state: prev, events };
-      s.banned.push(s.players[action.target]!.token);
+      const kicked = s.players[action.target]!;
+      s.banned.push(kicked.token);
+      if (kicked.friendId) s.bannedFriends.push(kicked.friendId);
       removePlayer(s, action.target);
       if (s.round) {
         delete s.round.fakes[action.target];
@@ -596,6 +750,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
         delete s.round.solves[action.target];
         delete s.round.locked[action.target];
       }
+      if (s.race) delete s.race.runs[action.target];
       ensureHost(s);
       events.push({ type: "kicked", playerId: action.target });
       checkEarlyEnd(s, now);

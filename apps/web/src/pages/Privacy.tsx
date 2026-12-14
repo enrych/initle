@@ -9,7 +9,7 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 6 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 14 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>Initle needs no account and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
@@ -27,7 +27,12 @@ export function PrivacyPage() {
             Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
           </li>
           <li>
-            <b>Face-offs:</b> who challenged whom, the packs and length, and each player's score. Friends can see whether you have Initle open right now and when you were last on.
+            <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
+          </li>
+          <li>
+            <b>Notifications (optional):</b> if you turn on invite notifications, we store a push subscription: an endpoint URL and encryption keys issued by your browser's push service,
+            tied to your player. We use it only to send you room invites. Turn it off in the account sheet (the avatar button) or in your browser's site settings; the subscription is then
+            deleted or stops working.
           </li>
           <li>
             <b>Signing in (optional):</b> if you sign in with Google, we store only the ID number Google gives us for your account: not your email, name or photo. Signing out of a device keeps your saved player.
