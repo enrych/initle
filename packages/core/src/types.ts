@@ -94,10 +94,20 @@ export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: R
 export type InviteStatus = "open" | "accepted" | "declined";
 
 /** A friend invited into this room (the Worker keeps the D1 row; this copy is for the lobby). */
-export type RoomInvite = { id: string; friendId: string; name: string; avatar: string; at: number; status: InviteStatus; inviterFriendId: string };
+export type RoomInvite = {
+  id: string;
+  friendId: string;
+  name: string;
+  avatar: string;
+  at: number;
+  status: InviteStatus;
+  inviterFriendId: string;
+  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. Missing in older rooms. */
+  notified?: boolean;
+};
 
-/** An invite as the Worker hands it over: who, under which D1 id. */
-export type InviteTarget = { id: string; friendId: string; name: string; avatar: string };
+/** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */
+export type InviteTarget = { id: string; friendId: string; name: string; avatar: string; notified?: boolean };
 
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
@@ -253,9 +263,10 @@ export type View = {
   players: ViewPlayer[];
   /**
    * Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS.
-   * friendId lets the picker leave out who's already invited; expiresAt shows the time left.
+   * friendId lets the picker leave out who's already invited; expiresAt shows the time left; notified says
+   * whether the friend got a push ("Notified ✓"), or the inviter should share the link too.
    */
-  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number }[];
+  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified: boolean }[];
   round: null | {
     index: number;
     total: number;

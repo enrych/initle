@@ -81,7 +81,7 @@ Rooms by code stay as they are: they're how you play with people who aren't on y
 
 **Callback to the inviter.** When an invited friend accepts and the inviter has no open socket in that room, the inviter gets a push: "Bo is in! Join now" → opens the room.
 
-**Notification permission.** Ask once, at the moment it makes sense: the first time a player opens "Play with friends" or adds a friend, with a short sheet: "Get a buzz when friends invite you to play" → Allow (triggers the browser prompt) / Not now. On iPhone Safari not installed to the home screen, the sheet instead explains "Add Initle to your Home Screen to get invites" (the PWA install hint already exists). A setting in the account sheet lets players turn invites off/on later.
+**Notification permission.** Ask at the moments it makes sense (opening "Play with friends", adding a friend, inviting), with a short sheet: "Never miss a challenge" · "Turn on notifications and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room." → Turn on (triggers the browser prompt) / Not now. After "Not now" it asks again at most twice more, each at least 7 days after the last (3 times in all); never when notifications are on, blocked or unavailable. When blocked, the account sheet (and the in-app invite pop-up) show per-browser steps to unblock. The lobby marks each invite "Notified ✓" when the Worker pushed it, otherwise "Won't get a buzz" with the share link. On iPhone Safari not installed to the home screen, the sheet instead explains "Add Initle to your Home Screen to get invites" (the PWA install hint already exists). A setting in the account sheet lets players turn invites off/on later.
 
 ### Race mode (in the Room reducer)
 

@@ -75,7 +75,7 @@ async function createRoom(env: Env, req: Request, ctx: ExecutionContext): Promis
     if (me instanceof Response) return me;
     const blocked = await limited(env.CREATE_LIMITER, me.id, "invite");
     if (blocked) return blocked;
-    owner = { me, targets: await inviteTargets(env.DB, me, body.invite) };
+    owner = { me, targets: await inviteTargets(env, me, body.invite) };
   }
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = randomCode();

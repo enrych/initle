@@ -7,6 +7,7 @@ import { cachedMe } from "../lib/social";
 import { FriendPicker } from "./FriendPicker";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { toast } from "./Toasts";
+import { Avatar } from "./Players";
 import { Button, Modal } from "./ui";
 
 /** Invites still holding a place: open and not yet timed out (`now` on the server's clock). */
@@ -28,7 +29,7 @@ export function useNow(on: boolean): number {
  * profile get a sheet: their friends (minus who's here or invited, capped at 10 with open invites), then
  * the share link. Guests just share the link. Render `sheet` once; call `invite` from any button.
  */
-export function useRoomInvite(): { invite: () => void; sheet: React.ReactNode } {
+export function useRoomInvite(): { invite: () => void; share: () => void; sheet: React.ReactNode } {
   const { view } = useRoom();
   const [open, setOpen] = useState(false);
   const [player] = useState(() => !!cachedMe());
@@ -39,7 +40,24 @@ export function useRoomInvite(): { invite: () => void; sheet: React.ReactNode } 
   };
 
   const sheet = player ? <InviteSheet open={open} onClose={() => setOpen(false)} share={share} /> : null;
-  return { invite: () => (player ? setOpen(true) : void share()), sheet };
+  return { invite: () => (player ? setOpen(true) : void share()), share: () => void share(), sheet };
+}
+
+/**
+ * Under an open invite: whether the friend got a push (the server decides: they have notifications on and
+ * weren't buzzed by the same inviter in the last 10 minutes). If not, nudge toward the link.
+ */
+export function BuzzNote({ notified, share }: { notified: boolean; share: () => void }) {
+  if (notified) return <div className="text-xs font-bold text-good">Notified ✓</div>;
+  return (
+    <div className="text-xs text-muted">
+      {/* Two lines, no dash: it has to fit half a phone's width in the lobby. */}
+      <div>Won't get a buzz</div>
+      <button onClick={share} className="whitespace-nowrap font-bold text-ink underline underline-offset-2">
+        Share the link too
+      </button>
+    </div>
+  );
 }
 
 function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => void; share: () => void }) {
@@ -66,6 +84,22 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
               onConfirm={inviteFriends}
             />
           </section>
+          {live.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="font-display text-xl">Invited</h3>
+              <ul className="space-y-2">
+                {live.map((i) => (
+                  <li key={i.id} className="flex items-center gap-2">
+                    <Avatar player={i} dim />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold">{i.name}</div>
+                      <BuzzNote notified={i.notified} share={share} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section className="space-y-2">
             <h3 className="font-display text-xl">Anyone else</h3>
             <p className="text-sm text-muted">Anyone with the code can join: {view.code}</p>
@@ -75,7 +109,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
           </section>
         </div>
       </Modal>
-      {/* Asks once for notifications, the first time this player invites friends. Outside the sheet: a modal in a modal misplaces. */}
+      {/* May ask for notifications (see useNotifyPrompt) when this player invites friends. Outside the sheet: a modal in a modal misplaces. */}
       {open && <NotifyPrompt />}
     </>
   );

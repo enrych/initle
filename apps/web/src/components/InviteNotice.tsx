@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { declineInvite } from "../lib/invites";
-import { onInviteMessage, type PushMessage } from "../lib/push";
+import { onInviteMessage, usePushState, type PushMessage } from "../lib/push";
 import { sfx } from "../lib/sound";
-import { Button, Modal } from "./ui";
+import { turnOnPush } from "./NotifyPrompt";
+import { UnblockSteps } from "./UnblockSteps";
+import { Button, Modal, Spinner } from "./ui";
 
 /**
  * On any page: a push that arrives while Initle is open and visible also pops up here (the system
@@ -63,8 +65,43 @@ export function InviteNotice() {
               </button>
             )}
           </div>
+          <OffNote />
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Under the pop-up: this browser could get these while Initle is closed too. Nothing when it already does (or can't). */
+function OffNote() {
+  const state = usePushState();
+  const [busy, setBusy] = useState(false);
+  if (state !== "off" && state !== "blocked") return null;
+  return (
+    <div className="border-t-[3px] border-outline/40 pt-3 text-sm">
+      {state === "off" ? (
+        <div className="flex items-center justify-between gap-3 text-left">
+          <span className="font-bold text-muted">Get these even when Initle is closed</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="shrink-0 whitespace-nowrap"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await turnOnPush();
+              setBusy(false);
+            }}
+          >
+            {busy ? <Spinner /> : "Turn on"}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <p className="font-bold text-muted">Get these even when Initle is closed</p>
+          <UnblockSteps />
+        </>
+      )}
+    </div>
   );
 }

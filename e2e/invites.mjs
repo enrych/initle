@@ -1,6 +1,6 @@
 // HTTP test for room invites and Web Push: subscriptions, invites on room create and from a seat,
-// accept ("X is in" push to an absent inviter), decline, a push service answering 410, and at most one
-// invite push per inviter and friend in 10 minutes.
+// accept ("X is in" push to an absent inviter), decline, a push service answering 410, at most one
+// invite push per inviter and friend in 10 minutes, and the lobby's "notified" flag for each invite.
 // A local receiver on :8798 plays the push service and decrypts what the Worker sends (RFC 8291).
 // The Worker must run with PUSH_ALLOW_HTTP=1 and a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // Usage: node e2e/invites.mjs [baseUrl]
@@ -107,6 +107,22 @@ function player(name) {
   return { name, token, call };
 }
 
+/** `p` takes a seat in `code` and reads the room's view once (then leaves the socket). */
+async function seatView(p, code) {
+  const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
+  let view = null;
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "view" && m.view.me) view = m.view;
+  });
+  await new Promise((r, j) => (ws.addEventListener("open", r), ws.addEventListener("error", j)));
+  ws.send(JSON.stringify({ type: "join", token: p.token, name: p.name, avatar: "🦊" }));
+  for (let i = 0; i < 100 && !view; i++) await sleep(50);
+  ws.close();
+  return view ?? fail(`${p.name} got no view of ${code}`);
+}
+const notified = (view, name) => view.invites.find((i) => i.name === name)?.notified;
+
 try {
   const [ada, bo, cy, dee] = ["Ada", "Bo", "Cy", "Dee"].map(player);
   for (const p of [ada, bo, cy, dee]) {
@@ -177,6 +193,8 @@ try {
   assert((await bo.call("/api/invites")).body.invites?.some((i) => i.room === spam.body.code), "Bo doesn't see the second invite");
   await sleep(1000);
   assert(hits("/bo").length === 1, `Bo got ${hits("/bo").length} invite pushes from Ada within 10 minutes`);
+  // The lobby says so: no buzz inside the cap.
+  assert(notified(await seatView(ada, spam.body.code), "Bo") === false, "capped invite shows as notified");
 
   // Ada takes her seat (her account, by token) and invites Cy from inside the room.
   const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
@@ -189,6 +207,8 @@ try {
   ws.send(JSON.stringify({ type: "join", token: ada.token, name: "Ada", avatar: "🦊" }));
   for (let i = 0; i < 100 && !view?.me; i++) await sleep(50);
   assert(view?.me && view.hostId === view.me, "Ada should host her room");
+  // Bo has a subscription and wasn't capped: the lobby says he was notified.
+  assert(notified(view, "Bo") === true, "Bo's invite isn't marked notified " + JSON.stringify(view.invites));
 
   // Strangers and players without a seat can't invite.
   assert((await dee.call(`/api/rooms/${code}/invites`, "POST", { friends: [bo.id] })).status === 400, "Dee invited a non-friend");
@@ -200,6 +220,9 @@ try {
   const r1 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [cy.id] });
   assert(r1.status === 200 && JSON.stringify(r1.body.invited) === JSON.stringify([cy.id]), "invite Cy " + JSON.stringify(r1.body));
   await nextPush("/gone", 0);
+  for (let i = 0; i < 100 && !view.invites.some((x) => x.name === "Cy"); i++) await sleep(50);
+  // Marked when the push is sent; the push service failing afterwards doesn't change it (best effort).
+  assert(notified(view, "Cy") === true, "Cy's invite isn't marked notified " + JSON.stringify(view.invites));
   const cyInvites = (await cy.call("/api/invites")).body.invites;
   assert(cyInvites.length === 1 && cyInvites[0].room === code, "Cy's invite " + JSON.stringify(cyInvites));
   // Inviting someone already invited and open is skipped.
@@ -215,6 +238,8 @@ try {
   // Re-inviting Cy is recorded (Ada's push to Cy is capped for 10 minutes anyway).
   const r2 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [cy.id] });
   assert(r2.status === 200 && r2.body.invited.length === 1, "re-invite Cy " + JSON.stringify(r2.body));
+  for (let i = 0; i < 100 && view.invites.find((x) => x.name === "Cy")?.status !== "open"; i++) await sleep(50);
+  assert(notified(view, "Cy") === false, "re-invite inside the cap shows as notified");
   // Dee (not capped) invites Cy and Bo after Bo unsubscribes: the 410'd and the deleted subscriptions get nothing.
   for (const f of [bo, cy]) assert((await dee.call("/api/friends", "POST", { code: f.id })).status === 200, `Dee couldn't add ${f.name}`);
   assert((await bo.call("/api/push", "DELETE", { endpoint: subs.bo.endpoint })).status === 200, "unsubscribe");
@@ -223,6 +248,9 @@ try {
   await sleep(1000);
   assert(hits("/gone").length === 1, `410'd subscription was used again (${hits("/gone").length})`);
   assert(hits("/bo").length === 1, `deleted subscription was used (${hits("/bo").length})`);
+  // Neither has a subscription left: no "Notified ✓" in Dee's lobby.
+  const deeView = await seatView(dee, r3.body.code);
+  assert(notified(deeView, "Bo") === false && notified(deeView, "Cy") === false, "friends without a subscription show as notified " + JSON.stringify(deeView.invites));
 
   ws.close();
   console.log("INVITES E2E OK");

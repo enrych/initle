@@ -1,7 +1,7 @@
 import { CONFIG } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { liveInvites, useNow, useRoomInvite } from "../components/InviteSheet";
+import { BuzzNote, liveInvites, useNow, useRoomInvite } from "../components/InviteSheet";
 import { Avatar } from "../components/Players";
 import { QR } from "../components/QR";
 import { Button, Card } from "../components/ui";
@@ -21,7 +21,7 @@ export function LobbyScreen() {
   const connected = view.players.filter((p) => p.connected).length;
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
   const prevCount = useRef(view.players.length);
-  const { invite, sheet } = useRoomInvite();
+  const { invite, share, sheet } = useRoomInvite();
   const now = useNow(view.invites.length > 0) + offset;
   const openInvites = liveInvites(view, now);
 
@@ -93,6 +93,7 @@ export function LobbyScreen() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{i.name}</div>
                 <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
+                {i.status === "open" && i.expiresAt > now && <BuzzNote notified={i.notified} share={share} />}
               </div>
             </li>
           ))}

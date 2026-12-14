@@ -18,6 +18,9 @@
 // The Worker must run with a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // NO_VAPID=1: the Worker runs without a VAPID key; checks that nothing offers notifications, then part 2.
 // Always: on an iPhone outside the Home Screen, install steps show only when the Worker has a key.
+// With a key: the ask screen's wording and when it asks again (stored { count, lastAt }), "Turn on" in the
+// in-app invite pop-up, the unblock steps when the browser blocks notifications, and the lobby's
+// "Notified ✓" / "Won't get a buzz" per invite.
 // Usage: [NO_VAPID=1] [CHROME_PATH=...] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -43,6 +46,7 @@ if (process.env.NO_VAPID) await noVapidChecks();
 else if (process.env.CHROME_PATH) await pushChecks();
 else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
 await iphoneChecks();
+if (key) await notifyChecks();
 await playWithFriends();
 console.log("INVITES UI E2E PASSED");
 
@@ -84,7 +88,7 @@ async function noVapidChecks() {
 
 /**
  * iPhone Safari outside the Home Screen: "Add to Home Screen" steps only when the Worker can push. The
- * no-key case fakes /api/push/key (as production before VAPID): no steps, no row, and the ask-once flag stays unset.
+ * no-key case fakes /api/push/key (as production before VAPID): no steps, no row, and the ask record stays unset.
  */
 async function iphoneChecks() {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
@@ -104,7 +108,7 @@ async function iphoneChecks() {
         await keyAsked;
         await page.waitForTimeout(1500);
         if (await steps.count()) fail("Home Screen steps shown on an iPhone without a VAPID key");
-        if (await page.evaluate(() => localStorage.getItem("initle:notifyAsked"))) fail("the ask-once flag was set without a VAPID key");
+        if (await page.evaluate(() => localStorage.getItem("initle:notifyAsked"))) fail("the ask record was set without a VAPID key");
         await page.goto(`${BASE}/daily`);
         await page.getByRole("button", { name: "Sign in" }).click();
         await page.getByRole("dialog").waitFor({ timeout: 10000 });
@@ -201,6 +205,125 @@ async function pushChecks() {
   }
 }
 
+/** A player made over HTTP (token, profile), to hand to a page or to call the API as. */
+async function apiPlayer(name) {
+  const token = randomBytes(16).toString("hex");
+  const call = async (path, method = "GET", body) => {
+    const res = await fetch(`${BASE}${path}`, { method, headers: { "content-type": "application/json", "x-initle-token": token }, body: body && JSON.stringify(body) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) fail(`${method} ${path} as ${name}: ${res.status} ${JSON.stringify(json)}`);
+    return json;
+  };
+  const me = await call("/api/me", "POST", { name, avatar: "🦊" });
+  return { name, token, me, id: me.id, call };
+}
+
+async function notifyChecks() {
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
+  const DAY = 24 * 60 * 60 * 1000;
+  try {
+    const [ada, bo, cy] = [await apiPlayer("Ada"), await apiPlayer("Bo"), await apiPlayer("Cy")];
+    for (const f of [bo, cy]) await ada.call("/api/friends", "POST", { code: f.id });
+    // Bo has notifications on somewhere: a localhost endpoint (PUSH_ALLOW_HTTP) nobody answers, so the send fails (best effort).
+    const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const p256dh = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64url");
+    await bo.call("/api/push", "POST", { endpoint: "http://localhost:8797/bo", keys: { p256dh, auth: randomBytes(16).toString("base64url") } });
+
+    /** A phone signed in as Ada; `blocked` makes the browser report notifications as denied. */
+    const phone = async (blocked) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, ...(blocked ? {} : { permissions: ["notifications"] }) });
+      await ctx.addInitScript(
+        ([id, me, blocked]) => {
+          if (!localStorage.getItem("initle:identity")) {
+            localStorage.setItem("initle:identity", JSON.stringify(id));
+            localStorage.setItem("initle:me", JSON.stringify(me));
+          }
+          if (blocked) Object.defineProperty(Notification, "permission", { get: () => "denied" });
+        },
+        [{ token: ada.token, name: "Ada", avatar: "🦊" }, ada.me, blocked],
+      );
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => fail(`page error: ${e.message}`));
+      return page;
+    };
+    const asked = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:notifyAsked")));
+    /** Open /play with the stored ask record set to `value` (undefined: never asked); true if the ask screen shows. */
+    const askShows = async (page, value) => {
+      await page.goto(`${BASE}/daily`);
+      await page.evaluate((v) => (v === undefined ? localStorage.removeItem("initle:notifyAsked") : localStorage.setItem("initle:notifyAsked", JSON.stringify(v))), value);
+      await page.goto(`${BASE}/play`);
+      await page.getByText("Anyone else").waitFor({ timeout: 15000 });
+      // The push key arrives, then the screen would open.
+      return page
+        .getByRole("dialog", { name: "Never miss a challenge" })
+        .waitFor({ timeout: 4000 })
+        .then(() => true, () => false);
+    };
+
+    // The ask screen: first time, then at most twice more, each a week or more after the last.
+    const page = await phone(false);
+    if (!(await askShows(page, undefined))) fail("the ask screen didn't show the first time");
+    const ask = page.getByRole("dialog", { name: "Never miss a challenge" });
+    await ask.getByText("Turn on notifications and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.").waitFor();
+    await ask.getByRole("button", { name: "Turn on" }).waitFor();
+    await shot(page, "n1-ask");
+    await ask.getByRole("button", { name: "Not now" }).click();
+    if ((await asked(page))?.count !== 1) fail(`first ask stored ${JSON.stringify(await asked(page))}`);
+    const now = Date.now();
+    if (await askShows(page, await asked(page))) fail("asked again right after Not now");
+    if (await askShows(page, { count: 1, lastAt: now - 6 * DAY })) fail("asked again after 6 days");
+    if (!(await askShows(page, { count: 1, lastAt: now - 8 * DAY }))) fail("didn't ask again after 8 days");
+    if ((await asked(page))?.count !== 2) fail(`second ask stored ${JSON.stringify(await asked(page))}`);
+    if (!(await askShows(page, { count: 2, lastAt: now - 8 * DAY }))) fail("didn't ask a third time");
+    if (await askShows(page, { count: 3, lastAt: now - 30 * DAY })) fail("asked a fourth time");
+    // An older build's "asked once" counts as one ask, made now.
+    if (await askShows(page, true)) fail("asked right after migrating the old flag");
+    const migrated = await asked(page);
+    if (migrated?.count !== 1 || Math.abs(migrated.lastAt - Date.now()) > 60_000) fail(`old flag migrated to ${JSON.stringify(migrated)}`);
+
+    // An invite while the app is open, with notifications off here: the pop-up offers to turn them on.
+    const popup = (p) =>
+      p.evaluate(() => {
+        const msg = { kind: "invite", room: "BCDF", inviteId: "0123456789abcdef0123", title: "Bo invited you to play Initle", body: "Party game · 8 rounds" };
+        navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "push", msg } }));
+      });
+    await popup(page);
+    const notice = page.getByRole("dialog", { name: "Invite" });
+    await notice.getByText("Get these even when Initle is closed").waitFor({ timeout: 5000 });
+    await notice.getByRole("button", { name: "Turn on" }).waitFor();
+    await shot(page, "n2-popup-turn-on");
+    await page.keyboard.press("Escape");
+
+    // The lobby: Bo has notifications on, Cy doesn't.
+    const { code } = await ada.call("/api/rooms", "POST", { invite: [bo.id, cy.id] });
+    await page.goto(`${BASE}/r/${code}`);
+    const row = (name) => page.locator("#players-h + ul li").filter({ hasText: name });
+    await row("Bo").getByText("Notified ✓").waitFor({ timeout: 15000 });
+    await row("Cy").getByText("Won't get a buzz").waitFor();
+    if (await row("Cy").getByText("Notified ✓").count()) fail("Cy shows as notified");
+    await row("Cy").getByRole("button", { name: "Share the link too" }).waitFor();
+    await shot(page, "n3-lobby-notified");
+
+    // Blocked: never asked; the account sheet and the pop-up show how to unblock.
+    const blocked = await phone(true);
+    if (await askShows(blocked, undefined)) fail("the ask screen showed while notifications are blocked");
+    await blocked.goto(`${BASE}/daily`);
+    await blocked.getByRole("button", { name: "Sign in" }).click();
+    const account = blocked.getByRole("dialog");
+    await account.getByText("Blocked on this browser").waitFor({ timeout: 10000 });
+    await account.getByText("How to turn on").click();
+    await account.getByText("Click the icon left of the address → Site settings → Notifications → Allow, then reload.").waitFor();
+    await shot(blocked, "n4-account-blocked");
+    await blocked.keyboard.press("Escape");
+    await popup(blocked);
+    await blocked.getByRole("dialog", { name: "Invite" }).getByText("How to turn on").waitFor({ timeout: 5000 });
+    if (await blocked.getByRole("dialog", { name: "Invite" }).getByRole("button", { name: "Turn on" }).count()) fail("the pop-up offers Turn on while blocked");
+    console.log("ok: ask screen and re-ask, pop-up Turn on, unblock steps, lobby notified");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function playWithFriends() {
   // Full Chromium, not the headless shell: the shell denies notifications whatever the context grants.
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
@@ -254,7 +377,7 @@ async function playWithFriends() {
     await ada.waitForURL(new RegExp(`/play\\?with=${boId}$`));
     // First visit to Play with friends: the notifications explainer (only when the Worker can push).
     if (key && (await ada.evaluate(() => Notification.permission)) === "granted") {
-      await ada.getByText("Get a buzz when friends invite you to play").waitFor({ timeout: 10000 });
+      await ada.getByRole("dialog", { name: "Never miss a challenge" }).waitFor({ timeout: 10000 });
       await shot(ada, "1-notify-prompt");
       await ada.getByRole("button", { name: "Not now" }).click();
     }

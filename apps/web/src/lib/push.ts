@@ -1,7 +1,7 @@
 // Invite notifications (Web Push). The service worker (public/sw.js) shows them; this file turns them
 // on and off, keeps this browser's subscription saved for whoever plays here now, and passes pushes
 // that arrive while the app is open to the page.
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "./api";
 import { getIdentity, mirrorToken } from "./identity";
 import { isIos, isStandalone } from "./pwa";
@@ -12,7 +12,11 @@ import { store } from "./storage";
 export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
 export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocked";
 
+/** How often the ask screen has shown: { count, lastAt }. Older builds stored `true` (asked once). */
 const ASKED_KEY = "initle:notifyAsked";
+/** "Not now" isn't forever: the ask screen shows at most this many times, at least ASK_GAP_MS apart. */
+const ASK_MAX = 3;
+const ASK_GAP_MS = 7 * 24 * 60 * 60 * 1000;
 /** "<player id> <endpoint>" last saved to the server, so a page load only re-saves when either changes. */
 const SYNCED_KEY = "initle:pushSynced";
 
@@ -38,16 +42,13 @@ export function pushState(): PushState {
 /** Whether the server can send pushes at all (false until its key is known). */
 export const pushAvailable = () => !!serverKey;
 
-/** pushState(), re-rendering when it changes. */
-export function usePushState(): PushState {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const fn = () => bump((n) => n + 1);
-    listeners.add(fn);
-    return () => void listeners.delete(fn);
-  }, []);
-  return pushState();
-}
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+
+/** pushState(), re-rendering when it changes (also between the first render and subscribing: the key can land then). */
+export const usePushState = (): PushState => useSyncExternalStore(subscribe, pushState);
 
 async function api(method: string, path: string, body?: unknown) {
   const res = await fetch(path, { method, headers: { "content-type": "application/json", ...authHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
@@ -91,7 +92,7 @@ export async function enablePush(): Promise<boolean> {
   await ensureProfile();
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) }));
   await save(sub);
-  store.set(ASKED_KEY, true); // turned on from the account sheet: no need to ask
+  store.set(ASKED_KEY, { count: ASK_MAX, lastAt: Date.now() }); // turned on (maybe from the account sheet): never ask again
   subscribed = true;
   changed();
   return true;
@@ -151,15 +152,38 @@ export async function syncPush(): Promise<void> {
   if (sub && Notification.permission === "granted" && store.get(SYNCED_KEY, "") !== `${(await ensureProfile()).id} ${sub.endpoint}`) await save(sub);
 }
 
-/** The "get a buzz" sheet: shown until answered once (either way). */
+type Asked = { count: number; lastAt: number };
+
+function asked(): Asked {
+  const v = store.get<unknown>(ASKED_KEY, null);
+  if (v === true) {
+    // Asked once by an older build, when unknown: count it as now, so the next ask waits a week.
+    const a = { count: 1, lastAt: Date.now() };
+    store.set(ASKED_KEY, a);
+    return a;
+  }
+  const a = v as Partial<Asked> | null;
+  return typeof a?.count === "number" && typeof a.lastAt === "number" ? { count: a.count, lastAt: a.lastAt } : { count: 0, lastAt: 0 };
+}
+
+const askDue = () => {
+  const a = asked();
+  return a.count < ASK_MAX && Date.now() - a.lastAt >= ASK_GAP_MS;
+};
+
+/**
+ * The "never miss a challenge" sheet: opens where it's mounted when push is off (or needs the Home Screen)
+ * and an ask is due, and counts as asked as it opens. Once open it stays until dismissed, whatever the state.
+ */
 export function useNotifyPrompt(): { show: boolean; dismiss(): void } {
   const state = usePushState();
-  const [asked, setAsked] = useState(() => store.get(ASKED_KEY, false));
-  return {
-    show: !asked && (state === "off" || state === "needs-install"),
-    dismiss: () => {
-      store.set(ASKED_KEY, true);
-      setAsked(true);
-    },
-  };
+  const [open, setOpen] = useState(false);
+  const eligible = state === "off" || state === "needs-install";
+  useEffect(() => {
+    // Re-read storage here: another mounted prompt may have just opened (and counted) this ask.
+    if (open || !eligible || !askDue()) return;
+    store.set(ASKED_KEY, { count: asked().count + 1, lastAt: Date.now() });
+    setOpen(true);
+  }, [eligible, open]);
+  return { show: open, dismiss: () => setOpen(false) };
 }

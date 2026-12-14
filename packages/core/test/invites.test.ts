@@ -93,18 +93,33 @@ describe("invites", () => {
     expect(sim.s.invites).toEqual([]);
   });
 
+  it("notified comes from the Worker's target and shows to every viewer; old invites read false", () => {
+    const sim = room();
+    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", friendId: "FB" });
+    sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [{ ...friend(1), notified: true }, friend(2)] });
+    expect(sim.s.invites.map((i) => i.notified)).toEqual([true, false]);
+    for (const viewer of ["p1", "p2"]) expect(toView(sim.s, viewer, sim.t).invites.map((i) => i.notified)).toEqual([true, false]);
+    // Saved before the field existed.
+    delete sim.s.invites[0]!.notified;
+    expect(toView(sim.s, "p1", sim.t).invites[0]!.notified).toBe(false);
+    // "Start room" invites carry it too.
+    const fresh = new Sim();
+    fresh.act({ type: "create", code: "BCDF", ownerFriendId: "FA", invites: [{ ...friend(3), notified: true }] });
+    expect(fresh.s.invites[0]!.notified).toBe(true);
+  });
+
   it("invite expires in the view after 5 minutes", () => {
     const sim = room();
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(1)] });
     const at = sim.t;
     expect(toView(sim.s, "p1", sim.t + INVITE_TTL_MS).invites).toEqual([
-      { id: "inv1", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: at + INVITE_TTL_MS },
+      { id: "inv1", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: at + INVITE_TTL_MS, notified: false },
     ]);
     expect(toView(sim.s, "p1", sim.t + INVITE_TTL_MS + 1).invites[0]!.status).toBe("expired");
     // An expired invite no longer holds a place and can be sent again.
     sim.t += INVITE_TTL_MS + 1;
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [{ ...friend(1), id: "inv1b" }] });
-    expect(toView(sim.s, "p1", sim.t).invites).toEqual([{ id: "inv1b", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: sim.t + INVITE_TTL_MS }]);
+    expect(toView(sim.s, "p1", sim.t).invites).toEqual([{ id: "inv1b", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: sim.t + INVITE_TTL_MS, notified: false }]);
   });
 
   it("accepted invite leaves the list once the friend is seated", () => {

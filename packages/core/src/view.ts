@@ -104,6 +104,7 @@ export function toView(s: Room, me: string, now: number): View {
       avatar: i.avatar,
       status: i.status === "open" && now - i.at > INVITE_TTL_MS ? "expired" : i.status,
       expiresAt: i.at + INVITE_TTL_MS,
+      notified: i.notified === true,
     }));
 
   let round: View["round"] = null;

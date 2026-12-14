@@ -113,7 +113,7 @@ function addInvites(s: Room, inviterFriendId: string, list: InviteTarget[], now:
     if (seatOf(s, t.friendId) || s.invites.some((i) => i.friendId === t.friendId && inviteOpen(i, now))) continue;
     // A re-invite replaces the friend's expired or answered one.
     s.invites = s.invites.filter((i) => i.friendId !== t.friendId);
-    s.invites.push({ id: t.id, friendId: t.friendId, name: t.name, avatar: t.avatar, at: now, status: "open", inviterFriendId });
+    s.invites.push({ id: t.id, friendId: t.friendId, name: t.name, avatar: t.avatar, at: now, status: "open", inviterFriendId, notified: t.notified === true });
     added++;
   }
   return added;

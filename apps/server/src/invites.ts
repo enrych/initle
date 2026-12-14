@@ -3,7 +3,7 @@
 import { INVITE_TTL_MS, PACKS, type InviteTarget } from "@initle/core";
 import { getServerByName } from "partyserver";
 import { ensureSchema } from "./db";
-import { sendPush } from "./push";
+import { sendPush, validEndpoint } from "./push";
 import { FRIEND_CODE_RE, type Player } from "./social";
 
 /** A room holds 10, so at most 9 others per call. */
@@ -28,8 +28,12 @@ export class InviteError extends Error {
 const inviteId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
 
-/** The friends behind `raw` (friend codes), each with a fresh invite id. Throws unless every one is my friend. */
-export async function inviteTargets(db: D1Database, me: Player, raw: unknown): Promise<InviteTarget[]> {
+/**
+ * The friends behind `raw` (friend codes), each with a fresh invite id and whether the invite will push them.
+ * Throws unless every one is my friend.
+ */
+export async function inviteTargets(env: Env, me: Player, raw: unknown): Promise<InviteTarget[]> {
+  const db = env.DB;
   if (!Array.isArray(raw) || raw.length > MAX_INVITES || !raw.every((c) => typeof c === "string" && FRIEND_CODE_RE.test(c)))
     throw new InviteError(400, `Pick up to ${MAX_INVITES} friends.`);
   const codes = [...new Set(raw as string[])];
@@ -43,10 +47,32 @@ export async function inviteTargets(db: D1Database, me: Player, raw: unknown): P
     .all<{ id: string; name: string; avatar: string }>();
   const byId = new Map((results ?? []).map((r) => [r.id, r]));
   if (codes.some((c) => !byId.has(c))) throw new InviteError(400, "You can only invite friends.");
+  const notify = await willPush(env, me, codes);
   return codes.map((c) => {
     const f = byId.get(c)!;
-    return { id: inviteId(), friendId: f.id, name: f.name, avatar: f.avatar };
+    return { id: inviteId(), friendId: f.id, name: f.name, avatar: f.avatar, notified: notify.has(f.id) };
   });
+}
+
+/**
+ * Which of `friendIds` an invite from me would push now: the server can send pushes, the friend has a browser
+ * subscribed, and I haven't invited them in the last PUSH_GAP_MS. Decided here, before the Room records the
+ * invite, so the lobby can say "Notified ✓" (only this yes/no leaves the server, nothing about devices).
+ */
+async function willPush(env: Env, me: Player, friendIds: string[]): Promise<Set<string>> {
+  if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return new Set();
+  const marks = friendIds.map(() => "?").join(", ");
+  const [subs, recent] = await env.DB.batch<{ id: string; endpoint?: string }>([
+    env.DB.prepare(`SELECT player_id AS id, endpoint FROM push_subscriptions WHERE player_id IN (${marks})`).bind(...friendIds),
+    env.DB.prepare(`SELECT DISTINCT invitee AS id FROM room_invites WHERE inviter = ? AND created_at >= ? AND invitee IN (${marks})`).bind(
+      me.id,
+      Date.now() - PUSH_GAP_MS,
+      ...friendIds,
+    ),
+  ]);
+  const capped = new Set((recent!.results ?? []).map((r) => r.id));
+  // sendPush never sends to (and drops) an endpoint outside the allowlist, so it doesn't count.
+  return new Set((subs!.results ?? []).filter((r) => validEndpoint(env, r.endpoint) && !capped.has(r.id)).map((r) => r.id));
 }
 
 /** "Race · 2 min · Idioms" or "Party game · 8 rounds". */
@@ -58,17 +84,13 @@ function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: 
   return `Party game · ${s.rounds ?? 8} rounds`;
 }
 
-/** Store the invites the Room accepted and push each friend. Pushes run after the response. */
+/**
+ * Store the invites the Room accepted and push the friends marked `notified` (by inviteTargets). Pushes run
+ * after the response, best effort: a push service can still fail after the lobby said "Notified ✓".
+ */
 export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player, room: string, added: InviteTarget[]) {
   if (added.length === 0) return;
   const now = Date.now();
-  // Read before the insert below, which would count as "recent" itself.
-  const { results: recent } = await env.DB.prepare(
-    `SELECT DISTINCT invitee FROM room_invites WHERE inviter = ? AND created_at >= ? AND invitee IN (${added.map(() => "?").join(", ")})`,
-  )
-    .bind(me.id, now - PUSH_GAP_MS, ...added.map((t) => t.friendId))
-    .all<{ invitee: string }>();
-  const pushed = new Set((recent ?? []).map((r) => r.invitee));
   // Invites are kept for a day, then purged here (opportunistically, on the next write).
   await env.DB.batch([
     env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - 24 * 60 * 60 * 1000),
@@ -84,7 +106,7 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
     console.error("invite status", e);
   }
   for (const t of added) {
-    if (pushed.has(t.friendId)) continue;
+    if (!t.notified) continue;
     const msg = { kind: "invite" as const, room, inviteId: t.id, title: `${me.name} invited you to play Initle`, body };
     ctx.waitUntil(sendPush(env, t.friendId, msg, INVITE_TTL_MS / 1000));
   }
@@ -92,7 +114,7 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
 
 /** `POST /api/rooms/:code/invites`: a seated player invites friends. Returns the friend codes invited. */
 export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, token: string, room: string, raw: unknown): Promise<string[]> {
-  const targets = await inviteTargets(env.DB, me, raw);
+  const targets = await inviteTargets(env, me, raw);
   const stub = await getServerByName(env.Room, room);
   if (!(await stub.status()).exists) throw new InviteError(404, "That room doesn't exist.");
   if (targets.length === 0) return [];

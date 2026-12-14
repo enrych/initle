@@ -6,6 +6,7 @@ import { cachedMe } from "../lib/social";
 import { cn } from "../lib/cn";
 import { toast } from "./Toasts";
 import { Button, Modal, Spinner, Toggle } from "./ui";
+import { UnblockSteps } from "./UnblockSteps";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
@@ -23,7 +24,7 @@ const PUSH_NOTE: Record<PushState, string> = {
   on: "Get a buzz when friends invite you to play",
   off: "Get a buzz when friends invite you to play",
   "needs-install": "Add Initle to your Home Screen to get invites",
-  blocked: "Blocked in your browser's settings",
+  blocked: "Blocked on this browser",
   unsupported: "Not available on this browser",
 };
 
@@ -48,6 +49,7 @@ function NotifyRow() {
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
       <Toggle label="Invite notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />
+      {state === "blocked" && <UnblockSteps className="pb-2" />}
     </div>
   );
 }
