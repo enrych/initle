@@ -1,6 +1,7 @@
-import { Suspense, lazy } from "react";
-import { Link, Outlet, createBrowserRouter } from "react-router";
-import { Toaster } from "./components/Toasts";
+import { Suspense, lazy, useEffect } from "react";
+import { Link, Navigate, Outlet, createBrowserRouter } from "react-router";
+import { InviteNotice } from "./components/InviteNotice";
+import { Toaster, toast } from "./components/Toasts";
 import { Backdrop, Button, Logo, Spinner } from "./components/ui";
 import { Home } from "./pages/Home";
 
@@ -8,12 +9,18 @@ const RoomPage = lazy(() => import("./pages/RoomPage").then((m) => ({ default: m
 const StagePage = lazy(() => import("./pages/Stage").then((m) => ({ default: m.StagePage })));
 const DailyPage = lazy(() => import("./pages/Daily").then((m) => ({ default: m.DailyPage })));
 const SoloPage = lazy(() => import("./pages/Solo").then((m) => ({ default: m.SoloPage })));
+const PlayPage = lazy(() => import("./pages/Play").then((m) => ({ default: m.PlayPage })));
 const FriendsPage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendsPage })));
 const FriendInvitePage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendInvitePage })));
-const FaceoffHomePage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffHomePage })));
-const FaceoffPage = lazy(() => import("./pages/Faceoff").then((m) => ({ default: m.FaceoffPage })));
-const ChallengeInvite = lazy(() => import("./components/ChallengeInvite").then((m) => ({ default: m.ChallengeInvite })));
 const PrivacyPage = lazy(() => import("./pages/Privacy").then((m) => ({ default: m.PrivacyPage })));
+
+/** Old face-off links land on /play, with a one-time heads-up. */
+function FaceoffMoved() {
+  useEffect(() => {
+    toast("Face-offs are now live rooms with friends");
+  }, []);
+  return <Navigate to="/play" replace />;
+}
 
 function Loading() {
   return (
@@ -31,9 +38,7 @@ function Layout() {
         <Outlet />
       </Suspense>
       <Toaster />
-      <Suspense fallback={null}>
-        <ChallengeInvite />
-      </Suspense>
+      <InviteNotice />
     </>
   );
 }
@@ -73,10 +78,11 @@ export const router = createBrowserRouter([
       { path: "/daily", element: <DailyPage /> },
       { path: "/solo", element: <SoloPage /> },
       { path: "/privacy", element: <PrivacyPage /> },
+      { path: "/play", element: <PlayPage /> },
       { path: "/friends", element: <FriendsPage /> },
       { path: "/f/:code", element: <FriendInvitePage /> },
-      { path: "/faceoff", element: <FaceoffHomePage /> },
-      { path: "/faceoff/:id", element: <FaceoffPage /> },
+      { path: "/faceoff", element: <FaceoffMoved /> },
+      { path: "/faceoff/:id", element: <FaceoffMoved /> },
       { path: "*", element: <NotFound /> },
     ],
   },

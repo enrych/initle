@@ -15,20 +15,24 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "Room", "class_name": "Room" },
-      // Who's online, face-off invites and live scores (one instance, src/hub.ts).
-      { "name": "Hub", "class_name": "Hub" }
+      { "name": "Room", "class_name": "Room" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
-    { "tag": "v2", "new_sqlite_classes": ["Hub"] }
+    { "tag": "v2", "new_sqlite_classes": ["Hub"] },
+    { "tag": "v3", "deleted_classes": ["Hub"] }
   ],
   // Per-IP limits for the write endpoints (Workers Rate Limiting binding). Room sockets are limited in the reducer.
   "ratelimits": [
     { "name": "CREATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "GUESS_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
   ],
+  // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
+  "vars": {
+    "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
+    "VAPID_SUBJECT": "https://initle.enry.ch"
+  },
   "d1_databases": [
     {
       "binding": "DB",

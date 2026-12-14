@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { PROVIDERS, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
+import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
 import { cachedMe } from "../lib/social";
 import { cn } from "../lib/cn";
 import { toast } from "./Toasts";
-import { Button, Modal, Spinner } from "./ui";
+import { Button, Modal, Spinner, Toggle } from "./ui";
+import { UnblockSteps } from "./UnblockSteps";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
@@ -15,6 +17,40 @@ function GoogleMark() {
       <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
       <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
     </svg>
+  );
+}
+
+const PUSH_NOTE: Record<PushState, string> = {
+  on: "Get a buzz when friends invite you to play",
+  off: "Get a buzz when friends invite you to play",
+  "needs-install": "Add Initle to your Home Screen to get invites",
+  blocked: "Blocked on this browser",
+  unsupported: "Not available on this browser",
+};
+
+/** Invite notifications on/off for this browser. */
+function NotifyRow() {
+  const state = usePushState();
+  const [busy, setBusy] = useState(false);
+  const set = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (on) {
+        if (!(await enablePush()) && Notification.permission === "granted") toast("Couldn't turn on notifications.", "bad");
+      } else await disablePush();
+    } catch (e) {
+      toast((e as Error).message || "Couldn't turn on notifications.", "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  // The server can't send pushes: nothing to turn on, on any browser.
+  if (!pushAvailable()) return null;
+  return (
+    <div className="border-t-[3px] border-outline/40 pt-2 text-left">
+      <Toggle label="Invite notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />
+      {state === "blocked" && <UnblockSteps className="pb-2" />}
+    </div>
   );
 }
 
@@ -92,6 +128,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
             <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Signing in to a player you already have replaces this device's unsaved progress.</p>
           </>
         )}
+        <NotifyRow />
       </div>
     </Modal>
   );

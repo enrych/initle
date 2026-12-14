@@ -19,6 +19,7 @@ export type Phase =
   | "vote"
   | "reveal"
   | "scoreboard"
+  | "race"
   | "final";
 
 export type Player = {
@@ -27,6 +28,8 @@ export type Player = {
   token: string;
   name: string;
   avatar: string;
+  /** The account's friend code; null for guests. One seat per account. Missing on rooms saved before accounts. */
+  friendId: string | null;
   score: number;
   connected: boolean;
   joinedAt: number;
@@ -59,6 +62,9 @@ export type RoundState = {
 };
 
 export type Settings = {
+  /** "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
+  mode: "party" | "race";
+  raceMs: number;
   packs: PackId[];
   rounds: number;
   /** Which round types are in the mix (at least one is always on). */
@@ -68,6 +74,40 @@ export type Settings = {
   speed: import("./config").Speed;
   timers: import("./config").Timers;
 };
+
+export type RaceRun = {
+  idx: number;
+  stage: number;
+  locked: number[];
+  solved: number;
+  points: number;
+  guesses: number;
+  /** The puzzle that just ended for this player. */
+  last: { answer: string; solved: boolean; points: number } | null;
+  /** What the view needs of the current puzzle (view.ts can't load the packs). Never sent as is. */
+  item: { text: string; hint: string; pack: PackId };
+};
+
+/** Only pack ids and the seed: the puzzles are derived (raceItem), so state stays small. */
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun> };
+
+export type InviteStatus = "open" | "accepted" | "declined";
+
+/** A friend invited into this room (the Worker keeps the D1 row; this copy is for the lobby). */
+export type RoomInvite = {
+  id: string;
+  friendId: string;
+  name: string;
+  avatar: string;
+  at: number;
+  status: InviteStatus;
+  inviterFriendId: string;
+  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. Missing in older rooms. */
+  notified?: boolean;
+};
+
+/** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */
+export type InviteTarget = { id: string; friendId: string; name: string; avatar: string; notified?: boolean };
 
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
@@ -93,14 +133,26 @@ export type Room = {
   gamesPlayed: number;
   /** Rejoin tokens of kicked players. */
   banned: string[];
+  /** Friend codes of kicked accounts, so they can't rejoin from another device. */
+  bannedFriends: string[];
   /** First player to join; gets host back if they return while in the lobby. */
   ownerId: string | null;
+  /** Account that created the room: its seat becomes owner (and lobby host) whenever it joins. */
+  ownerFriendId: string | null;
+  invites: RoomInvite[];
   paused: Paused | null;
+  race: RaceState | null;
 };
 
 export type Action =
-  | { type: "create"; code: string }
-  | { type: "join"; playerId: string; token: string; name: string; avatar: string }
+  | { type: "create"; code: string; ownerFriendId?: string; invites?: InviteTarget[] }
+  | { type: "join"; playerId: string; token: string; name: string; avatar: string; friendId?: string | null }
+  /**
+   * Server-only (Worker RPC): inviterToken must hold a seat in this room. inviterFriendId is the account the
+   * Worker verified for that token: it refreshes a seat taken before the profile existed.
+   */
+  | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviterFriendId?: string }
+  | { type: "invite-status"; inviteId: string; status: "accepted" | "declined" }
   | { type: "leave"; playerId: string }
   | {
       type: "settings";
@@ -113,6 +165,10 @@ export type Action =
       family?: boolean;
       speed?: import("./config").Speed;
       timers?: Partial<import("./config").Timers>;
+      mode?: Settings["mode"];
+      raceMs?: number;
+      /** Server-only: a race length outside RACE.DURATIONS the Room allows (tests). */
+      allowRaceMs?: number;
       /** Server-resolved puzzles when packs change mid-game. */
       pool?: Item[];
     }
@@ -129,6 +185,7 @@ export type Action =
   | { type: "hide"; playerId: string; target: string }
   | { type: "skip"; playerId: string }
   | { type: "kick"; playerId: string; target: string }
+  | { type: "race"; playerId: string; index: number; guess?: string; reveal?: boolean; skip?: boolean }
   | { type: "again"; playerId: string }
   | { type: "tick" };
 
@@ -179,6 +236,8 @@ export type ViewPlayer = {
   id: string;
   name: string;
   avatar: string;
+  /** Friend code, so the invite picker can grey out who's already here. */
+  friendId: string | null;
   score: number;
   connected: boolean;
   host: boolean;
@@ -202,6 +261,12 @@ export type View = {
   paused: Paused | null;
   serverNow: number;
   players: ViewPlayer[];
+  /**
+   * Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS.
+   * friendId lets the picker leave out who's already invited; expiresAt shows the time left; notified (only
+   * in the inviter's own view) says whether the friend got a push ("Notified ✓"), or to share the link too.
+   */
+  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean }[];
   round: null | {
     index: number;
     total: number;
@@ -227,4 +292,12 @@ export type View = {
   };
   standings: null | { id: string; score: number; delta: number; rank: number }[];
   awards: Award[] | null;
+  race: null | {
+    endsAt: number;
+    /** Joined after the start: watches this race, plays the next. */
+    sittingOut: boolean;
+    puzzle: { index: number; pack: string; wordCount: number; board: BoardTile[]; stage: number; hint: string | null } | null;
+    last: RaceRun["last"];
+    scores: (import("./race").RaceScore & { rank: number })[];
+  };
 };

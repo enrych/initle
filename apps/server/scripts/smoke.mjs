@@ -127,16 +127,54 @@ stage.ws.close();
 host.send({ type: "again" });
 await until(() => host.view.phase === "lobby", 5000, "again -> lobby");
 bots.forEach((b) => b.ws.close());
-// Rate limiting: send bad friend requests until the limiter answers 429 (its own budget, so later tests can still create rooms).
-let limitedAt = -1;
-for (let i = 0; i < 40; i++) {
-  const r = await api("/api/friends", { method: "POST", body: "{}" });
-  if (r.status === 429) {
-    limitedAt = i;
-    break;
-  }
+
+// Seats and accounts: the Room learns a seat's friend code from the token (D1), never from the message.
+const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+const adaToken = hex();
+const ada = await api("/api/me", { method: "POST", headers: { "content-type": "application/json", "x-initle-token": adaToken }, body: JSON.stringify({ name: "Ada", avatar: "🦊" }) });
+assert(ada.status === 200 && /^[A-Z0-9]{6}$/.test(ada.body.id), "create account " + JSON.stringify(ada.body));
+const { body: seatRoom } = await api("/api/rooms", { method: "POST" });
+const [adaBot, thief] = ["Ada", "Thief"].map((n) => bot(seatRoom.code, n));
+await Promise.all([adaBot.ready, thief.ready]);
+adaBot.send({ type: "join", token: adaToken, name: "Ada", avatar: "🦊" });
+await until(() => adaBot.view?.me, 5000, "join Ada");
+const adaSeat = adaBot.view.players.find((p) => p.id === adaBot.view.me);
+assert(adaSeat.friendId === ada.body.id, "seat should carry the account's friend code, got " + adaSeat.friendId);
+// A client claiming Ada's friend code in its join gets its own seat, not hers.
+thief.send({ type: "join", token: "smoke-thief-" + seatRoom.code, name: "Thief", avatar: "🐼", friendId: ada.body.id });
+await until(() => thief.view?.me, 5000, "join thief");
+assert(thief.view.me !== adaBot.view.me && thief.view.players.length === 2, "thief took Ada's seat");
+assert(thief.view.players.find((p) => p.id === thief.view.me).friendId === null, "thief got a friend code");
+await sleep(300);
+assert(adaBot.ws.readyState === WebSocket.OPEN, "Ada's socket was closed by the thief");
+adaBot.ws.close();
+thief.ws.close();
+
+// Race: two bots on one clock (the Worker runs with RACE_TEST_MS=8000).
+const { body: raceRoom } = await api("/api/rooms", { method: "POST" });
+const racers = ["Ana", "Ben"].map((n) => bot(raceRoom.code, n));
+await Promise.all(racers.map((b) => b.ready));
+for (const [i, b] of racers.entries()) {
+  b.send({ type: "join", token: `smoke-race-${raceRoom.code}-${i}`, name: b.name, avatar: "🦊" });
+  await until(() => b.view?.me, 5000, "race join " + b.name);
 }
-assert(limitedAt > 0, "rate limiter should kick in on POST /api/friends");
-console.log("rate limited after", limitedAt, "requests");
+const [ra, rb] = racers;
+// The client can't widen the allowed lengths: allowRaceMs is server-only.
+ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000 });
+await until(() => ra.view.settings.mode === "race", 5000, "race mode");
+assert(ra.view.settings.raceMs !== 7000, "client-sent allowRaceMs was honoured");
+ra.send({ type: "settings", raceMs: 8000 });
+await until(() => ra.view.settings.raceMs === 8000, 5000, "race length");
+ra.send({ type: "start" });
+await until(() => ra.view.phase === "race" && rb.view.phase === "race", 10000, "race phase");
+assert(ra.view.race.puzzle && JSON.stringify(ra.view.race.puzzle.board) === JSON.stringify(rb.view.race.puzzle.board), "same first puzzle for everyone");
+ra.send({ type: "race", index: 0, skip: true });
+await until(() => ra.view.race.puzzle.index === 1, 5000, "skip moves A");
+assert(rb.view.race.puzzle.index === 0, "skip by A moved B");
+await until(() => ra.view.phase === "final", 8000 + 2000 + 5000, "race ends");
+assert(racers.every((b) => b.errors.length === 0), "race errors: " + JSON.stringify(racers.map((b) => b.errors)));
+racers.forEach((b) => b.ws.close());
+console.log("race OK");
+
 console.log("SMOKE OK");
 process.exit(0);

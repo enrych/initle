@@ -143,9 +143,10 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
             transition={{ type: "spring", stiffness: 400, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-3xl text-shadow-hard">{title}</h2>
-              <button onClick={onClose} aria-label="Close" className="btn3d flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2 font-display text-xl">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              {/* Long titles wrap rather than run into the close button on narrow phones. */}
+              <h2 className="min-w-0 text-3xl text-balance text-shadow-hard">{title}</h2>
+              <button onClick={onClose} aria-label="Close" className="btn3d flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 font-display text-xl">
                 ✕
               </button>
             </div>

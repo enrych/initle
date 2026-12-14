@@ -1,34 +1,34 @@
 import { CONFIG } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { BuzzNote, liveInvites, useNow, useRoomInvite } from "../components/InviteSheet";
 import { Avatar } from "../components/Players";
 import { QR } from "../components/QR";
-import { toast } from "../components/Toasts";
 import { Button, Card } from "../components/ui";
 import { GameSettings, usePacks } from "../components/GameSettings";
 import { cn } from "../lib/cn";
+import { timeLeft } from "../lib/invites";
 import { useRoom } from "../lib/room";
-import { inviteUrl, shareOrCopy } from "../lib/share";
+import { raceLength } from "./Race";
+import { inviteUrl } from "../lib/share";
 import { sfx } from "../lib/sound";
 
 export function LobbyScreen() {
-  const { view, send } = useRoom();
+  const { view, send, offset } = useRoom();
   const isHost = view.hostId === view.me;
   const [showQr, setShowQr] = useState(false);
   const host = view.players.find((p) => p.host);
   const connected = view.players.filter((p) => p.connected).length;
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
   const prevCount = useRef(view.players.length);
+  const { invite, share, sheet } = useRoomInvite();
+  const now = useNow(view.invites.length > 0) + offset;
+  const openInvites = liveInvites(view, now);
 
   useEffect(() => {
     if (view.players.length > prevCount.current) sfx.join();
     prevCount.current = view.players.length;
   }, [view.players.length]);
-
-  const invite = async () => {
-    const res = await shareOrCopy({ title: "Join my Initle room", text: `Join my Initle game! Code ${view.code}`, url: inviteUrl(view.code) });
-    if (res === "copied") toast("Invite link copied", "good");
-  };
 
   return (
     <div className="flex flex-1 flex-col gap-4">
@@ -57,7 +57,10 @@ export function LobbyScreen() {
 
       <section aria-labelledby="players-h">
         <h2 id="players-h" className="mb-2 flex items-baseline justify-between px-1 font-display text-lg font-bold">
-          Players <span className="text-sm font-normal text-muted">{view.players.length}/{CONFIG.MAX_PLAYERS}</span>
+          Players{" "}
+          <span className="text-sm font-normal text-muted">
+            {view.players.length + openInvites.length}/{CONFIG.MAX_PLAYERS}
+          </span>
         </h2>
         <ul className="grid grid-cols-2 gap-2">
           {view.players.map((p) => (
@@ -84,7 +87,17 @@ export function LobbyScreen() {
               )}
             </motion.li>
           ))}
-          {Array.from({ length: missing }, (_, i) => (
+          {view.invites.map((i) => (
+            <li key={i.id} className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5">
+              <Avatar player={i} dim />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{i.name}</div>
+                <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
+                {i.status === "open" && i.expiresAt > now && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
+              </div>
+            </li>
+          ))}
+          {Array.from({ length: Math.max(0, missing - openInvites.length) }, (_, i) => (
             <li key={`empty${i}`} className="flex items-center justify-center rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5 text-sm font-bold text-muted">
               Waiting…
             </li>
@@ -100,7 +113,7 @@ export function LobbyScreen() {
       <div className="sticky bottom-14 z-10 mt-auto pt-2">
         {isHost ? (
           <Button size="lg" className="w-full shadow-2xl" disabled={missing > 0} onClick={() => send({ type: "start" })}>
-            {missing > 0 ? `Need ${missing} more player${missing > 1 ? "s" : ""}` : "Start game"}
+            {missing > 0 ? `Need ${missing} more player${missing > 1 ? "s" : ""}` : view.settings.mode === "race" ? "Start race" : "Start game"}
           </Button>
         ) : (
           <div className="panel-sm p-4 text-center font-bold text-muted">
@@ -109,8 +122,19 @@ export function LobbyScreen() {
         )}
       </div>
 
+      {sheet}
     </div>
   );
+}
+
+type LobbyInvite = ReturnType<typeof useRoom>["view"]["invites"][number];
+
+function inviteLabel(i: LobbyInvite, now: number): string {
+  // The view only turns "expired" when something else changes in the room, so check the clock too.
+  if (i.status === "open" && i.expiresAt > now) return `Invited · ${timeLeft(i.expiresAt, now)}`;
+  if (i.status === "accepted") return "On the way";
+  if (i.status === "declined") return "Declined";
+  return "No answer"; // expired
 }
 
 /** What guests see instead of a wall of disabled controls. */
@@ -122,12 +146,20 @@ function SettingsSummary() {
   const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s reveals` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
   const builtIn = usePacks();
   const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? id);
-  const rows: [string, string][] = [
-    ["Rounds", String(st.rounds)],
-    ["Round types", types.join(", ")],
-    ["Speed", speed],
-    ["Packs", packs.join(", ")],
-  ];
+  const rows: [string, string][] =
+    st.mode === "race"
+      ? [
+          ["Mode", "Race"],
+          ["Time", raceLength(st.raceMs)],
+          ["Packs", packs.join(", ")],
+        ]
+      : [
+          ["Mode", "Party game"],
+          ["Rounds", String(st.rounds)],
+          ["Round types", types.join(", ")],
+          ["Speed", speed],
+          ["Packs", packs.join(", ")],
+        ];
   if (st.family) rows.push(["Family mode", "On"]);
   return (
     <div className="space-y-3">

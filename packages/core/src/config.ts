@@ -30,6 +30,9 @@ export const CONFIG = {
   PHRASE_MAX_WORDS: 8,
 } as const;
 
+/** A room invite counts as open (and holds a place) for 5 minutes; expiry is computed, never stored. */
+export const INVITE_TTL_MS = 300_000;
+
 export const ROOM_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: codes never spell words
 export const ROOM_CODE_LENGTH = 4;
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;

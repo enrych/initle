@@ -7,7 +7,8 @@ import { HowToPlay } from "../components/HowToPlay";
 import { toast } from "../components/Toasts";
 import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
-import { faceoffs, myTurn } from "../lib/faceoff";
+import { declineInvite, myInvites, timeLeft, type MyInvite } from "../lib/invites";
+import { onInviteMessage } from "../lib/push";
 import { cachedMe, ensureProfile } from "../lib/social";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
@@ -121,15 +122,6 @@ export function Home() {
       setSaving(false);
     }
   }
-  const [faceoffTurns, setFaceoffTurns] = useState(0);
-  useEffect(() => {
-    const me = cachedMe();
-    if (me)
-      faceoffs
-        .list()
-        .then((l) => setFaceoffTurns(l.filter((f) => f.opponent.id === me.id && myTurn(f, me.id)).length))
-        .catch(() => {});
-  }, []);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
   const [howTo, setHowTo] = useState(false);
@@ -137,6 +129,15 @@ export function Home() {
   const [installHelp, setInstallHelp] = useState(false);
   const streak = streakStatus();
   const [lastRoom, setLastRoom] = useState<string | null>(null);
+  const [invites, setInvites] = useState<MyInvite[]>([]);
+
+  // Open invites from friends: the fallback for devices without push (and a reminder for those with it).
+  useEffect(() => {
+    if (!cachedMe()) return;
+    const load = () => myInvites().then(setInvites).catch(() => {});
+    load();
+    return onInviteMessage(load);
+  }, []);
 
   // Offer to rejoin a room you were recently in (closed tab, phone locked, crash).
   useEffect(() => {
@@ -241,6 +242,8 @@ export function Home() {
         </Link>
       )}
 
+      {invites.length > 0 && <InvitesStrip invites={invites} onDecline={(id) => setInvites((l) => l.filter((i) => i.id !== id))} />}
+
       <div className="grid grid-cols-2 gap-3">
         <Link to="/daily" className="group">
           <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-crack p-4 transition group-hover:-translate-y-0.5">
@@ -261,11 +264,11 @@ export function Home() {
         </Link>
       </div>
 
-      <Link to="/faceoff" className="group -mt-3">
+      <Link to="/play" className="group -mt-3">
         <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-set px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
           <span>
-            <span className="block font-display text-xl">⚔️ Face-off a friend</span>
-            <span className="block text-sm font-bold opacity-75">{faceoffTurns > 0 ? `${faceoffTurns} challenge${faceoffTurns > 1 ? "s" : ""} waiting for you!` : "Same puzzles, one clock. Most solved wins."}</span>
+            <span className="block font-display text-xl">⚔️ Play with friends</span>
+            <span className="block text-sm font-bold opacity-75">Pick friends, start a room. They get a buzz.</span>
           </span>
           <span className="text-2xl" aria-hidden>
             →
@@ -325,5 +328,43 @@ export function Home() {
         <HowToPlay />
       </Modal>
     </main>
+  );
+}
+
+/** Open invites from friends, newest first. Play joins the room, then accepts. */
+function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
+  const [now] = useState(Date.now);
+  return (
+    <section aria-label="Invites" className="panel space-y-2 bg-fake p-4">
+      <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
+      <ul className="space-y-2">
+        {invites.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
+            <span className="text-2xl" aria-hidden>
+              {i.from.avatar}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-extrabold">{i.from.name} invited you</span>
+              <span className="block text-xs text-muted">
+                Room {i.room} · {timeLeft(i.expiresAt, now)}
+              </span>
+            </span>
+            <Link to={`/r/${i.room}?invite=${i.id}`} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
+              Play
+            </Link>
+            <button
+              onClick={() => {
+                onDecline(i.id);
+                declineInvite(i.id).catch(() => {});
+              }}
+              className="flex h-10 w-8 items-center justify-center text-muted hover:text-bad"
+              aria-label={`Decline ${i.from.name}'s invite`}
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

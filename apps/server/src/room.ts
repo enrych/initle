@@ -10,13 +10,16 @@ import {
   toView,
   type Action,
   type GameEvent,
+  type InviteTarget,
   type Item,
+  type ReduceError,
   type ReduceResult,
   type Room as RoomState,
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { recordGame } from "./db";
+import { ensureSchema, recordGame } from "./db";
+import { sha256 } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -57,11 +60,34 @@ export class Room extends Server<Env> {
     }
   }
 
-  /** RPC from the Worker: mark this code as a real room. Returns false if it already existed. */
-  async create(code: string): Promise<boolean> {
+  /**
+   * RPC from the Worker: mark this code as a real room. Returns false if it already existed.
+   * With an owner account, that account's seat hosts; `invites` are recorded before anyone has a seat.
+   */
+  async create(code: string, ownerFriendId?: string, invites?: InviteTarget[]): Promise<boolean> {
     if (this.state.created) return false;
-    await this.apply({ type: "create", code });
+    await this.apply({ type: "create", code, ownerFriendId, invites });
     return true;
+  }
+
+  /**
+   * RPC: a seated player (by token) invites friends. `inviterFriendId` is the account the Worker verified
+   * for that token. Returns the invite ids actually recorded.
+   */
+  async addInvites(inviterToken: string, list: InviteTarget[], inviterFriendId?: string): Promise<{ added: string[]; error?: string }> {
+    const before = new Set(this.state.invites.map((i) => i.id));
+    const err = await this.apply({ type: "invite", inviterToken, list, inviterFriendId });
+    if (err) return { added: [], error: err.message };
+    const ids = new Set(list.map((t) => t.id));
+    return { added: this.state.invites.filter((i) => ids.has(i.id) && !before.has(i.id)).map((i) => i.id) };
+  }
+
+  /** RPC: an invitee answered. Tells the Worker who invited them and whether that seat is online (for the "X is in" push). */
+  async setInviteStatus(inviteId: string, status: "accepted" | "declined"): Promise<{ inviterFriendId: string | null; inviterConnected: boolean }> {
+    await this.apply({ type: "invite-status", inviteId, status });
+    const inviterFriendId = this.state.invites.find((i) => i.id === inviteId)?.inviterFriendId || null;
+    const seat = inviterFriendId ? this.state.order.map((id) => this.state.players[id]!).find((p) => p.friendId === inviterFriendId) : undefined;
+    return { inviterFriendId, inviterConnected: !!seat?.connected };
   }
 
   /** RPC: lightweight status for the join screen. */
@@ -71,6 +97,11 @@ export class Room extends Server<Env> {
       phase: this.state.phase,
       players: this.state.order.length,
       full: this.state.order.length >= CONFIG.MAX_PLAYERS,
+      // For the invite notification's "Race · 2 min · …" / "Party game · 8 rounds" line.
+      mode: this.state.settings.mode,
+      raceMs: this.state.settings.raceMs,
+      rounds: this.state.settings.rounds,
+      packs: this.state.settings.packs,
     };
   }
 
@@ -98,16 +129,24 @@ export class Room extends Server<Env> {
     if (msg.type === "ping") return this.sendTo(conn, { type: "pong", t: msg.t, serverNow: now });
 
     if (msg.type === "join") {
-      const existing = this.state.order.find((id) => this.state.players[id]!.token === msg.token);
+      // The seat's account comes only from our own lookup of the token, never from the message.
+      const friendId = await this.friendIdFor(msg.token);
+      const seatOf = (token: string) => this.state.order.find((id) => this.state.players[id]!.token === token);
+      const existing = seatOf(msg.token);
       const current = conn.state?.role === "player" ? conn.state.playerId : null;
       // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
       if (current && current !== existing)
         return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
-      const playerId = existing ?? crypto.randomUUID().slice(0, 12);
       const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
-      const ok = await this.apply({ type: "join", playerId, token: msg.token, name: msg.name, avatar }, conn);
-      if (!ok) return;
-      // One live socket per player: close any older tab for the same seat.
+      const err = await this.apply(
+        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, friendId },
+        conn,
+      );
+      if (err) return;
+      // The reducer may seat an account on its existing seat (another device), not the id we offered.
+      const playerId = seatOf(msg.token);
+      if (!playerId) return;
+      // One live socket per player: close any older tab or device for the same seat.
       for (const other of this.getConnections<ConnState>()) {
         if (other.id !== conn.id && other.state?.role === "player" && other.state.playerId === playerId) {
           other.setState({ role: "pending" });
@@ -136,16 +175,19 @@ export class Room extends Server<Env> {
             pool = pickItems(resolved.items.filter((i) => !played.has(i.id)), POOL_SIZE);
           }
         }
-        return void (await this.apply({ ...msg, playerId, packNames, pool }, conn));
+        // Test-only race length from the Worker's env; zod strips any allowRaceMs a client sends.
+        const allowRaceMs = Number(this.env.RACE_TEST_MS) || undefined;
+        return void (await this.apply({ ...msg, playerId, packNames, pool, allowRaceMs }, conn));
       }
       case "start": {
         if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
         const resolved = await this.resolvePacks(this.state.settings.packs);
-        const pool = resolved?.items ?? [];
-        const items = pickItems(pool, POOL_SIZE);
+        // A race draws its puzzles from the packs by seed (core racePool), so it needs no items here.
+        const race = this.state.settings.mode === "race";
+        const items = race ? [] : pickItems(resolved?.items ?? [], POOL_SIZE);
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-        const ok = await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn);
-        if (ok) {
+        const err = await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn);
+        if (!err) {
           this.gameStartedAt = now;
           await this.persist();
         }
@@ -157,6 +199,7 @@ export class Room extends Server<Env> {
       case "react":
       case "hide":
       case "kick":
+      case "race":
         return void (await this.apply({ ...msg, playerId } as Action, conn));
       case "skip":
       case "again":
@@ -198,23 +241,35 @@ export class Room extends Server<Env> {
 
   // ---------- internals ----------
 
-  /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. */
-  private async apply(action: Action, from?: Connection<ConnState>): Promise<boolean> {
+  /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
+  private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
     const before = this.state;
     const result: ReduceResult = reduce(before, action, Date.now());
     if (result.error) {
       if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
-      return false;
+      return result.error;
     }
     for (const event of result.events) this.dispatchEvent(event);
-    if (result.state === before) return true;
+    if (result.state === before) return null;
 
     this.state = result.state;
     if (before.phase !== "final" && this.state.phase === "final") this.onGameOver();
     await this.persist();
     await this.schedule();
     this.broadcastViews();
-    return true;
+    return null;
+  }
+
+  /** The account (friend code) behind a device token, or null for guests or if D1 can't answer. Lowercased like readToken. */
+  private async friendIdFor(token: string): Promise<string | null> {
+    try {
+      await ensureSchema(this.env.DB);
+      const row = await this.env.DB.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(await sha256(token.toLowerCase())).first<{ player_id: string }>();
+      return row?.player_id ?? null;
+    } catch (e) {
+      console.error("friendIdFor failed", e);
+      return null;
+    }
   }
 
   private dispatchEvent(event: GameEvent) {
@@ -264,11 +319,12 @@ export class Room extends Server<Env> {
 
   private onGameOver() {
     const s = this.state;
+    const race = s.settings.mode === "race";
     const row = {
       code: s.code,
       players: s.order.length,
-      rounds: s.plan.length,
-      plan: s.plan.join(","),
+      rounds: race ? 0 : s.plan.length,
+      plan: race ? "race" : s.plan.join(","),
       packs: s.settings.packs.join(","),
       durationMs: this.gameStartedAt ? Date.now() - this.gameStartedAt : 0,
     };

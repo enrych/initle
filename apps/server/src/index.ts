@@ -1,7 +1,5 @@
 import {
   CONFIG,
-  CreateFaceoffBody,
-  FaceoffGuessBody,
   DailyGuessBody,
   SoloGiveUpBody,
   SoloGuessBody,
@@ -25,11 +23,10 @@ import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
 import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
 
-import { FaceoffError, createFaceoff, declineFaceoff, getFaceoff, guessFaceoff, hubOnline, listFaceoffs, playFaceoff, waitFaceoff } from "./faceoff";
-import { HUB_ROOM } from "./hub";
+import { INVITE_ID_RE, InviteError, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
+import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint } from "./push";
 
 export { Room } from "./room";
-export { Hub } from "./hub";
 
 const CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 
@@ -45,11 +42,11 @@ function randomCode(): string {
   return [...bytes].map((b) => ROOM_CODE_ALPHABET[b % ROOM_CODE_ALPHABET.length]).join("");
 }
 
-/** Per-IP rate limit via the Workers Rate Limiting binding. Fails open if the binding errors. */
-async function limited(limiter: RateLimit, req: Request, scope: string): Promise<Response | null> {
-  const ip = req.headers.get("cf-connecting-ip") ?? "local";
+/** Rate limit via the Workers Rate Limiting binding: per IP, or per `key` (a player id). Fails open if the binding errors. */
+async function limited(limiter: RateLimit, req: Request | string, scope: string): Promise<Response | null> {
+  const who = typeof req === "string" ? req : (req.headers.get("cf-connecting-ip") ?? "local");
   try {
-    const { success } = await limiter.limit({ key: `${scope}:${ip}` });
+    const { success } = await limiter.limit({ key: `${scope}:${who}` });
     return success ? null : error(429, "Too many requests. Take a breath and try again in a minute.");
   } catch {
     return null;
@@ -66,11 +63,28 @@ async function readJson(req: Request): Promise<unknown> {
 
 // ---------- Rooms ----------
 
-async function createRoom(env: Env): Promise<Response> {
+/**
+ * A plain room needs nothing. With `{ invite: [friend codes] }` ("Start room" on the friends list) it needs a
+ * player: they own the room (host even if a friend joins first) and their friends are invited at once.
+ */
+async function createRoom(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+  const body = (await readJson(req)) as { invite?: unknown } | null;
+  let owner: { me: Player; targets: Awaited<ReturnType<typeof inviteTargets>> } | null = null;
+  if (body?.invite !== undefined) {
+    const me = await requirePlayer(env, req);
+    if (me instanceof Response) return me;
+    const blocked = await limited(env.CREATE_LIMITER, me.id, "invite");
+    if (blocked) return blocked;
+    owner = { me, targets: await inviteTargets(env, me, body.invite) };
+  }
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = randomCode();
     const stub = await getServerByName(env.Room, code);
-    if (await stub.create(code)) return json({ code });
+    if (!(await stub.create(code, owner?.me.id, owner?.targets))) continue;
+    if (!owner) return json({ code });
+    // A fresh room takes every invite (at most 9, deduplicated).
+    await recordInvites(env, ctx, owner.me, code, owner.targets);
+    return json({ code, invited: owner.targets.map((t) => t.friendId) });
   }
   return error(503, "Couldn't find a free room code. Try again.");
 }
@@ -241,7 +255,7 @@ async function requirePlayer(env: Env, req: Request): Promise<Player | Response>
   return (await findPlayer(env.DB, token)) ?? error(401, "Unknown player. Reload the page.");
 }
 
-async function social(env: Env, req: Request, url: URL): Promise<Response | null> {
+async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response | null> {
   const { pathname } = url;
   if (pathname === "/api/me" && req.method === "POST") {
     const token = readToken(req);
@@ -253,7 +267,11 @@ async function social(env: Env, req: Request, url: URL): Promise<Response | null
   }
   if (pathname === "/api/me" && req.method === "GET") {
     const me = await requirePlayer(env, req);
-    return me instanceof Response ? me : json(meJson(me));
+    if (me instanceof Response) return me;
+    // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
+    const now = Date.now();
+    ctx.waitUntil(env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
+    return json(meJson(me));
   }
   const profile = pathname.match(/^\/api\/players\/([A-Z0-9]{6})$/);
   if (profile && req.method === "GET") {
@@ -265,8 +283,7 @@ async function social(env: Env, req: Request, url: URL): Promise<Response | null
     if (me instanceof Response) return me;
     const day = dayParam(url);
     const players = await friendsBoard(env.DB, me, day, today());
-    const online = await hubOnline(env, players.filter((p) => !p.me).map((p) => p.id));
-    return json({ day, players: players.map((p) => ({ ...p, online: online.has(p.id) })) });
+    return json({ day, players });
   }
   if (pathname === "/api/friends" && req.method === "POST") {
     const blocked = await limited(env.CREATE_LIMITER, req, "friend");
@@ -287,7 +304,7 @@ async function social(env: Env, req: Request, url: URL): Promise<Response | null
     return json({ ok: true });
   }
   if (pathname.startsWith("/api/auth/") || pathname === "/api/account") return auth(env, req, url);
-  if (pathname === "/api/faceoffs" || pathname.startsWith("/api/faceoffs/")) return faceoffs(env, req, url);
+  if (pathname.startsWith("/api/push") || pathname.startsWith("/api/invites") || /^\/api\/rooms\/[^/]+\/invites$/.test(pathname)) return invites(env, req, url, ctx);
   if (pathname === "/api/leaderboard" && req.method === "GET") {
     const token = readToken(req);
     const me = token ? await findPlayer(env.DB, token) : null;
@@ -296,40 +313,42 @@ async function social(env: Env, req: Request, url: URL): Promise<Response | null
   return null;
 }
 
-async function faceoffs(env: Env, req: Request, url: URL): Promise<Response> {
+async function invites(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
+  const { pathname } = url;
+  // Public (it's in every subscription anyway): the page checks it before a guest has a profile.
+  if (pathname === "/api/push/key" && req.method === "GET") return json({ key: env.VAPID_PUBLIC_KEY || null });
   const me = await requirePlayer(env, req);
   if (me instanceof Response) return me;
-  try {
-    const { pathname } = url;
-    if (pathname === "/api/faceoffs" && req.method === "GET") return json({ faceoffs: await listFaceoffs(env, me) });
-    if (pathname === "/api/faceoffs" && req.method === "POST") {
-      const blocked = await limited(env.CREATE_LIMITER, req, "faceoff");
-      if (blocked) return blocked;
-      const parsed = CreateFaceoffBody.safeParse(await readJson(req));
-      if (!parsed.success) return error(400, "Pick a friend, packs and a time.");
-      return json({ faceoff: await createFaceoff(env, me, parsed.data) });
-    }
-    const m = pathname.match(/^\/api\/faceoffs\/([a-z0-9]{10})(?:\/(play|wait|decline|guess))?$/);
-    if (!m) return error(404, "Not found");
-    const id = m[1]!;
-    if (!m[2] && req.method === "GET") return json(await getFaceoff(env, me, id));
-    if (req.method !== "POST") return error(404, "Not found");
-    if (m[2] === "play") return json(await playFaceoff(env, me, id));
-    if (m[2] === "decline") return json(await declineFaceoff(env, me, id));
-    if (m[2] === "wait") {
-      const body = (await readJson(req)) as { waiting?: unknown } | null;
-      return json(await waitFaceoff(env, me, id, body?.waiting !== false));
-    }
-    // Guesses are limited per player, so two friends on one Wi-Fi don't share a budget.
-    const blocked = await limited(env.GUESS_LIMITER, new Request(req.url, { headers: { "cf-connecting-ip": me.id } }), "faceoff");
-    if (blocked) return blocked;
-    const parsed = FaceoffGuessBody.safeParse(await readJson(req));
-    if (!parsed.success) return error(400, "Bad guess.");
-    return json(await guessFaceoff(env, me, id, parsed.data));
-  } catch (e) {
-    if (e instanceof FaceoffError) return error(e.status, e.message);
-    throw e;
+  if (pathname === "/api/push" && req.method === "POST") {
+    const sub = parseSubscription(env, await readJson(req));
+    if (!sub) return error(400, "Bad push subscription.");
+    await saveSubscription(env.DB, me.id, sub);
+    return json({ ok: true });
   }
+  if (pathname === "/api/push" && req.method === "DELETE") {
+    const body = (await readJson(req)) as { endpoint?: unknown } | null;
+    if (typeof body?.endpoint !== "string") return error(400, "Missing endpoint.");
+    await deleteSubscription(env.DB, me.id, body.endpoint);
+    return json({ ok: true });
+  }
+  if (pathname === "/api/invites" && req.method === "GET") return json({ invites: await listInvites(env, me) });
+
+  const toRoom = pathname.match(/^\/api\/rooms\/([^/]+)\/invites$/);
+  if (toRoom && req.method === "POST") {
+    if (!CODE_RE.test(toRoom[1]!)) return error(404, "That room doesn't exist.");
+    const blocked = await limited(env.CREATE_LIMITER, me.id, "invite");
+    if (blocked) return blocked;
+    const body = (await readJson(req)) as { friends?: unknown } | null;
+    return json({ invited: await inviteToRoom(env, ctx, me, readToken(req)!, toRoom[1]!, body?.friends) });
+  }
+  const answer = pathname.match(/^\/api\/invites\/([^/]+)\/(accept|decline)$/);
+  if (answer && req.method === "POST") {
+    if (!INVITE_ID_RE.test(answer[1]!)) return error(404, "No such invite.");
+    const blocked = await limited(env.GUESS_LIMITER, me.id, "invite-answer");
+    if (blocked) return blocked;
+    return json(await answerInvite(env, ctx, me, answer[1]!, answer[2] === "accept" ? "accepted" : "declined"));
+  }
+  return error(404, "Not found");
 }
 
 async function auth(env: Env, req: Request, url: URL): Promise<Response> {
@@ -357,7 +376,9 @@ async function auth(env: Env, req: Request, url: URL): Promise<Response> {
   if (pathname === "/api/auth/signout" && req.method === "POST") {
     // Signing out of a player nothing can sign back into would lose it for good.
     if ((await linkedProviders(env.DB, me)).length === 0) return error(400, "Save your progress first, or you'd lose this player.");
-    await signOut(env.DB, readToken(req)!);
+    // This browser's push subscription belongs to the player leaving it.
+    const body = (await readJson(req)) as { endpoint?: unknown } | null;
+    await signOut(env.DB, readToken(req)!, validEndpoint(env, body?.endpoint) ? { playerId: me.id, endpoint: body.endpoint } : undefined);
     return json({ ok: true });
   }
   return error(404, "Not found");
@@ -371,9 +392,10 @@ export default {
     const { pathname } = url;
 
     if (pathname.startsWith("/parties/")) {
+      // partyserver answers 400 for unknown namespaces (the retired Hub, say). Only Room exists.
+      if (!pathname.startsWith("/parties/room/")) return new Response("Not found", { status: 404 });
       const res = await routePartykitRequest(req, env, {
         onBeforeConnect: (_req, lobby) => {
-          if (lobby.className === "Hub") return lobby.name === HUB_ROOM ? undefined : new Response("Not found", { status: 404 });
           if (!CODE_RE.test(lobby.name)) return new Response("Invalid room code", { status: 400 });
         },
       });
@@ -382,7 +404,7 @@ export default {
 
     if (pathname.startsWith("/api/")) {
       try {
-        if (pathname === "/api/rooms" && req.method === "POST") return (await limited(env.CREATE_LIMITER, req, "room")) ?? (await createRoom(env));
+        if (pathname === "/api/rooms" && req.method === "POST") return (await limited(env.CREATE_LIMITER, req, "room")) ?? (await createRoom(env, req, ctx));
         const roomMatch = pathname.match(/^\/api\/rooms\/([A-Z]+)$/);
         if (roomMatch && req.method === "GET") return await roomStatus(env, roomMatch[1]!);
 
@@ -395,12 +417,13 @@ export default {
         if (pathname === "/api/solo/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloGuess(env, req));
         if (pathname === "/api/solo/giveup" && req.method === "POST") return await soloGiveUp(env, req);
 
-        const socialRes = await social(env, req, url);
+        const socialRes = await social(env, req, url, ctx);
         if (socialRes) return socialRes;
 
         if (pathname === "/api/health") return json({ ok: true, day: today() });
         return error(404, "Not found");
       } catch (e) {
+        if (e instanceof InviteError) return error(e.status, e.message);
         console.error(e);
         return error(500, "Something went wrong.");
       }
