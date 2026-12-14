@@ -95,6 +95,8 @@ export function toView(s: Room, me: string, now: number): View {
 
   // A friend who holds a seat is in the player list instead (rooms saved before invites have none).
   const seated = new Set(s.order.map((id) => s.players[id]!.friendId).filter(Boolean));
+  // Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
+  const myAccount = s.players[me]?.friendId;
   const invites: View["invites"] = (s.invites ?? [])
     .filter((i) => !seated.has(i.friendId))
     .map((i) => ({
@@ -104,7 +106,7 @@ export function toView(s: Room, me: string, now: number): View {
       avatar: i.avatar,
       status: i.status === "open" && now - i.at > INVITE_TTL_MS ? "expired" : i.status,
       expiresAt: i.at + INVITE_TTL_MS,
-      notified: i.notified === true,
+      ...(myAccount && myAccount === i.inviterFriendId ? { notified: i.notified === true } : {}),
     }));
 
   let round: View["round"] = null;

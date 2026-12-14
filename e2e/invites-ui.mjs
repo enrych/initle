@@ -267,6 +267,11 @@ async function notifyChecks() {
     await ask.getByText("Turn on notifications and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.").waitFor();
     await ask.getByRole("button", { name: "Turn on" }).waitFor();
     await shot(page, "n1-ask");
+    if (SHOTS) {
+      await page.setViewportSize({ width: 360, height: 780 }); // the narrowest common phone: title vs close button
+      await shot(page, "n1b-ask-360");
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
     await ask.getByRole("button", { name: "Not now" }).click();
     if ((await asked(page))?.count !== 1) fail(`first ask stored ${JSON.stringify(await asked(page))}`);
     const now = Date.now();

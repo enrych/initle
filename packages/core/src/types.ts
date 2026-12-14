@@ -263,10 +263,10 @@ export type View = {
   players: ViewPlayer[];
   /**
    * Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS.
-   * friendId lets the picker leave out who's already invited; expiresAt shows the time left; notified says
-   * whether the friend got a push ("Notified ✓"), or the inviter should share the link too.
+   * friendId lets the picker leave out who's already invited; expiresAt shows the time left; notified (only
+   * in the inviter's own view) says whether the friend got a push ("Notified ✓"), or to share the link too.
    */
-  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified: boolean }[];
+  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean }[];
   round: null | {
     index: number;
     total: number;

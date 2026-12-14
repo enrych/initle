@@ -44,7 +44,7 @@ export function useRoomInvite(): { invite: () => void; share: () => void; sheet:
 }
 
 /**
- * Under an open invite: whether the friend got a push (the server decides: they have notifications on and
+ * Under an open invite, for the player who sent it (the view leaves `notified` out for everyone else): whether the friend got a push (the server decides: they have notifications on and
  * weren't buzzed by the same inviter in the last 10 minutes). If not, nudge toward the link.
  */
 export function BuzzNote({ notified, share }: { notified: boolean; share: () => void }) {
@@ -93,7 +93,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
                     <Avatar player={i} dim />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{i.name}</div>
-                      <BuzzNote notified={i.notified} share={share} />
+                      {i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
                     </div>
                   </li>
                 ))}

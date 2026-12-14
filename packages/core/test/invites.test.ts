@@ -93,12 +93,15 @@ describe("invites", () => {
     expect(sim.s.invites).toEqual([]);
   });
 
-  it("notified comes from the Worker's target and shows to every viewer; old invites read false", () => {
+  it("notified comes from the Worker's target, only the inviter sees it; old invites read false", () => {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", friendId: "FB" });
+    sim.act({ type: "join", playerId: "p3", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [{ ...friend(1), notified: true }, friend(2)] });
     expect(sim.s.invites.map((i) => i.notified)).toEqual([true, false]);
-    for (const viewer of ["p1", "p2"]) expect(toView(sim.s, viewer, sim.t).invites.map((i) => i.notified)).toEqual([true, false]);
+    expect(toView(sim.s, "p1", sim.t).invites.map((i) => i.notified)).toEqual([true, false]);
+    // Another account and a guest who joined by code: no field at all.
+    for (const viewer of ["p2", "p3"]) for (const i of toView(sim.s, viewer, sim.t).invites) expect("notified" in i).toBe(false);
     // Saved before the field existed.
     delete sim.s.invites[0]!.notified;
     expect(toView(sim.s, "p1", sim.t).invites[0]!.notified).toBe(false);

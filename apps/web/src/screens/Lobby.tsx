@@ -93,7 +93,7 @@ export function LobbyScreen() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{i.name}</div>
                 <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
-                {i.status === "open" && i.expiresAt > now && <BuzzNote notified={i.notified} share={share} />}
+                {i.status === "open" && i.expiresAt > now && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
               </div>
             </li>
           ))}
