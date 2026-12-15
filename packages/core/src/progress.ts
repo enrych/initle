@@ -11,7 +11,11 @@ const enc = new TextEncoder();
 const keys = new Map<string, Promise<CryptoKey>>();
 const hmacKey = (secret: string) => {
   let key = keys.get(secret);
-  if (!key) keys.set(secret, (key = crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"])));
+  if (!key) {
+    key = crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+    keys.set(secret, key);
+    key.catch(() => keys.delete(secret)); // don't cache a failure
+  }
   return key;
 };
 

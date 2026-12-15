@@ -68,7 +68,10 @@ const g1 = await daily({ guess: firstWord }, ada);
 assert(g1.newlyLocked > 0 && g1.stage === 1 && !g1.done, "first word should lock: " + JSON.stringify(g1));
 const g2 = await daily({ guess: "qqq zzz", progress: g1.progress }, ada);
 assert(g2.stage === 2 && g1.locked.every((i) => g2.locked.includes(i)) && g2.board.some((t) => t.mine), "found words lost: " + JSON.stringify(g2));
-const g3 = await daily({ guess: answer, progress: g2.progress }, ada);
+// Replaying an earlier token rewinds the stage, but the server still counts the guess for the leaderboard.
+const replay = await daily({ guess: "qqq zzz", progress: g1.progress }, ada);
+assert(replay.stage === 2 && !replay.done, "replayed token " + JSON.stringify(replay));
+const g3 = await daily({ guess: answer, progress: replay.progress }, ada);
 assert(g3.done && g3.solved && g3.stage === 2 && g3.answer === answer, "solving with the token " + JSON.stringify(g3));
 
 // 5. A signed-in cheater gets nothing extra and the leaderboard counts every guess they made.
@@ -82,9 +85,13 @@ for (let i = 0; i < stages; i++) {
 const board = async (token) => (await fetch(`${BASE}/api/leaderboard?day=${day}`, { headers: { "x-initle-token": token } })).json();
 const adaBoard = await board(ada);
 const eveBoard = await board(eve);
-assert(adaBoard.me?.today?.solved === true && adaBoard.me.today.guesses === 3, "Ada's leaderboard entry " + JSON.stringify(adaBoard.me));
+assert(adaBoard.me?.today?.solved === true && adaBoard.me.today.guesses === 4, "Ada's leaderboard entry (replay must count) " + JSON.stringify(adaBoard.me));
 assert(eveBoard.me?.today?.solved === false && eveBoard.me.today.guesses === stages, "Eve's leaderboard entry " + JSON.stringify(eveBoard.me));
 assert(adaBoard.me.rank < eveBoard.me.rank, "the cheater ranks above an honest solver");
+// Replaying after finishing changes nothing on the leaderboard.
+await daily({ guess: answer, progress: g1.progress }, ada);
+const adaAfter = await board(ada);
+assert(adaAfter.me.today.guesses === 4 && adaAfter.me.rank === adaBoard.me.rank, "a replay after finishing changed the leaderboard " + JSON.stringify(adaAfter.me));
 
 // 6. Solo: forged progress on guess and give-up shows nothing; honest play reveals to the end.
 const sForged = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 });

@@ -22,7 +22,18 @@ PROGRESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toStri
 SETSID=$(command -v setsid || true)
 $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --env-file $VAPID_ENV --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
 WRANGLER=$!
-trap 'if [ -n "$SETSID" ]; then kill -- -$WRANGLER 2>/dev/null || true; else pkill -f "wrangler dev --port $PORT" 2>/dev/null || true; fi; rm -f "$VAPID_ENV"' EXIT
+NOSECRET_PORT=$((PORT + 3))
+NOSECRET=""
+NOSECRET_STATE="$(mktemp -d)"
+cleanup() {
+  for pid_port in "$WRANGLER:$PORT" "$NOSECRET:$NOSECRET_PORT"; do
+    pid="${pid_port%%:*}" port="${pid_port##*:}"
+    [ -n "$pid" ] || continue
+    if [ -n "$SETSID" ]; then kill -- -"$pid" 2>/dev/null || true; else pkill -f "wrangler dev --port $port" 2>/dev/null || true; fi
+  done
+  rm -rf "$VAPID_ENV" "$NOSECRET_STATE"
+}
+trap cleanup EXIT
 for _ in $(seq 1 60); do curl -sf "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done
 node apps/server/scripts/smoke.mjs "http://localhost:$PORT"
 node e2e/cheat.mjs "http://localhost:$PORT"
@@ -34,3 +45,10 @@ NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/account.mjs "http:/
 NODE_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}" node e2e/invites-ui.mjs "http://localhost:$PORT" "${SHOTS:-}"
 # Last: spends the IP's friend-request budget for a minute.
 node apps/server/scripts/ratelimit.mjs "http://localhost:$PORT"
+# Fail closed: a second, short-lived Worker without PROGRESS_SECRET (own port, state, inspector; empty env file
+# so a local .dev.vars can't supply one). Daily/Solo guesses must answer 503.
+: >"$NOSECRET_STATE/empty.env"
+$SETSID bash -c "cd apps/server && exec npx wrangler dev --port $NOSECRET_PORT --inspector-port $((PORT + 1004)) --persist-to $NOSECRET_STATE --env-file $NOSECRET_STATE/empty.env" >/tmp/initle-wrangler-nosecret.log 2>&1 &
+NOSECRET=$!
+for _ in $(seq 1 60); do curl -sf "http://localhost:$NOSECRET_PORT/api/health" >/dev/null && break; sleep 1; done
+node e2e/nosecret.mjs "http://localhost:$NOSECRET_PORT"

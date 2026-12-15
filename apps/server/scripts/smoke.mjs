@@ -50,6 +50,8 @@ assert(soloCustom.status === 400, "solo accepted a custom pack id: " + soloCusto
 
 const daily = await api("/api/daily");
 assert(daily.body.board.length > 0, "daily board");
+// These send `locked`/`stage` and no progress token, like clients from before signed progress (#19):
+// they double as the old-client test (accepted, treated as a fresh start; e2e/cheat.mjs checks nothing leaks).
 const dg = await api("/api/daily/guess", { method: "POST", body: JSON.stringify({ day: daily.body.day, guess: "zzz", locked: [], stage: 0 }) });
 assert(dg.body.stage === 1 && dg.body.done === false, "daily wrong guess advances");
 

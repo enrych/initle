@@ -16,7 +16,6 @@ import {
   evaluateGuess,
   readProgress,
   signProgress,
-  type Progress,
   wordTokens,
   type PackSummary,
 } from "@initle/core";
@@ -107,20 +106,13 @@ function builtInSummaries(): PackSummary[] {
 // ---------- Signed progress (Daily, Solo) ----------
 // Both are stateless: the browser keeps its progress, but only as a token the server signed (see core progress.ts).
 
-let warnedNoSecret = false;
-function progressSecret(env: Env): string | undefined {
-  if (!env.PROGRESS_SECRET && !warnedNoSecret) {
-    warnedNoSecret = true;
-    console.error("PROGRESS_SECRET is not set: Daily/Solo progress can't be signed, every guess counts as a fresh start.");
-  }
-  return env.PROGRESS_SECRET || undefined;
-}
+// No secret means no way to keep progress: fail closed and loudly rather than let every guess restart the puzzle.
 
-const progressIn = (env: Env, puzzle: string, token: string | null | undefined, words: number) => readProgress(progressSecret(env), puzzle, token, words);
-
-async function progressOut(env: Env, puzzle: string, p: Progress): Promise<string | null> {
-  const secret = progressSecret(env);
-  return secret ? signProgress(secret, puzzle, p) : null;
+/** The signing secret, or a 503 for `mode` ("Daily", "Solo") when the Worker has none. */
+function progressSecret(env: Env, mode: string): string | Response {
+  if (env.PROGRESS_SECRET) return env.PROGRESS_SECRET;
+  console.error(`PROGRESS_SECRET is not set: ${mode} is unavailable. Add it with \`wrangler secret put PROGRESS_SECRET\`.`);
+  return error(503, `${mode} is unavailable right now. Try again soon.`);
 }
 
 // ---------- Daily ----------
@@ -150,13 +142,15 @@ function getDaily(url: URL): Response {
 }
 
 async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+  const secret = progressSecret(env, "Daily");
+  if (secret instanceof Response) return secret;
   const parsed = DailyGuessBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad guess.");
   const { day, guess } = parsed.data;
   if (day > today()) return error(400, "That puzzle isn't out yet.");
   const { item } = dailyMeta(day);
   const puzzle = `daily:${day}`;
-  const { stage, locked } = await progressIn(env, puzzle, parsed.data.progress, wordTokens(item.text).length);
+  const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
 
@@ -194,7 +188,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
     locked: nowLocked,
     hint: next >= 2 ? item.hint : null,
     board: buildBoard(item.text, next, new Set(nowLocked), false),
-    progress: await progressOut(env, puzzle, { stage: next, locked: nowLocked }),
+    progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }),
   });
 }
 
@@ -231,6 +225,8 @@ async function soloNext(env: Env, req: Request): Promise<Response> {
 }
 
 async function soloGuess(env: Env, req: Request): Promise<Response> {
+  const secret = progressSecret(env, "Solo");
+  if (secret instanceof Response) return secret;
   const parsed = SoloGuessBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad guess.");
   const { id, guess, reveal } = parsed.data;
@@ -238,7 +234,7 @@ async function soloGuess(env: Env, req: Request): Promise<Response> {
   const item = findItem(id);
   if (!item) return error(404, "Puzzle not found.");
   const puzzle = `solo:${id}`;
-  const { stage, locked } = await progressIn(env, puzzle, parsed.data.progress, wordTokens(item.text).length);
+  const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
   const done = result.solved || stage >= CONFIG.STAGES - 1;
@@ -251,17 +247,19 @@ async function soloGuess(env: Env, req: Request): Promise<Response> {
     locked: nowLocked,
     hint: done || next >= 2 ? item.hint : null,
     board: buildBoard(item.text, next, new Set(nowLocked), done),
-    ...(done ? { answer: item.text } : { progress: await progressOut(env, puzzle, { stage: next, locked: nowLocked }) }),
+    ...(done ? { answer: item.text } : { progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }) }),
   });
 }
 
 async function soloGiveUp(env: Env, req: Request): Promise<Response> {
+  const secret = progressSecret(env, "Solo");
+  if (secret instanceof Response) return secret;
   const parsed = SoloGiveUpBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad request.");
   const item = findItem(parsed.data.id);
   if (!item) return error(404, "Puzzle not found.");
   // The answer is out anyway; the token only decides which words show as found.
-  const { locked } = await progressIn(env, `solo:${item.id}`, parsed.data.progress, wordTokens(item.text).length);
+  const { locked } = await readProgress(secret, `solo:${item.id}`, parsed.data.progress, wordTokens(item.text).length);
   return json({ answer: item.text, hint: item.hint, board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(locked), true) });
 }
 
