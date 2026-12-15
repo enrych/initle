@@ -30,6 +30,8 @@ type DayState = {
   solved: boolean;
   answer: string | null;
   stats: DailyStats | null;
+  /** The server's signed copy of stage + locked. Missing in games saved before it existed: those restart at stage 0. */
+  progress?: string | null;
 };
 const stateKey = (day: number) => `initle:daily:${day}`;
 
@@ -86,7 +88,7 @@ export function DailyPage() {
     try {
       // Register this player first so the server counts the guess for leaderboards. Never blocks play.
       if (puzzle.day === puzzle.today) await ensureProfile().catch(() => null);
-      const res = await api.dailyGuess({ day: st.day, guess: text.trim(), locked: st.locked, stage: st.stage });
+      const res = await api.dailyGuess({ day: st.day, guess: text.trim(), progress: st.progress ?? null });
       const attempt = { guess: text.trim(), newlyLocked: res.newlyLocked };
       setText("");
       if (res.solved) {
@@ -109,6 +111,7 @@ export function DailyPage() {
         solved: res.solved,
         answer: res.answer ?? null,
         stats: res.stats ?? null,
+        progress: res.progress ?? null,
       };
       setSt(next);
       if (res.done) {

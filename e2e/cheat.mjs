@@ -1,0 +1,104 @@
+// Daily/Solo progress can't be forged (#19): the server only trusts the stage and found words it signed itself.
+// Usage: node e2e/cheat.mjs [http://localhost:8787]   (the Worker needs PROGRESS_SECRET, see scripts/e2e.sh)
+import { randomBytes } from "node:crypto";
+
+const BASE = process.argv[2] ?? "http://localhost:8787";
+const fail = (msg) => {
+  console.error(`CHEAT E2E FAILED: ${msg}`);
+  process.exit(1);
+};
+const assert = (cond, msg) => cond || fail(msg);
+
+async function post(path, body, token) {
+  const res = await fetch(BASE + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { "x-initle-token": token } : {}) },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) fail(`${path} -> ${res.status} ${JSON.stringify(json)}`);
+  return json;
+}
+const newToken = () => randomBytes(18).toString("hex");
+const ALL = Array.from({ length: 40 }, (_, i) => i);
+const b64 = (s) => Buffer.from(s).toString("base64url");
+const sameBoard = (a, b) => JSON.stringify(a.board) === JSON.stringify(b.board);
+const noneMine = (r) => r.board.every((t) => !t.mine);
+
+const { day, stages } = await (await fetch(`${BASE}/api/daily`)).json();
+const daily = (body, token) => post("/api/daily/guess", { day, ...body }, token);
+
+// What an honest first miss gets: the stage-1 board, no hint, nothing found.
+const honest = await daily({ guess: "qqq zzz" });
+assert(honest.stage === 1 && honest.locked.length === 0 && !honest.answer && typeof honest.progress === "string", "honest first miss " + JSON.stringify(honest));
+
+// 1. Forged locked/stage without a token (what clients from before #19 send): treated as a fresh start.
+const forged = await daily({ guess: "qqq zzz", locked: ALL, stage: 3 });
+assert(forged.stage === 1 && forged.locked.length === 0 && forged.hint === null && !forged.answer, "forged locked/stage was honoured: " + JSON.stringify(forged));
+assert(noneMine(forged) && sameBoard(forged, honest), "forged request revealed more than stage 1");
+
+// 2. A tampered token (payload rewritten, signature kept) and a made-up one: ignored.
+const [, mac] = honest.progress.split(".");
+for (const progress of [`${b64(JSON.stringify({ v: 1, p: `daily:${day}`, s: 3, l: ALL }))}.${mac}`, `${b64("{}")}.${b64("x".repeat(32))}`, "garbage"]) {
+  const r = await daily({ guess: "qqq zzz", progress });
+  assert(r.stage === 1 && r.locked.length === 0 && r.hint === null && noneMine(r) && sameBoard(r, honest), "tampered token honoured: " + JSON.stringify(r));
+}
+
+// Learn the answer the honest way (fail it), following the signed tokens.
+let res = honest;
+while (!res.done) res = await daily({ guess: `qqq zzz ${res.stage}`, progress: res.progress });
+assert(!res.solved && res.answer && res.stage === stages - 1, "failing the daily " + JSON.stringify(res));
+const answer = res.answer;
+const firstWord = answer.split(/\s+/)[0];
+
+// 3. A token for another puzzle (a Solo one) doesn't carry over.
+const solo = await post("/api/solo/next", { packs: ["idioms"], exclude: [] });
+const soloMiss = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz" });
+const foreign = await daily({ guess: "qqq zzz", progress: soloMiss.progress });
+assert(foreign.stage === 1 && sameBoard(foreign, honest), "a Solo token moved to the Daily");
+
+// 4. Honest play by a signed-in player still works, and found words carry over through the token.
+const me = async (name) => {
+  const token = newToken();
+  await post("/api/me", { name, avatar: "🦊" }, token);
+  return token;
+};
+const ada = await me(`Ada${randomBytes(2).toString("hex")}`);
+const g1 = await daily({ guess: firstWord }, ada);
+assert(g1.newlyLocked > 0 && g1.stage === 1 && !g1.done, "first word should lock: " + JSON.stringify(g1));
+const g2 = await daily({ guess: "qqq zzz", progress: g1.progress }, ada);
+assert(g2.stage === 2 && g1.locked.every((i) => g2.locked.includes(i)) && g2.board.some((t) => t.mine), "found words lost: " + JSON.stringify(g2));
+const g3 = await daily({ guess: answer, progress: g2.progress }, ada);
+assert(g3.done && g3.solved && g3.stage === 2 && g3.answer === answer, "solving with the token " + JSON.stringify(g3));
+
+// 5. A signed-in cheater gets nothing extra and the leaderboard counts every guess they made.
+const eve = await me(`Eve${randomBytes(2).toString("hex")}`);
+let e;
+for (let i = 0; i < stages; i++) {
+  // Before #19: "every other word found" + the first word = solved on guess 1.
+  e = await daily({ guess: firstWord, locked: ALL.filter((x) => !g1.locked.includes(x)), stage: 3 }, eve);
+  assert(!e.solved && !e.answer && e.stage === 1 && e.locked.every((x) => g1.locked.includes(x)), "cheater got more than the first word: " + JSON.stringify(e));
+}
+const board = async (token) => (await fetch(`${BASE}/api/leaderboard?day=${day}`, { headers: { "x-initle-token": token } })).json();
+const adaBoard = await board(ada);
+const eveBoard = await board(eve);
+assert(adaBoard.me?.today?.solved === true && adaBoard.me.today.guesses === 3, "Ada's leaderboard entry " + JSON.stringify(adaBoard.me));
+assert(eveBoard.me?.today?.solved === false && eveBoard.me.today.guesses === stages, "Eve's leaderboard entry " + JSON.stringify(eveBoard.me));
+assert(adaBoard.me.rank < eveBoard.me.rank, "the cheater ranks above an honest solver");
+
+// 6. Solo: forged progress on guess and give-up shows nothing; honest play reveals to the end.
+const sForged = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 });
+assert(sForged.stage === 1 && !sForged.done && !sForged.answer && noneMine(sForged) && sameBoard(sForged, soloMiss), "solo forged guess " + JSON.stringify(sForged));
+const sGive = await post("/api/solo/giveup", { id: solo.id, locked: ALL });
+assert(noneMine(sGive) && sGive.answer, "solo forged give-up marked words found");
+let s = soloMiss;
+while (!s.done) s = await post("/api/solo/guess", { id: solo.id, guess: "", reveal: true, progress: s.progress });
+assert(s.stage === stages - 1 && s.answer && !s.solved, "solo reveal to the end " + JSON.stringify(s));
+const s1 = await post("/api/solo/guess", { id: solo.id, guess: s.answer.split(/\s+/)[0] });
+assert(s1.newlyLocked > 0, "solo first word should lock");
+const sGive2 = await post("/api/solo/giveup", { id: solo.id, progress: s1.progress });
+assert(sGive2.board.some((t) => t.mine), "solo give-up lost the words found");
+const sSolve = await post("/api/solo/guess", { id: solo.id, guess: s.answer, progress: s1.progress });
+assert(sSolve.done && sSolve.solved && sSolve.stage === 1, "solo solve " + JSON.stringify(sSolve));
+
+console.log("CHEAT OK");

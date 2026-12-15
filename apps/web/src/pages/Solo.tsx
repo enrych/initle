@@ -29,6 +29,8 @@ type Puzzle = {
   solved: boolean;
   answer: string | null;
   points: number;
+  /** The server's signed copy of stage + locked. Missing in puzzles saved before it existed: those restart at stage 0. */
+  progress?: string | null;
 };
 type Run = { score: number; solved: number; played: number; streak: number; bestStreak: number };
 type SoloState = { packs: string[]; seen: string[]; run: Run | null; current: Puzzle | null; best: { score: number; streak: number; solved: number } };
@@ -116,7 +118,7 @@ export function SoloPage() {
     if (!reveal && p.attempts.some((a) => a.text.toLowerCase() === t.toLowerCase())) return toast("You already tried that one", "info", 1500);
     setBusy(true);
     try {
-      const res = await api.soloGuess({ id: p.id, guess: t, locked: p.locked, stage: p.stage, reveal });
+      const res = await api.soloGuess({ id: p.id, guess: t, progress: p.progress ?? null, reveal });
       const result = reveal ? "revealed more" : res.solved ? "solved!" : res.newlyLocked > 0 ? `+${res.newlyLocked} word${res.newlyLocked > 1 ? "s" : ""}` : "no match";
       const next: Puzzle = {
         ...p,
@@ -125,6 +127,7 @@ export function SoloPage() {
         locked: res.locked,
         hint: res.hint ?? p.hint,
         answer: res.answer ?? null,
+        progress: res.progress ?? null,
         attempts: [...p.attempts, { text: reveal ? "(skipped a guess)" : t, result, good: res.solved || res.newlyLocked > 0 }],
       };
       setText("");
@@ -158,7 +161,7 @@ export function SoloPage() {
     if (!p || p.done) return;
     setBusy(true);
     try {
-      const res = await api.soloGiveUp(p.id, p.locked);
+      const res = await api.soloGiveUp(p.id, p.progress ?? null);
       setSt(finishPuzzle(st, { ...p, board: res.board, hint: res.hint, answer: res.answer }, false));
     } catch (err) {
       toast((err as Error).message, "bad");

@@ -17,13 +17,13 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/fr
 async function todaysAnswer() {
   const { day, stages } = await (await fetch(`${BASE}/api/daily`)).json();
   const token = randomBytes(18).toString("hex");
-  let res;
+  let res = {};
   for (let stage = 0; stage < stages; stage++) {
     res = await (
       await fetch(`${BASE}/api/daily/guess`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-initle-token": token },
-        body: JSON.stringify({ day, guess: `qqq zzz ${stage}`, locked: [], stage }),
+        body: JSON.stringify({ day, guess: `qqq zzz ${stage}`, progress: res.progress }),
       })
     ).json();
   }

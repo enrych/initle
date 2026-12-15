@@ -76,11 +76,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 /** Built-in packs also carry their region (see PACK_REGIONS) and the short label shown under it. */
 export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string; label?: string };
 
+const ProgressToken = z.string().max(600).nullish();
+
 export const DailyGuessBody = z.object({
   day: z.number().int().min(1),
   guess: z.string().trim().min(1).max(CONFIG.GUESS_MAX),
-  locked: z.array(z.number().int().min(0).max(40)).max(40),
-  stage: z.number().int().min(0).max(CONFIG.STAGES - 1),
+  /** Signed progress from the last guess (see progress.ts). Missing: a fresh start. */
+  progress: ProgressToken,
+  /** Sent by clients from before signed progress. Ignored: the server only trusts `progress`. */
+  locked: z.unknown().optional(),
+  stage: z.unknown().optional(),
 });
 export type DailyGuessBody = z.infer<typeof DailyGuessBody>;
 
@@ -97,10 +102,11 @@ export const SoloGuessBody = z.object({
   /** Empty with reveal=true: skip ahead one stage without guessing. */
   guess: z.string().trim().max(CONFIG.GUESS_MAX),
   reveal: z.boolean().optional(),
-  locked: z.array(z.number().int().min(0).max(40)).max(40),
-  stage: z.number().int().min(0).max(CONFIG.STAGES - 1),
+  progress: ProgressToken,
+  locked: z.unknown().optional(),
+  stage: z.unknown().optional(),
 });
 export type SoloGuessBody = z.infer<typeof SoloGuessBody>;
 
-export const SoloGiveUpBody = z.object({ id: z.string().min(1).max(40), locked: z.array(z.number().int().min(0).max(40)).max(40).default([]) });
+export const SoloGiveUpBody = z.object({ id: z.string().min(1).max(40), progress: ProgressToken, locked: z.unknown().optional() });
 
