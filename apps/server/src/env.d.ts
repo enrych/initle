@@ -10,6 +10,8 @@ interface Env {
   RACE_TEST_MS?: string;
   /** Web Push signing key (secret, pairs with VAPID_PUBLIC_KEY in wrangler.jsonc). Unset: no pushes are sent. */
   VAPID_PRIVATE_KEY?: string;
+  /** HMAC key for Daily/Solo progress tokens (secret, required in production). Unset: Daily/Solo guesses answer 503. */
+  PROGRESS_SECRET?: string;
   /** Tests only: allow http: push endpoints (a local fake push service). Never set in production. */
   PUSH_ALLOW_HTTP?: string;
 }

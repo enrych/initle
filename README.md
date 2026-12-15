@@ -70,7 +70,8 @@ One-time setup in the Cloudflare dashboard:
    | Deploy command | `cd apps/server && npx wrangler deploy` |
    | Root directory | `/` |
 
-3. **Save and Deploy.** The first deploy creates the D1 database automatically (Wrangler automatic provisioning); the Worker creates its own tables on first use. The live `*.workers.dev` URL appears on the Worker's page.
+3. **Add the secret `PROGRESS_SECRET`** (Settings → Variables and Secrets; any long random string, e.g. `openssl rand -hex 32`). It signs Daily/Solo progress; without it Daily and Solo guesses fail with "unavailable right now" (503) and the Worker logs why. Locally, put it in `apps/server/.dev.vars`; `scripts/e2e.sh` makes a throwaway one.
+4. **Save and Deploy.** The first deploy creates the D1 database automatically (Wrangler automatic provisioning); the Worker creates its own tables on first use. The live `*.workers.dev` URL appears on the Worker's page.
 
 Every later push to `main` redeploys. Write endpoints are rate-limited per IP by the Workers Rate Limiting binding (`ratelimits` in `wrangler.jsonc`: 20/min for creating rooms and packs, 60/min for Daily guesses). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
 
