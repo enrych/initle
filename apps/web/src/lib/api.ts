@@ -33,16 +33,19 @@ export type DailyGuessResult = {
 export type SoloPuzzle = { id: string; pack: string; wordCount: number; stages: number; board: BoardTile[]; remaining: number; cycled: boolean };
 export type SoloGuessResult = { done: boolean; solved: boolean; stage: number; newlyLocked: number; locked: number[]; hint: string | null; board: BoardTile[]; answer?: string };
 
+// Rate limits count per player (or per device for guests), not per IP.
+const tokenHeader = () => ({ "x-initle-token": getIdentity().token });
+
 export const api = {
-  createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST" }),
+  createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST", headers: tokenHeader() }),
   roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
   packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
-  soloNext: (packs: string[], exclude: string[]) => call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }) }),
+  soloNext: (packs: string[], exclude: string[]) => call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }), headers: tokenHeader() }),
   soloGuess: (body: { id: string; guess: string; locked: number[]; stage: number; reveal?: boolean }) =>
-    call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body) }),
+    call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: tokenHeader() }),
   soloGiveUp: (id: string, locked: number[]) =>
     call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, locked }) }),
   daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`),
   dailyGuess: (body: { day: number; guess: string; locked: number[]; stage: number }) =>
-    call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
+    call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: tokenHeader() }),
 };

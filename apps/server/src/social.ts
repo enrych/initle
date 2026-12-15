@@ -52,6 +52,28 @@ export async function findPlayer(db: D1Database, token: string): Promise<Player 
     .first<Player>();
 }
 
+// Token hash -> player id (null: not registered), per isolate, so rate limiting rarely needs D1.
+// Players are kept for an hour; unknown tokens for a minute (a guest who signs up is recognised soon after).
+const tokenPlayers = new Map<string, { id: string | null; until: number }>();
+
+/** The player id behind a token (cached), or null if it isn't registered or D1 is unreachable. Also returns the token's hash. */
+export async function tokenPlayerId(db: D1Database, token: string): Promise<{ hash: string; id: string | null }> {
+  const hash = await sha256(token);
+  const now = Date.now();
+  const hit = tokenPlayers.get(hash);
+  if (hit && hit.until > now) return { hash, id: hit.id };
+  try {
+    await ensureSchema(db);
+    const row = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(hash).first<{ player_id: string }>();
+    const id = row?.player_id ?? null;
+    if (tokenPlayers.size >= 10_000) tokenPlayers.clear();
+    tokenPlayers.set(hash, { id, until: now + (id ? 3_600_000 : 60_000) });
+    return { hash, id };
+  } catch {
+    return { hash, id: null };
+  }
+}
+
 /** Create the player for this token, or update their name/avatar. Returns null if the name is rejected. */
 export async function upsertPlayer(
   db: D1Database,
