@@ -3,7 +3,7 @@
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
 import { ensureSchema } from "./db";
-import { type Player, sha256 } from "./social";
+import { type Player, forgetToken, sha256 } from "./social";
 
 export type Provider = "google";
 
@@ -59,6 +59,7 @@ export async function takeChallenge(db: D1Database, id: string) {
  */
 export async function linkTokenHash(db: D1Database, hash: string, playerId: string) {
   await ensureSchema(db);
+  forgetToken(hash);
   const old = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(hash).first<{ player_id: string }>();
   const stmts = [
     db
@@ -107,7 +108,9 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
  */
 export async function signOut(db: D1Database, token: string, push?: { playerId: string; endpoint: string }) {
   await ensureSchema(db);
-  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(await sha256(token))];
+  const hash = await sha256(token);
+  forgetToken(hash);
+  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(hash)];
   if (push) stmts.push(db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(push.endpoint, push.playerId));
   await db.batch(stmts);
 }

@@ -29,10 +29,16 @@ console.log("players: Ada limited after", adaGuesses, "guesses, Bob unaffected")
 
 // Made-up tokens don't buy fresh budgets: they get past the spent anonymous key, but share one per-IP cap.
 const made = await budget(() => post("/api/friends", randomToken()), 450);
-assert(made > 0 && made <= 400, `made-up tokens should hit the shared per-IP cap (got ${made})`);
+assert(made > 0 && made <= 200, `made-up tokens should hit the shared per-IP cap (got ${made})`);
 assert((await post("/api/friends", randomToken())) === 429, "another made-up token is still capped");
 console.log("made-up tokens: capped after", made);
 
 // Registered players don't share that cap: a full IP doesn't lock them out.
 assert((await post("/api/friends", bob)) === 400, "Bob can still add friends while the IP is capped");
+
+// Signing up fresh players (each with its own budgets) is capped per IP; existing players can still save their profile.
+const signups = await budget((i) => post("/api/me", randomToken(), { name: `Bot${i}`, avatar: "🦊" }), 60);
+assert(signups >= 0 && signups <= 20, `new players should be capped per IP (got ${signups})`);
+assert((await post("/api/me", ada, { name: "Ada", avatar: "🦊" })) === 200, "Ada can still update her profile");
+console.log("sign-ups: capped after", signups);
 console.log("RATELIMIT OK");

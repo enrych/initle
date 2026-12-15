@@ -65,11 +65,14 @@ async function limited(limiter: RateLimit, playerId: string, scope: string): Pro
  */
 async function limitedReq(env: Env, kind: "create" | "guess", req: Request, scope: string): Promise<Response | null> {
   const [own, perIp] = kind === "create" ? [env.CREATE_LIMITER, env.CREATE_IP_LIMITER] : [env.GUESS_LIMITER, env.GUESS_IP_LIMITER];
-  const token = readToken(req);
-  const t = token ? await tokenPlayerId(env.DB, token) : null;
-  if (t?.id) return limited(own, t.id, scope);
   const ip = req.headers.get("cf-connecting-ip") ?? "local";
-  const blocked = (await over(own, `${scope}:${t ? `t:${t.hash}` : `ip:${ip}`}`)) || (await over(perIp, `${scope}:${ip}`));
+  const capped = () => over(perIp, `${scope}:${ip}`);
+  const token = readToken(req);
+  // An uncached token pays the IP cap before D1 is asked (a registered player: about once an hour per isolate).
+  const t = token ? await tokenPlayerId(env.DB, token, capped) : null;
+  if (t === "blocked") return tooMany();
+  if (t?.id) return limited(own, t.id, scope);
+  const blocked = (await over(own, `${scope}:${t ? `t:${t.hash}` : `ip:${ip}`}`)) || (!t?.looked && (await capped()));
   return blocked ? tooMany() : null;
 }
 
@@ -282,6 +285,8 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     if (!token) return error(401, "Missing player token.");
     const body = (await readJson(req)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
+    // New players are capped per IP: each one gets its own rate limits, so free sign-ups would mean free budgets.
+    if (!(await findPlayer(env.DB, token)) && (await over(env.REGISTER_LIMITER, `register:${req.headers.get("cf-connecting-ip") ?? "local"}`))) return tooMany();
     const res = await upsertPlayer(env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined });
     return "error" in res ? error(400, res.error) : json(meJson(res.player));
   }

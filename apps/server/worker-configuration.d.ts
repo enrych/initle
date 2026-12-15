@@ -7,6 +7,7 @@ interface __BaseEnv_Env {
 	GUESS_LIMITER: RateLimit;
 	CREATE_IP_LIMITER: RateLimit;
 	GUESS_IP_LIMITER: RateLimit;
+	REGISTER_LIMITER: RateLimit;
 	ASSETS: Fetcher;
 	VAPID_PUBLIC_KEY: "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM";
 	VAPID_SUBJECT: "https://initle.enry.ch";
