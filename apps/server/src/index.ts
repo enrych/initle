@@ -66,13 +66,13 @@ async function limited(limiter: RateLimit, playerId: string, scope: string): Pro
 async function limitedReq(env: Env, kind: "create" | "guess", req: Request, scope: string): Promise<Response | null> {
   const [own, perIp] = kind === "create" ? [env.CREATE_LIMITER, env.CREATE_IP_LIMITER] : [env.GUESS_LIMITER, env.GUESS_IP_LIMITER];
   const ip = req.headers.get("cf-connecting-ip") ?? "local";
-  const capped = () => over(perIp, `${scope}:${ip}`);
   const token = readToken(req);
-  // An uncached token pays the IP cap before D1 is asked (a registered player: about once an hour per isolate).
-  const t = token ? await tokenPlayerId(env.DB, token, capped) : null;
+  // An uncached token pays a per-IP lookup budget before D1 is asked (a registered player: about once an hour per isolate).
+  // It's separate from the guest cap below, so guests filling that cap never lock registered players out.
+  const t = token ? await tokenPlayerId(env.DB, token, () => over(env.LOOKUP_IP_LIMITER, `lookup:${ip}`)) : null;
   if (t === "blocked") return tooMany();
   if (t?.id) return limited(own, t.id, scope);
-  const blocked = (await over(own, `${scope}:${t ? `t:${t.hash}` : `ip:${ip}`}`)) || (!t?.looked && (await capped()));
+  const blocked = (await over(own, `${scope}:${t ? `t:${t.hash}` : `ip:${ip}`}`)) || (await over(perIp, `${scope}:${ip}`));
   return blocked ? tooMany() : null;
 }
 

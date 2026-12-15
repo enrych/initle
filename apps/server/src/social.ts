@@ -64,11 +64,11 @@ export async function tokenPlayerId(
   db: D1Database,
   token: string,
   beforeLookup: () => Promise<boolean>,
-): Promise<{ hash: string; id: string | null; looked: boolean } | "blocked"> {
+): Promise<{ hash: string; id: string | null } | "blocked"> {
   const hash = await sha256(token);
   const now = Date.now();
   const hit = tokenPlayers.get(hash);
-  if (hit && hit.until > now) return { hash, id: hit.id, looked: false };
+  if (hit && hit.until > now) return { hash, id: hit.id };
   if (await beforeLookup()) return "blocked";
   try {
     await ensureSchema(db);
@@ -77,9 +77,9 @@ export async function tokenPlayerId(
     tokenPlayers.delete(hash);
     if (tokenPlayers.size >= 10_000) tokenPlayers.delete(tokenPlayers.keys().next().value!); // the oldest
     tokenPlayers.set(hash, { id, until: now + (id ? 3_600_000 : 60_000) });
-    return { hash, id, looked: true };
+    return { hash, id };
   } catch {
-    return { hash, id: null, looked: true };
+    return { hash, id: null };
   }
 }
 

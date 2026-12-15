@@ -33,8 +33,11 @@ assert(made > 0 && made <= 200, `made-up tokens should hit the shared per-IP cap
 assert((await post("/api/friends", randomToken())) === 429, "another made-up token is still capped");
 console.log("made-up tokens: capped after", made);
 
-// Registered players don't share that cap: a full IP doesn't lock them out.
+// Registered players don't share that cap: a full IP doesn't lock them out, even before the server has seen their token.
 assert((await post("/api/friends", bob)) === 400, "Bob can still add friends while the IP is capped");
+const cy = randomToken();
+assert((await post("/api/me", cy, { name: "Cy", avatar: "🦊" })) === 200, "register Cy");
+assert((await post("/api/friends", cy)) === 400, "Cy (token not cached yet) can add friends while the IP is capped");
 
 // Signing up fresh players (each with its own budgets) is capped per IP; existing players can still save their profile.
 const signups = await budget((i) => post("/api/me", randomToken(), { name: `Bot${i}`, avatar: "🦊" }), 60);
