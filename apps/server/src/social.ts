@@ -52,6 +52,40 @@ export async function findPlayer(db: D1Database, token: string): Promise<Player 
     .first<Player>();
 }
 
+// Token hash -> player id (null: not registered), per isolate, so rate limiting rarely needs D1.
+// Players are kept for an hour; unknown tokens for a minute (a guest who signs up is recognised soon after).
+const tokenPlayers = new Map<string, { id: string | null; until: number }>();
+
+/**
+ * The player id behind a token (cached), or null if it isn't registered or D1 is unreachable. Also returns the token's hash.
+ * A cache miss first asks `beforeLookup` (a rate limit, so made-up tokens can't buy endless D1 reads): "blocked" if it says no.
+ */
+export async function tokenPlayerId(
+  db: D1Database,
+  token: string,
+  beforeLookup: () => Promise<boolean>,
+): Promise<{ hash: string; id: string | null } | "blocked"> {
+  const hash = await sha256(token);
+  const now = Date.now();
+  const hit = tokenPlayers.get(hash);
+  if (hit && hit.until > now) return { hash, id: hit.id };
+  if (await beforeLookup()) return "blocked";
+  try {
+    await ensureSchema(db);
+    const row = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(hash).first<{ player_id: string }>();
+    const id = row?.player_id ?? null;
+    tokenPlayers.delete(hash);
+    if (tokenPlayers.size >= 10_000) tokenPlayers.delete(tokenPlayers.keys().next().value!); // the oldest
+    tokenPlayers.set(hash, { id, until: now + (id ? 3_600_000 : 60_000) });
+    return { hash, id };
+  } catch {
+    return { hash, id: null };
+  }
+}
+
+/** Drop a token from the cache when it moves to another player or signs out. */
+export const forgetToken = (hash: string) => void tokenPlayers.delete(hash);
+
 /** Create the player for this token, or update their name/avatar. Returns null if the name is rejected. */
 export async function upsertPlayer(
   db: D1Database,

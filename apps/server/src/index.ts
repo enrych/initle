@@ -21,7 +21,7 @@ import { getServerByName, routePartykitRequest } from "partyserver";
 import { getDailyStats, recordDaily } from "./db";
 import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
-import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
+import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, tokenPlayerId, trackDailyGuess, upsertPlayer, type Player } from "./social";
 
 import { INVITE_ID_RE, InviteError, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
 import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint } from "./push";
@@ -42,15 +42,38 @@ function randomCode(): string {
   return [...bytes].map((b) => ROOM_CODE_ALPHABET[b % ROOM_CODE_ALPHABET.length]).join("");
 }
 
-/** Rate limit via the Workers Rate Limiting binding: per IP, or per `key` (a player id). Fails open if the binding errors. */
-async function limited(limiter: RateLimit, req: Request | string, scope: string): Promise<Response | null> {
-  const who = typeof req === "string" ? req : (req.headers.get("cf-connecting-ip") ?? "local");
+/** Spend one from `key`'s budget. Fails open if the binding errors. */
+async function over(limiter: RateLimit, key: string): Promise<boolean> {
   try {
-    const { success } = await limiter.limit({ key: `${scope}:${who}` });
-    return success ? null : error(429, "Too many requests. Take a breath and try again in a minute.");
+    return !(await limiter.limit({ key })).success;
   } catch {
-    return null;
+    return false;
   }
+}
+
+const tooMany = () => error(429, "Too many requests. Take a breath and try again in a minute.");
+
+/** Rate limit a known player by id (Workers Rate Limiting binding). */
+async function limited(limiter: RateLimit, playerId: string, scope: string): Promise<Response | null> {
+  return (await over(limiter, `${scope}:${playerId}`)) ? tooMany() : null;
+}
+
+/**
+ * Rate limit a request. A registered player (by `x-initle-token`) gets their own budget wherever they connect from, so
+ * players behind one IP (mobile CGNAT, campus Wi-Fi) don't starve each other. Anyone else gets the same budget per device
+ * token (or per IP without one), and also spends from a roomier cap shared by their IP, so made-up tokens buy nothing past it.
+ */
+async function limitedReq(env: Env, kind: "create" | "guess", req: Request, scope: string): Promise<Response | null> {
+  const [own, perIp] = kind === "create" ? [env.CREATE_LIMITER, env.CREATE_IP_LIMITER] : [env.GUESS_LIMITER, env.GUESS_IP_LIMITER];
+  const ip = req.headers.get("cf-connecting-ip") ?? "local";
+  const token = readToken(req);
+  // An uncached token pays a per-IP lookup budget before D1 is asked (a registered player: about once an hour per isolate).
+  // It's separate from the guest cap below, so guests filling that cap never lock registered players out.
+  const t = token ? await tokenPlayerId(env.DB, token, () => over(env.LOOKUP_IP_LIMITER, `lookup:${ip}`)) : null;
+  if (t === "blocked") return tooMany();
+  if (t?.id) return limited(own, t.id, scope);
+  const blocked = (await over(own, `${scope}:${t ? `t:${t.hash}` : `ip:${ip}`}`)) || (await over(perIp, `${scope}:${ip}`));
+  return blocked ? tooMany() : null;
 }
 
 async function readJson(req: Request): Promise<unknown> {
@@ -262,6 +285,8 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     if (!token) return error(401, "Missing player token.");
     const body = (await readJson(req)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
+    // New players are capped per IP: each one gets its own rate limits, so free sign-ups would mean free budgets.
+    if (!(await findPlayer(env.DB, token)) && (await over(env.REGISTER_LIMITER, `register:${req.headers.get("cf-connecting-ip") ?? "local"}`))) return tooMany();
     const res = await upsertPlayer(env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined });
     return "error" in res ? error(400, res.error) : json(meJson(res.player));
   }
@@ -286,7 +311,7 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     return json({ day, players });
   }
   if (pathname === "/api/friends" && req.method === "POST") {
-    const blocked = await limited(env.CREATE_LIMITER, req, "friend");
+    const blocked = await limitedReq(env, "create", req, "friend");
     if (blocked) return blocked;
     const me = await requirePlayer(env, req);
     if (me instanceof Response) return me;
@@ -358,7 +383,7 @@ async function auth(env: Env, req: Request, url: URL): Promise<Response> {
     // Google sends the browser back here: a plain page load, so no token header.
     if (pathname === "/api/auth/google/callback" && req.method === "GET") return googleCallback(env, req, url);
     if (pathname === "/api/auth/google/start" && req.method === "POST") {
-      const blocked = await limited(env.CREATE_LIMITER, req, "auth");
+      const blocked = await limitedReq(env, "create", req, "auth");
       if (blocked) return blocked;
       const token = readToken(req);
       if (!token) return error(401, "Missing player token.");
@@ -404,17 +429,17 @@ export default {
 
     if (pathname.startsWith("/api/")) {
       try {
-        if (pathname === "/api/rooms" && req.method === "POST") return (await limited(env.CREATE_LIMITER, req, "room")) ?? (await createRoom(env, req, ctx));
+        if (pathname === "/api/rooms" && req.method === "POST") return (await limitedReq(env, "create", req, "room")) ?? (await createRoom(env, req, ctx));
         const roomMatch = pathname.match(/^\/api\/rooms\/([A-Z]+)$/);
         if (roomMatch && req.method === "GET") return await roomStatus(env, roomMatch[1]!);
 
         if (pathname === "/api/packs" && req.method === "GET") return json({ packs: builtInSummaries() });
 
         if (pathname === "/api/daily" && req.method === "GET") return getDaily(url);
-        if (pathname === "/api/daily/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "daily")) ?? (await dailyGuess(env, req, ctx));
+        if (pathname === "/api/daily/guess" && req.method === "POST") return (await limitedReq(env, "guess", req, "daily")) ?? (await dailyGuess(env, req, ctx));
 
-        if (pathname === "/api/solo/next" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloNext(env, req));
-        if (pathname === "/api/solo/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloGuess(env, req));
+        if (pathname === "/api/solo/next" && req.method === "POST") return (await limitedReq(env, "guess", req, "solo")) ?? (await soloNext(env, req));
+        if (pathname === "/api/solo/guess" && req.method === "POST") return (await limitedReq(env, "guess", req, "solo")) ?? (await soloGuess(env, req));
         if (pathname === "/api/solo/giveup" && req.method === "POST") return await soloGiveUp(env, req);
 
         const socialRes = await social(env, req, url, ctx);
