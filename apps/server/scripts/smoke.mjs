@@ -66,10 +66,12 @@ const gu = await api("/api/solo/giveup", { method: "POST", body: JSON.stringify(
 assert(typeof gu.body.answer === "string" && gu.body.answer.length > 0, "solo give up");
 
 const { body: room } = await api("/api/rooms", { method: "POST" });
-assert(/^[A-Z]{4}$/.test(room.code), "room code");
+assert(/^[A-Z]{4,5}$/.test(room.code), "room code");
 const status = await api(`/api/rooms/${room.code}`);
 assert(status.body.exists, "room exists");
 assert(!(await api(`/api/rooms/BBBB`)).body.exists, "unknown room");
+assert(!(await api(`/api/rooms/BBBBB`)).body.exists, "unknown 5-letter room validates and is not found");
+assert(!(await api(`/api/rooms/BBBBBB`)).body.exists, "6-letter code is not a room");
 
 const bots = ["Ana", "Ben", "Cy"].map((n) => bot(room.code, n));
 await Promise.all(bots.map((b) => b.ready));

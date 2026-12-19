@@ -1,4 +1,4 @@
-import { AVATARS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@initle/core/client";
+import { AVATARS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -174,7 +174,7 @@ export function Home() {
   async function join(e?: React.FormEvent) {
     e?.preventDefault();
     if (needName()) return;
-    if (code.length !== ROOM_CODE_LENGTH) return toast("Room codes are 4 letters", "bad");
+    if (code.length < ROOM_CODE_MIN_LENGTH) return toast(`Room codes are ${ROOM_CODE_MIN_LENGTH} letters or more`, "bad");
     persist();
     setBusy("join");
     try {
@@ -214,7 +214,7 @@ export function Home() {
         <form onSubmit={join} className="flex gap-2">
           <input
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(codeChars, "").slice(0, ROOM_CODE_LENGTH))}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(codeChars, "").slice(0, ROOM_CODE_MAX_LENGTH))}
             placeholder="CODE"
             aria-label="Room code"
             inputMode="text"
@@ -222,7 +222,7 @@ export function Home() {
             autoComplete="off"
             className="h-14 w-full rounded-2xl field px-4 text-center font-display text-2xl font-bold tracking-[0.4em] placeholder:tracking-[0.3em]"
           />
-          <Button type="submit" variant="secondary" size="lg" disabled={busy !== null || code.length !== ROOM_CODE_LENGTH}>
+          <Button type="submit" variant="secondary" size="lg" disabled={busy !== null || code.length < ROOM_CODE_MIN_LENGTH}>
             {busy === "join" ? <Spinner /> : "Join"}
           </Button>
         </form>

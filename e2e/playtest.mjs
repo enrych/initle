@@ -56,7 +56,7 @@ await ana.goto(BASE);
 await look(ana, "ana", "first-visit-home");
 await ana.getByLabel("Your name").fill("Ana");
 await ana.getByRole("button", { name: "Create a room" }).click();
-await ana.waitForURL(/\/r\/[A-Z]{4}$/);
+await ana.waitForURL(/\/r\/[A-Z]{4,5}$/);
 const code = ana.url().split("/").pop();
 await look(ana, "ana", "lobby-alone");
 

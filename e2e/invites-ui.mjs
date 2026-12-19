@@ -404,7 +404,7 @@ async function playWithFriends() {
     await tick.click();
     await shot(ada, "2-play");
     await ada.getByRole("button", { name: "Start room" }).click();
-    await ada.waitForURL(/\/r\/[A-Z]{4}$/, { timeout: 15000 });
+    await ada.waitForURL(/\/r\/[A-Z]{4,5}$/, { timeout: 15000 });
     const code = ada.url().split("/").pop();
     const invited = ada.getByRole("listitem").filter({ hasText: "Bo" }).filter({ hasText: "Invited" });
     await invited.waitFor({ timeout: 15000 });

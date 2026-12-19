@@ -34,7 +34,19 @@ export const CONFIG = {
 export const INVITE_TTL_MS = 300_000;
 
 export const ROOM_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // no vowels: codes never spell words
+/** Length of newly generated room codes. Moving to 5 letters is a one-line change here: 4- and 5-letter codes are already accepted everywhere. */
 export const ROOM_CODE_LENGTH = 4;
+/** Accepted lengths when validating or joining: both 4 and 5 now, so old and new rooms coexist across the switch. */
+export const ROOM_CODE_MIN_LENGTH = Math.min(4, ROOM_CODE_LENGTH);
+export const ROOM_CODE_MAX_LENGTH = Math.max(5, ROOM_CODE_LENGTH);
+export const ROOM_CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN_LENGTH},${ROOM_CODE_MAX_LENGTH}}$`);
+
+/** How long a room with nobody connected keeps its code: a game paused mid-way 6 h, a lobby or finished room 1 h. */
+export const IDLE_TTL_PAUSED_MS = 6 * 60 * 60 * 1000;
+export const IDLE_TTL_DONE_MS = 60 * 60 * 1000;
+export function idleTtlMs(phase: string): number {
+  return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
+}
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
 export const REACTIONS = ["😂", "🔥", "🤯", "👏", "😭", "🤔"] as const;
 

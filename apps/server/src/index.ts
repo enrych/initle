@@ -8,6 +8,7 @@ import {
   PACKS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  ROOM_CODE_RE,
   buildBoard,
   cleanText,
   dailyItem,
@@ -48,7 +49,7 @@ import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint 
 
 export { Room } from "./room";
 
-const CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
+const CODE_RE = ROOM_CODE_RE;
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
