@@ -66,17 +66,18 @@ console.log(`VAPID_PUBLIC_KEY=${pub}\nVAPID_PRIVATE_KEY=${(await crypto.subtle.e
 ' >"$TMP/vapid.env"
   # Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
   PROGRESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+  # The schema, as the deploy creates it (already-applied migrations are skipped).
+  (cd apps/server && npx wrangler d1 migrations apply DB --local >"$TMP/migrate.log" 2>&1) || { cat "$TMP/migrate.log" >&2; exit 1; }
   # TEST_TIME_SCALE divides every room timer; it exists only here, never in wrangler.jsonc.
   $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --inspector-port $((PORT + 1003)) --env-file $TMP/vapid.env --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var TEST_TIME_SCALE:$E2E_TIME_SCALE --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:$GOOGLE_PORT/auth --var GOOGLE_TOKEN_URL:http://localhost:$GOOGLE_PORT/token --var POSTHOG_HOST:http://localhost:$POSTHOG_PORT --var POSTHOG_KEY:test" >"$TMP/wrangler.log" 2>&1 &
   WRANGLER=$!
 fi
 if want nosecret; then
   # Fail closed: a second Worker without PROGRESS_SECRET (own port, state, inspector; empty env file so a local
-  # .dev.vars can't supply one). Daily/Solo guesses must answer 503. It also starts from a pre-#44 players table
-  # (no account_id), to check the backfill on its first cold start.
+  # .dev.vars can't supply one). Daily/Solo guesses must answer 503.
   mkdir -p "$TMP/nosecret"
   : >"$TMP/nosecret/empty.env"
-  node e2e/backfill.mjs seed "$TMP/nosecret"
+  (cd apps/server && npx wrangler d1 migrations apply DB --local --persist-to "$TMP/nosecret" >"$TMP/migrate-nosecret.log" 2>&1) || { cat "$TMP/migrate-nosecret.log" >&2; exit 1; }
   $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $NOSECRET_PORT --inspector-port $((PORT + 1004)) --persist-to $TMP/nosecret --env-file $TMP/nosecret/empty.env" >"$TMP/wrangler-nosecret.log" 2>&1 &
   NOSECRET=$!
 fi
@@ -101,7 +102,7 @@ suite() {
     posthog | google | cheat | invites) node "e2e/$1.mjs" "$URL" ;;
     party | friends | account) NODE_PATH="$BROWSER_PATH" node "e2e/$1.mjs" "$URL" $shots ;;
     invites-ui-*) NODE_PATH="$BROWSER_PATH" PART="${1#invites-ui-}" node e2e/invites-ui.mjs "$URL" $shots ;;
-    nosecret) node e2e/nosecret.mjs "$NOSECRET_URL" && node e2e/backfill.mjs check "$NOSECRET_URL" "$TMP/nosecret" ;;
+    nosecret) node e2e/nosecret.mjs "$NOSECRET_URL" ;;
   esac
 }
 

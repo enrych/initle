@@ -1,5 +1,4 @@
 -- Play with friends: Web Push subscriptions and room invites.
--- No semicolons in comments: src/db.ts splits statements on them.
 
 -- One row per browser. Saving an endpoint again moves it to whoever is signed in there now.
 CREATE TABLE IF NOT EXISTS push_subscriptions (

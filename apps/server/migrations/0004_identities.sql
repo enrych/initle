@@ -1,5 +1,4 @@
 -- Sign-in identities, one table for every provider: "google" today, "email" or "apple" later.
--- (No semicolons in comments: src/db.ts splits this file on them.)
 -- `subject` is the provider's stable account id (for Google, its opaque user id). No email, name or photo.
 CREATE TABLE IF NOT EXISTS identities (
   provider TEXT NOT NULL,

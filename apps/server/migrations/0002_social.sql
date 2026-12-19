@@ -8,8 +8,11 @@ CREATE TABLE IF NOT EXISTS players (
   best_streak INTEGER NOT NULL DEFAULT 0,
   last_solved_day INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  last_seen INTEGER NOT NULL
+  last_seen INTEGER NOT NULL,
+  -- Private, permanent account id, a UUIDv7 (#44). Never sent to the browser.
+  account_id TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS players_account ON players(account_id);
 
 -- Device tokens (secret, stored hashed). Several devices can belong to one player once they sign in.
 CREATE TABLE IF NOT EXISTS player_tokens (
@@ -36,6 +39,9 @@ CREATE TABLE IF NOT EXISTS daily_results (
   done INTEGER NOT NULL DEFAULT 0,
   started_at INTEGER NOT NULL,
   finished_at INTEGER,
+  -- The Daily as the server keeps it (#50): word indexes found so far and the guesses typed, as JSON arrays.
+  locked TEXT,
+  attempts TEXT,
   PRIMARY KEY (player_id, day)
 );
 CREATE INDEX IF NOT EXISTS daily_results_rank ON daily_results(day, done, solved, guesses);
