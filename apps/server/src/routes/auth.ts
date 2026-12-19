@@ -3,7 +3,8 @@ import { Hono } from "hono";
 import { linkedProviders, signOut } from "../auth";
 import { googleCallback, googleEnabled, googleStart } from "../google";
 import { type AppEnv, ctxOf, error, json, mayCreate, notFound, readJson } from "../http";
-import { player, rateLimit } from "../middleware";
+import { limit } from "../limits";
+import { player } from "../middleware";
 import { validEndpoint } from "../push";
 import { TOO_MANY, ensurePlayer, readToken } from "../social";
 
@@ -16,11 +17,12 @@ export const auth = new Hono<AppEnv>()
   .use(GOOGLE, async (c, next) => (googleEnabled(c.env) ? next() : notFound()))
   // Google sends the browser back here: a plain page load, so no token header.
   .get("/api/auth/google/callback", (c) => googleCallback(c.env, c.req.raw, new URL(c.req.url), ctxOf(c)))
-  .post("/api/auth/google/start", rateLimit("CREATE_LIMITER", "auth"), async (c) => {
+  .post("/api/auth/google/start", limit("auth"), async (c) => {
     const token = readToken(c.req.raw);
     if (!token) return error(401, "Missing player token.");
     // Signing in saves to the player this device has.
-    if (!(await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)))) return error(429, TOO_MANY);
+    const me = c.var.player !== undefined ? c.var.player : await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
+    if (!me) return error(429, TOO_MANY);
     const { url: to, cookie } = await googleStart(c.env, c.req.raw, token);
     return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
   })
@@ -28,7 +30,7 @@ export const auth = new Hono<AppEnv>()
   .use("/api/auth/:rest{.*}", player)
   .use("/api/account", player)
   .get("/api/account", async (c) => json({ providers: await linkedProviders(c.env.DB, c.var.player), available: googleEnabled(c.env) ? ["google"] : [] }))
-  .post("/api/auth/signout", async (c) => {
+  .post("/api/auth/signout", limit("auth"), async (c) => {
     const me = c.var.player;
     // Signing out of a player nothing can sign back into would lose it for good.
     if ((await linkedProviders(c.env.DB, me)).length === 0) return error(400, "Save your progress first, or you'd lose this player.");

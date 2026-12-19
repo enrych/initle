@@ -1,5 +1,5 @@
 // Each e2e person is their own client, as on the real site: a distinct CF-Connecting-IP. Without it every suite
-// shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new players (#44).
+// shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts (#44, #20).
 // Cloudflare's edge always sets this header itself; wrangler dev passes a client's value through.
 // Import for its side effect (Node fetch), and wrap Playwright browsers with distinctClients().
 import { createHash, randomBytes } from "node:crypto";

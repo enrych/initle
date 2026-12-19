@@ -1,9 +1,9 @@
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@initle/core";
 import { Hono } from "hono";
 import { getServerByName } from "partyserver";
-import { type AppEnv, ctxOf, CODE_RE, error, json, limited, readJson, requirePlayer } from "../http";
+import { type AppEnv, ctxOf, CODE_RE, error, json, readJson, requirePlayer } from "../http";
 import { inviteTargets, recordInvites } from "../invites";
-import { rateLimit } from "../middleware";
+import { TOO_FAST, allowed, limit } from "../limits";
 import type { Player } from "../social";
 
 function randomCode(): string {
@@ -16,15 +16,14 @@ export const rooms = new Hono<AppEnv>()
    * A plain room needs nothing. With `{ invite: [friend codes] }` ("Start room" on the friends list) it needs a
    * player: they own the room (host even if a friend joins first) and their friends are invited at once.
    */
-  .post("/api/rooms", rateLimit("CREATE_LIMITER", "room"), async (c) => {
+  .post("/api/rooms", limit("room"), async (c) => {
     const env = c.env, req = c.req.raw;
     const body = (await readJson(req)) as { invite?: unknown } | null;
     let owner: { me: Player; targets: Awaited<ReturnType<typeof inviteTargets>> } | null = null;
     if (body?.invite !== undefined) {
-      const me = await requirePlayer(env, req);
+      const me = await requirePlayer(env, req, c.var.player);
       if (me instanceof Response) return me;
-      const blocked = await limited(env.CREATE_LIMITER, me.id, "invite");
-      if (blocked) return blocked;
+      if (!(await allowed(env, "invite", { account: me.account_id }))) return error(429, TOO_FAST);
       owner = { me, targets: await inviteTargets(env, me, body.invite) };
     }
     for (let attempt = 0; attempt < 8; attempt++) {

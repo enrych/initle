@@ -186,9 +186,9 @@ try {
 
   // Over the new-player limit (#44), a visitor quietly plays on as a guest without a player: no failing requests.
   // Spend one client IP's budget (as Cloudflare's edge sets it, wrangler dev passes it through), then browse from it.
-  // (The budget refills when the limiter's minute ends, so only the first visit is sure to be over it.)
+  // (The budget, 300 new accounts a minute per IP, refills when the limiter's minute ends, so only the first visit is sure to be over it.)
   const ip = `192.0.2.${Math.floor(Math.random() * 250) + 1}`;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 700; i++) {
     const r = await fetch(`${BASE}/api/me`, { headers: { "x-initle-token": randomBytes(16).toString("hex"), "cf-connecting-ip": ip } });
     if ((await r.json()) === null) break;
   }

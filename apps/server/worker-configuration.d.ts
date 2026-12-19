@@ -3,8 +3,9 @@
 // Runtime types generated with workerd@1.20261023.1 2026-10-01
 interface __BaseEnv_Env {
 	DB: D1Database;
-	CREATE_LIMITER: RateLimit;
-	GUESS_LIMITER: RateLimit;
+	IP_LIMITER: RateLimit;
+	PLAY_LIMITER: RateLimit;
+	WRITE_LIMITER: RateLimit;
 	ASSETS: Fetcher;
 	VAPID_PUBLIC_KEY: "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM";
 	VAPID_SUBJECT: "https://initle.enry.ch";

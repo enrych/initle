@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { type DailyGame, readGame, saveGuess } from "../daily";
 import { getDailyStats, recordDaily } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
-import { rateLimit } from "../middleware";
+import { limit } from "../limits";
 import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
@@ -38,10 +38,11 @@ function gameView(item: Item, g: DailyGame) {
   };
 }
 
-/** Today's player for a Daily request, or null (no token, over the new-player limit, or D1 trouble): a guest. */
-async function dailyPlayer(env: Env, req: Request, day: number): Promise<Player | null> {
+/** Today's player for a Daily request, or null (no token, over the new-player limit, or D1 trouble): a guest. `known`: already looked up (c.var.player). */
+async function dailyPlayer(env: Env, req: Request, day: number, known?: Player | null): Promise<Player | null> {
   const token = readToken(req);
   if (!token || day !== today()) return null;
+  if (known !== undefined) return known;
   return ensurePlayer(env.DB, token, mayCreate(env, req)).catch((e) => (console.error("ensurePlayer", e), null));
 }
 
@@ -118,7 +119,7 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
   return reply(to, result.newlyLocked.length, true);
 }
 
-async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
   const secret = progressSecret(env, "Daily");
   if (secret instanceof Response) return secret;
   const parsed = DailyGuessBody.safeParse(await readJson(req));
@@ -128,7 +129,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
   const { item } = dailyMeta(day);
 
   // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
-  const player = await dailyPlayer(env, req, day);
+  const player = await dailyPlayer(env, req, day, known);
   if (player) {
     try {
       return await accountGuess(env, req, ctx, player, parsed.data, item, secret);
@@ -159,7 +160,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
     // game (accountGuess), not a guest's, which could be replayed from its last token or played again (#62).
     // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
     const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
-    visit(env, ctx, req, day === today() ? [finished] : []);
+    visit(env, ctx, req, day === today() ? [finished] : [], known);
     const stats = await getDailyStats(env.DB, day).catch(() => null);
     return json({
       done: true,
@@ -176,7 +177,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   if (result.solved) return finish(stage);
   if (stage >= CONFIG.STAGES - 1) return finish(null);
-  visit(env, ctx, req);
+  visit(env, ctx, req, [], known);
   const next = stage + 1;
   return json({
     done: false,
@@ -192,4 +193,4 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
 export const daily = new Hono<AppEnv>()
   .get("/api/daily", (c) => getDaily(c.env, c.req.raw, new URL(c.req.url)))
-  .post("/api/daily/guess", rateLimit("GUESS_LIMITER", "daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c)));
+  .post("/api/daily/guess", limit("daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.player));

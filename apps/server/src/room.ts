@@ -22,13 +22,20 @@ import {
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
 import { recordGame } from "./db";
-import { ensurePlayer, newPlayerGate, requestIp, validToken } from "./social";
+import { newAccountGate } from "./limits";
+import { ensurePlayer, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
 const STORAGE_KEY = "room";
 /** Puzzles drawn per game: enough for the maximum round count plus headroom for mid-game changes. */
 const POOL_SIZE = CONFIG.ROUNDS_MAX * 2;
+/**
+ * Messages per socket per window (#20): 3 a second, bursts included. Play needs far less (guesses are held to
+ * 3 per 5 s by the reducer, pings come every 15 s); this caps a flood of reactions, joins or bad messages.
+ */
+export const SOCKET_LIMIT = 30;
+export const SOCKET_WINDOW_MS = 10_000;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -99,6 +106,9 @@ export class Room extends Server<Env> {
   /** Each socket's client IP (from the upgrade request), for the new-player limit. */
   private ips = new Map<string, string>();
 
+  /** Each socket's message count in its current window (SOCKET_LIMIT). In memory: hibernation only follows quiet. */
+  private rates = new Map<string, { start: number; n: number }>();
+
   onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
     this.ips.set(conn.id, requestIp(ctx.request));
     const role = new URL(ctx.request.url).searchParams.get("role");
@@ -117,9 +127,16 @@ export class Room extends Server<Env> {
 
   async onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
     if (typeof raw !== "string") return;
+    const now = Date.now();
+    let rate = this.rates.get(conn.id);
+    if (!rate || now - rate.start >= SOCKET_WINDOW_MS) this.rates.set(conn.id, (rate = { start: now, n: 0 }));
+    // Over the limit: one error, then the rest of the window is dropped.
+    if (++rate.n > SOCKET_LIMIT) {
+      if (rate.n === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: "Slow down." });
+      return;
+    }
     const msg = parseClientMessage(raw);
     if (!msg) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Invalid message." });
-    const now = Date.now();
 
     if (msg.type === "ping") return this.sendTo(conn, { type: "pong", t: msg.t, serverNow: now });
 
@@ -214,6 +231,7 @@ export class Room extends Server<Env> {
 
   async onClose(conn: Connection<ConnState>) {
     this.ips.delete(conn.id);
+    this.rates.delete(conn.id);
     const st = conn.state;
     if (!st || st.role !== "player") return;
     const stillHere = [...this.getConnections<ConnState>()].some(
@@ -270,7 +288,7 @@ export class Room extends Server<Env> {
     if (!validToken(token)) return null;
     try {
       // New players are limited per IP, as in the Worker: over the limit, the seat is a guest without a player.
-      const p = await ensurePlayer(this.env.DB, token, newPlayerGate(this.env.CREATE_LIMITER, this.ips.get(conn.id) ?? "local"), { name, avatar });
+      const p = await ensurePlayer(this.env.DB, token, newAccountGate(this.env, this.ips.get(conn.id) ?? "local"), { name, avatar });
       return p ? { friendId: p.id, accountId: p.account_id } : null;
     } catch (e) {
       console.error("accountFor failed", e);
