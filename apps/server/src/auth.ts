@@ -15,14 +15,15 @@ function randomId(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const ALLOWED_HOST = /^(initle\.enry\.ch|initle\.[a-z0-9-]+\.workers\.dev|localhost|127\.0\.0\.1)$/;
+const DEV_HOST = /^(initle\.[a-z0-9-]+\.workers\.dev|localhost|127\.0\.0\.1)$/;
 
 /**
  * The page's own origin, as the browser reports it.
  * wrangler dev rewrites any header holding the local origin to the route host, so the page also sends its
  * host and protocol separately. Callers that redirect must still check the result against an exact list.
+ * Any other host becomes the production origin (`productionHost`, the PRODUCTION_HOST var); callers must not run without one.
  */
-export function pageOrigin(req: Request): string {
+export function pageOrigin(req: Request, productionHost: string): string {
   const host = req.headers.get("x-initle-host");
   const proto = req.headers.get("x-initle-proto") === "http:" ? "http:" : "https:";
   const raw = host ? `${proto}//${host}` : (req.headers.get("origin") ?? new URL(req.url).origin);
@@ -32,7 +33,7 @@ export function pageOrigin(req: Request): string {
   } catch {
     url = new URL(req.url);
   }
-  if (!ALLOWED_HOST.test(url.hostname)) url = new URL("https://initle.enry.ch");
+  if (url.hostname !== productionHost && !DEV_HOST.test(url.hostname)) url = new URL(`https://${productionHost}`);
   return url.origin;
 }
 

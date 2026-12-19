@@ -4,17 +4,18 @@ import { alias } from "./analytics";
 import { type Merge, pageOrigin, saveChallenge, signInWith, takeChallenge } from "./auth";
 import { sha256 } from "./social";
 
-type GoogleEnv = Pick<Env, "DB" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST">;
+type GoogleEnv = Pick<Env, "DB" | "PRODUCTION_HOST" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST">;
 /** What the app is told when the browser comes back (`/friends?google=...`). */
 type Result = "ok" | "denied" | "expired" | "failed";
 type State = { h: string; n: string; o: string };
 
-const PRODUCTION = "https://initle.enry.ch";
 const ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
 function config(env: GoogleEnv) {
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
+  // Without PRODUCTION_HOST there is no origin we can trust to send the browser back to, so sign-in is off.
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.PRODUCTION_HOST) return null;
   return {
+    production: `https://${env.PRODUCTION_HOST}`,
     clientId: env.GOOGLE_CLIENT_ID,
     clientSecret: env.GOOGLE_CLIENT_SECRET,
     authUrl: env.GOOGLE_AUTH_URL || "https://accounts.google.com/o/oauth2/v2/auth",
@@ -28,14 +29,14 @@ export const googleEnabled = (env: GoogleEnv) => config(env) !== null;
  * Where Google sends the browser back, and where we send it after: the real site, or this computer
  * while developing. Never a host the request merely claims (anyone can register initle.<name>.workers.dev).
  */
-function siteOrigin(raw: string): string {
+function siteOrigin(raw: string, production: string): string {
   try {
     const url = new URL(raw);
     if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return url.origin;
   } catch {
     // fall through
   }
-  return PRODUCTION;
+  return production;
 }
 
 // Over https the __Host- prefix stops any other *.enry.ch site from planting this cookie.
@@ -51,7 +52,7 @@ const redirectUri = (origin: string) => `${origin}/api/auth/google/callback`;
  */
 export async function googleStart(env: GoogleEnv, req: Request, token: string): Promise<{ url: string; cookie: string }> {
   const cfg = config(env)!;
-  const origin = siteOrigin(pageOrigin(req));
+  const origin = siteOrigin(pageOrigin(req, env.PRODUCTION_HOST), cfg.production);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const state: State = { h: await sha256(token), n: await sha256(nonce), o: origin };
   const id = await saveChallenge(env.DB, JSON.stringify(state), null);
@@ -109,7 +110,7 @@ export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx
       // A WebAuthn challenge id, not one of ours.
     }
   }
-  const origin = siteOrigin(state?.o ?? pageOrigin(req));
+  const origin = siteOrigin(state?.o ?? pageOrigin(req, env.PRODUCTION_HOST), config(env)!.production);
   let result: Result;
   try {
     const done = await finish(env, req, url, state);
