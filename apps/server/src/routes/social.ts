@@ -1,6 +1,6 @@
 // Players, friends, leaderboards.
 import { Hono } from "hono";
-import { type AppEnv, error, json, mayCreate, readJson, today } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../http";
 import { player, rateLimit } from "../middleware";
 import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
 
@@ -28,7 +28,7 @@ export const social = new Hono<AppEnv>()
     if (!me) return json(null);
     // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
     const now = Date.now();
-    c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
+    ctxOf(c).waitUntil(c.env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
     return json(meJson(me));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {

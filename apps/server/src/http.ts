@@ -4,11 +4,11 @@ import { ROOM_CODE_RE, dayNumber } from "@initle/core";
 import { track } from "./analytics";
 import { type Player, TOO_MANY, accountIdFor, ensurePlayer, newPlayerGate, readToken, requestIp } from "./social";
 
-/** Hono's environment: the Worker's bindings, and the player once the `player` middleware has found one. */
-export type AppEnv = { Bindings: Env; Variables: { player: Player } };
+/** Hono's environment: the Worker's bindings. Routes behind the `player` middleware also get `c.var.player`. */
+export type AppEnv = { Bindings: Env };
 
 /** The Worker's ExecutionContext (Hono types its own, narrower one). */
-export const ctxOf = (c: Context<AppEnv>) => c.executionCtx as ExecutionContext;
+export const ctxOf = (c: Pick<Context, "executionCtx">) => c.executionCtx as ExecutionContext;
 
 export const CODE_RE = ROOM_CODE_RE;
 
@@ -77,5 +77,3 @@ export function progressSecret(env: Env, mode: string): string | Response {
   return error(503, `${mode} is unavailable right now. Try again soon.`);
 }
 
-/** Path segment `i` exactly as sent: Hono percent-decodes its params, but routes match the raw path. */
-export const segment = (path: string, i: number) => path.split("/")[i]!;

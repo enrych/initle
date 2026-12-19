@@ -12,8 +12,7 @@ import { solo } from "./routes/solo";
 
 export { Room } from "./room";
 
-// Routes match the path exactly as sent (Hono would percent-decode it first).
-const api = new Hono<AppEnv>({ getPath: (req) => new URL(req.url).pathname })
+const api = new Hono<AppEnv>()
   .route("/", rooms)
   .route("/", daily)
   .route("/", solo)
@@ -44,9 +43,7 @@ export default {
       return res ?? new Response("Not found", { status: 404 });
     }
 
-    // Hono answers HEAD with its GET route; here HEAD has no routes (only /api/health takes any method), so route
-    // it as a method nothing is registered for.
-    if (pathname.startsWith("/api/")) return api.fetch(req.method === "HEAD" ? new Request(req, { method: "OPTIONS" }) : req, env, ctx);
+    if (pathname.startsWith("/api/")) return api.fetch(req, env, ctx);
 
     return env.ASSETS.fetch(req);
   },

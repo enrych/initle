@@ -7,7 +7,7 @@ import { rateLimit } from "../middleware";
 import { type Player, ensurePlayer, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
-// token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (daily.ts).
+// token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
 
 function dailyMeta(day: number) {
   const item = dailyItem(day);

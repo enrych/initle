@@ -9,6 +9,7 @@ import { TOO_MANY, ensurePlayer, readToken } from "../social";
 
 // Every path under /api/auth/google/ (no player needed; 404 while Google isn't configured), then the rest of
 // /api/auth/ and /api/account (a player first, so an unknown path without a token is a 401).
+// `:rest{.*}`, not `/*`: Hono's `/x/*` also matches `/x` itself, which isn't under the prefix.
 const GOOGLE = "/api/auth/google/:rest{.*}";
 
 export const auth = new Hono<AppEnv>()
