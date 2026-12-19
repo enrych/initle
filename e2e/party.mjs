@@ -41,7 +41,7 @@ await host.reload();
 if ((await host.getByLabel("Your name").inputValue()) !== "Ana") throw new Error("name wasn't saved from Home");
 if ((await host.getByRole("button", { name: "Save", exact: true }).count()) !== 0) throw new Error("Save shows with nothing to save");
 await host.getByRole("button", { name: "Create a room" }).click();
-await host.waitForURL(/\/r\/[A-Z]{4}$/);
+await host.waitForURL(/\/r\/[A-Z]{4,5}$/);
 const code = host.url().split("/").pop();
 await host.getByText("Invite friends").waitFor();
 console.log("room", code);

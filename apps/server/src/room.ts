@@ -3,6 +3,7 @@ import {
   BUILT_IN_PACK_IDS,
   CONFIG,
   PACKS,
+  idleTtlMs,
   initialRoom,
   parseClientMessage,
   pickItems,
@@ -25,8 +26,6 @@ import { ensurePlayer, newPlayerGate, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
-/** Rooms with nobody connected are wiped after this long. */
-const IDLE_TTL_MS = 6 * 60 * 60 * 1000;
 const STORAGE_KEY = "room";
 /** Puzzles drawn per game: enough for the maximum round count plus headroom for mid-game changes. */
 const POOL_SIZE = CONFIG.ROUNDS_MAX * 2;
@@ -320,7 +319,7 @@ export class Room extends Server<Env> {
   }
 
   private async schedule() {
-    const at = this.state.deadline ?? Date.now() + IDLE_TTL_MS;
+    const at = this.state.deadline ?? Date.now() + idleTtlMs(this.state.phase);
     await this.ctx.storage.setAlarm(at);
   }
 

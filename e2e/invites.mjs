@@ -161,7 +161,7 @@ try {
 
   // Ada starts a room inviting Bo: Bo's browser gets the invite.
   const created = await ada.call("/api/rooms", "POST", { invite: [bo.id] });
-  assert(created.status === 200 && /^[A-Z]{4}$/.test(created.body.code), "create with invite " + JSON.stringify(created.body));
+  assert(created.status === 200 && /^[A-Z]{4,5}$/.test(created.body.code), "create with invite " + JSON.stringify(created.body));
   assert(JSON.stringify(created.body.invited) === JSON.stringify([bo.id]), "invited " + JSON.stringify(created.body.invited));
   const code = created.body.code;
   const invite = await openPush(await nextPush("/bo", 0), subs.bo, vapidKey, 300);
