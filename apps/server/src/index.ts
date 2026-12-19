@@ -24,7 +24,24 @@ import { track } from "./analytics";
 import { getDailyStats, recordDaily } from "./db";
 import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
-import { FRIEND_CODE_RE, accountIdFor, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
+import {
+  FRIEND_CODE_RE,
+  TOO_MANY,
+  accountIdFor,
+  addFriend,
+  ensurePlayer,
+  friendsBoard,
+  globalBoard,
+  liveStreak,
+  newPlayerGate,
+  publicProfile,
+  readToken,
+  removeFriend,
+  requestIp,
+  trackDailyGuess,
+  upsertPlayer,
+  type Player,
+} from "./social";
 
 import { INVITE_ID_RE, InviteError, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
 import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint } from "./push";
@@ -56,15 +73,20 @@ async function limited(limiter: RateLimit, req: Request | string, scope: string)
   }
 }
 
+/** New player rows are limited per IP (see social.ts newPlayerGate). */
+const mayCreate = (env: Env, req: Request) => newPlayerGate(env.CREATE_LIMITER, requestIp(req));
+
 /**
- * Every token-bearing request has a player (created on the first one) and counts for analytics.
- * In the background: never slows the response. Pass `accountId` when the caller already has the player.
+ * Every token-bearing request has a player (created on the first one, within the per-IP limit) and counts for
+ * analytics. In the background: never slows the response. Pass `player` when the caller already looked it up
+ * (null: none, so nothing is sent).
  */
-function visit(env: Env, ctx: ExecutionContext, token: string | null, events: Parameters<typeof track>[2] = [], accountId?: string) {
+function visit(env: Env, ctx: ExecutionContext, req: Request, events: Parameters<typeof track>[2] = [], player?: Player | null) {
+  const token = readToken(req);
   if (!token) return;
   ctx.waitUntil(
-    (accountId ? Promise.resolve(accountId) : accountIdFor(env.DB, token))
-      .then((id) => track(env, token, events, id))
+    (player !== undefined ? Promise.resolve(player?.account_id ?? null) : accountIdFor(env.DB, token, mayCreate(env, req)))
+      .then((id) => track(env, id, events))
       .catch((e) => console.error("visit failed", e)),
   );
 }
@@ -169,16 +191,20 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
   const nowLocked = [...locked, ...result.newlyLocked];
 
   // Leaderboards: count this guess server-side for today's puzzle (archive days don't count).
-  // A new visitor's first guess creates their player.
+  // A new visitor's first guess creates their player: before responding for today's puzzle (its result counts),
+  // in the background for archive days.
   const token = readToken(req);
-  const player = token ? await ensurePlayer(env.DB, token).catch((e) => (console.error("ensurePlayer", e), null)) : null;
-  if (player && day === today()) await trackDailyGuess(env.DB, player, day, result.solved).catch((e) => console.error("trackDailyGuess", e));
+  let player: Player | null | undefined;
+  if (token && day === today()) {
+    player = await ensurePlayer(env.DB, token, mayCreate(env, req)).catch((e) => (console.error("ensurePlayer", e), null));
+    if (player) await trackDailyGuess(env.DB, player, day, result.solved).catch((e) => console.error("trackDailyGuess", e));
+  }
 
   const finish = async (solvedStage: number | null) => {
     ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
     // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
     const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
-    visit(env, ctx, token, day === today() ? [finished] : [], player?.account_id);
+    visit(env, ctx, req, day === today() ? [finished] : [], player);
     const stats = await getDailyStats(env.DB, day).catch(() => null);
     return json({
       done: true,
@@ -195,7 +221,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   if (result.solved) return finish(stage);
   if (stage >= CONFIG.STAGES - 1) return finish(null);
-  visit(env, ctx, token, [], player?.account_id);
+  visit(env, ctx, req, [], player);
   const next = stage + 1;
   return json({
     done: false,
@@ -230,7 +256,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<
   // Everything seen? Start the cycle again rather than running dry.
   const from = fresh.length > 0 ? fresh : pool;
   const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
-  visit(env, ctx, readToken(req));
+  visit(env, ctx, req);
   return json({
     id: item.id,
     pack: PACKS[item.pack]?.name ?? item.pack,
@@ -255,7 +281,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext): Promise
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
-  visit(env, ctx, readToken(req));
+  visit(env, ctx, req);
   const done = result.solved || stage >= CONFIG.STAGES - 1;
   const next = result.solved ? stage : Math.min(stage + 1, CONFIG.STAGES - 1);
   return json({
@@ -294,7 +320,7 @@ const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidde
 async function requirePlayer(env: Env, req: Request): Promise<Player | Response> {
   const token = readToken(req);
   if (!token) return error(401, "Missing player token.");
-  return ensurePlayer(env.DB, token);
+  return (await ensurePlayer(env.DB, token, mayCreate(env, req))) ?? error(401, TOO_MANY);
 }
 
 async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response | null> {
@@ -304,8 +330,8 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     if (!token) return error(401, "Missing player token.");
     const body = (await readJson(req)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
-    const res = await upsertPlayer(env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined });
-    return "error" in res ? error(400, res.error) : json(meJson(res.player));
+    const res = await upsertPlayer(env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(env, req));
+    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
   }
   if (pathname === "/api/me" && req.method === "GET") {
     const me = await requirePlayer(env, req);
@@ -349,7 +375,7 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
   if (pathname.startsWith("/api/push") || pathname.startsWith("/api/invites") || /^\/api\/rooms\/[^/]+\/invites$/.test(pathname)) return invites(env, req, url, ctx);
   if (pathname === "/api/leaderboard" && req.method === "GET") {
     const token = readToken(req);
-    const me = token ? await ensurePlayer(env.DB, token) : null;
+    const me = token ? await ensurePlayer(env.DB, token, mayCreate(env, req)) : null;
     return json(await globalBoard(env.DB, dayParam(url), today(), me));
   }
   return null;
@@ -404,7 +430,8 @@ async function auth(env: Env, req: Request, url: URL, ctx: ExecutionContext): Pr
       if (blocked) return blocked;
       const token = readToken(req);
       if (!token) return error(401, "Missing player token.");
-      await ensurePlayer(env.DB, token); // signing in saves to the player this device has
+      // Signing in saves to the player this device has.
+      if (!(await ensurePlayer(env.DB, token, mayCreate(env, req)))) return error(429, TOO_MANY);
       const { url: to, cookie } = await googleStart(env, req, token);
       return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
     }

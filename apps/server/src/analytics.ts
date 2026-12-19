@@ -5,9 +5,8 @@
 // request: callers hand the promise to waitUntil.
 import { dayNumber } from "@initle/core";
 import type { Merge } from "./auth";
-import { accountIdFor } from "./social";
 
-type PostHogEnv = Pick<Env, "DB" | "POSTHOG_KEY" | "POSTHOG_HOST">;
+type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
 
 const DEFAULT_HOST = "https://eu.i.posthog.com";
 const MAX_ENTRIES = 10_000;
@@ -39,15 +38,14 @@ async function capture(env: PostHogEnv, batch: { event: string; properties: Reco
 type Event = { event: string; properties?: Record<string, unknown>; once?: boolean };
 
 /**
- * Send `events` for the account behind `token`, plus `player_active` the first time this isolate sees them today
- * (the DAU source). Pass `accountId` when the caller already looked the token up.
- * No key or no token: nothing is sent. Never throws.
+ * Send `events` for account `id` (players.account_id), plus `player_active` the first time this isolate sees them
+ * today (the DAU source). No key or no account id (no token, or over the new-player limit): nothing is sent.
+ * Never throws.
  */
-export async function track(env: PostHogEnv, token: string | null, events: Event[] = [], accountId?: string): Promise<void> {
-  if (!env.POSTHOG_KEY || !token) return;
+export async function track(env: PostHogEnv, id: string | null | undefined, events: Event[] = []): Promise<void> {
+  if (!env.POSTHOG_KEY || !id) return;
   const claimed: string[] = [];
   try {
-    const id = accountId ?? (await accountIdFor(env.DB, token));
     const day = dayNumber(Date.now());
     const batch = [{ event: "player_active", once: true }, ...events].filter((e) => {
       if (!e.once) return true;
@@ -77,7 +75,7 @@ export async function track(env: PostHogEnv, token: string | null, events: Event
  * Never throws.
  */
 export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
-  if (!env.POSTHOG_KEY) return;
+  if (!env.POSTHOG_KEY || !merge.from || !merge.into) return;
   try {
     await capture(env, [{ event: "$create_alias", properties: { distinct_id: merge.into, alias: merge.from, game: "initle" } }]);
   } catch (e) {

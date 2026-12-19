@@ -68,19 +68,45 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_day">, to
 
 export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
   await ensureSchema(db);
-  return db
-    .prepare(
-      "SELECT p.id, p.account_id, p.name, p.avatar, p.hidden, p.cur_streak, p.best_streak, p.last_solved_day FROM player_tokens t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?",
-    )
-    .bind(await sha256(token))
-    .first<Player>();
+  const find = async () =>
+    db
+      .prepare(
+        "SELECT p.id, p.account_id, p.name, p.avatar, p.hidden, p.cur_streak, p.best_streak, p.last_solved_day FROM player_tokens t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?",
+      )
+      .bind(await sha256(token))
+      .first<Player>();
+  const p = await find();
+  if (!p || p.account_id) return p;
+  // Made by the previous Worker version while this one was deploying (after the backfill): give it one now.
+  await db.prepare("UPDATE players SET account_id = ? WHERE id = ? AND account_id IS NULL").bind(uuidv7(), p.id).run();
+  return find();
 }
 
-/** Create the player for this token, or update their name/avatar. Returns null if the name is rejected. */
+/** Whether this request may create a new player row. Asked only when the token has none. */
+export type MayCreate = () => Promise<boolean>;
+
+/**
+ * New players per IP (a minute's budget on the CREATE_LIMITER binding, scope "player"), so random tokens
+ * can't fill the table. Fails open if the binding errors, like the other limits.
+ */
+export const newPlayerGate =
+  (limiter: RateLimit, ip: string): MayCreate =>
+  async () => {
+    try {
+      return (await limiter.limit({ key: `player:${ip}` })).success;
+    } catch {
+      return true;
+    }
+  };
+
+export const requestIp = (req: Request) => req.headers.get("cf-connecting-ip") ?? "local";
+
+/** Create the player for this token, or update their name/avatar. Returns an error if the name is rejected or over the new-player limit. */
 export async function upsertPlayer(
   db: D1Database,
   token: string,
   input: { name: string; avatar: string; hidden?: boolean },
+  mayCreate: MayCreate,
 ): Promise<{ player: Player } | { error: string }> {
   const name = checkName(input.name);
   if (!name.ok) return { error: name.message };
@@ -92,8 +118,11 @@ export async function upsertPlayer(
     await db.prepare("UPDATE players SET name = ?, avatar = ?, hidden = ?, last_seen = ? WHERE id = ?").bind(name.text, avatar, hidden, now, existing.id).run();
     return { player: { ...existing, name: name.text, avatar, hidden } };
   }
+  if (!(await mayCreate())) return { error: TOO_MANY };
   return { player: await createPlayer(db, token, name.text, avatar, input.hidden ? 1 : 0) };
 }
+
+export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
 
 /**
  * A new player for this token: random friend code (retried on a clash), new account id.
@@ -127,10 +156,12 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
 /**
  * The player behind this token, created on the spot for a new visitor: there is no "no player" state.
  * `seed` names a new player (the room join message carries one); otherwise they get a suggested name.
+ * Null only when `mayCreate` refuses (too many new players from one IP): the request then goes on as a guest.
  */
-export async function ensurePlayer(db: D1Database, token: string, seed?: { name: string; avatar: string }): Promise<Player> {
+export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate, seed?: { name: string; avatar: string }): Promise<Player | null> {
   const found = await findPlayer(db, token);
   if (found) return found;
+  if (!(await mayCreate())) return null;
   const name = seed ? checkName(seed.name) : null;
   const avatar = seed && (AVATARS as readonly string[]).includes(seed.avatar) ? seed.avatar : AVATARS[Math.floor(Math.random() * AVATARS.length)]!;
   return createPlayer(db, token, name?.ok ? name.text : suggestName(), avatar, 0);
@@ -141,17 +172,17 @@ const accounts = new Map<string, { id: string; at: number }>();
 const ACCOUNT_TTL_MS = 10 * 60 * 1000;
 const MAX_ACCOUNTS = 10_000;
 
-/** The account id behind this token, creating the player for a new visitor. */
-export async function accountIdFor(db: D1Database, token: string): Promise<string> {
+/** The account id behind this token, creating the player for a new visitor (null if `mayCreate` refuses). */
+export async function accountIdFor(db: D1Database, token: string, mayCreate: MayCreate): Promise<string | null> {
   const hash = await sha256(token);
   const hit = accounts.get(hash);
   if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return hit.id;
-  const id = (await ensurePlayer(db, token)).account_id;
-  rememberAccount(hash, id);
+  const id = (await ensurePlayer(db, token, mayCreate))?.account_id ?? null;
+  if (id) rememberAccount(hash, id);
   return id;
 }
 
-export function rememberAccount(hash: string, id: string) {
+function rememberAccount(hash: string, id: string) {
   accounts.delete(hash);
   accounts.set(hash, { id, at: Date.now() });
   if (accounts.size > MAX_ACCOUNTS) accounts.delete(accounts.keys().next().value!);

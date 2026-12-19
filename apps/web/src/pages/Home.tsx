@@ -97,7 +97,7 @@ const codeChars = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
 export function Home() {
   const navigate = useNavigate();
   const initial = getIdentity();
-  const [name, setName] = useState(initial.name || suggestName());
+  const [name, setName] = useState(initial.name || cachedMe()?.name || suggestName());
   const [avatar, setAvatar] = useState(initial.avatar);
   const [saved, setSaved] = useState({ name: initial.name, avatar: initial.avatar });
   const [saving, setSaving] = useState(false);

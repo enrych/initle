@@ -20,7 +20,7 @@ import {
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
 import { recordGame } from "./db";
-import { ensurePlayer, validToken } from "./social";
+import { ensurePlayer, newPlayerGate, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -106,7 +106,11 @@ export class Room extends Server<Env> {
     };
   }
 
+  /** Each socket's client IP (from the upgrade request), for the new-player limit. */
+  private ips = new Map<string, string>();
+
   onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
+    this.ips.set(conn.id, requestIp(ctx.request));
     const role = new URL(ctx.request.url).searchParams.get("role");
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
@@ -132,7 +136,7 @@ export class Room extends Server<Env> {
     if (msg.type === "join") {
       // The seat's account comes only from our own lookup of the token, never from the message.
       // A new visitor's join creates their player, named as they joined.
-      const account = await this.accountFor(msg.token, msg.name, msg.avatar);
+      const account = await this.accountFor(conn, msg.token, msg.name, msg.avatar);
       const friendId = account?.friendId ?? null;
       const seatOf = (token: string) => this.state.order.find((id) => this.state.players[id]!.token === token);
       const existing = seatOf(msg.token);
@@ -160,7 +164,7 @@ export class Room extends Server<Env> {
       conn.setState({ role: "player", playerId });
       // Analytics: room_joined for a new seat only (not reconnects); player_active once a day.
       const joined = seated.has(playerId) ? [] : [{ event: "room_joined", properties: { mode: this.state.settings.mode } }];
-      if (account) this.ctx.waitUntil(track(this.env, msg.token, joined, account.accountId));
+      this.ctx.waitUntil(track(this.env, account?.accountId, joined));
       return this.broadcastViews();
     }
 
@@ -221,6 +225,7 @@ export class Room extends Server<Env> {
   }
 
   async onClose(conn: Connection<ConnState>) {
+    this.ips.delete(conn.id);
     const st = conn.state;
     if (!st || st.role !== "player") return;
     const stillHere = [...this.getConnections<ConnState>()].some(
@@ -271,12 +276,13 @@ export class Room extends Server<Env> {
    * The player behind a device token (created for a new visitor): friend code and private account id.
    * Null for a malformed token or if D1 can't answer. Lowercased like readToken.
    */
-  private async accountFor(raw: string, name: string, avatar: string): Promise<{ friendId: string; accountId: string } | null> {
+  private async accountFor(conn: Connection<ConnState>, raw: string, name: string, avatar: string): Promise<{ friendId: string; accountId: string } | null> {
     const token = raw.toLowerCase();
     if (!validToken(token)) return null;
     try {
-      const p = await ensurePlayer(this.env.DB, token, { name, avatar });
-      return { friendId: p.id, accountId: p.account_id };
+      // New players are limited per IP, as in the Worker: over the limit, the seat is a guest without a player.
+      const p = await ensurePlayer(this.env.DB, token, newPlayerGate(this.env.CREATE_LIMITER, this.ips.get(conn.id) ?? "local"), { name, avatar });
+      return p ? { friendId: p.id, accountId: p.account_id } : null;
     } catch (e) {
       console.error("accountFor failed", e);
       return null;
