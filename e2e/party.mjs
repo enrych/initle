@@ -116,14 +116,8 @@ while (Date.now() < deadline) {
     continue;
   }
   if (await host.getByLabel("Your guess", { exact: true }).isVisible().catch(() => false) || text.includes("This is your puzzle")) {
-    // A wrong guess (shake) and a partial guess, then the host skips to keep the test fast.
-    for (const p of players) {
-      const input = p.getByLabel("Your guess", { exact: true });
-      if (await input.isVisible().catch(() => false)) {
-        await input.fill("the of and a");
-        await input.press("Enter");
-      }
-    }
+    // Round 0 comes first: the pause and the switch to No timer happen right as the round starts, while its clock still
+    // has time. After guesses on three phones a loaded machine could run the round out before No timer applied.
     if (rounds === 0) {
       // Pause: everyone sees it, guesses are blocked, resume brings the round back.
       await host.getByRole("button", { name: "Pause game" }).click();
@@ -146,6 +140,14 @@ while (Date.now() < deadline) {
       await guests[0].getByText(/No timer · worth/).first().waitFor({ timeout: 15000 });
       const seats = await host.locator('[aria-label="Players"] li').count();
       if (seats !== 3) throw new Error(`expected 3 seats after reload, got ${seats}`);
+    }
+    // A wrong guess (shake) and a partial guess, then the host skips to keep the test fast.
+    for (const p of players) {
+      const input = p.getByLabel("Your guess", { exact: true });
+      if (await input.isVisible().catch(() => false)) {
+        await input.fill("the of and a");
+        await input.press("Enter");
+      }
     }
     await snap(host, `play-${rounds}`);
     await snap(tv, `stage-play-${rounds}`);
