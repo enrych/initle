@@ -18,7 +18,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm --filter @initle/core test
+      - run: pnpm test
       - run: pnpm build
 
   e2e:

@@ -5,16 +5,18 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc",
-    "test": "echo 'server: covered by core + e2e'"
+    "typecheck": "tsc && tsc -p test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@initle/core": "workspace:*",
     "partyserver": "^0.5.10"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.0",
     "@cloudflare/workers-types": "^5.20261101.1",
     "typescript": "^7.0.2",
+    "vitest": "^5.0.5",
     "wrangler": "^4.156.0"
   }
 }
