@@ -2,7 +2,6 @@
 // them to bring their player (name, avatar, friends, streaks, results) to any device.
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
-import { ensureSchema } from "./db";
 import { type Player, forgetToken, sha256 } from "./social";
 
 /** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
@@ -62,7 +61,6 @@ export async function takeChallenge(db: D1Database, id: string) {
  * merge of its account into `playerId`'s, so analytics can join their histories.
  */
 export async function linkTokenHash(db: D1Database, hash: string, playerId: string): Promise<Merge | null> {
-  await ensureSchema(db);
   const old = await db
     .prepare("SELECT t.player_id, p.account_id FROM player_tokens t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?")
     .bind(hash)
@@ -74,11 +72,10 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: stri
   ];
   const switching = old && old.player_id !== playerId;
   if (switching) {
-    // passkeys and recovery_codes are no longer created, but older players may still have them.
     stmts.push(
       db
         .prepare(
-          "DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM player_tokens WHERE player_id = ?1 AND token_hash != ?2) AND NOT EXISTS (SELECT 1 FROM identities WHERE player_id = ?1) AND NOT EXISTS (SELECT 1 FROM passkeys WHERE player_id = ?1) AND NOT EXISTS (SELECT 1 FROM recovery_codes WHERE player_id = ?1)",
+          "DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM player_tokens WHERE player_id = ?1 AND token_hash != ?2) AND NOT EXISTS (SELECT 1 FROM identities WHERE player_id = ?1)",
         )
         .bind(old.player_id, hash),
     );
@@ -96,7 +93,6 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: stri
  * a new account is saved to the player this device has now.
  */
 export async function signInWith(db: D1Database, provider: Provider, subject: string, tokenHash: string): Promise<{ result: "ok" | "failed"; merge?: Merge | null }> {
-  await ensureSchema(db);
   const owner = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: string }>();
   if (owner) return { result: "ok", merge: await linkTokenHash(db, tokenHash, owner.player_id) };
   const mine = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(tokenHash).first<{ player_id: string }>();
@@ -116,7 +112,6 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
  * The browser's push subscription (if the page sent it) goes too, so the next player here doesn't get these invites.
  */
 export async function signOut(db: D1Database, token: string, push?: { playerId: string; endpoint: string }) {
-  await ensureSchema(db);
   const hash = await sha256(token);
   forgetToken(hash);
   const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(hash)];

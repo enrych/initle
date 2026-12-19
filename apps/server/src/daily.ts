@@ -1,7 +1,6 @@
 // Today's Daily, kept by the server per account (#50): one game per account per day, on every device.
 // A row in daily_results holds the game so far (guess count, words found, guesses typed) or its result.
 // Archive days are practice and stay stateless (signed progress tokens only, see index.ts).
-import { ensureSchema } from "./db";
 import type { Player } from "./social";
 
 export type Attempt = { guess: string; newlyLocked: number };
@@ -24,7 +23,6 @@ function parse<T>(json: string | null): T | null {
  * words found (counted for leaderboards only), so `locked` is empty.
  */
 export async function readGame(db: D1Database, playerId: string, day: number): Promise<(DailyGame & { legacy: boolean }) | null> {
-  await ensureSchema(db);
   const r = await db.prepare("SELECT guesses, solved, done, locked, attempts FROM daily_results WHERE player_id = ? AND day = ?").bind(playerId, day).first<Row>();
   if (!r) return null;
   const locked = parse<number[]>(r.locked);

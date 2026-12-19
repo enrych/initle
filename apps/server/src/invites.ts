@@ -2,7 +2,6 @@
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
 import { INVITE_TTL_MS, PACKS, type InviteTarget } from "@initle/core";
 import { getServerByName } from "partyserver";
-import { ensureSchema } from "./db";
 import { sendPush, validEndpoint } from "./push";
 import { FRIEND_CODE_RE, type Player } from "./social";
 
@@ -38,7 +37,6 @@ export async function inviteTargets(env: Env, me: Player, raw: unknown): Promise
     throw new InviteError(400, `Pick up to ${MAX_INVITES} friends.`);
   const codes = [...new Set(raw as string[])];
   if (codes.length === 0) return [];
-  await ensureSchema(db);
   const { results } = await db
     .prepare(
       `SELECT p.id, p.name, p.avatar FROM friends f JOIN players p ON p.id = f.friend_id WHERE f.player_id = ? AND f.friend_id IN (${codes.map(() => "?").join(", ")})`,
@@ -128,7 +126,6 @@ export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, 
 
 /** `GET /api/invites`: my open invites into rooms that still exist, newest first. */
 export async function listInvites(env: Env, me: Player) {
-  await ensureSchema(env.DB);
   const { results } = await env.DB.prepare(
     `SELECT i.id, i.room, i.created_at, p.id AS from_id, p.name, p.avatar FROM room_invites i JOIN players p ON p.id = i.inviter
      WHERE i.invitee = ? AND i.status = 'open' AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT 20`,
@@ -150,7 +147,6 @@ export async function listInvites(env: Env, me: Player) {
  * there's space). Accepting tells the inviter "X is in" when they have no socket in the room.
  */
 export async function answerInvite(env: Env, ctx: ExecutionContext, me: Player, id: string, status: "accepted" | "declined") {
-  await ensureSchema(env.DB);
   const row = await env.DB.prepare("SELECT room, invitee, status FROM room_invites WHERE id = ?").bind(id).first<{ room: string; invitee: string; status: string }>();
   if (!row || row.invitee !== me.id) throw new InviteError(404, "No such invite.");
   // One conditional write, so two taps (or the notification and the page) can't both count.

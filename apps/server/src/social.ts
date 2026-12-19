@@ -4,7 +4,6 @@
 // account id (`players.account_id`, a UUIDv7): it is never sent to the browser. No emails.
 // Every visitor gets a player on their first request that carries a token (ensurePlayer).
 import { AVATARS, checkName, suggestName, uuidv7 } from "@initle/core";
-import { ensureSchema } from "./db";
 
 export const TOKEN_HEADER = "x-initle-token";
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
@@ -67,7 +66,6 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_day">, to
 }
 
 export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
-  await ensureSchema(db);
   const find = async () =>
     db
       .prepare(
@@ -192,7 +190,6 @@ function rememberAccount(hash: string, id: string) {
 export const forgetToken = (hash: string) => void accounts.delete(hash);
 
 export async function publicProfile(db: D1Database, id: string, today: number) {
-  await ensureSchema(db);
   const p = await db.prepare("SELECT id, name, avatar, cur_streak, best_streak, last_solved_day FROM players WHERE id = ?").bind(id).first<Player>();
   return p ? { id: p.id, name: p.name, avatar: p.avatar, streak: liveStreak(p, today), best: p.best_streak } : null;
 }
@@ -248,7 +245,6 @@ export async function friendsBoard(db: D1Database, me: Player, day: number, toda
 
 /** Global ranking for one Daily: solved first, then fewest guesses, then fastest. Hidden players are left out. */
 export async function globalBoard(db: D1Database, day: number, today: number, me: Player | null) {
-  await ensureSchema(db);
   const order = "r.solved DESC, r.guesses ASC, (r.finished_at - r.started_at) ASC";
   const [top, total, streaks] = await db.batch([
     db

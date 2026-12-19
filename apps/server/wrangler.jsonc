@@ -40,7 +40,7 @@
       "binding": "DB",
       "database_name": "initle",
       // No database_id: Wrangler creates the database on first deploy (automatic provisioning)
-      // and keeps it linked afterwards. The Worker creates its own tables (src/db.ts).
+      // and keeps it linked afterwards. Tables: migrations/, applied by the deploy command (README).
       "migrations_dir": "migrations"
     }
   ]

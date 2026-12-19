@@ -1,6 +1,5 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
 import { encryptPushPayload, fromB64url, vapidHeaders } from "@initle/core";
-import { ensureSchema } from "./db";
 
 export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
 
@@ -45,7 +44,6 @@ export function validEndpoint(env: Env, endpoint: unknown): endpoint is string {
 
 /** Save this browser's subscription for `playerId`. Upserts by endpoint, so it follows whoever signed in last. */
 export async function saveSubscription(db: D1Database, playerId: string, sub: Subscription) {
-  await ensureSchema(db);
   const now = Date.now();
   await db.batch([
     db
@@ -63,7 +61,6 @@ export async function saveSubscription(db: D1Database, playerId: string, sub: Su
 
 /** Remove a subscription, only if it belongs to this player. */
 export async function deleteSubscription(db: D1Database, playerId: string, endpoint: string) {
-  await ensureSchema(db);
   await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(endpoint, playerId).run();
 }
 
@@ -78,7 +75,6 @@ export async function sendPush(env: Env, playerId: string, msg: PushMessage, ttl
   }
   const vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
   try {
-    await ensureSchema(env.DB);
     const { results } = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE player_id = ?").bind(playerId).all<Subscription>();
     const payload = new TextEncoder().encode(JSON.stringify(msg));
     const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();

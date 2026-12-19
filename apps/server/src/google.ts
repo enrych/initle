@@ -2,7 +2,6 @@
 // We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
 import { alias } from "./analytics";
 import { type Merge, pageOrigin, saveChallenge, signInWith, takeChallenge } from "./auth";
-import { ensureSchema } from "./db";
 import { sha256 } from "./social";
 
 type GoogleEnv = Pick<Env, "DB" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST">;
@@ -52,7 +51,6 @@ const redirectUri = (origin: string) => `${origin}/api/auth/google/callback`;
  */
 export async function googleStart(env: GoogleEnv, req: Request, token: string): Promise<{ url: string; cookie: string }> {
   const cfg = config(env)!;
-  await ensureSchema(env.DB);
   const origin = siteOrigin(pageOrigin(req));
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const state: State = { h: await sha256(token), n: await sha256(nonce), o: origin };
@@ -100,7 +98,6 @@ async function finish(env: GoogleEnv, req: Request, url: URL, state: State | nul
 
 /** Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. */
 export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
-  await ensureSchema(env.DB);
   const id = url.searchParams.get("state") ?? "";
   let state: State | null = null;
   if (/^[0-9a-f]{32}$/.test(id)) {

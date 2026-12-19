@@ -70,13 +70,17 @@ One-time setup in the Cloudflare dashboard:
    | Project name | `initle` (must match `name` in `apps/server/wrangler.jsonc`) |
    | Production branch | `main` |
    | Build command | `pnpm build` |
-   | Deploy command | `cd apps/server && npx wrangler deploy` |
+   | Deploy command | `cd apps/server && npx wrangler d1 migrations apply initle --remote && npx wrangler deploy` |
    | Root directory | `/` |
 
 3. **Add the secret `PROGRESS_SECRET`** (Settings → Variables and Secrets; any long random string, e.g. `openssl rand -hex 32`). It signs Daily/Solo progress; without it Daily and Solo guesses fail with "unavailable right now" (503) and the Worker logs why. Locally, put it in `apps/server/.dev.vars`; `scripts/e2e.sh` makes a throwaway one.
-4. **Save and Deploy.** The first deploy creates the D1 database automatically (Wrangler automatic provisioning); the Worker creates its own tables on first use. The live `*.workers.dev` URL appears on the Worker's page.
+4. **Save and Deploy.** The first deploy creates the D1 database automatically (Wrangler automatic provisioning), so on a brand-new setup run the first deploy with just `cd apps/server && npx wrangler deploy`, then set the deploy command above. The live `*.workers.dev` URL appears on the Worker's page.
 
-Every later push to `main` redeploys. Write endpoints are rate-limited per IP by the Workers Rate Limiting binding (`ratelimits` in `wrangler.jsonc`: 20/min for creating rooms and packs, 60/min for Daily guesses). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
+Every later push to `main` redeploys.
+
+Schema: the numbered SQL files in `apps/server/migrations/`, applied in order and tracked in the `d1_migrations` table. The deploy command applies new ones before the new Worker serves, so a migration must also work with the Worker it replaces (add first; drop in a later deploy, once nothing reads it). New one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. `pnpm dev`, `pnpm test` and `pnpm e2e` apply them to their local D1 first.
+
+Write endpoints are rate-limited per IP by the Workers Rate Limiting binding (`ratelimits` in `wrangler.jsonc`: 20/min for creating rooms and packs, 60/min for Daily guesses). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
 
 ## Friends and leaderboards
 
