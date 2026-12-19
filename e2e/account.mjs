@@ -43,9 +43,19 @@ await new Promise((r) => stub.listen(PORTS.google, r));
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
 
 /** Run SQL on the local D1 the dev Worker uses (apps/server/.wrangler/state). */
+// The dev Worker has this SQLite file open and other suites write to it, so a write from this second process can hit
+// SQLITE_BUSY (or a slow wrangler start on a loaded runner): retry a few times, and show wrangler's own error if it persists.
 function d1(sql) {
   const server = fileURLToPath(new URL("../apps/server/", import.meta.url));
-  execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--command", sql], { cwd: server, stdio: "ignore" });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--command", sql], { cwd: server, stdio: ["ignore", "ignore", "pipe"] });
+      return;
+    } catch (e) {
+      if (attempt === 5) throw new Error(`wrangler d1 execute failed ${attempt} times: ${sql}\n${e.stderr ?? e.message}`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * attempt);
+    }
+  }
 }
 
 /** Today's answer, learnt the way a player would: a throwaway account fails the Daily. */
