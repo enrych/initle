@@ -85,18 +85,22 @@ export type MayCreate = () => Promise<boolean>;
 
 export const requestIp = (req: Request): string => req.headers.get("cf-connecting-ip") ?? "local";
 
-/** Create the player for this token, or update their name/avatar. Returns an error if the name is rejected or over the new-player limit. */
+/**
+ * Create the player for this token, or update their name/avatar. Returns an error if the name is rejected or over
+ * the new-player limit. `known`: the token's player (or null: none) when the caller already looked it up.
+ */
 export async function upsertPlayer(
   db: D1Database,
   token: string,
   input: { name: string; avatar: string; hidden?: boolean },
   mayCreate: MayCreate,
+  known?: Player | null,
 ): Promise<{ player: Player } | { error: string }> {
   const name = checkName(input.name);
   if (!name.ok) return { error: name.message };
   const avatar = input.avatar.slice(0, 16);
   const now = Date.now();
-  const existing = await findPlayer(db, token);
+  const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) {
     const hidden = input.hidden === undefined ? existing.hidden : input.hidden ? 1 : 0;
     await db.prepare("UPDATE players SET name = ?, avatar = ?, hidden = ?, last_seen = ? WHERE id = ?").bind(name.text, avatar, hidden, now, existing.id).run();
@@ -156,15 +160,23 @@ const accounts = new Map<string, { id: string; at: number }>();
 const ACCOUNT_TTL_MS = 10 * 60 * 1000;
 const MAX_ACCOUNTS = 10_000;
 
-/** The account id behind this token, creating the player for a new visitor (null if `mayCreate` refuses). */
-export async function accountIdFor(db: D1Database, token: string, mayCreate: MayCreate): Promise<string | null> {
+/**
+ * The account behind this token, creating the player for a new visitor (null if `mayCreate` refuses). From this
+ * isolate's cache when it can (no D1); `player` is set only when it was looked up, so a caller can reuse it.
+ */
+export async function accountFor(db: D1Database, token: string, mayCreate: MayCreate): Promise<{ accountId: string; player?: Player } | null> {
   const hash = await sha256(token);
   const hit = accounts.get(hash);
-  if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return hit.id;
-  const id = (await ensurePlayer(db, token, mayCreate))?.account_id ?? null;
-  if (id) rememberAccount(hash, id);
-  return id;
+  if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return { accountId: hit.id };
+  const player = await ensurePlayer(db, token, mayCreate);
+  if (!player) return null;
+  rememberAccount(hash, player.account_id);
+  return { accountId: player.account_id, player };
 }
+
+/** The account id behind this token (see accountFor). */
+export const accountIdFor = async (db: D1Database, token: string, mayCreate: MayCreate): Promise<string | null> =>
+  (await accountFor(db, token, mayCreate))?.accountId ?? null;
 
 function rememberAccount(hash: string, id: string) {
   accounts.delete(hash);

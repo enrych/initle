@@ -13,12 +13,13 @@ const dayParam = (url: URL) => {
 const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidden: !!p.hidden, streak: liveStreak(p, today()), best: p.best_streak });
 
 export const social = new Hono<AppEnv>()
-  .post("/api/me", limit("profile"), async (c) => {
+  // create: false: a player is made only once the name checks out (upsertPlayer).
+  .post("/api/me", limit("profile", { create: false }), async (c) => {
     const token = readToken(c.req.raw);
     if (!token) return error(401, "Missing player token.");
     const body = (await readJson(c.req.raw)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
-    const res = await upsertPlayer(c.env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(c.env, c.req.raw));
+    const res = await upsertPlayer(c.env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(c.env, c.req.raw), c.var.player);
     return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
   })
   .get("/api/me", async (c) => {

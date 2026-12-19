@@ -3,19 +3,20 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { BUDGETS, LIMITS, type LimiterBinding, allowed } from "../src/limits";
-import { makePlayer, newToken } from "./helpers";
+import { sha256 } from "../src/social";
+import { count, makePlayer, newToken } from "./helpers";
 
 let n = 0;
 /** A fresh client IP per call, so tests never share a budget by accident. */
 const freshIp = () => `10.20.${++n >> 8}.${n & 255}`;
 
-async function call(path: string, init: { method?: string; token?: string; ip: string; body?: unknown }) {
+async function call(path: string, init: { method?: string; token?: string; ip: string; body?: unknown; env?: Env }) {
   const headers: Record<string, string> = { "content-type": "application/json", "cf-connecting-ip": init.ip };
   if (init.token) headers["x-initle-token"] = init.token;
   const ctx = createExecutionContext();
   const res = await worker.fetch(
     new Request(`https://initle.test${path}`, { method: init.method ?? "POST", headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) }),
-    env,
+    init.env ?? env,
     ctx,
   );
   await waitOnExecutionContext(ctx);
@@ -69,10 +70,51 @@ describe("the limit middleware", { retry: 1 }, () => {
 
   it("limits a request without an account per IP, on the NAT-sized budget", async () => {
     const ip = freshIp();
-    // No token: the plain room creation budget is the IP backstop's, far above a person's 20.
-    for (let i = 0; i < BUDGETS.WRITE_LIMITER.limit + 1; i++) await allowed(env, "room", { ip });
-    expect(await allowed(env, "room", { ip })).toBe(true);
-    expect(await spend("IP_LIMITER", `room:ip:${ip}`, BUDGETS.IP_LIMITER.limit)).toBe(BUDGETS.IP_LIMITER.limit - BUDGETS.WRITE_LIMITER.limit - 2);
+    // No account: room creations from one IP get the IP backstop's budget, far above a person's 20.
+    let ok = 0;
+    for (let i = 0; i < BUDGETS.IP_LIMITER.limit + 5; i++) if (await allowed(env, "room", { ip })) ok++;
+    expect(ok).toBe(BUDGETS.IP_LIMITER.limit);
+  });
+
+  /** Spend `ip`'s new-account budget down to `left`. */
+  const leave = async (ip: string, left: number) => {
+    for (let i = 0; i < BUDGETS.IP_LIMITER.limit - left; i++) await allowed(env, "account", { ip });
+  };
+  /** How many new players `ip` can still make (spends them). */
+  const remaining = async (ip: string) => {
+    let n = 0;
+    while (n < 10 && (await (await call("/api/me", { method: "GET", token: newToken(), ip })).json()) !== null) n++;
+    return n;
+  };
+
+  it("asks the new-account backstop once per request", async () => {
+    const ip = freshIp();
+    await leave(ip, 3);
+    // Solo with a new token: the limiter makes the player; the handler and analytics reuse it.
+    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"], exclude: [] } })).status).toBe(200);
+    // POST /api/me with a new token: made once, by the handler, after the name checks out.
+    expect((await call("/api/me", { token: newToken(), ip, body: { name: "Dee", avatar: "fox" } })).status).toBe(200);
+    expect(await remaining(ip)).toBe(1);
+  });
+
+  it("makes no player for a rejected name", async () => {
+    const ip = freshIp();
+    await leave(ip, 2);
+    const t = newToken();
+    expect((await call("/api/me", { token: t, ip, body: { name: "   ", avatar: "fox" } })).status).toBe(400);
+    expect(await count("player_tokens", "token_hash = ?", await sha256(t))).toBe(0);
+    expect(await remaining(ip)).toBe(2);
+  });
+
+  it("over the cap, a request still asks the backstop once", async () => {
+    const ip = freshIp();
+    await leave(ip, 0);
+    // Count the IP binding's uses: one backstop ask (refused), then Solo's own limit, per IP for want of an account.
+    let uses = 0;
+    const IP_LIMITER = { limit: (o: RateLimitOptions) => (uses++, env.IP_LIMITER.limit(o)) };
+    const counted = new Proxy(env, { get: (t, k) => (k === "IP_LIMITER" ? IP_LIMITER : Reflect.get(t, k)) });
+    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"], exclude: [] }, env: counted })).status).toBe(200);
+    expect(uses).toBe(2);
   });
 
   it("caps new accounts per IP, and only them", async () => {

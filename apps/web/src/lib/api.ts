@@ -72,7 +72,7 @@ export const api = {
   soloGuess: (body: { id: string; guess: string; progress: string | null; reveal?: boolean }) =>
     call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>
-    call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }) }),
+    call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }), headers: { "x-initle-token": getIdentity().token } }),
   daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`, { headers: { "x-initle-token": getIdentity().token } }),
   dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) =>
     call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),

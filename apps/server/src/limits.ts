@@ -9,7 +9,7 @@
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
 import { createMiddleware } from "hono/factory";
 import { type AppEnv, error } from "./http";
-import { type MayCreate, type Player, ensurePlayer, readToken, requestIp } from "./social";
+import { type MayCreate, accountFor, readToken, requestIp } from "./social";
 
 export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER";
 
@@ -62,22 +62,31 @@ export const newAccountGate =
   () =>
     allowed(env, "account", { ip });
 
-/** The player for this request, if it has a token (made on its first request, within the IP backstop). */
-async function accountOf(env: Env, req: Request): Promise<Player | null> {
-  const token = readToken(req);
-  if (!token) return null;
-  return ensurePlayer(env.DB, token, newAccountGate(env, requestIp(req))).catch((e) => (console.error("ensurePlayer", e), null));
-}
+const NO_CREATE: MayCreate = async () => false;
 
 /**
- * Limits `action` per account: the `player` middleware's, or this request's token's (then set on the context).
- * Without one, per IP on the backstop budget. Over budget: 429.
+ * Limits `action` per account; without one, per IP on the backstop budget. Over budget: 429.
+ *
+ * The account comes from the `player` middleware, or from this isolate's token cache (no D1), or else from one
+ * lookup, whose player then goes on the context (`c.var.player`: a Player, or null for none) so the handler doesn't
+ * look again, nor ask the new-account backstop twice. `create: false` never makes a player here (POST /api/me
+ * makes it itself, after checking the name).
  */
-export const limit = (action: AccountAction) =>
+export const limit = (action: AccountAction, { create = true } = {}) =>
   createMiddleware<AppEnv>(async (c, next) => {
-    const me = c.var.player ?? (await accountOf(c.env, c.req.raw));
-    if (me) c.set("player", me);
-    const ok = await allowed(c.env, action, me ? { account: me.account_id } : { ip: requestIp(c.req.raw) });
+    const req = c.req.raw;
+    let account = c.var.player?.account_id ?? null;
+    if (c.var.player === undefined) {
+      const token = readToken(req);
+      const found = token ? await accountFor(c.env.DB, token, create ? newAccountGate(c.env, requestIp(req)) : NO_CREATE).catch((e) => (console.error("accountFor", e), undefined)) : null;
+      // undefined (D1 trouble): leave the context alone; the handler decides as it always did.
+      if (found === null) c.set("player", null);
+      else if (found) {
+        account = found.accountId;
+        if (found.player) c.set("player", found.player);
+      }
+    }
+    const ok = await allowed(c.env, action, account ? { account } : { ip: requestIp(req) });
     if (!ok) return error(429, TOO_FAST);
     await next();
   });

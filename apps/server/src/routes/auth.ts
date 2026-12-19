@@ -21,7 +21,8 @@ export const auth = new Hono<AppEnv>()
     const token = readToken(c.req.raw);
     if (!token) return error(401, "Missing player token.");
     // Signing in saves to the player this device has.
-    if (!(await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)))) return error(429, TOO_MANY);
+    const me = c.var.player !== undefined ? c.var.player : await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
+    if (!me) return error(429, TOO_MANY);
     const { url: to, cookie } = await googleStart(c.env, c.req.raw, token);
     return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
   })

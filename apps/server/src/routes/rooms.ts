@@ -21,7 +21,7 @@ export const rooms = new Hono<AppEnv>()
     const body = (await readJson(req)) as { invite?: unknown } | null;
     let owner: { me: Player; targets: Awaited<ReturnType<typeof inviteTargets>> } | null = null;
     if (body?.invite !== undefined) {
-      const me = c.var.player ?? (await requirePlayer(env, req));
+      const me = await requirePlayer(env, req, c.var.player);
       if (me instanceof Response) return me;
       if (!(await allowed(env, "invite", { account: me.account_id }))) return error(429, TOO_FAST);
       owner = { me, targets: await inviteTargets(env, me, body.invite) };

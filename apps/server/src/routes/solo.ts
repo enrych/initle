@@ -3,6 +3,7 @@
 import { CONFIG, type Item, PACKS, type PackSummary, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
 import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
+import type { Player } from "../social";
 import { limit } from "../limits";
 
 function builtInSummaries(): PackSummary[] {
@@ -15,7 +16,7 @@ function findItem(id: string): Item | null {
   return PACKS[id.slice(0, dash)]?.items.find((i) => i.id === id) ?? null;
 }
 
-async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
   const { packs, exclude } = parsed.data;
@@ -26,7 +27,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<
   // Everything seen? Start the cycle again rather than running dry.
   const from = fresh.length > 0 ? fresh : pool;
   const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
-  visit(env, ctx, req);
+  visit(env, ctx, req, [], known);
   return json({
     id: item.id,
     pack: PACKS[item.pack]?.name ?? item.pack,
@@ -38,7 +39,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<
   });
 }
 
-async function soloGuess(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
   const secret = progressSecret(env, "Solo");
   if (secret instanceof Response) return secret;
   const parsed = SoloGuessBody.safeParse(await readJson(req));
@@ -51,7 +52,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext): Promise
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
-  visit(env, ctx, req);
+  visit(env, ctx, req, [], known);
   const done = result.solved || stage >= CONFIG.STAGES - 1;
   const next = result.solved ? stage : Math.min(stage + 1, CONFIG.STAGES - 1);
   return json({
@@ -80,6 +81,6 @@ async function soloGiveUp(env: Env, req: Request): Promise<Response> {
 
 export const solo = new Hono<AppEnv>()
   .get("/api/packs", () => json({ packs: builtInSummaries() }))
-  .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c)))
-  .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c)))
-  .post("/api/solo/giveup", (c) => soloGiveUp(c.env, c.req.raw));
+  .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c), c.var.player))
+  .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c), c.var.player))
+  .post("/api/solo/giveup", limit("solo"), (c) => soloGiveUp(c.env, c.req.raw));
