@@ -20,7 +20,7 @@ PROGRESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toStri
 # Own process group so cleanup also stops wrangler's child processes (workerd).
 # setsid is missing on macOS, so fall back to a plain background shell (cleanup then also pkills wrangler).
 SETSID=$(command -v setsid || true)
-$SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --env-file $VAPID_ENV --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token" >/tmp/initle-wrangler.log 2>&1 &
+$SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --env-file $VAPID_ENV --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var RACE_TEST_MS:8000 --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:8799/auth --var GOOGLE_TOKEN_URL:http://localhost:8799/token --var POSTHOG_HOST:http://localhost:8796 --var POSTHOG_KEY:test" >/tmp/initle-wrangler.log 2>&1 &
 WRANGLER=$!
 NOSECRET_PORT=$((PORT + 3))
 NOSECRET=""
@@ -36,6 +36,7 @@ cleanup() {
 trap cleanup EXIT
 for _ in $(seq 1 60); do curl -sf "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done
 node apps/server/scripts/smoke.mjs "http://localhost:$PORT"
+node e2e/posthog.mjs "http://localhost:$PORT"
 node e2e/cheat.mjs "http://localhost:$PORT"
 node e2e/google.mjs "http://localhost:$PORT"
 node e2e/invites.mjs "http://localhost:$PORT"

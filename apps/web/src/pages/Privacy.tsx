@@ -9,7 +9,7 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 14 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 19 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>Initle needs no account and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
@@ -46,6 +46,11 @@ export function PrivacyPage() {
         <p>
           Initle runs on Cloudflare, which processes your IP address to deliver the site and protect it from abuse. We use Cloudflare Web Analytics to count visits; it does not use cookies or
           track you across sites.
+        </p>
+        <p>
+          To count how many people play each day and to improve the game, our server sends a few game events to PostHog (hosted in the EU): your player's friend code, the event (for
+          example "played today", "finished the Daily", "joined a room" and its mode) and the game name. No nickname, email or IP address is sent, no PostHog cookies or scripts run in
+          your browser, and players without a friend code send nothing.
         </p>
 
         <h2 className="font-display text-xl">Ads</h2>

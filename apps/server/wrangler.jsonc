@@ -31,7 +31,9 @@
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {
     "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
-    "VAPID_SUBJECT": "https://initle.enry.ch"
+    "VAPID_SUBJECT": "https://initle.enry.ch",
+    // PostHog region for analytics (src/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
+    "POSTHOG_HOST": "https://eu.i.posthog.com"
   },
   "d1_databases": [
     {
