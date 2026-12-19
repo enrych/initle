@@ -4,7 +4,7 @@ import { type DailyGame, readGame, saveGuess } from "../daily";
 import { getDailyStats, recordDaily } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
 import { rateLimit } from "../middleware";
-import { type Player, ensurePlayer, readToken } from "../social";
+import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
 // token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
@@ -141,7 +141,16 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
   // Archive days (practice), and today's for a guest: no token (sent without one, as a script might) or over the
   // new-player limit. Stateless, on signed progress.
   const puzzle = puzzleOf(day, day === today() ? "guest" : undefined);
-  const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
+  const words = wordTokens(item.text).length;
+  let progress = await readProgress(secret, puzzle, parsed.data.progress, words);
+  if (day !== today() && progress.stage === 0) {
+    // A page left open past midnight holds the token it got while this was today's, named for its player (or
+    // "guest"): carry that on, but never another player's.
+    const token = readToken(req);
+    const me = token ? await findPlayer(env.DB, token).catch(() => null) : null;
+    progress = await readProgress(secret, puzzleOf(day, me?.id ?? "guest"), parsed.data.progress, words);
+  }
+  const { stage, locked } = progress;
   const result = evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
 

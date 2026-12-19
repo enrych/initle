@@ -65,6 +65,28 @@ describe("Daily deploy-day recovery (locked NULL)", () => {
   });
 });
 
+describe("Daily archive day (a page left open past midnight)", () => {
+  const past = day - 1;
+  const pastWord = wordTokens(dailyItem(past).text)[0]!.index;
+  const archiveGuess = async (puzzle: string, token?: string) => {
+    const progress = await signProgress(SECRET, puzzle, { stage: 1, locked: [pastWord] });
+    return (await call("/api/daily/guess", { body: { day: past, guess: "qqq zzz", progress }, token })).body;
+  };
+
+  it("carries on from an unnamed token, the requester's own named token, or a guest's with no account", async () => {
+    const { player, token } = await makePlayer();
+    for (const res of [await archiveGuess(`daily:${past}`, token), await archiveGuess(`daily:${past}:${player.id}`, token), await archiveGuess(`daily:${past}:guest`)])
+      expect(res).toMatchObject({ stage: 2, locked: [pastWord] });
+  });
+
+  it("restarts from another player's named token", async () => {
+    const { token } = await makePlayer();
+    const other = await makePlayer();
+    expect(await archiveGuess(`daily:${past}:${other.player.id}`, token)).toMatchObject({ stage: 1, locked: [] });
+    expect(await archiveGuess(`daily:${past}:${other.player.id}`)).toMatchObject({ stage: 1, locked: [] });
+  });
+});
+
 describe("GET /api/daily", () => {
   it("never shows the answer, or the clue before it's earned, for a game in progress", async () => {
     const { token } = await makePlayer();
