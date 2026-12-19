@@ -130,11 +130,10 @@ START=$SECONDS
 # One after another first: both stand in for PostHog and count every event the Worker sends.
 run posthog
 run google
-# Alone too: it edits the Worker's D1 from a second process (wrangler d1 execute --local). Meanwhile the Worker's own D1
-# calls can fail ("Failed to get session commit token"), so any suite running alongside would get 500s (#77).
-run account
 # ratelimit spends budgets only of its own accounts and client IPs (#20), so it runs alongside the rest.
-run smoke cheat invites party friends invites-ui-asks invites-ui-play nosecret ratelimit
+# No suite here may touch the Worker's D1 from a second process (wrangler d1 execute --local): while it does, the
+# Worker's own D1 calls fail ("Failed to get session commit token") and other suites get 500s (#77).
+run smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret ratelimit
 
 # The Worker never answers 5xx in these suites (the no-secret Worker's 503s are in its own log): a 500 that a suite
 # happened to tolerate, say on a background request, still fails the run.

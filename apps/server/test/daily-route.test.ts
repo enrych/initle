@@ -56,6 +56,20 @@ describe("Daily deploy-day recovery (locked NULL)", () => {
     }
   });
 
+  it("answers a game finished before the server kept guesses as finished, with no guess list, and counts nothing again", async () => {
+    // Finished on #50's deploy day: `locked` and `attempts` NULL. The page then keeps the guesses this device saved.
+    const { player, token } = await makePlayer();
+    await db
+      .prepare("INSERT INTO daily_results (player_id, day, guesses, solved, done, started_at, finished_at) VALUES (?, ?, 2, 1, 1, 1000, 5000)")
+      .bind(player.id, day)
+      .run();
+    const { body } = await call(`/api/daily?day=${day}`, { token });
+    expect(body.game).toMatchObject({ done: true, solved: true, stage: 1, locked: [], attempts: [], answer: item.text });
+    const again = await guess({ guess: item.text }, token);
+    expect(again.body).toMatchObject({ counted: false, done: true, solved: true, attempts: [] });
+    expect(await readGame(db, player.id, day)).toMatchObject({ guesses: 2, done: true, solved: true, legacy: true });
+  });
+
   it("an account's own tokens are named for it, so another account can't take them", async () => {
     const ada = await makePlayer();
     const { body } = await guess({ guess: item.text.split(/\s+/)[0]! }, ada.token);
