@@ -130,16 +130,24 @@ START=$SECONDS
 # One after another first: both stand in for PostHog and count every event the Worker sends.
 run posthog
 run google
+# Alone too: it edits the Worker's D1 from a second process (wrangler d1 execute --local). Meanwhile the Worker's own D1
+# calls can fail ("Failed to get session commit token"), so any suite running alongside would get 500s (#77).
+run account
 # ratelimit spends budgets only of its own accounts and client IPs (#20), so it runs alongside the rest.
-run smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret ratelimit
+run smoke cheat invites party friends invites-ui-asks invites-ui-play nosecret ratelimit
+
+# The Worker never answers 5xx in these suites (the no-secret Worker's 503s are in its own log): a 500 that a suite
+# happened to tolerate, say on a background request, still fails the run.
+LOG="$TMP/wrangler.log"
+if [ -f "$LOG" ] && grep -qE "\] [A-Z]+ [^ ]+ 5[0-9]{2} " "$LOG"; then FAILED+=("worker-5xx"); fi
 
 if [ ${#FAILED[@]} -gt 0 ]; then
-  echo "E2E FAILED: ${FAILED[*]} ($((SECONDS - START)) s). Worker log: tail of $TMP/wrangler.log follows." >&2
-  [ -f "$TMP/wrangler.log" ] && tail -n 40 "$TMP/wrangler.log" >&2
-  # The tail rarely reaches back to the failure: every 5xx and Worker error in the whole log, with the lines after it (stacks).
-  if [ -f "$TMP/wrangler.log" ]; then
-    echo "--- Every 5xx and Worker error in $TMP/wrangler.log (posthog stand-in noise left out):" >&2
-    grep -v "posthog capture failed" "$TMP/wrangler.log" | grep -E -A 12 " 5[0-9][0-9] |ERROR" | head -n 200 >&2 || true
+  echo "E2E FAILED: ${FAILED[*]} ($((SECONDS - START)) s). Worker log: tail of $LOG follows." >&2
+  if [ -f "$LOG" ]; then
+    tail -n 40 "$LOG" >&2
+    # The tail rarely reaches back to the cause: every 5xx and Worker error in the whole log, with its stack.
+    echo "--- Every 5xx and Worker error in the log (PostHog stand-in noise left out):" >&2
+    grep -v "posthog capture failed" "$LOG" | grep -E -A 12 "\] [A-Z]+ [^ ]+ 5[0-9]{2} |ERROR" | head -n 200 >&2 || true
   fi
   exit 1
 fi

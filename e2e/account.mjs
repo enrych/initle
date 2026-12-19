@@ -43,8 +43,9 @@ await new Promise((r) => stub.listen(PORTS.google, r));
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
 
 /** Run SQL on the local D1 the dev Worker uses (apps/server/.wrangler/state). */
-// The dev Worker has this SQLite file open and other suites write to it, so a write from this second process can hit
-// SQLITE_BUSY (or a slow wrangler start on a loaded runner): retry a few times, and show wrangler's own error if it persists.
+// The dev Worker has this SQLite file open, so a write from this second process can hit SQLITE_BUSY (or a slow wrangler
+// start on a loaded runner): retry a few times, and show wrangler's own error if it persists. It also makes the Worker's own
+// D1 calls fail meanwhile, so scripts/e2e.sh runs this suite with no other suite alongside (#77).
 function d1(sql) {
   const server = fileURLToPath(new URL("../apps/server/", import.meta.url));
   for (let attempt = 1; ; attempt++) {

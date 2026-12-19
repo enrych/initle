@@ -1,0 +1,55 @@
+// A new token's first requests (#77): concurrent ones converge on one player, and a 500 always logs its cause.
+import { env } from "cloudflare:workers";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { sha256 } from "../src/social";
+import { count, newToken } from "./helpers";
+
+let n = 0;
+const freshIp = () => `10.77.${++n >> 8}.${n & 255}`;
+
+async function get(path: string, token: string, ip: string, e: Env = env) {
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(new Request(`https://initle.test${path}`, { headers: { "x-initle-token": token, "cf-connecting-ip": ip } }), e, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("a new token's first requests", () => {
+  it("converge on one player when they arrive at once, on any route", async () => {
+    const token = newToken();
+    const ip = freshIp();
+    // What the app does on open: GET /api/me alongside routes that look the player up through the limiter or `visit`.
+    const paths = ["/api/me", "/api/leaderboard", "/api/friends", "/api/me", "/api/account", "/api/me", "/api/daily", "/api/me"];
+    const res = await Promise.all(paths.map((p) => get(p, token, ip)));
+    expect(res.map((r) => r.status)).toEqual(paths.map(() => 200));
+    const ids = new Set(await Promise.all(res.filter((_, i) => paths[i] === "/api/me").map(async (r) => ((await r.json()) as { id: string }).id)));
+    expect(ids.size).toBe(1);
+    const hash = await sha256(token);
+    expect(await count("player_tokens", "token_hash = ?", hash)).toBe(1);
+    expect(await count("players", "id = ?", [...ids][0])).toBe(1);
+  });
+
+  it("logs a 500's cause with its stack (wrangler prints a bare Error as just its message)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cause = new Error("SQLITE_BUSY: database is locked");
+    const broken = {
+      ...env,
+      DB: {
+        prepare: () => {
+          throw new Error("D1_ERROR: Failed to get session commit token", { cause });
+        },
+      } as unknown as D1Database,
+    };
+    const res = await get("/api/me", newToken(), freshIp(), broken);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Something went wrong." });
+    const line = log.mock.calls.map((args) => args.map(String).join(" ")).find((l) => l.startsWith("500 GET /api/me"));
+    expect(line).toContain("D1_ERROR: Failed to get session commit token");
+    expect(line).toMatch(/\n\s+at /); // the stack, not just the message
+    expect(line).toContain("Caused by: Error: SQLITE_BUSY: database is locked");
+  });
+});
