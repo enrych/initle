@@ -51,7 +51,10 @@ pnpm e2e
 ```
 
 - `pnpm test`: unit tests for the engine (scoring, matching, round flow, privacy of views).
-- `pnpm e2e`: builds the app, starts a fresh local Worker, runs a WebSocket smoke test (3 bots play a full game) and a Playwright test (3 phones + stage screen play through the real UI, then the Daily and pack flows). Needs Playwright with Chromium available (`npm i -g playwright && npx playwright install chromium`). Set `SHOTS=/some/dir` to save screenshots of every screen.
+- `pnpm e2e`: builds the app, starts a fresh local Worker, and runs every e2e suite against it in parallel: a WebSocket smoke test (3 bots play a full game), Playwright tests (3 phones + stage screen play through the real UI, friends, accounts, invites, Race) and HTTP suites. It prints each suite's result and time and fails if any suite fails. Needs Playwright with Chromium available (`npm i -g playwright && npx playwright install chromium`). Set `SHOTS=/some/dir` to save screenshots of every screen (one folder per suite).
+- One or a few suites while fixing: `scripts/e2e.sh party` or `scripts/e2e.sh invites invites-ui` (suites: `smoke posthog google cheat invites party friends account invites-ui ratelimit nosecret`). `E2E_SKIP_BUILD=1` reuses the last build.
+- The test Worker runs room timers 5× faster (`TEST_TIME_SCALE`, set by `scripts/e2e.sh` only; `E2E_TIME_SCALE=1` for real timing). Production never sets it.
+- Every port comes from `E2E_PORT_BASE` (default 8787; see `e2e/ports.mjs`), so two runs can share a machine: `E2E_PORT_BASE=9700 pnpm e2e`.
 
 ## Deploy (Cloudflare)
 
@@ -91,7 +94,7 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 - Home and the lobby have a friend picker: invite friends into a room. Invitees get a push notification (if they turned on "Invite notifications" in the account sheet) or see the invite in-app on Home and in the lobby.
 - Race mode: everyone solves the same puzzles for a fixed time; most solved wins.
 - Push needs VAPID keys: set `VAPID_PUBLIC_KEY` in `apps/server/wrangler.jsonc` and `VAPID_PRIVATE_KEY` as a Cloudflare secret. Without them notification options are hidden; invites still work in-app. `VAPID_SUBJECT` is already set.
-- Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `RACE_TEST_MS` for the test Worker only.
+- Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `TEST_TIME_SCALE` for the test Worker only.
 
 ## Ads
 

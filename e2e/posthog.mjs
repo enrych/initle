@@ -1,7 +1,7 @@
 // Analytics (#43) and accounts (#44): every visitor gets a player with a private UUIDv7 account id on their
 // first token-bearing request, and the Worker sends PostHog events server-side keyed by that account id.
-// Starts a stand-in for PostHog on port 8796; the Worker must run with
-// POSTHOG_HOST=http://localhost:8796 and POSTHOG_KEY=test (see scripts/e2e.sh).
+// Starts a stand-in for PostHog on PORTS.posthog (e2e/ports.mjs); the Worker must run with
+// POSTHOG_HOST=http://localhost:<posthog> and POSTHOG_KEY=test (see scripts/e2e.sh).
 // Reads the local D1 (wrangler d1 execute --local) to check every player has an account id.
 // Usage: node e2e/posthog.mjs [http://localhost:8787]
 import "./client.mjs";
@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { PORTS } from "./ports.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const fail = (msg) => {
@@ -36,7 +37,7 @@ const stub = createServer((req, res) => {
     }
   });
 });
-await new Promise((r) => stub.listen(8796, r));
+await new Promise((r) => stub.listen(PORTS.posthog, r));
 
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Every response body and room message, to check no account id ever reaches a browser. */
