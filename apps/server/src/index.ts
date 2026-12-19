@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
-import { type AppEnv, CODE_RE, error, json, notFound, today } from "./http";
+import { type AppEnv, CODE_RE, error, errorText, json, notFound, today } from "./http";
 import { InviteError } from "./invites";
 import { auth } from "./routes/auth";
 import { daily } from "./routes/daily";
@@ -22,9 +22,10 @@ const api = new Hono<AppEnv>()
   .route("/", invites)
   .all("/api/health", () => json({ ok: true, day: today() }))
   .notFound(() => notFound())
-  .onError((e) => {
+  .onError((e, c) => {
     if (e instanceof InviteError) return error(e.status, e.message);
-    console.error(e);
+    // Every 500 logs its cause: the stack (and the error's own cause), not just "[Error: ...]".
+    console.error(`500 ${c.req.method} ${c.req.path}:`, errorText(e));
     return error(500, "Something went wrong.");
   });
 

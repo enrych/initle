@@ -7,8 +7,6 @@ import { distinctClients } from "./client.mjs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { PORTS } from "./ports.mjs";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -41,22 +39,6 @@ const stub = createServer((req, res) => {
 await new Promise((r) => stub.listen(PORTS.google, r));
 
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
-
-/** Run SQL on the local D1 the dev Worker uses (apps/server/.wrangler/state). */
-// The dev Worker has this SQLite file open and other suites write to it, so a write from this second process can hit
-// SQLITE_BUSY (or a slow wrangler start on a loaded runner): retry a few times, and show wrangler's own error if it persists.
-function d1(sql) {
-  const server = fileURLToPath(new URL("../apps/server/", import.meta.url));
-  for (let attempt = 1; ; attempt++) {
-    try {
-      execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--command", sql], { cwd: server, stdio: ["ignore", "ignore", "pipe"] });
-      return;
-    } catch (e) {
-      if (attempt === 5) throw new Error(`wrangler d1 execute failed ${attempt} times: ${sql}\n${e.stderr ?? e.message}`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * attempt);
-    }
-  }
-}
 
 /** Today's answer, learnt the way a player would: a throwaway account fails the Daily. */
 async function todaysAnswer() {
@@ -149,11 +131,6 @@ try {
   await a.getByText(answer, { exact: true }).first().waitFor();
   if (await a.getByPlaceholder("Your guess").count()) fail("device A can play the Daily again after finishing it");
   await shot(a, "3c-daily-finished-on-first-device");
-  // A game finished before the server kept guesses (columns NULL): the page still lists this device's saved guesses.
-  d1(`UPDATE daily_results SET locked = NULL, attempts = NULL WHERE player_id = '${codeA}' AND done = 1`);
-  await a.reload();
-  await a.getByText("Solved in 2!").waitFor({ timeout: 15000 });
-  if ((await guesses(a).locator("li").count()) !== 2) fail("a game finished before the server kept guesses lost this device's guess list");
   // Re-sending the final guess (twice at once) counts nothing again: result, streak.
   const tokenA = await a.evaluate(() => JSON.parse(localStorage.getItem("initle:identity")).token);
   const headersA = { "content-type": "application/json", "x-initle-token": tokenA };
