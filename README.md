@@ -8,7 +8,7 @@ Crack movies, songs and sayings from just their first letters. Solo, daily, or a
 - **Stage screen** (`/stage/CODE`): a big read-only view for a TV or laptop, while phones act as controllers.
 - **Daily** (`/daily`): one puzzle a day, five guesses, a shareable emoji grid, streaks, and global stats.
 
-The product spec is in the Claude doc *Initle: Game & Tech Spec v2*. Every implementation decision and tradeoff is logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Requirements, decisions and change history live in [GitHub issues](https://github.com/enrych/initle/issues) and their PRs: one issue per work item.
 
 ## Architecture
 
