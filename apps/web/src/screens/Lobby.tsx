@@ -143,7 +143,7 @@ function SettingsSummary() {
   const st = view.settings;
   const host = view.players.find((p) => p.host);
   const types = (["crack", "fake"] as const).filter((t) => st[t]).map((t) => ({ crack: "Crack it", fake: "Fake it" })[t]);
-  const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s reveals` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
+  const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s per hint` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
   const builtIn = usePacks();
   const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? id);
   const rows: [string, string][] =

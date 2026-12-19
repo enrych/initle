@@ -116,7 +116,7 @@ export function StagePage() {
           <div className="flex w-full flex-col items-center gap-10">
             {view.phase === "play" ? <div className="scale-150"><StagePips stage={r!.stage} color={ROUND_META[r!.type].color} /></div> : <h1 className="font-display text-6xl font-bold text-fake">Write a fake that fits</h1>}
             <Board tiles={r!.board} type={r!.type} size="lg" />
-            {r!.hint && <p className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-8 py-3 text-4xl">Hint: {r!.hint}</p>}
+            {r!.hint && <p className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-8 py-3 text-4xl">Clue: {r!.hint}</p>}
             <p className="text-3xl text-muted">
               {r!.wordCount} words · {r!.pack}
             </p>

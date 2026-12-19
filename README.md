@@ -3,7 +3,7 @@
 Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.
 
 - **Party mode**: private room with a 4-letter code or link. Rounds mix two types:
-  - **Crack it**: initials are revealed in stages every 8s. Solve earlier for more points; correct words lock in green.
+  - **Crack it**: you get a new hint every 8s. Solve earlier for more points; correct words lock in green.
   - **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
 - **Stage screen** (`/stage/CODE`): a big read-only view for a TV or laptop, while phones act as controllers.
 - **Daily** (`/daily`): one puzzle a day, five guesses, a shareable emoji grid, streaks, and global stats.
