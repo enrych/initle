@@ -174,7 +174,7 @@ export function DailyPage() {
       <Card className="flex flex-col items-center gap-4 py-7">
         {!st.done && <StagePips stage={st.stage} color="#4f8cff" />}
         <Board tiles={st.board} type="daily" />
-        {st.hint && <p className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-4 py-1.5 text-sm">Hint: {st.hint}</p>}
+        {st.hint && <p className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-4 py-1.5 text-sm">Clue: {st.hint}</p>}
         <p className="text-xs text-muted">
           {puzzle.wordCount} words · {puzzle.pack}
         </p>
@@ -186,11 +186,11 @@ export function DailyPage() {
             <div className="panel-sm space-y-1.5 p-4 text-sm">
               <p className="font-display text-lg">How it works</p>
               <p className="font-bold text-muted">Guess the phrase from its first letters. You have {puzzle.stages} guesses.</p>
-              <p className="font-bold text-muted">Each miss reveals more: word lengths, then a hint, then letters. Words you get right stay green, so partial guesses help.</p>
+              <p className="font-bold text-muted">Each miss gives a hint: word lengths, then the clue, then letters. Words you get right stay green, so partial guesses help.</p>
             </div>
           ) : (
             <p className="text-center text-sm text-muted">
-              {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left. Every guess reveals more. Correct words stay green.
+              {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left. Each miss gives a hint. Correct words stay green.
             </p>
           )}
           <form onSubmit={submit} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>

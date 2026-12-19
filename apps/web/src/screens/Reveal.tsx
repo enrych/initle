@@ -104,7 +104,7 @@ export function RevealBody({ view, big }: { view: View; big?: boolean }) {
               r.type === "fake"
                 ? null
                 : res.stage !== null
-                    ? `stage ${res.stage + 1}`
+                    ? (res.stage === 0 ? "no hints" : `hint ${res.stage}`)
                     : res.locked > 0
                       ? `${res.locked} word${res.locked > 1 ? "s" : ""}`
                       : "no luck";

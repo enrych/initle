@@ -119,7 +119,7 @@ export function SoloPage() {
     setBusy(true);
     try {
       const res = await api.soloGuess({ id: p.id, guess: t, progress: p.progress ?? null, reveal });
-      const result = reveal ? "revealed more" : res.solved ? "solved!" : res.newlyLocked > 0 ? `+${res.newlyLocked} word${res.newlyLocked > 1 ? "s" : ""}` : "no match";
+      const result = reveal ? "hint given" : res.solved ? "solved!" : res.newlyLocked > 0 ? `+${res.newlyLocked} word${res.newlyLocked > 1 ? "s" : ""}` : "no match";
       const next: Puzzle = {
         ...p,
         board: res.board,
@@ -128,7 +128,7 @@ export function SoloPage() {
         hint: res.hint ?? p.hint,
         answer: res.answer ?? null,
         progress: res.progress ?? null,
-        attempts: [...p.attempts, { text: reveal ? "(skipped a guess)" : t, result, good: res.solved || res.newlyLocked > 0 }],
+        attempts: [...p.attempts, { text: reveal ? "(asked for a hint)" : t, result, good: res.solved || res.newlyLocked > 0 }],
       };
       setText("");
       if (res.done) {
@@ -257,7 +257,7 @@ export function SoloPage() {
           <Card className="flex flex-col items-center gap-4 py-6">
             {!p.done && <StagePips stage={p.stage} color="#3f8cff" />}
             <Board tiles={p.board} type="daily" />
-            {p.hint && <p className="rounded-full border-[3px] border-outline bg-cream px-4 py-1.5 text-sm font-bold text-outline shadow-[0_3px_0_var(--color-outline)]">Hint: {p.hint}</p>}
+            {p.hint && <p className="rounded-full border-[3px] border-outline bg-cream px-4 py-1.5 text-sm font-bold text-outline shadow-[0_3px_0_var(--color-outline)]">Clue: {p.hint}</p>}
             <p className="text-xs font-bold text-muted">
               {p.wordCount} words · {p.pack}
             </p>
@@ -300,7 +300,7 @@ export function SoloPage() {
               </form>
               <div className="flex items-center justify-center gap-5">
                 <button onClick={() => guess(null, true)} disabled={busy || p.stage >= CONFIG.STAGES - 1} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
-                  {p.stage < CONFIG.STAGES - 1 ? "Reveal more letters" : "Out of reveals"}
+                  {p.stage < CONFIG.STAGES - 1 ? "Get a hint" : "No hints left"}
                 </button>
                 <button onClick={giveUp} disabled={busy} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
                   Give up and show the answer

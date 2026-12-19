@@ -137,7 +137,7 @@ while (Date.now() < deadline) {
       await host.getByRole("radio", { name: /No timer/ }).click();
       await host.getByRole("button", { name: "More rounds" }).click();
       await snap(host, "settings-midgame");
-      await host.getByRole("button", { name: "Close" }).click();
+      await host.getByRole("dialog", { name: "Game settings" }).getByRole("button", { name: "Close" }).click();
       // Reconnect: a guest reloads mid-round and must land back in the same game with the same seat.
       await guests[0].reload();
       await guests[0].getByText(/No timer · worth/).first().waitFor({ timeout: 15000 });
@@ -156,7 +156,7 @@ while (Date.now() < deadline) {
       await host.getByRole("button", { name: "Menu" }).click();
       await host.getByRole("button", { name: "Game settings" }).click();
       await host.getByRole("radio", { name: /Relaxed/ }).click();
-      await host.getByRole("button", { name: "Close" }).click();
+      await host.getByRole("dialog", { name: "Game settings" }).getByRole("button", { name: "Close" }).click();
     }
     await host.waitForFunction(() => !document.body.innerText.includes("Round skipped"), null, { timeout: 30000 });
     continue;

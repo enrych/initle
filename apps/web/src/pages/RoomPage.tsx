@@ -513,7 +513,7 @@ function PhaseAnnouncer() {
       case "intro":
         return view.race ? "Race starting." : r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
       case "play":
-        return r ? `Reveal stage ${r.stage + 1}.${r.hint ? ` Hint: ${r.hint}` : ""}` : "";
+        return r ? `${r.stage === 0 ? "Initials only." : `Hint ${r.stage}.`}${r.hint ? ` Clue: ${r.hint}` : ""}` : "";
       case "write":
         return "Write a fake answer that fits the initials.";
       case "vote":

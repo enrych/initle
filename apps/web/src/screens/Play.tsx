@@ -11,11 +11,11 @@ import { cn } from "../lib/cn";
 import { useGameEvent, useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
 
-const STAGE_LABELS = ["Initials", "Word lengths", "Hint", "Last letters", "Half the letters"];
+const STAGE_LABELS = ["Initials only", "Word lengths", "The clue", "Last letters", "Half the letters"];
 
 export function StagePips({ stage, color }: { stage: number; color: string }) {
   return (
-    <div className="flex items-center justify-center gap-1.5" aria-label={`Reveal stage ${stage + 1} of ${CONFIG.STAGES}: ${STAGE_LABELS[stage] ?? ""}`}>
+    <div className="flex items-center justify-center gap-1.5" aria-label={stage === 0 ? "No hints yet: initials only" : `Hint ${stage} of ${CONFIG.STAGES - 1}: ${STAGE_LABELS[stage] ?? ""}`}>
       {Array.from({ length: CONFIG.STAGES }, (_, i) => (
         <span key={i} className={cn("h-3.5 rounded-full border-2 border-outline transition-all", i === stage ? "w-10" : "w-3.5", i > stage && "bg-bg-deep")} style={i <= stage ? { background: color } : undefined} />
       ))}
@@ -92,11 +92,11 @@ export function PlayScreen() {
         <p className="text-sm text-muted">
           {view.settings.speed === "untimed" ? (
             <>
-              No timer · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now · the host reveals more when you're ready
+              No timer · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now · the host gives the next hint when you're ready
             </>
           ) : r.stage < CONFIG.STAGES - 1 ? (
             <>
-              Next reveal in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now
+              Next hint in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now
             </>
           ) : (
             <>
@@ -106,7 +106,7 @@ export function PlayScreen() {
         </p>
         {view.settings.speed === "untimed" && view.hostId === view.me && (
           <Button variant="secondary" size="sm" onClick={() => send({ type: "next" })}>
-            {r.stage < CONFIG.STAGES - 1 ? "Reveal more letters ▸" : "Show the answer ▸"}
+            {r.stage < CONFIG.STAGES - 1 ? "Get a hint ▸" : "Show the answer ▸"}
           </Button>
         )}
       </div>
@@ -116,7 +116,7 @@ export function PlayScreen() {
         <AnimatePresence>
           {r.hint && (
             <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-4 py-1.5 text-center text-sm">
-              <span className="opacity-60">Hint: </span>
+              <span className="opacity-60">Clue: </span>
               {r.hint}
             </motion.p>
           )}

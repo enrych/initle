@@ -73,7 +73,7 @@ export function RaceScreen() {
   const [flash, setFlash] = useState<{ key: number; answer: string; solved: boolean; points: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // A new puzzle index means the last one ended (solved, skipped or out of reveals): show its answer.
+  // A new puzzle index means the last one ended (solved, skipped or out of hints): show its answer.
   const prevIndex = useRef(p?.index ?? 0);
   useEffect(() => {
     if (!p || p.index === prevIndex.current) return;
@@ -125,7 +125,7 @@ export function RaceScreen() {
           <Card className="flex flex-col items-center gap-4 py-6">
             <StagePips stage={p.stage} color={RACE_COLOR} />
             <Board tiles={p.board} type="daily" />
-            {p.hint && <p className="rounded-full border-[3px] border-outline bg-cream px-4 py-1.5 text-sm font-bold text-outline shadow-[0_3px_0_var(--color-outline)]">Hint: {p.hint}</p>}
+            {p.hint && <p className="rounded-full border-[3px] border-outline bg-cream px-4 py-1.5 text-sm font-bold text-outline shadow-[0_3px_0_var(--color-outline)]">Clue: {p.hint}</p>}
             <p className="text-xs font-bold text-muted">
               #{p.index + 1} · {p.wordCount} words · {p.pack} · worth {CONFIG.STAGE_POINTS[p.stage] ?? 100}
             </p>
@@ -154,13 +154,13 @@ export function RaceScreen() {
           </form>
           <div className="flex items-center justify-center gap-5">
             <button onClick={() => turn({ reveal: true })} disabled={p.stage >= CONFIG.STAGES - 1} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">
-              Reveal more letters
+              Get a hint
             </button>
             <button onClick={() => turn({ skip: true })} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
               Skip ▸
             </button>
           </div>
-          <p className="text-center text-xs text-muted">A wrong guess reveals more letters too. Solve as many as you can.</p>
+          <p className="text-center text-xs text-muted">A wrong guess gives you a hint too. Solve as many as you can.</p>
         </>
       )}
       {/* At the bottom, as in a party round: the answer flash covers the top. */}

@@ -27,14 +27,14 @@ export function usePacks() {
 type Send = (msg: Record<string, unknown> & { type: "settings" }) => void;
 
 const SPEEDS: { id: Exclude<Speed, "custom">; label: string; hint: string }[] = [
-  { id: "relaxed", label: "Relaxed", hint: "16s reveals" },
-  { id: "normal", label: "Normal", hint: "11s reveals" },
-  { id: "fast", label: "Fast", hint: "7s reveals" },
+  { id: "relaxed", label: "Relaxed", hint: "16s per hint" },
+  { id: "normal", label: "Normal", hint: "11s per hint" },
+  { id: "fast", label: "Fast", hint: "7s per hint" },
   { id: "untimed", label: "No timer", hint: "Host moves on" },
 ];
 
 const TIMER_ROWS: { key: keyof Timers; label: string; hint: string }[] = [
-  { key: "stageMs", label: "Each reveal", hint: "Crack it: time between new letters" },
+  { key: "stageMs", label: "Time between hints", hint: "Crack it: how often a new hint appears" },
   { key: "voteMs", label: "Voting", hint: "Fake it: time to vote" },
 ];
 
@@ -165,7 +165,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
 
           <Section
             title="Speed"
-            note={st.speed === "custom" ? "Custom timers" : st.speed === "untimed" ? "No timers: the host taps Next to reveal more letters and to close voting." : undefined}
+            note={st.speed === "custom" ? "Custom timers" : st.speed === "untimed" ? "No timers: the host taps Next for the next hint and to close voting." : undefined}
           >
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Speed">
               {SPEEDS.map((s) => {
@@ -219,7 +219,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                     </label>
                   );
                 })}
-                <p className="text-xs font-bold text-muted">Presets: Relaxed {SPEED_PRESETS.relaxed.stageMs / 1000}s · Normal {SPEED_PRESETS.normal.stageMs / 1000}s · Fast {SPEED_PRESETS.fast.stageMs / 1000}s per reveal.</p>
+                <p className="text-xs font-bold text-muted">Presets: Relaxed {SPEED_PRESETS.relaxed.stageMs / 1000}s · Normal {SPEED_PRESETS.normal.stageMs / 1000}s · Fast {SPEED_PRESETS.fast.stageMs / 1000}s per hint.</p>
               </div>
             )}
           </Section>
