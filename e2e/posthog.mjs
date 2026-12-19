@@ -96,19 +96,24 @@ try {
   const ada = player("Ada");
   await register(ada);
   let res = await ada.call("/api/daily/guess", { day, guess: "qqq zzz" });
-  while (!res.done) res = await ada.call("/api/daily/guess", { day, guess: `qqq zzz ${res.stage}`, progress: res.progress });
+  let last = null;
+  while (!res.done) res = await ada.call("/api/daily/guess", { day, guess: `qqq zzz ${res.stage}`, progress: (last = res.progress) });
   await until(() => of(ada.id, "daily_finished").length === 1, "no daily_finished for Ada");
+  // Replaying the last progress token finishes the Daily again, but daily_finished isn't sent twice.
+  assert((await ada.call("/api/daily/guess", { day, guess: "qqq zzz again", progress: last })).done, "replayed final guess");
   const adaSolo = await ada.call("/api/solo/next", { packs: ["idioms"], exclude: [] });
   await ada.call("/api/solo/guess", { id: adaSolo.id, guess: "qqq zzz" });
   await sleep(800);
   assert(of(ada.id, "player_active").length === 1, `Ada's player_active count: ${of(ada.id, "player_active").length}`);
+  assert(of(ada.id, "daily_finished").length === 1, `Ada's daily_finished count: ${of(ada.id, "daily_finished").length}`);
   const fin = of(ada.id, "daily_finished")[0].properties;
   assert(fin.solved === false && fin.stage === stages - 1 && fin.day === day, "daily_finished properties " + JSON.stringify(fin));
 
-  // Every event: the account id, game, person profiles off, no guest flag; never names or tokens.
+  // Every event: the account id, game, person profiles off, no IP or geo, no guest flag; never names or tokens.
   for (const e of of(ada.id)) {
     const p = e.properties;
     assert(p.game === "initle" && p.$process_person_profile === false && !("is_guest" in p), "event properties " + JSON.stringify(e));
+    assert(p.$ip === null && p.$geoip_disable === true, "event keeps IP/geo " + JSON.stringify(e));
     assert(typeof e.timestamp === "string" && !JSON.stringify(e).includes(ada.token) && !JSON.stringify(e).includes("Ada"), "event leaks identity " + JSON.stringify(e));
   }
 

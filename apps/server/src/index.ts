@@ -166,7 +166,9 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   const finish = async (solvedStage: number | null) => {
     ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
-    ctx.waitUntil(track(env, token, [{ event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage } }], friendId));
+    // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
+    const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
+    ctx.waitUntil(track(env, token, day === today() ? [finished] : [], friendId));
     const stats = await getDailyStats(env.DB, day).catch(() => null);
     return json({
       done: true,
