@@ -39,9 +39,10 @@ export const api = {
   createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST" }),
   roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
   packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
-  soloNext: (packs: string[], exclude: string[]) => call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }) }),
+  soloNext: (packs: string[], exclude: string[]) =>
+    call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }), headers: { "x-initle-token": getIdentity().token } }),
   soloGuess: (body: { id: string; guess: string; progress: string | null; reveal?: boolean }) =>
-    call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body) }),
+    call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>
     call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }) }),
   daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`),

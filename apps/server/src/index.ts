@@ -20,6 +20,7 @@ import {
   type PackSummary,
 } from "@initle/core";
 import { getServerByName, routePartykitRequest } from "partyserver";
+import { track } from "./analytics";
 import { getDailyStats, recordDaily } from "./db";
 import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
@@ -156,13 +157,18 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   // Leaderboards: count this guess server-side for today's puzzle (archive days don't count).
   const token = readToken(req);
+  let friendId: string | null | undefined;
   if (token && day === today()) {
     const player = await findPlayer(env.DB, token).catch(() => null);
+    friendId = player?.id ?? null;
     if (player) await trackDailyGuess(env.DB, player, day, result.solved).catch((e) => console.error("trackDailyGuess", e));
   }
 
   const finish = async (solvedStage: number | null) => {
     ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
+    // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
+    const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
+    ctx.waitUntil(track(env, token, day === today() ? [finished] : [], friendId));
     const stats = await getDailyStats(env.DB, day).catch(() => null);
     return json({
       done: true,
@@ -179,6 +185,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   if (result.solved) return finish(stage);
   if (stage >= CONFIG.STAGES - 1) return finish(null);
+  ctx.waitUntil(track(env, token, [], friendId));
   const next = stage + 1;
   return json({
     done: false,
@@ -202,7 +209,7 @@ function findItem(id: string): Item | null {
   return PACKS[id.slice(0, dash)]?.items.find((i) => i.id === id) ?? null;
 }
 
-async function soloNext(env: Env, req: Request): Promise<Response> {
+async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
   const { packs, exclude } = parsed.data;
@@ -213,6 +220,7 @@ async function soloNext(env: Env, req: Request): Promise<Response> {
   // Everything seen? Start the cycle again rather than running dry.
   const from = fresh.length > 0 ? fresh : pool;
   const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
+  ctx.waitUntil(track(env, readToken(req)));
   return json({
     id: item.id,
     pack: PACKS[item.pack]?.name ?? item.pack,
@@ -224,7 +232,7 @@ async function soloNext(env: Env, req: Request): Promise<Response> {
   });
 }
 
-async function soloGuess(env: Env, req: Request): Promise<Response> {
+async function soloGuess(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
   const secret = progressSecret(env, "Solo");
   if (secret instanceof Response) return secret;
   const parsed = SoloGuessBody.safeParse(await readJson(req));
@@ -237,6 +245,7 @@ async function soloGuess(env: Env, req: Request): Promise<Response> {
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
+  ctx.waitUntil(track(env, readToken(req)));
   const done = result.solved || stage >= CONFIG.STAGES - 1;
   const next = result.solved ? stage : Math.min(stage + 1, CONFIG.STAGES - 1);
   return json({
@@ -436,8 +445,8 @@ export default {
         if (pathname === "/api/daily" && req.method === "GET") return getDaily(url);
         if (pathname === "/api/daily/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "daily")) ?? (await dailyGuess(env, req, ctx));
 
-        if (pathname === "/api/solo/next" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloNext(env, req));
-        if (pathname === "/api/solo/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloGuess(env, req));
+        if (pathname === "/api/solo/next" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloNext(env, req, ctx));
+        if (pathname === "/api/solo/guess" && req.method === "POST") return (await limited(env.GUESS_LIMITER, req, "solo")) ?? (await soloGuess(env, req, ctx));
         if (pathname === "/api/solo/giveup" && req.method === "POST") return await soloGiveUp(env, req);
 
         const socialRes = await social(env, req, url, ctx);

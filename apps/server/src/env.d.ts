@@ -12,6 +12,8 @@ interface Env {
   VAPID_PRIVATE_KEY?: string;
   /** HMAC key for Daily/Solo progress tokens (secret, required in production). Unset: Daily/Solo guesses answer 503. */
   PROGRESS_SECRET?: string;
+  /** PostHog project API key (secret). Unset: no analytics are sent. POSTHOG_HOST (wrangler.jsonc) picks the region. */
+  POSTHOG_KEY?: string;
   /** Tests only: allow http: push endpoints (a local fake push service). Never set in production. */
   PUSH_ALLOW_HTTP?: string;
 }
