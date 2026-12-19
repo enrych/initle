@@ -4,13 +4,14 @@ import { createRequire } from "node:module";
 // Resolved with require() so a globally installed Playwright (NODE_PATH) works too.
 const { chromium } = createRequire(import.meta.url)("playwright");
 import { mkdirSync } from "node:fs";
+import { distinctClients } from "./client.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const SHOTS = process.argv[3] ?? null;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-const browser = await chromium.launch();
+const browser = distinctClients(await chromium.launch());
 const errors = [];
 let shot = 0;
 

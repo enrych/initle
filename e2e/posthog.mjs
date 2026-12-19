@@ -4,6 +4,7 @@
 // POSTHOG_HOST=http://localhost:8796 and POSTHOG_KEY=test (see scripts/e2e.sh).
 // Reads the local D1 (wrangler d1 execute --local) to check every player has an account id.
 // Usage: node e2e/posthog.mjs [http://localhost:8787]
+import "./client.mjs";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";

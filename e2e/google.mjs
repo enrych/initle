@@ -5,6 +5,7 @@
 // Also a PostHog stand-in on port 8796 (POSTHOG_HOST, POSTHOG_KEY=test): a guest who signs in to an existing
 // account must be merged into it there with one $create_alias.
 // Usage: node e2e/google.mjs [baseUrl]
+import "./client.mjs";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 

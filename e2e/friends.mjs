@@ -3,6 +3,7 @@
 // Usage: node e2e/friends.mjs [baseUrl] [screenshotDir]
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
+import { distinctClients } from "./client.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -32,7 +33,7 @@ async function todaysAnswer() {
 }
 
 const executablePath = process.env.CHROME_PATH || undefined;
-const browser = await chromium.launch({ executablePath });
+const browser = distinctClients(await chromium.launch({ executablePath }));
 const phone = { viewport: { width: 390, height: 844 } };
 try {
   const alice = await (await browser.newContext(phone)).newPage();

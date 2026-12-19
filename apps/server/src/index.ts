@@ -334,8 +334,11 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
   }
   if (pathname === "/api/me" && req.method === "GET") {
-    const me = await requirePlayer(env, req);
-    if (me instanceof Response) return me;
+    const token = readToken(req);
+    if (!token) return error(401, "Missing player token.");
+    // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
+    const me = await ensurePlayer(env.DB, token, mayCreate(env, req));
+    if (!me) return json(null);
     // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
     const now = Date.now();
     ctx.waitUntil(env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));

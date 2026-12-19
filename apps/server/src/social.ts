@@ -99,7 +99,7 @@ export const newPlayerGate =
     }
   };
 
-export const requestIp = (req: Request) => req.headers.get("cf-connecting-ip") ?? "local";
+export const requestIp = (req: Request): string => req.headers.get("cf-connecting-ip") ?? "local";
 
 /** Create the player for this token, or update their name/avatar. Returns an error if the name is rejected or over the new-player limit. */
 export async function upsertPlayer(
