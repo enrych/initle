@@ -82,7 +82,7 @@ describe("friendsBoard", () => {
 });
 
 describe("globalBoard", () => {
-  const DAY = 500;
+  const DAY = 500; // each test below uses its own day (DAY, +1, +2, +3) and its own streak window, so none sees another's rows
 
   it("ranks solved first, then fewest guesses, then fastest; leaves out hidden and unfinished", async () => {
     const slowTwo = (await makePlayer("slowTwo")).player;
@@ -139,7 +139,7 @@ describe("globalBoard", () => {
     await setStreak(lapsed.id, 20, 20, today - 2);
     await setStreak(hid.id, 30, 30, today);
 
-    const names = (await globalBoard(db, DAY, today, null)).streaks.map((r) => r.name);
+    const names = (await globalBoard(db, DAY + 3, today, null)).streaks.map((r) => r.name);
     expect(names).toEqual(["long", "tieNew", "tieOld"]);
   });
 });
