@@ -52,7 +52,8 @@ function startState(p: DailyPuzzle, saved: DayState | null): DayState {
     locked: g.locked,
     board: g.board,
     hint: g.hint,
-    attempts: g.attempts,
+    // A game finished before the server kept the guesses typed has none there: this device's copy may.
+    attempts: g.attempts.length === 0 && saved?.attempts.length ? saved.attempts : g.attempts,
     done: g.done,
     solved: g.solved,
     answer: g.answer ?? null,

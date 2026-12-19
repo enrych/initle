@@ -101,7 +101,10 @@ assert(JSON.stringify(adaAfter.me.today) === JSON.stringify(adaBoard.me.today) &
 const tap = await me(`Tap${randomBytes(2).toString("hex")}`);
 const miss = await daily({ guess: "qqq zzz", made: 0 }, tap);
 assert(miss.counted && miss.stage === 1 && miss.attempts.length === 1, "first miss " + JSON.stringify(miss));
-const missAgain = await daily({ guess: "qqq zzz", made: 0 }, tap);
+// Opening it mid-game shows the game, but no answer, and no clue before stage 2.
+const midGame = (await (await fetch(`${BASE}/api/daily`, { headers: { "x-initle-token": tap } })).json()).game;
+assert(midGame && !midGame.done && midGame.stage === 1 && !("answer" in midGame) && midGame.hint === null && noneMine(midGame) && midGame.attempts.length === 1, "opening mid-game " + JSON.stringify(midGame));
+const missAgain =await daily({ guess: "qqq zzz", made: 0 }, tap);
 assert(!missAgain.counted && missAgain.stage === 1 && missAgain.attempts.length === 1, "a re-sent miss counted " + JSON.stringify(missAgain));
 const taps = await Promise.all([0, 1, 2].map(() => daily({ guess: answer, made: 1 }, tap)));
 assert(taps.every((t) => t.done && t.solved && t.stage === 1) && taps.filter((t) => t.counted).length === 1, "double-tapped finish " + JSON.stringify(taps));

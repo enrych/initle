@@ -7,6 +7,8 @@ import { distinctClients } from "./client.mjs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { PORTS } from "./ports.mjs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -39,6 +41,12 @@ const stub = createServer((req, res) => {
 await new Promise((r) => stub.listen(PORTS.google, r));
 
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
+
+/** Run SQL on the local D1 the dev Worker uses (apps/server/.wrangler/state). */
+function d1(sql) {
+  const server = fileURLToPath(new URL("../apps/server/", import.meta.url));
+  execFileSync("npx", ["wrangler", "d1", "execute", "DB", "--local", "--command", sql], { cwd: server, stdio: "ignore" });
+}
 
 /** Today's answer, learnt the way a player would: a throwaway account fails the Daily. */
 async function todaysAnswer() {
@@ -131,6 +139,11 @@ try {
   await a.getByText(answer, { exact: true }).first().waitFor();
   if (await a.getByPlaceholder("Your guess").count()) fail("device A can play the Daily again after finishing it");
   await shot(a, "3c-daily-finished-on-first-device");
+  // A game finished before the server kept guesses (columns NULL): the page still lists this device's saved guesses.
+  d1(`UPDATE daily_results SET locked = NULL, attempts = NULL WHERE player_id = '${codeA}' AND done = 1`);
+  await a.reload();
+  await a.getByText("Solved in 2!").waitFor({ timeout: 15000 });
+  if ((await guesses(a).locator("li").count()) !== 2) fail("a game finished before the server kept guesses lost this device's guess list");
   // Re-sending the final guess (twice at once) counts nothing again: result, streak.
   const tokenA = await a.evaluate(() => JSON.parse(localStorage.getItem("initle:identity")).token);
   const headersA = { "content-type": "application/json", "x-initle-token": tokenA };

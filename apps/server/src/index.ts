@@ -270,7 +270,14 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
   const player = await dailyPlayer(env, req, day);
-  if (player) return accountGuess(env, req, ctx, player, parsed.data, item, secret);
+  if (player) {
+    try {
+      return await accountGuess(env, req, ctx, player, parsed.data, item, secret);
+    } catch (e) {
+      console.error("Daily state unavailable", e);
+      return error(503, "Daily is unavailable right now. Try again soon.");
+    }
+  }
 
   // Archive days (practice) and guests over the new-player limit: stateless, on signed progress.
   const puzzle = `daily:${day}`;
