@@ -3,7 +3,7 @@
   "name": "initle",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
   // Public address. The workers.dev URL keeps working as a fallback.
   "routes": [{ "pattern": "initle.enry.ch", "custom_domain": true }],
