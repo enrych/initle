@@ -91,8 +91,10 @@ assert(eveBoard.me?.today?.solved === false && eveBoard.me.today.guesses === sta
 assert(adaBoard.me.rank < eveBoard.me.rank, "the cheater ranks above an honest solver");
 // Replaying after finishing changes nothing on the leaderboard.
 await daily({ guess: answer, progress: g1.progress }, ada);
-const adaAfter = await board(ada);
-assert(adaAfter.me.today.guesses === 4 && adaAfter.me.rank === adaBoard.me.rank, "a replay after finishing changed the leaderboard " + JSON.stringify(adaAfter.me));
+// Other suites play today's Daily at the same time, so global ranks can move: compare Ada's own result, and her
+// place relative to Eve.
+const [adaAfter, eveAfter] = [await board(ada), await board(eve)];
+assert(JSON.stringify(adaAfter.me.today) === JSON.stringify(adaBoard.me.today) && adaAfter.me.rank < eveAfter.me.rank, "a replay after finishing changed the leaderboard " + JSON.stringify(adaAfter.me));
 
 // 6. Solo: forged progress on guess and give-up shows nothing; honest play reveals to the end.
 const sForged = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 });

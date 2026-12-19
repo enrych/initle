@@ -167,8 +167,6 @@ export type Action =
       timers?: Partial<import("./config").Timers>;
       mode?: Settings["mode"];
       raceMs?: number;
-      /** Server-only: a race length outside RACE.DURATIONS the Room allows (tests). */
-      allowRaceMs?: number;
       /** Server-resolved puzzles when packs change mid-game. */
       pool?: Item[];
     }

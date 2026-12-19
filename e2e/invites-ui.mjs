@@ -10,8 +10,8 @@
 // 2. Play with friends (any Chromium): Ada picks Bo on /play and starts a room, the lobby shows Bo invited,
 //    Bo plays the invite from Home's Invites strip and lands in the room, Ada's lobby lists Bo. Guests get
 //    no picker. An invite to a room that has ended says so and never makes a room.
-// 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (the page sends 8 s instead, which a
-//    Worker run with RACE_TEST_MS=8000 allows) and starts; both see the same first board, Ada skips and reads
+// 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (a test Worker with TEST_TIME_SCALE runs
+//    that clock faster) and starts; both see the same first board, Ada skips and reads
 //    the answer, Bo solves with it, time runs out, results rank Bo first (the TV stage shows the live
 //    scoreboard), and Play again returns to the lobby. Then a party game for the mid-game invite.
 //
@@ -21,13 +21,14 @@
 // With a key: the ask screen's wording and when it asks again (stored { count, lastAt }), "Turn on" in the
 // in-app invite pop-up, the unblock steps when the browser blocks notifications, and the lobby's
 // "Notified ✓" / "Won't get a buzz" per invite.
-// Usage: [NO_VAPID=1] [CHROME_PATH=...] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
+// Usage: [NO_VAPID=1] [CHROME_PATH=...] [PART=asks|play] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { distinctClients } from "./client.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PORTS, TIME_SCALE } from "./ports.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -43,12 +44,16 @@ const shot = async (page, name) => {
 };
 
 const { key } = await (await fetch(`${BASE}/api/push/key`)).json();
-if (process.env.NO_VAPID) await noVapidChecks();
-else if (process.env.CHROME_PATH) await pushChecks();
-else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
-await iphoneChecks();
-if (key) await notifyChecks();
-await playWithFriends();
+// PART=asks (parts 1 and the checks below) or PART=play (parts 2 and 3) runs one half; scripts/e2e.sh runs both at once.
+const PART = process.env.PART;
+if (PART !== "play") {
+  if (process.env.NO_VAPID) await noVapidChecks();
+  else if (process.env.CHROME_PATH) await pushChecks();
+  else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
+  await iphoneChecks();
+  if (key) await notifyChecks();
+}
+if (PART !== "asks") await playWithFriends();
 console.log("INVITES UI E2E PASSED");
 
 /** A persistent (non-incognito) profile, as push needs. */
@@ -228,7 +233,7 @@ async function notifyChecks() {
     // Bo has notifications on somewhere: a localhost endpoint (PUSH_ALLOW_HTTP) nobody answers, so the send fails (best effort).
     const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
     const p256dh = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64url");
-    await bo.call("/api/push", "POST", { endpoint: "http://localhost:8797/bo", keys: { p256dh, auth: randomBytes(16).toString("base64url") } });
+    await bo.call("/api/push", "POST", { endpoint: `http://localhost:${PORTS.deadPush}/bo`, keys: { p256dh, auth: randomBytes(16).toString("base64url") } });
 
     /** A phone signed in as Ada; `blocked` makes the browser report notifications as denied. */
     const phone = async (blocked) => {
@@ -490,20 +495,13 @@ async function playWithFriends() {
 
 /** A race in the lobby both are in; ends back in that lobby. */
 async function race(ada, bo, code, browser) {
-  // The UI offers 1/2/3 min; swap 1 min for 8 s on the wire (the Worker's RACE_TEST_MS lets 8 s through).
-  await ada.evaluate(() => {
-    const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function (data) {
-      if (typeof data === "string" && data.includes('"raceMs":60000')) data = data.replace('"raceMs":60000', '"raceMs":8000');
-      return send.call(this, data);
-    };
-  });
+  // 1 min in the room; the test Worker's TEST_TIME_SCALE runs the clock faster.
   await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Race/ }).click();
   await ada.getByRole("radiogroup", { name: "Race time" }).getByRole("radio", { name: "1 min" }).click();
   // Bo's summary shows the length the room actually took.
   const summary = bo.locator("dl");
   await summary.getByText("Race", { exact: true }).waitFor({ timeout: 10000 });
-  await summary.getByText("8 s", { exact: true }).waitFor({ timeout: 10000 });
+  await summary.getByText("1 min", { exact: true }).waitFor({ timeout: 10000 });
   if (await ada.getByRole("heading", { name: "Rounds" }).count()) fail("race settings still show rounds");
   await shot(ada, "9-race-lobby");
   await shot(bo, "9-race-lobby-guest");
@@ -544,7 +542,7 @@ async function race(ada, bo, code, browser) {
     [ada, "Bo"],
     [bo, "You"],
   ]) {
-    await p.getByRole("heading", { name: "Time's up!" }).waitFor({ timeout: 20000 });
+    await p.getByRole("heading", { name: "Time's up!" }).waitFor({ timeout: 60000 / TIME_SCALE + 10000 });
     const row = p.getByRole("list", { name: "Race results" }).getByRole("listitem").first();
     const text = await row.innerText();
     if (!text.startsWith("1") || !text.includes(top)) fail(`results don't rank Bo first: ${text.replace(/\s+/g, " ")}`);

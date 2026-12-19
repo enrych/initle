@@ -138,15 +138,24 @@ describe("race mode", () => {
     expect(JSON.stringify(sim.s).length).toBeLessThan(20_000);
   });
 
-  it("raceMs outside the list is ignored unless allowRaceMs", () => {
+  it("raceMs outside the list is ignored", () => {
     const sim = lobby({ mode: "race" });
     expect(sim.s.settings.raceMs).toBe(RACE.DEFAULT_MS);
     sim.act({ type: "settings", playerId: "p1", raceMs: 180_000 });
     expect(sim.s.settings.raceMs).toBe(180_000);
     sim.act({ type: "settings", playerId: "p1", raceMs: 5_000 });
     expect(sim.s.settings.raceMs).toBe(180_000);
-    sim.act({ type: "settings", playerId: "p1", raceMs: 5_000, allowRaceMs: 5_000 });
-    expect(sim.s.settings.raceMs).toBe(5_000);
+  });
+
+  it("a test time scale shortens the race clock, not the setting", () => {
+    const sim = lobby({ mode: "race", raceMs: 60_000 });
+    sim.timeScale = 10;
+    sim.act({ type: "start", playerId: "p1", items: [], seed: 42 });
+    expect(sim.s.deadline).toBe(CONFIG.INTRO_MS / 10);
+    sim.next();
+    expect(sim.s.race!.endsAt).toBe(CONFIG.INTRO_MS / 10 + 6_000);
+    expect(sim.s.deadline).toBe(sim.s.race!.endsAt + RACE.GRACE_MS / 10);
+    expect(sim.s.settings.raceMs).toBe(60_000);
   });
 
   it("race start needs two connected players", () => {

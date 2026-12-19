@@ -1,11 +1,12 @@
 // Browser end-to-end test for signing in: the profile button, Continue with Google (against a stand-in
-// for Google on port 8799, like e2e/google.mjs), signing in on a second device, and signing out.
+// for Google on PORTS.google, like e2e/google.mjs), signing in on a second device, and signing out.
 // The Worker must run with the GOOGLE_* test settings that scripts/e2e.sh passes.
 // Usage: node e2e/account.mjs [baseUrl] [screenshotDir]
 import { randomBytes } from "node:crypto";
 import { distinctClients } from "./client.mjs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { PORTS } from "./ports.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -20,7 +21,7 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/ac
 const GOOGLE_USER = `browser-${randomBytes(4).toString("hex")}`;
 const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 const stub = createServer((req, res) => {
-  const url = new URL(req.url, "http://localhost:8799");
+  const url = new URL(req.url, `http://localhost:${PORTS.google}`);
   if (url.pathname === "/auth") {
     const back = new URL(url.searchParams.get("redirect_uri"));
     back.search = new URLSearchParams({ code: GOOGLE_USER, state: url.searchParams.get("state") }).toString();
@@ -35,7 +36,7 @@ const stub = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id_token: `${b64url({ alg: "none" })}.${b64url(claims)}.x` }));
   });
 });
-await new Promise((r) => stub.listen(8799, r));
+await new Promise((r) => stub.listen(PORTS.google, r));
 
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
 

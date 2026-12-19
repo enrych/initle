@@ -186,9 +186,7 @@ export class Room extends Server<Env> {
             pool = pickItems(resolved.items.filter((i) => !played.has(i.id)), POOL_SIZE);
           }
         }
-        // Test-only race length from the Worker's env; zod strips any allowRaceMs a client sends.
-        const allowRaceMs = Number(this.env.RACE_TEST_MS) || undefined;
-        return void (await this.apply({ ...msg, playerId, packNames, pool, allowRaceMs }, conn));
+        return void (await this.apply({ ...msg, playerId, packNames, pool }, conn));
       }
       case "start": {
         if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
@@ -256,7 +254,8 @@ export class Room extends Server<Env> {
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
     const before = this.state;
-    const result: ReduceResult = reduce(before, action, Date.now());
+    // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
+    const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
     if (result.error) {
       if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
       return result.error;

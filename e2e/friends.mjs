@@ -63,6 +63,10 @@ try {
   await guess.press("Enter");
   await bob.getByText("Friends today").waitFor({ timeout: 15000 });
   const bobRow = await bob.locator("li", { hasText: "(you)" }).first().innerText();
+  // Other suites play today's Daily at the same time: find Bob on shared boards by his name, not by "2/5" alone.
+  const bobName = await bob.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.name);
+  if (!bobName) fail("Bob has no name");
+  const bobOn = (list) => list.filter({ hasText: bobName }).filter({ hasText: "2/5" });
   if (!bobRow.includes("2/5")) fail(`Bob's own row should show 2/5, got: ${bobRow}`);
   if (!(await bob.getByText(aliceMe.name).count())) fail("Alice missing from Bob's friends board");
   await shot(bob, "3-bob-result");
@@ -70,11 +74,11 @@ try {
   // Alice sees Bob's score on both boards.
   await alice.reload();
   await alice.getByText("Today with friends").waitFor({ timeout: 15000 });
-  const bobOnAlice = await alice.locator("li", { hasText: "2/5" }).count();
+  const bobOnAlice = await bobOn(alice.locator("li")).count();
   if (!bobOnAlice) fail("Bob's 2/5 missing from Alice's friends board");
   await alice.getByRole("radio", { name: "Global" }).click();
   await alice.getByText("Longest streaks").waitFor();
-  if (!(await alice.locator("ol li", { hasText: "2/5" }).count())) fail("Bob missing from the global board");
+  if (!(await bobOn(alice.locator("ol li")).count())) fail("Bob missing from the global board");
   await shot(alice, "4-alice-global");
 
   // Hiding from global boards removes Bob there.
@@ -85,7 +89,7 @@ try {
   await alice.reload();
   await alice.getByRole("radio", { name: "Global" }).click();
   await alice.getByText("Longest streaks").waitFor();
-  if (await alice.locator("ol li", { hasText: "2/5" }).count()) fail("hidden player still on the global board");
+  if (await bobOn(alice.locator("ol li")).count()) fail("hidden player still on the global board");
 
   console.log("FRIENDS E2E OK");
 } finally {

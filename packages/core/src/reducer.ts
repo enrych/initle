@@ -63,9 +63,12 @@ export type RoundTypes = { crack: boolean; fake: boolean };
 const HOST_PACED = ["play", "write", "vote"];
 
 /** Deadline for a host-paceable phase, or null when the room plays without timers. */
-function timed(s: Room, from: number, ms: number): number | null {
-  return s.settings.speed === "untimed" ? null : from + ms;
+function timed(s: Room, from: number, ms: number, scale: number): number | null {
+  return s.settings.speed === "untimed" ? null : from + scaled(ms, scale);
 }
+
+/** A room timer's length under the test time scale (see reduce's `timeScale`; 1 in production). */
+const scaled = (ms: number, scale: number) => Math.round(ms / scale);
 
 function phaseMs(s: Room): number {
   const t = s.settings.timers;
@@ -149,13 +152,13 @@ function replan(s: Room) {
   s.plan = [...s.plan.slice(0, started), ...tail];
 }
 
-function beginRounds(s: Room, now: number) {
+function beginRounds(s: Room, now: number, scale: number) {
   s.plan = fitToPool(buildPlan(s.settings.rounds, typesOf(s)), s.pool.length);
   s.round = null;
-  startRound(s, now);
+  startRound(s, now, scale);
 }
 
-function startRound(s: Room, now: number) {
+function startRound(s: Room, now: number, scale: number) {
   const index = s.round ? s.round.index + 1 : 0;
   const type = s.plan[index];
   if (!type) return toFinal(s);
@@ -172,7 +175,7 @@ function startRound(s: Room, now: number) {
     index,
     type,
     item,
-    startedAt: now + CONFIG.INTRO_MS,
+    startedAt: now + scaled(CONFIG.INTRO_MS, scale),
     stage: 0,
     multiplier: index === s.plan.length - 1 ? CONFIG.FINAL_MULTIPLIER : 1,
     locked: {},
@@ -184,7 +187,7 @@ function startRound(s: Room, now: number) {
     skipped: false,
   };
   s.phase = "intro";
-  s.deadline = now + CONFIG.INTRO_MS;
+  s.deadline = now + scaled(CONFIG.INTRO_MS, scale);
 }
 
 /** Same casing and punctuation for every Fake option, so the real one can't be spotted by its formatting. */
@@ -203,7 +206,7 @@ function isRealAnswer(item: Room["pool"][number], text: string): boolean {
   return [item.text, ...item.aliases].some((t) => phraseKey(t) === key);
 }
 
-function toVote(s: Room, now: number) {
+function toVote(s: Room, now: number, scale: number) {
   const r = s.round!;
   const merged = new Map<string, FakeOption>();
   for (const id of s.order) {
@@ -216,14 +219,14 @@ function toVote(s: Room, now: number) {
     if (existing) existing.authors.push(id);
     else merged.set(key, { id: "", text: optionDisplay(text), authors: [id], real: false, hidden: false });
   }
-  if (merged.size === 0) return toReveal(s, now);
+  if (merged.size === 0) return toReveal(s, now, scale);
   const all = shuffle([...merged.values(), { id: "", text: optionDisplay(r.item.text), authors: [], real: true, hidden: false }], mulberry32(s.seed + r.index * 7919));
   r.options = all.map((o, i) => ({ ...o, id: `o${i}` }));
   s.phase = "vote";
-  s.deadline = timed(s, now, s.settings.timers.voteMs);
+  s.deadline = timed(s, now, s.settings.timers.voteMs, scale);
 }
 
-function toReveal(s: Room, now: number) {
+function toReveal(s: Room, now: number, scale: number) {
   const r = s.round!;
   s.prevScores = Object.fromEntries(s.order.map((id) => [id, s.players[id]!.score]));
   const awarded: Record<string, number> = Object.fromEntries(s.order.map((id) => [id, 0]));
@@ -256,7 +259,7 @@ function toReveal(s: Room, now: number) {
   for (const id of s.order) s.players[id]!.score += awarded[id] ?? 0;
   r.awarded = awarded;
   s.phase = "reveal";
-  s.deadline = now + (r.type === "fake" && !r.skipped ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS);
+  s.deadline = now + scaled(r.type === "fake" && !r.skipped ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS, scale);
 }
 
 function toFinal(s: Room) {
@@ -267,21 +270,21 @@ function toFinal(s: Room) {
 }
 
 /** End the current phase early once everyone who can act has acted. */
-function checkEarlyEnd(s: Room, now: number) {
+function checkEarlyEnd(s: Room, now: number, scale: number) {
   const r = s.round;
   if (!r) return;
   const ids = eligible(s);
   if (ids.length === 0) return;
-  if (s.phase === "play" && ids.every((id) => r.solves[id])) toReveal(s, now);
-  else if (s.phase === "write" && connectedIds(s).every((id) => r.fakes[id])) toVote(s, now);
+  if (s.phase === "play" && ids.every((id) => r.solves[id])) toReveal(s, now, scale);
+  else if (s.phase === "write" && connectedIds(s).every((id) => r.fakes[id])) toVote(s, now, scale);
   else if (s.phase === "vote" && r.options) {
     const voters = connectedIds(s).filter((id) => r.options!.some((o) => !o.hidden && !o.authors.includes(id)));
-    if (voters.length > 0 && voters.every((id) => r.votes[id])) toReveal(s, now);
+    if (voters.length > 0 && voters.every((id) => r.votes[id])) toReveal(s, now, scale);
   }
 }
 
 /** Advance timed phases while their deadline has passed. */
-function advance(s: Room, now: number) {
+function advance(s: Room, now: number, scale: number) {
   let guard = 0;
   while (s.deadline !== null && now >= s.deadline && guard++ < 100) {
     const at = s.deadline;
@@ -289,10 +292,10 @@ function advance(s: Room, now: number) {
       case "intro":
         if (s.race) {
           s.phase = "race";
-          s.race.endsAt = at + s.settings.raceMs;
+          s.race.endsAt = at + scaled(s.settings.raceMs, scale);
           // Late joiners get no run: they sit this race out.
           for (const id of connectedIds(s)) s.race.runs[id] = newRun(s, 0);
-          s.deadline = raceDeadline(s.race);
+          s.deadline = raceDeadline(s.race, scale);
         } else if (s.round!.type === "fake") {
           // Writing fakes is never timed: it ends when everyone has written one (or the host moves on).
           s.phase = "write";
@@ -302,33 +305,33 @@ function advance(s: Room, now: number) {
           s.phase = "play";
           s.round!.startedAt = at;
           s.round!.stage = 0;
-          s.deadline = timed(s, at, s.settings.timers.stageMs);
+          s.deadline = timed(s, at, s.settings.timers.stageMs, scale);
         }
         break;
       case "play":
         if (s.round!.stage < CONFIG.STAGES - 1) {
           s.round!.stage++;
-          s.deadline = timed(s, at, s.settings.timers.stageMs);
-        } else toReveal(s, at);
+          s.deadline = timed(s, at, s.settings.timers.stageMs, scale);
+        } else toReveal(s, at, scale);
         break;
       case "write":
-        toVote(s, at);
+        toVote(s, at, scale);
         break;
       case "race":
         toFinal(s);
         break;
       case "vote":
-        toReveal(s, at);
+        toReveal(s, at, scale);
         break;
       case "reveal":
         if (s.round!.index >= s.plan.length - 1) toFinal(s);
         else {
           s.phase = "scoreboard";
-          s.deadline = at + CONFIG.SCOREBOARD_MS;
+          s.deadline = at + scaled(CONFIG.SCOREBOARD_MS, scale);
         }
         break;
       case "scoreboard":
-        startRound(s, at);
+        startRound(s, at, scale);
         break;
       default:
         s.deadline = null;
@@ -337,7 +340,7 @@ function advance(s: Room, now: number) {
 }
 
 /** The alarm fires after the grace period, so late guesses still land (view shows endsAt). */
-const raceDeadline = (r: NonNullable<Room["race"]>) => r.endsAt + RACE.GRACE_MS;
+const raceDeadline = (r: NonNullable<Room["race"]>, scale: number) => r.endsAt + scaled(RACE.GRACE_MS, scale);
 
 /** The item at `idx` of this race; family mode can't change mid-race (settings are locked). */
 const raceItemAt = (s: Room, idx: number) => raceItem(racePool(s.race!.packs, s.settings.family), s.race!.seed, idx);
@@ -352,7 +355,7 @@ function pauseGame(s: Room, now: number, auto: boolean) {
   s.deadline = null;
 }
 
-function resumeGame(s: Room, now: number) {
+function resumeGame(s: Room, now: number, scale: number) {
   const p = s.paused;
   if (!p) return;
   s.paused = null;
@@ -362,7 +365,7 @@ function resumeGame(s: Room, now: number) {
   // Race: the total clock stops while paused.
   if (s.race) {
     s.race.endsAt += now - p.since;
-    if (s.phase === "race") s.deadline = raceDeadline(s.race);
+    if (s.phase === "race") s.deadline = raceDeadline(s.race, scale);
   }
 }
 
@@ -386,7 +389,12 @@ function resetForLobby(s: Room) {
   ensureHost(s);
 }
 
-export function reduce(prev: Room, action: Action, now: number): ReduceResult {
+/**
+ * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides every room timer:
+ * intro, hint stages, writing/voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
+ */
+export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number } = {}): ReduceResult {
+  const scale = opts.timeScale !== undefined && Number.isFinite(opts.timeScale) && opts.timeScale >= 1 ? opts.timeScale : 1;
   const s = structuredClone(prev);
   const events: GameEvent[] = [];
   const done = (): ReduceResult => ({ state: s, events });
@@ -442,7 +450,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (friendId && friendId === s.ownerFriendId) s.ownerId = seat;
       if (s.phase === "lobby" && seat === s.ownerId) s.hostId = seat;
       ensureHost(s);
-      if (s.paused?.auto) resumeGame(s, now);
+      if (s.paused?.auto) resumeGame(s, now, scale);
       return done();
     }
 
@@ -454,7 +462,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       // Everyone gone (closed laptops, dinner): freeze the game instead of letting timers run out.
       // Not in Race: one shared clock, and reconnecting players just carry on.
       if (connectedIds(s).length === 0 && s.deadline !== null && !s.paused && !s.race) pauseGame(s, now, true);
-      else checkEarlyEnd(s, now);
+      else checkEarlyEnd(s, now, scale);
       return done();
     }
 
@@ -463,7 +471,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.phase === "final") return fail(prev, action.playerId, "BAD_PHASE", "The game is over. Play again to change settings.");
       if (s.race) return fail(prev, action.playerId, "BAD_PHASE", "Settings are locked during a race.");
       if (s.phase === "lobby" && action.mode) s.settings.mode = action.mode;
-      if (action.raceMs !== undefined && (RACE.DURATIONS.includes(action.raceMs) || action.raceMs === action.allowRaceMs))
+      if (action.raceMs !== undefined && RACE.DURATIONS.includes(action.raceMs))
         s.settings.raceMs = action.raceMs;
       const inGame = s.phase !== "lobby";
       if (action.packs && action.packs.length > 0) {
@@ -495,7 +503,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       // Switching timers on or off takes effect in the current phase too.
       const nowUntimed = s.settings.speed === "untimed";
       if (inGame && !s.paused && HOST_PACED.includes(s.phase) && s.phase !== "write" && wasUntimed !== nowUntimed) {
-        s.deadline = nowUntimed ? null : now + phaseMs(s);
+        s.deadline = nowUntimed ? null : now + scaled(phaseMs(s), scale);
       }
       if (inGame) replan(s);
       return done();
@@ -511,7 +519,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
     case "resume": {
       if (s.hostId !== action.playerId) return fail(prev, action.playerId, "NOT_HOST", "Only the host can resume.");
       if (!s.paused) return { state: prev, events };
-      resumeGame(s, now);
+      resumeGame(s, now, scale);
       return done();
     }
 
@@ -520,7 +528,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.race && s.phase !== "final") return fail(prev, action.playerId, "BAD_PHASE", "A race runs on one clock.");
       if (s.paused || !["intro", "play", "write", "vote", "reveal", "scoreboard"].includes(s.phase)) return { state: prev, events };
       s.deadline = now;
-      advance(s, now);
+      advance(s, now, scale);
       return done();
     }
 
@@ -569,10 +577,10 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (race) {
         s.pool = [];
         s.plan = [];
-        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + CONFIG.INTRO_MS + s.settings.raceMs, runs: {} };
+        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs, scale), runs: {} };
         s.phase = "intro";
-        s.deadline = now + CONFIG.INTRO_MS;
-      } else beginRounds(s, now);
+        s.deadline = now + scaled(CONFIG.INTRO_MS, scale);
+      } else beginRounds(s, now, scale);
       return done();
     }
 
@@ -601,7 +609,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
         events.push({ type: "solve", playerId: p.id, stage: r.stage, first });
       }
       events.push({ type: "guess-result", to: p.id, newlyLocked: result.newlyLocked.length, solved: result.solved, points });
-      checkEarlyEnd(s, now);
+      checkEarlyEnd(s, now, scale);
       return done();
     }
 
@@ -620,7 +628,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (isRealAnswer(r.item, text)) return fail(prev, p.id, "REAL_ANSWER", "That's the real answer! Write a fake.");
       r.fakes[p.id] = text;
       events.push({ type: "accepted", to: p.id, what: "fake" });
-      checkEarlyEnd(s, now);
+      checkEarlyEnd(s, now, scale);
       return done();
     }
 
@@ -636,7 +644,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (option.authors.includes(p.id)) return fail(prev, p.id, "BAD_MESSAGE", "You can't vote for your own fake.");
       r.votes[p.id] = option.id;
       events.push({ type: "accepted", to: p.id, what: "vote" });
-      checkEarlyEnd(s, now);
+      checkEarlyEnd(s, now, scale);
       return done();
     }
 
@@ -648,7 +656,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.paused) return fail(prev, p.id, "BAD_PHASE", "The game is paused.");
       const run = race.runs[p.id];
       if (!run) return fail(prev, p.id, "BAD_PHASE", "You're sitting this race out. You'll play the next one.");
-      if (now > raceDeadline(race)) return fail(prev, p.id, "BAD_PHASE", "Time's up!");
+      if (now > raceDeadline(race, scale)) return fail(prev, p.id, "BAD_PHASE", "Time's up!");
       // A double tap or a stale tab: nothing to do.
       if (action.index !== run.idx) return { state: prev, events };
       const guess = action.skip || action.reveal ? "" : cleanText(action.guess ?? "");
@@ -719,8 +727,8 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
         if (!option) return { state: prev, events };
         option.hidden = true;
         for (const [voter, choice] of Object.entries(r.votes)) if (choice === option.id) delete r.votes[voter];
-        if (r.options.filter((o) => !o.hidden).length === 0) toReveal(s, now);
-        else checkEarlyEnd(s, now);
+        if (r.options.filter((o) => !o.hidden).length === 0) toReveal(s, now, scale);
+        else checkEarlyEnd(s, now, scale);
         return done();
       }
       return { state: prev, events };
@@ -733,7 +741,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (!r || !["intro", "play", "write", "vote"].includes(s.phase)) return { state: prev, events };
       r.skipped = true;
       s.paused = null;
-      toReveal(s, now);
+      toReveal(s, now, scale);
       return done();
     }
 
@@ -753,7 +761,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.race) delete s.race.runs[action.target];
       ensureHost(s);
       events.push({ type: "kicked", playerId: action.target });
-      checkEarlyEnd(s, now);
+      checkEarlyEnd(s, now, scale);
       return done();
     }
 
@@ -766,7 +774,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
 
     case "tick": {
       if (s.deadline === null || now < s.deadline) return { state: prev, events };
-      advance(s, now);
+      advance(s, now, scale);
       return done();
     }
   }
