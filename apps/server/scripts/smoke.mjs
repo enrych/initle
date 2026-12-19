@@ -98,7 +98,8 @@ while (host.view.phase !== "final") {
   }
   if (phase === "write") {
     const initials = r.board.filter((t) => t.kind === "word").map((t) => t.initial.toLowerCase());
-    bots.forEach((b, i) => b.send({ type: "fake", text: initials.map((c) => `${c}${"xyz"[i]}${b.name.toLowerCase()}`).join(" ") }));
+    // An "&" in the answer (Thelma & Louise) must stay "&" or "and" in a fake.
+    bots.forEach((b, i) => b.send({ type: "fake", text: initials.map((c) => (c === "&" ? "and" : `${c}${"xyz"[i]}${b.name.toLowerCase()}`)).join(" ") }));
     await until(() => host.view.phase !== "write", 5000, "write ends early");
     continue;
   }
