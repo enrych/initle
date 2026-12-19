@@ -155,8 +155,14 @@ try {
   let last = null;
   while (!res.done) res = await ada.call("/api/daily/guess", { day, guess: `qqq zzz ${res.stage}`, progress: (last = res.progress) });
   await until(() => of(ada.account, "daily_finished").length === 1, "no daily_finished for Ada");
-  // Replaying the last progress token finishes the Daily again, but daily_finished isn't sent twice.
-  assert((await ada.call("/api/daily/guess", { day, guess: "qqq zzz again", progress: last })).done, "replayed final guess");
+  // Re-sending the final guess (with its progress token) shows the finished Daily, but counts nothing again:
+  // no second daily_finished, no second entry in the day's stats (#50). This suite runs alone, so the stats hold still.
+  await sleep(500);
+  const failedBefore = d1(`SELECT failed FROM daily_stats WHERE day = ${day}`)[0]?.failed;
+  const again = await Promise.all([0, 1].map(() => ada.call("/api/daily/guess", { day, guess: `qqq zzz ${stages - 1}`, progress: last })));
+  assert(again.every((r) => r.done && !r.solved && r.counted === false), "re-sent final guess " + JSON.stringify(again));
+  await sleep(500);
+  assert(d1(`SELECT failed FROM daily_stats WHERE day = ${day}`)[0]?.failed === failedBefore, "a re-sent final guess counted in the day's stats again");
   const adaSolo = await ada.call("/api/solo/next", { packs: ["idioms"], exclude: [] });
   await ada.call("/api/solo/guess", { id: adaSolo.id, guess: "qqq zzz" });
   await sleep(800);

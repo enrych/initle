@@ -3,7 +3,7 @@
 // shown to others by a public friend code (`players.id`). Each player also has a private, permanent
 // account id (`players.account_id`, a UUIDv7): it is never sent to the browser. No emails.
 // Every visitor gets a player on their first request that carries a token (ensurePlayer).
-import { AVATARS, CONFIG, checkName, suggestName, uuidv7 } from "@initle/core";
+import { AVATARS, checkName, suggestName, uuidv7 } from "@initle/core";
 import { ensureSchema } from "./db";
 
 export const TOKEN_HEADER = "x-initle-token";
@@ -216,37 +216,6 @@ export async function removeFriend(db: D1Database, me: Player, code: string) {
     db.prepare("DELETE FROM friends WHERE player_id = ? AND friend_id = ?").bind(me.id, code),
     db.prepare("DELETE FROM friends WHERE player_id = ? AND friend_id = ?").bind(code, me.id),
   ]);
-}
-
-/**
- * Count one Daily guess for this player. The server keeps its own guess count, so a client can't
- * claim a better score than it earned. Only today's puzzle counts; once done, later guesses are ignored.
- */
-export async function trackDailyGuess(db: D1Database, player: Player, day: number, solved: boolean) {
-  const now = Date.now();
-  const row = await db.prepare("SELECT guesses, done FROM daily_results WHERE player_id = ? AND day = ?").bind(player.id, day).first<{ guesses: number; done: number }>();
-  if (row?.done) return;
-  const guesses = (row?.guesses ?? 0) + 1;
-  const done = solved || guesses >= CONFIG.STAGES;
-  const stmts = [
-    db
-      .prepare(
-        `INSERT INTO daily_results (player_id, day, guesses, solved, done, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(player_id, day) DO UPDATE SET guesses = excluded.guesses, solved = excluded.solved, done = excluded.done, finished_at = excluded.finished_at`,
-      )
-      .bind(player.id, day, guesses, solved ? 1 : 0, done ? 1 : 0, now, done ? now : null),
-  ];
-  if (done && solved && player.last_solved_day < day) {
-    const cur = player.last_solved_day === day - 1 ? player.cur_streak + 1 : 1;
-    stmts.push(
-      db
-        .prepare("UPDATE players SET cur_streak = ?, best_streak = MAX(best_streak, ?), last_solved_day = ?, last_seen = ? WHERE id = ?")
-        .bind(cur, cur, day, now, player.id),
-    );
-  } else if (done && !solved) {
-    stmts.push(db.prepare("UPDATE players SET cur_streak = 0, last_seen = ? WHERE id = ?").bind(now, player.id));
-  }
-  await db.batch(stmts);
 }
 
 type BoardRow = { id: string; name: string; avatar: string; last_seen?: number; guesses: number; solved: number; done: number; ms: number | null; cur_streak: number; best_streak: number; last_solved_day: number };

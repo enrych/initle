@@ -35,6 +35,33 @@ type DayState = {
 };
 const stateKey = (day: number) => `initle:daily:${day}`;
 
+/**
+ * The state to show for a puzzle. Today's game belongs to the account and the server keeps it (#50): its copy wins
+ * over this device's. Guests without an account and archive days (`game` absent) keep their own.
+ */
+function startState(p: DailyPuzzle, saved: DayState | null): DayState {
+  const fresh: DayState = { day: p.day, stage: 0, locked: [], board: p.board, hint: null, attempts: [], done: false, solved: false, answer: null, stats: null };
+  const g = p.game;
+  if (g === undefined) return saved ?? fresh;
+  if (!g) return fresh;
+  // Begun before the server kept the guesses typed: this device's copy has them (and the words found).
+  if (saved && !g.done && g.attempts.length === 0 && saved.stage === g.stage) return saved;
+  return {
+    day: p.day,
+    stage: g.stage,
+    locked: g.locked,
+    board: g.board,
+    hint: g.hint,
+    // A game finished before the server kept the guesses typed has none there: this device's copy may.
+    attempts: g.attempts.length === 0 && saved?.attempts.length ? saved.attempts : g.attempts,
+    done: g.done,
+    solved: g.solved,
+    answer: g.answer ?? null,
+    stats: g.stats ?? null,
+    progress: saved?.progress ?? null,
+  };
+}
+
 function useNextPuzzleCountdown() {
   const [left, setLeft] = useState(0);
   useEffect(() => {
@@ -70,9 +97,13 @@ export function DailyPage() {
       .daily(requested)
       .then((p) => {
         setPuzzle(p);
-        const saved = store.get<DayState | null>(stateKey(p.day), null);
-        setSt(saved ?? { day: p.day, stage: 0, locked: [], board: p.board, hint: null, attempts: [], done: false, solved: false, answer: null, stats: null });
-        if (p.day === p.today) store.set("initle:daily:last", { day: p.day, done: !!saved?.done });
+        const start = startState(p, store.get<DayState | null>(stateKey(p.day), null));
+        setSt(start);
+        if (p.day === p.today) {
+          store.set("initle:daily:last", { day: p.day, done: start.done });
+          // Finished on another device: this one's record counts it too (once a day).
+          if (p.game?.done) updateRecord(p.day, start.solved ? start.stage : null);
+        }
       })
       .catch((e) => setLoadError((e as Error).message));
   }, [requested]);
@@ -88,10 +119,14 @@ export function DailyPage() {
     try {
       // Register this player first so the server counts the guess for leaderboards. Never blocks play.
       if (puzzle.day === puzzle.today) await ensureProfile().catch(() => null);
-      const res = await api.dailyGuess({ day: st.day, guess: text.trim(), progress: st.progress ?? null });
+      const res = await api.dailyGuess({ day: st.day, guess: text.trim(), progress: st.progress ?? null, made: st.stage });
+      const counted = res.counted !== false;
       const attempt = { guess: text.trim(), newlyLocked: res.newlyLocked };
+      // The server's list once it keeps the game; this device's own for a guest (or a game begun before it did).
+      const attempts = res.attempts && res.attempts.length >= st.attempts.length ? res.attempts : counted ? [...st.attempts, attempt] : st.attempts;
       setText("");
-      if (res.solved) {
+      if (!counted) toast("You played on another device. Here's where your game stands.", "good", 3500);
+      else if (res.solved) {
         sfx.solve();
         confetti();
       }
@@ -106,7 +141,7 @@ export function DailyPage() {
         locked: res.locked,
         board: res.board,
         hint: res.hint ?? st.hint,
-        attempts: [...st.attempts, attempt],
+        attempts,
         done: res.done,
         solved: res.solved,
         answer: res.answer ?? null,
@@ -117,12 +152,14 @@ export function DailyPage() {
       if (res.done) {
         if (puzzle.day === puzzle.today) {
           const rec = updateRecord(puzzle.day, res.solved ? res.stage : null);
-          if (res.solved && STREAK_MILESTONES.includes(rec.streak)) {
+          // Streak news only for the guess that finished it here.
+          const news = counted && res.solved;
+          if (news && STREAK_MILESTONES.includes(rec.streak)) {
             setTimeout(() => {
               confetti({ count: 200, spread: 1.4 });
               toast(`🔥 ${rec.streak}-day streak! Keep it going tomorrow.`, "good", 4500);
             }, 900);
-          } else if (res.solved && rec.streak > 1) toast(`🔥 ${rec.streak}-day streak!`, "good", 3000);
+          } else if (news && rec.streak > 1) toast(`🔥 ${rec.streak}-day streak!`, "good", 3000);
           store.set("initle:daily:last", { day: puzzle.day, done: true });
         }
       } else inputRef.current?.focus();

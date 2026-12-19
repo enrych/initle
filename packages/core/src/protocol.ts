@@ -86,6 +86,12 @@ export const DailyGuessBody = z.object({
   guess: z.string().trim().min(1).max(CONFIG.GUESS_MAX),
   /** Signed progress from the last guess (see progress.ts). Missing: a fresh start. */
   progress: ProgressToken,
+  /**
+   * How many guesses the client had made when it sent this one. When it no longer matches the account's game
+   * (a double tap, a re-sent request, a guess from another device in between), the guess isn't counted and the
+   * reply is the game as it stands.
+   */
+  made: z.number().int().min(0).max(CONFIG.STAGES).optional(),
   /** Sent by clients from before signed progress. Ignored: the server only trusts `progress`. */
   locked: z.unknown().optional(),
   stage: z.unknown().optional(),

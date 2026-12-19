@@ -25,14 +25,7 @@ const BACKFILL_BATCH = 500;
  * stay on players.id for now.
  */
 async function migrateAccounts(db: D1Database) {
-  const hasColumn = async () => ((await db.prepare("PRAGMA table_info(players)").all<{ name: string }>()).results ?? []).some((c) => c.name === "account_id");
-  if (!(await hasColumn())) {
-    try {
-      await db.prepare("ALTER TABLE players ADD COLUMN account_id TEXT").run();
-    } catch (e) {
-      if (!(await hasColumn())) throw e; // another isolate added it first: fine
-    }
-  }
+  await addColumn(db, "players", "account_id TEXT");
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS players_account ON players(account_id)").run();
   for (;;) {
     const { results } = await db.prepare(`SELECT id FROM players WHERE account_id IS NULL LIMIT ${BACKFILL_BATCH}`).all<{ id: string }>();
@@ -42,10 +35,32 @@ async function migrateAccounts(db: D1Database) {
   }
 }
 
+/** ALTER TABLE ... ADD COLUMN, only when the column is missing (it can't say IF NOT EXISTS). Safe to run in parallel. */
+async function addColumn(db: D1Database, table: string, column: string) {
+  const name = column.split(" ")[0];
+  const has = async () => ((await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>()).results ?? []).some((c) => c.name === name);
+  if (await has()) return;
+  try {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column}`).run();
+  } catch (e) {
+    if (!(await has())) throw e; // another isolate added it first: fine
+  }
+}
+
+/**
+ * The Daily as the server keeps it (#50): daily_results also holds the words found so far (`locked`, a JSON array
+ * of word indexes) and the guesses typed (`attempts`, a JSON array of { guess, newlyLocked }). NULL in older rows.
+ */
+async function migrateDailyState(db: D1Database) {
+  await addColumn(db, "daily_results", "locked TEXT");
+  await addColumn(db, "daily_results", "attempts TEXT");
+}
+
 export function ensureSchema(db: D1Database): Promise<void> {
   schemaReady ??= db
     .batch(STATEMENTS.map((sql) => db.prepare(sql)))
     .then(() => migrateAccounts(db))
+    .then(() => migrateDailyState(db))
     .then(() => undefined)
     .catch((e) => {
       schemaReady = null; // retry on the next request

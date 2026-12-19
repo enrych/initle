@@ -16,7 +16,30 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type RoomStatus = { exists: boolean; phase?: string; players?: number; full?: boolean };
-export type DailyPuzzle = { day: number; date: string; today: number; pack: string; stages: number; wordCount: number; board: BoardTile[] };
+export type DailyAttempt = { guess: string; newlyLocked: number };
+/** Today's game as the server keeps it for this account. */
+export type DailyGame = {
+  done: boolean;
+  solved: boolean;
+  stage: number;
+  locked: number[];
+  attempts: DailyAttempt[];
+  hint: string | null;
+  board: BoardTile[];
+  answer?: string;
+  stats?: DailyStats | null;
+};
+export type DailyPuzzle = {
+  day: number;
+  date: string;
+  today: number;
+  pack: string;
+  stages: number;
+  wordCount: number;
+  board: BoardTile[];
+  /** Today's game of this account (null: not started). Absent for a guest without an account and on archive days. */
+  game?: DailyGame | null;
+};
 export type DailyStats = { s0: number; s1: number; s2: number; s3: number; s4: number; failed: number };
 export type DailyGuessResult = {
   done: boolean;
@@ -30,6 +53,10 @@ export type DailyGuessResult = {
   stats?: DailyStats | null;
   /** Signed progress to send with the next guess (absent once done). */
   progress?: string | null;
+  /** Today's guesses so far, when the server keeps the game for this account. */
+  attempts?: DailyAttempt[];
+  /** False when the guess wasn't counted (already finished, or made against an older state): the reply is the game as it stands. */
+  counted?: boolean;
 };
 
 export type SoloPuzzle = { id: string; pack: string; wordCount: number; stages: number; board: BoardTile[]; remaining: number; cycled: boolean };
@@ -45,7 +72,7 @@ export const api = {
     call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>
     call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }) }),
-  daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`),
-  dailyGuess: (body: { day: number; guess: string; progress: string | null }) =>
+  daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`, { headers: { "x-initle-token": getIdentity().token } }),
+  dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) =>
     call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
 };

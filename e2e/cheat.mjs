@@ -69,11 +69,11 @@ const g1 = await daily({ guess: firstWord }, ada);
 assert(g1.newlyLocked > 0 && g1.stage === 1 && !g1.done, "first word should lock: " + JSON.stringify(g1));
 const g2 = await daily({ guess: "qqq zzz", progress: g1.progress }, ada);
 assert(g2.stage === 2 && g1.locked.every((i) => g2.locked.includes(i)) && g2.board.some((t) => t.mine), "found words lost: " + JSON.stringify(g2));
-// Replaying an earlier token rewinds the stage, but the server still counts the guess for the leaderboard.
+// With an account the server keeps today's game (#50): replaying an earlier token rewinds nothing.
 const replay = await daily({ guess: "qqq zzz", progress: g1.progress }, ada);
-assert(replay.stage === 2 && !replay.done, "replayed token " + JSON.stringify(replay));
+assert(replay.stage === 3 && !replay.done && replay.counted && g2.locked.every((i) => replay.locked.includes(i)), "replayed token " + JSON.stringify(replay));
 const g3 = await daily({ guess: answer, progress: replay.progress }, ada);
-assert(g3.done && g3.solved && g3.stage === 2 && g3.answer === answer, "solving with the token " + JSON.stringify(g3));
+assert(g3.done && g3.solved && g3.stage === 3 && g3.answer === answer, "solving " + JSON.stringify(g3));
 
 // 5. A signed-in cheater gets nothing extra and the leaderboard counts every guess they made.
 const eve = await me(`Eve${randomBytes(2).toString("hex")}`);
@@ -81,7 +81,8 @@ let e;
 for (let i = 0; i < stages; i++) {
   // Before #19: "every other word found" + the first word = solved on guess 1.
   e = await daily({ guess: firstWord, locked: ALL.filter((x) => !g1.locked.includes(x)), stage: 3 }, eve);
-  assert(!e.solved && !e.answer && e.stage === 1 && e.locked.every((x) => g1.locked.includes(x)), "cheater got more than the first word: " + JSON.stringify(e));
+  const last = i === stages - 1;
+  assert(!e.solved && !!e.answer === last && e.stage === Math.min(i + 1, stages - 1) && e.locked.every((x) => g1.locked.includes(x)), "cheater got more than the first word: " + JSON.stringify(e));
 }
 const board = async (token) => (await fetch(`${BASE}/api/leaderboard?day=${day}`, { headers: { "x-initle-token": token } })).json();
 const adaBoard = await board(ada);
@@ -95,6 +96,36 @@ await daily({ guess: answer, progress: g1.progress }, ada);
 // place relative to Eve.
 const [adaAfter, eveAfter] = [await board(ada), await board(eve)];
 assert(JSON.stringify(adaAfter.me.today) === JSON.stringify(adaBoard.me.today) && adaAfter.me.rank < eveAfter.me.rank, "a replay after finishing changed the leaderboard " + JSON.stringify(adaAfter.me));
+
+// 5b. A double tap: the same guess sent twice at once counts once, and so does the finish (result, streak).
+const tap = await me(`Tap${randomBytes(2).toString("hex")}`);
+const miss = await daily({ guess: "qqq zzz", made: 0 }, tap);
+assert(miss.counted && miss.stage === 1 && miss.attempts.length === 1, "first miss " + JSON.stringify(miss));
+// Opening it mid-game shows the game, but no answer, and no clue before stage 2.
+const midGame = (await (await fetch(`${BASE}/api/daily`, { headers: { "x-initle-token": tap } })).json()).game;
+assert(midGame && !midGame.done && midGame.stage === 1 && !("answer" in midGame) && midGame.hint === null && noneMine(midGame) && midGame.attempts.length === 1, "opening mid-game " + JSON.stringify(midGame));
+const missAgain =await daily({ guess: "qqq zzz", made: 0 }, tap);
+assert(!missAgain.counted && missAgain.stage === 1 && missAgain.attempts.length === 1, "a re-sent miss counted " + JSON.stringify(missAgain));
+const taps = await Promise.all([0, 1, 2].map(() => daily({ guess: answer, made: 1 }, tap)));
+assert(taps.every((t) => t.done && t.solved && t.stage === 1) && taps.filter((t) => t.counted).length === 1, "double-tapped finish " + JSON.stringify(taps));
+// Guessing after finishing, even without `made`, shows the finished game.
+const after = await daily({ guess: "qqq zzz" }, tap);
+assert(after.done && after.solved && after.stage === 1 && after.answer === answer && !after.counted, "a guess after finishing " + JSON.stringify(after));
+const tapBoard = await board(tap);
+assert(tapBoard.me?.today?.guesses === 2 && tapBoard.me.today.solved, "double tap's result " + JSON.stringify(tapBoard.me));
+const tapMe = await (await fetch(`${BASE}/api/me`, { headers: { "x-initle-token": tap } })).json();
+assert(tapMe.streak === 1 && tapMe.best === 1, "double tap's streak " + JSON.stringify(tapMe));
+// Opening the Daily shows the finished game, attempts and all.
+const opened = await (await fetch(`${BASE}/api/daily`, { headers: { "x-initle-token": tap } })).json();
+assert(opened.game?.done && opened.game.solved && opened.game.answer === answer && opened.game.attempts.length === 2 && opened.game.stats, "opening a finished Daily " + JSON.stringify(opened.game));
+
+// 5c. Archive days are practice: stateless on signed progress, no effect on the account's game or streak.
+if (day > 1) {
+  const old = await post("/api/daily/guess", { day: day - 1, guess: "qqq zzz" }, tap);
+  assert(old.stage === 1 && typeof old.progress === "string" && old.counted === undefined, "archive guess " + JSON.stringify(old));
+  const oldOpen = await (await fetch(`${BASE}/api/daily?day=${day - 1}`, { headers: { "x-initle-token": tap } })).json();
+  assert(!("game" in oldOpen), "an archive day has server state");
+}
 
 // 6. Solo: forged progress on guess and give-up shows nothing; honest play reveals to the end.
 const sForged = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 });
