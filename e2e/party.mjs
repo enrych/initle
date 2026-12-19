@@ -104,6 +104,9 @@ while (Date.now() < deadline) {
   if (await host.getByRole("button", { name: "Submit fake" }).isVisible().catch(() => false)) {
     await snap(host, "write");
     for (const [i, p] of players.entries()) {
+      // This phone may still be on the previous screen when the host's already on this one: wait for its own letters
+      // (reading them early gives [], an empty fake, and a Submit button that never enables).
+      await p.locator('[aria-label="Letter check"] span').first().waitFor();
       const letters = await p.locator('[aria-label="Letter check"] span').allTextContents();
       const fake = letters.map((c, j) => `${c}${"aeiou"[j % 5]}${"bdgkm"[i]}zz`).join(" ");
       await p.getByLabel("Your fake answer").fill(fake);
