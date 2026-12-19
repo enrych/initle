@@ -21,7 +21,7 @@
 // With a key: the ask screen's wording and when it asks again (stored { count, lastAt }), "Turn on" in the
 // in-app invite pop-up, the unblock steps when the browser blocks notifications, and the lobby's
 // "Notified ✓" / "Won't get a buzz" per invite.
-// Usage: [NO_VAPID=1] [CHROME_PATH=...] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
+// Usage: [NO_VAPID=1] [CHROME_PATH=...] [PART=asks|play] node e2e/invites-ui.mjs [baseUrl] [screenshotDir]
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
@@ -44,12 +44,16 @@ const shot = async (page, name) => {
 };
 
 const { key } = await (await fetch(`${BASE}/api/push/key`)).json();
-if (process.env.NO_VAPID) await noVapidChecks();
-else if (process.env.CHROME_PATH) await pushChecks();
-else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
-await iphoneChecks();
-if (key) await notifyChecks();
-await playWithFriends();
+// PART=asks (parts 1 and the checks below) or PART=play (parts 2 and 3) runs one half; scripts/e2e.sh runs both at once.
+const PART = process.env.PART;
+if (PART !== "play") {
+  if (process.env.NO_VAPID) await noVapidChecks();
+  else if (process.env.CHROME_PATH) await pushChecks();
+  else console.log("SKIP push subscribe checks: set CHROME_PATH to Google Chrome (Playwright's Chromium push service isn't accepted)");
+  await iphoneChecks();
+  if (key) await notifyChecks();
+}
+if (PART !== "asks") await playWithFriends();
 console.log("INVITES UI E2E PASSED");
 
 /** A persistent (non-incognito) profile, as push needs. */

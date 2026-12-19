@@ -5,14 +5,16 @@
 #   scripts/e2e.sh party friends    only these suites (the Worker(s) they need start, nothing else)
 #
 # Suites: smoke posthog google cheat invites party friends account invites-ui ratelimit nosecret
+# (invites-ui runs as two halves at once, invites-ui-asks and invites-ui-play; either can be named alone).
 # Env: E2E_PORT_BASE (default 8787; every port derives from it, see e2e/ports.mjs), E2E_TIME_SCALE (default 5:
 # room timers run that many times faster on the test Worker), SHOTS=dir (screenshots, one folder per suite),
 # E2E_SKIP_BUILD=1 (reuse apps/web/dist).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ALL=(posthog google smoke cheat invites party friends account invites-ui nosecret ratelimit)
-SUITES=("$@")
+ALL=(posthog google smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret ratelimit)
+SUITES=()
+for s in "$@"; do if [ "$s" = invites-ui ]; then SUITES+=(invites-ui-asks invites-ui-play); else SUITES+=("$s"); fi; done
 [ ${#SUITES[@]} -gt 0 ] || SUITES=("${ALL[@]}")
 for s in "${SUITES[@]}"; do
   case " ${ALL[*]} " in *" $s "*) ;; *) echo "Unknown suite: $s (one of: ${ALL[*]})" >&2; exit 2 ;; esac
@@ -87,7 +89,8 @@ suite() {
     smoke) node apps/server/scripts/smoke.mjs "$URL" ;;
     ratelimit) node apps/server/scripts/ratelimit.mjs "$URL" ;;
     posthog | google | cheat | invites) node "e2e/$1.mjs" "$URL" ;;
-    party | friends | account | invites-ui) NODE_PATH="$BROWSER_PATH" node "e2e/$1.mjs" "$URL" $shots ;;
+    party | friends | account) NODE_PATH="$BROWSER_PATH" node "e2e/$1.mjs" "$URL" $shots ;;
+    invites-ui-*) NODE_PATH="$BROWSER_PATH" PART="${1#invites-ui-}" node e2e/invites-ui.mjs "$URL" $shots ;;
     nosecret) node e2e/nosecret.mjs "$NOSECRET_URL" && node e2e/backfill.mjs check "$NOSECRET_URL" "$TMP/nosecret" ;;
   esac
 }
@@ -116,7 +119,7 @@ START=$SECONDS
 # One after another first: both stand in for PostHog and count every event the Worker sends.
 run posthog
 run google
-run smoke cheat invites party friends account invites-ui nosecret
+run smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret
 # Last: spends the default client IP's friend-request and new-player budget for a minute.
 run ratelimit
 
