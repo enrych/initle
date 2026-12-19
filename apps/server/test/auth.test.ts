@@ -91,10 +91,12 @@ describe("challenges", () => {
 });
 
 describe("pageOrigin", () => {
+  const HOST = "initle.enry.ch";
   const req = (headers: Record<string, string>) => new Request("https://evil.example/x", { headers });
   it("trusts only known hosts", () => {
-    expect(pageOrigin(req({ "x-initle-host": "localhost:5173", "x-initle-proto": "http:" }))).toBe("http://localhost:5173");
-    expect(pageOrigin(req({ origin: "https://initle.enry.ch" }))).toBe("https://initle.enry.ch");
-    expect(pageOrigin(req({ origin: "https://evil.example" }))).toBe("https://initle.enry.ch");
+    expect(pageOrigin(req({ "x-initle-host": "localhost:5173", "x-initle-proto": "http:" }), HOST)).toBe("http://localhost:5173");
+    expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), HOST)).toBe("https://initle.enry.ch");
+    expect(pageOrigin(req({ origin: "https://evil.example" }), HOST)).toBe("https://initle.enry.ch");
+    expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), "staging.example")).toBe("https://staging.example");
   });
 });

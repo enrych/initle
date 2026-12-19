@@ -97,6 +97,7 @@ Write endpoints are rate-limited per account by the Workers Rate Limiting bindin
 
 - Home and the lobby have a friend picker: invite friends into a room. Invitees get a push notification (if they turned on "Invite notifications" in the account sheet) or see the invite in-app on Home and in the lobby.
 - Race mode: everyone solves the same puzzles for a fixed time; most solved wins.
+- Domain: the production host is set once per environment: Worker var `PRODUCTION_HOST` (`apps/server/wrangler.jsonc`) and build variable `VITE_SITE_URL` (`apps/web/.env`, overridable from the build environment). `VAPID_SUBJECT` is a separate contact URI. The custom-domain route in `wrangler.jsonc` still names the host.
 - Push needs VAPID keys: set `VAPID_PUBLIC_KEY` in `apps/server/wrangler.jsonc` and `VAPID_PRIVATE_KEY` as a Cloudflare secret. Without them notification options are hidden; invites still work in-app. `VAPID_SUBJECT` is already set.
 - Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `TEST_TIME_SCALE` for the test Worker only.
 
