@@ -16,8 +16,8 @@ const og = `<html><head><link href="https://fonts.googleapis.com/css2?family=Lil
 <body style="margin:0;width:1200px;height:630px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:36px;font-family:Nunito,sans-serif;color:#fff;
 background:radial-gradient(circle at 1px 1px,rgba(255,255,255,.08) 1.5px,transparent 0) 0 0/22px 22px,radial-gradient(800px 500px at 0% 0%,rgba(63,140,255,.4),transparent 60%),radial-gradient(700px 500px at 100% 20%,rgba(255,79,160,.35),transparent 60%),#2a1160">
 <div>${logo(130)}</div>
-<div style="font:400 60px 'Lilita One',sans-serif;color:#fff3d6;text-shadow:0 5px 0 #160731">Every letter counts!</div>
-<div style="font-size:30px;font-weight:800;color:#cdbcff">The party game of initials · crack them, fake them, write your own</div>
+<div style="font:400 56px 'Lilita One',sans-serif;color:#fff3d6;text-shadow:0 5px 0 #160731">Crack movies, songs and sayings</div>
+<div style="font-size:30px;font-weight:800;color:#cdbcff">from just their first letters · Solo, daily, or against your friends</div>
 </body></html>`;
 
 const browser = await chromium.launch();

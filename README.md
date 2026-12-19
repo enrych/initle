@@ -1,6 +1,6 @@
 # Initle
 
-**Every letter counts.** A phone-first party game for 2–10 friends: crack phrases from their initials and write fakes that fit the letters to fool your friends. Plus a solo Daily puzzle.
+Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.
 
 - **Party mode**: private room with a 4-letter code or link. Rounds mix two types:
   - **Crack it**: initials are revealed in stages every 8s. Solve earlier for more points; correct words lock in green.
