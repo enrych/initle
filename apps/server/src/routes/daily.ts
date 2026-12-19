@@ -1,0 +1,177 @@
+import { CONFIG, DailyGuessBody, type Item, PACKS, buildBoard, cleanText, dailyItem, dayDate, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
+import { Hono } from "hono";
+import { type DailyGame, readGame, saveGuess } from "../daily";
+import { getDailyStats, recordDaily } from "../db";
+import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
+import { rateLimit } from "../middleware";
+import { type Player, ensurePlayer, readToken } from "../social";
+
+// Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
+// token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (daily.ts).
+
+function dailyMeta(day: number) {
+  const item = dailyItem(day);
+  return { item, packName: PACKS[item.pack]?.name ?? item.pack };
+}
+
+const FRESH_GAME: DailyGame = { guesses: 0, locked: [], attempts: [], done: false, solved: false };
+
+/** What the page shows of a game: the board at its stage, the clue once earned, the answer once done. */
+function gameView(item: Item, g: DailyGame) {
+  const stage = g.done ? g.guesses - 1 : g.guesses;
+  return {
+    done: g.done,
+    solved: g.solved,
+    stage,
+    locked: g.locked,
+    attempts: g.attempts,
+    hint: g.done || stage >= 2 ? item.hint : null,
+    board: buildBoard(item.text, g.done ? CONFIG.STAGES - 1 : stage, new Set(g.locked), g.done),
+    ...(g.done ? { answer: item.text } : {}),
+  };
+}
+
+/** Today's player for a Daily request, or null (no token, over the new-player limit, or D1 trouble): a guest. */
+async function dailyPlayer(env: Env, req: Request, day: number): Promise<Player | null> {
+  const token = readToken(req);
+  if (!token || day !== today()) return null;
+  return ensurePlayer(env.DB, token, mayCreate(env, req)).catch((e) => (console.error("ensurePlayer", e), null));
+}
+
+async function getDaily(env: Env, req: Request, url: URL): Promise<Response> {
+  const requested = Number(url.searchParams.get("day") ?? today());
+  const day = Number.isInteger(requested) && requested >= 1 && requested <= today() ? requested : today();
+  const { item, packName } = dailyMeta(day);
+  const puzzle = {
+    day,
+    date: dayDate(day),
+    today: today(),
+    pack: packName,
+    stages: CONFIG.STAGES,
+    wordCount: wordTokens(item.text).length,
+    board: buildBoard(item.text, 0, new Set(), false),
+  };
+  // Today's game of this account, whichever device played it: null before its first guess. Absent for a guest
+  // (no account) and on archive days: the page then keeps its own progress.
+  const player = await dailyPlayer(env, req, day);
+  if (!player) return json(puzzle);
+  const game = await readGame(env.DB, player.id, day).catch((e) => (console.error("readGame", e), undefined));
+  if (game === undefined) return json(puzzle);
+  if (!game) return json({ ...puzzle, game: null });
+  return json({ ...puzzle, game: { ...gameView(item, game), ...(game.done ? { stats: await getDailyStats(env.DB, day).catch(() => null) } : {}) } });
+}
+
+/**
+ * A guess at today's Daily by an account: the server's copy of the game is the only one that counts. Each guess
+ * moves it on only from the state it was made against, so a double tap, a re-sent request or a guess from another
+ * device in between is answered with the game as it stands (`counted: false`), and a finish is recorded once.
+ */
+async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, player: Player, body: DailyGuessBody, item: Item, secret: string): Promise<Response> {
+  const { day } = body;
+  const puzzle = `daily:${day}`;
+  const stored = await readGame(env.DB, player.id, day);
+  let from: DailyGame | null = stored;
+  if (stored?.legacy && !stored.done) {
+    // Begun before the server kept the words found: take them from the signed progress, if it's at the same guess.
+    const p = await readProgress(secret, puzzle, body.progress, wordTokens(item.text).length);
+    if (p.stage === stored.guesses) from = { ...stored, locked: p.locked };
+  }
+  const reply = async (g: DailyGame, newlyLocked: number, counted: boolean) => {
+    const view = gameView(item, g);
+    const rest = g.done
+      ? { stats: await getDailyStats(env.DB, day).catch(() => null) }
+      : { progress: await signProgress(secret, puzzle, { stage: view.stage, locked: g.locked }) };
+    return json({ ...view, newlyLocked, counted, ...rest });
+  };
+
+  if (from?.done || (body.made !== undefined && body.made !== (from?.guesses ?? 0))) {
+    visit(env, ctx, req, [], player);
+    return reply(from ?? FRESH_GAME, 0, false);
+  }
+  const start = from ?? FRESH_GAME;
+  const result = evaluateGuess(item.text, item.aliases, cleanText(body.guess), start.locked);
+  const guesses = start.guesses + 1;
+  const to: DailyGame = {
+    guesses,
+    locked: [...start.locked, ...result.newlyLocked],
+    attempts: [...start.attempts, { guess: body.guess, newlyLocked: result.newlyLocked.length }],
+    solved: result.solved,
+    done: result.solved || guesses >= CONFIG.STAGES,
+  };
+  if (!(await saveGuess(env.DB, player, day, from, to))) {
+    // Another request moved the game first.
+    visit(env, ctx, req, [], player);
+    return reply((await readGame(env.DB, player.id, day)) ?? start, 0, false);
+  }
+  if (to.done) {
+    ctx.waitUntil(recordDaily(env.DB, day, to.solved ? guesses - 1 : null).catch(() => {}));
+    visit(env, ctx, req, [{ event: "daily_finished", properties: { day, solved: to.solved, stage: guesses - 1 }, once: true }], player);
+  } else visit(env, ctx, req, [], player);
+  return reply(to, result.newlyLocked.length, true);
+}
+
+async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
+  const secret = progressSecret(env, "Daily");
+  if (secret instanceof Response) return secret;
+  const parsed = DailyGuessBody.safeParse(await readJson(req));
+  if (!parsed.success) return error(400, "Bad guess.");
+  const { day, guess } = parsed.data;
+  if (day > today()) return error(400, "That puzzle isn't out yet.");
+  const { item } = dailyMeta(day);
+
+  // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
+  const player = await dailyPlayer(env, req, day);
+  if (player) {
+    try {
+      return await accountGuess(env, req, ctx, player, parsed.data, item, secret);
+    } catch (e) {
+      console.error("Daily state unavailable", e);
+      return error(503, "Daily is unavailable right now. Try again soon.");
+    }
+  }
+
+  // Archive days (practice) and guests over the new-player limit: stateless, on signed progress.
+  const puzzle = `daily:${day}`;
+  const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
+  const result = evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
+  const nowLocked = [...locked, ...result.newlyLocked];
+
+  const finish = async (solvedStage: number | null) => {
+    // Archive days are practice: only today's puzzle counts in the stats.
+    if (day === today()) ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
+    // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
+    const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
+    visit(env, ctx, req, day === today() ? [finished] : []);
+    const stats = await getDailyStats(env.DB, day).catch(() => null);
+    return json({
+      done: true,
+      solved: solvedStage !== null,
+      stage: solvedStage ?? stage,
+      newlyLocked: result.newlyLocked.length,
+      locked: nowLocked,
+      answer: item.text,
+      hint: item.hint,
+      board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(nowLocked), true),
+      stats,
+    });
+  };
+
+  if (result.solved) return finish(stage);
+  if (stage >= CONFIG.STAGES - 1) return finish(null);
+  visit(env, ctx, req);
+  const next = stage + 1;
+  return json({
+    done: false,
+    solved: false,
+    stage: next,
+    newlyLocked: result.newlyLocked.length,
+    locked: nowLocked,
+    hint: next >= 2 ? item.hint : null,
+    board: buildBoard(item.text, next, new Set(nowLocked), false),
+    progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }),
+  });
+}
+
+export const daily = new Hono<AppEnv>()
+  .get("/api/daily", (c) => getDaily(c.env, c.req.raw, new URL(c.req.url)))
+  .post("/api/daily/guess", rateLimit("GUESS_LIMITER", "daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c)));
