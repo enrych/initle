@@ -194,7 +194,8 @@ await solo.goto(`${BASE}/solo`);
 await solo.getByRole("button", { name: "Start playing" }).click();
 const soloInput = solo.getByRole("textbox", { name: "Your guess" });
 await soloInput.waitFor();
-await soloInput.fill("definitely not it");
+// Gibberish: the puzzle is random and a real phrase can lock one of its words ("not", "it" -> "+1 word", not "no match").
+await soloInput.fill("qzxjv wkqz");
 await soloInput.press("Enter");
 await solo.getByText("no match").waitFor();
 await snap(solo, "solo-playing");
