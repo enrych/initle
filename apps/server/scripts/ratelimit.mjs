@@ -25,20 +25,23 @@ const me = async (t, ip) => {
 const shared = `203.0.113.${rnd()}`;
 const [ann, bob] = [token(), token()];
 assert((await me(ann, shared)) && (await me(bob, shared)), "players on a shared IP");
-const statuses = async (n, path, t, body) => {
-  const out = [];
-  for (let i = 0; i < n; i++) out.push((await req(path, { t, ip: shared, body })).status);
-  return out;
+const send = async (path, t, body) => (await req(path, { t, ip: shared, body })).status;
+/**
+ * Ann's requests until her first 429: never before `budget` (all `okStatus`), and by 2 × budget + 1 at the latest.
+ * The limiter counts in fixed minute windows, so a run that crosses into the next minute gets a fresh budget once.
+ */
+const spendAnn = async (budget, path, body, okStatus) => {
+  const s = [];
+  while (s.length <= 2 * budget && s.at(-1) !== 429) s.push(await send(path, ann, body));
+  assert(s.at(-1) === 429 && s.length > budget && s.slice(0, -1).every((x) => x === okStatus), `Ann's ${path}: ${s.join(",")}`);
 };
 // Friend requests (bad code: a 400, still counted).
-let s = await statuses(WRITE + 1, "/api/friends", ann, { code: "x" });
-assert(s.slice(0, WRITE).every((x) => x === 400) && s[WRITE] === 429, `Ann's friend requests: ${s.join(",")}`);
-assert((await statuses(1, "/api/friends", bob, { code: "x" }))[0] === 400, "Bob shared Ann's friend budget");
+await spendAnn(WRITE, "/api/friends", { code: "x" }, 400);
+assert((await send("/api/friends", bob, { code: "x" })) === 400, "Bob shared Ann's friend budget");
 // Daily guesses.
 const { day } = await (await req("/api/daily", { t: ann, ip: shared, method: "GET" })).json();
-s = await statuses(PLAY + 1, "/api/daily/guess", ann, { day, guess: "qqq zzz" });
-assert(s.slice(0, PLAY).every((x) => x === 200) && s[PLAY] === 429, `Ann's Daily guesses: ${s.join(",")}`);
-assert((await statuses(1, "/api/daily/guess", bob, { day, guess: "qqq zzz" }))[0] === 200, "Bob shared Ann's Daily budget");
+await spendAnn(PLAY, "/api/daily/guess", { day, guess: "qqq zzz" }, 200);
+assert((await send("/api/daily/guess", bob, { day, guess: "qqq zzz" })) === 200, "Bob shared Ann's Daily budget");
 console.log(`two players on one IP: ${WRITE} friend requests and ${PLAY} guesses each`);
 
 // 2. New accounts per IP (a backstop sized for NAT): random tokens stop making players after the cap.
@@ -46,12 +49,13 @@ console.log(`two players on one IP: ${WRITE} friend requests and ${PLAY} guesses
 const ip = `198.51.100.${rnd()}`;
 let made = 0;
 let capped = null;
-for (let i = 0; i < NEW_ACCOUNTS + 20 && !capped; i++) {
+for (let i = 0; i <= 2 * NEW_ACCOUNTS && !capped; i++) {
   const t = token();
   if (await me(t, ip)) made++;
   else capped = t;
 }
-assert(capped && made === NEW_ACCOUNTS, `new players from one IP should be capped at ${NEW_ACCOUNTS} (made ${made})`);
+// At least the cap (a run crossing into the next minute gets one more window), never past two windows.
+assert(capped && made >= NEW_ACCOUNTS && made <= 2 * NEW_ACCOUNTS, `new players from one IP should be capped at ${NEW_ACCOUNTS} a minute (made ${made})`);
 assert((await me(capped, ip)) === null, "a capped token got a player");
 const board = await (await req("/api/leaderboard", { t: capped, ip, method: "GET" })).json();
 assert(board.me === null, "a capped token has no player on the leaderboard");
