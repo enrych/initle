@@ -65,7 +65,7 @@ describe("race mode", () => {
     const v = view(sim, "p1");
     expect(v.race!.scores.map((s) => [s.id, s.solved, s.rank])).toEqual([["p3", 2, 1], ["p1", 1, 2], ["p2", 1, 2]]);
     expect(v.standings!.map((s) => [s.id, s.rank])).toEqual([["p3", 1], ["p1", 2], ["p2", 2]]);
-    // Awards count party-game rounds: none after a race.
+    // Awards count Classic rounds: none after a race.
     expect(v.awards).toBeNull();
     expect(sim.act({ type: "race", playerId: "p1", index: 1, guess: "x" }).error?.code).toBe("BAD_PHASE");
     sim.act({ type: "again", playerId: "p1" });

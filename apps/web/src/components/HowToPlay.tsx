@@ -8,7 +8,7 @@ export function HowToPlay() {
   return (
     <div className="space-y-5 text-[15px] leading-relaxed">
       <p className="text-muted">
-        Every puzzle is a phrase shown only as its <b className="text-ink">initials</b>. A game is 5–12 rounds of three kinds, so knowing trivia isn't the only way to win.
+        Every puzzle is a phrase shown only as its <b className="text-ink">initials</b>. A Classic game is 5–12 rounds of three kinds, so knowing trivia isn't the only way to win.
       </p>
       <section className="space-y-2">
         <h3 className={`font-display text-lg font-bold ${ROUND_META.crack.text}`}>Crack it</h3>

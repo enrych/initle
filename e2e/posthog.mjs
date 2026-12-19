@@ -182,7 +182,7 @@ try {
   let boWs;
   await learnAccount(bo, async () => (boWs = await seat(bo, code)));
   await until(() => of(bo.account, "room_joined").length === 1 && of(bo.account, "player_active").length === 1, "no room_joined/player_active for Bo");
-  assert(of(bo.account, "room_joined")[0].properties.mode === "party", "Bo's room_joined mode " + JSON.stringify(of(bo.account, "room_joined")));
+  assert(of(bo.account, "room_joined")[0].properties.mode === "classic", "Bo's room_joined mode " + JSON.stringify(of(bo.account, "room_joined")));
   boWs.send(JSON.stringify({ type: "settings", mode: "race" }));
   await sleep(300);
   let cyWs;

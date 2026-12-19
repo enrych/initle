@@ -2,7 +2,7 @@
 
 Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.
 
-- **Party mode**: private room with a 4-letter code or link. Rounds mix two types:
+- **Rooms**: private, with a 4-letter code or link. Two modes: **Race** (same puzzles for everyone, one clock) and **Classic**, whose rounds mix two types:
   - **Crack it**: you get a new hint every 7 to 16s, depending on the speed. Solve earlier for more points; correct words lock in green.
   - **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
 - **Stage screen** (`/stage/CODE`): a big read-only view for a TV or laptop, while phones act as controllers.
@@ -100,7 +100,7 @@ Every later push to `main` redeploys. Write endpoints are rate-limited per IP by
 
 Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher `ca-pub-4399872503638784`. Code: `apps/web/src/lib/ads.ts`.
 
-- Where: an interstitial between Solo puzzles only. Party rooms, the stage screen and Daily stay ad-free.
+- Where: an interstitial between Solo puzzles only. Rooms, the stage screen and Daily stay ad-free.
 - Ad blockers: if Google's script can't load, ad breaks are skipped instantly and the game carries on.
 - Initle is the only Enrych site that serves ads. enry.ch keeps just the `google-adsense-account` meta tag and `ads.txt` for site ownership.
 - To build without ads, set `VITE_ADSENSE_CLIENT=off`. The local E2E run does this.

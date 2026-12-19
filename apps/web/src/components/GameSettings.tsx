@@ -82,7 +82,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Mode">
             {(
               [
-                ["party", "🎉", "Party game"],
+                ["classic", "🎉", "Classic"],
                 ["race", "🏁", "Race"],
               ] as const
             ).map(([id, emoji, label]) => {

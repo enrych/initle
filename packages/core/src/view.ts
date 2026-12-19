@@ -223,7 +223,7 @@ export function toView(s: Room, me: string, now: number): View {
     round,
     reveal,
     standings,
-    // Awards count party-game rounds; a race has its own results.
+    // Awards count Classic rounds; a race has its own results.
     awards: s.phase === "final" && s.settings.mode !== "race" ? computeAwards(s) : null,
     race,
   };

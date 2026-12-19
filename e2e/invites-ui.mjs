@@ -13,7 +13,7 @@
 // 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (a test Worker with TEST_TIME_SCALE runs
 //    that clock faster) and starts; both see the same first board, Ada skips and reads
 //    the answer, Bo solves with it, time runs out, results rank Bo first (the TV stage shows the live
-//    scoreboard), and Play again returns to the lobby. Then a party game for the mid-game invite.
+//    scoreboard), and Play again returns to the lobby. Then a Classic game for the mid-game invite.
 //
 // The Worker must run with a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // NO_VAPID=1: the Worker runs without a VAPID key; checks that nothing offers notifications, then part 2.
@@ -295,7 +295,7 @@ async function notifyChecks() {
     // An invite while the app is open, with notifications off here: the pop-up offers to turn them on.
     const popup = (p) =>
       p.evaluate(() => {
-        const msg = { kind: "invite", room: "BCDF", inviteId: "0123456789abcdef0123", title: "Bo invited you to play Initle", body: "Party game · 8 rounds" };
+        const msg = { kind: "invite", room: "BCDF", inviteId: "0123456789abcdef0123", title: "Bo invited you to play Initle", body: "Classic · 8 rounds" };
         navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "push", msg } }));
       });
     await popup(page);
@@ -447,7 +447,7 @@ async function playWithFriends() {
     await race(ada, bo, code, browser);
 
     // Mid-game: a seated player invites another friend from the room code in the header.
-    await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Party game/ }).click();
+    await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Classic/ }).click();
     await ada.getByRole("button", { name: "Start game" }).click();
     const codeButton = ada.getByRole("button", { name: /Tap to invite friends/ });
     await ada.locator("#players-h").waitFor({ state: "detached", timeout: 15000 }); // left the lobby

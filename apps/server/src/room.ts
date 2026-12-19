@@ -7,6 +7,7 @@ import {
   parseClientMessage,
   pickItems,
   reduce,
+  restoreRoom,
   toView,
   type Action,
   type GameEvent,
@@ -44,17 +45,7 @@ export class Room extends Server<Env> {
   async onStart() {
     const saved = await this.ctx.storage.get<{ room: RoomState; gameStartedAt: number }>(STORAGE_KEY);
     if (saved) {
-      // Merge with defaults so rooms saved by an older version gain new fields.
-      const defaults = initialRoom(this.name);
-      this.state = { ...defaults, ...saved.room, settings: { ...defaults.settings, ...saved.room.settings } };
-      // Rooms saved before the Set round was removed: a game stuck in its old Prep phase goes back to the lobby.
-      if ((this.state.phase as string) === "prep") {
-        this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
-      }
-      if (this.state.round && (this.state.round.type as string) === "set") this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
-      // Custom packs were removed: rooms saved with one keep only built-in packs.
-      const packs = this.state.settings.packs.filter((id) => BUILT_IN_PACK_IDS.includes(id));
-      if (packs.length !== this.state.settings.packs.length) this.state = { ...this.state, settings: { ...this.state.settings, packs: packs.length ? packs : defaults.settings.packs } };
+      this.state = restoreRoom(saved.room, this.name);
       this.gameStartedAt = saved.gameStartedAt;
     } else {
       this.state = initialRoom(this.name);
@@ -98,7 +89,7 @@ export class Room extends Server<Env> {
       phase: this.state.phase,
       players: this.state.order.length,
       full: this.state.order.length >= CONFIG.MAX_PLAYERS,
-      // For the invite notification's "Race · 2 min · …" / "Party game · 8 rounds" line.
+      // For the invite notification's "Race · 2 min · …" / "Classic · 8 rounds" line.
       mode: this.state.settings.mode,
       raceMs: this.state.settings.raceMs,
       rounds: this.state.settings.rounds,

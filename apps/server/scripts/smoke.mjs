@@ -1,4 +1,4 @@
-// End-to-end smoke test against a running server: 3 bots play a full Party game.
+// End-to-end smoke test against a running server: 3 bots play a full Classic game.
 // Usage: node scripts/smoke.mjs [http://localhost:8787]
 import "../../../e2e/client.mjs";
 import { TIME_SCALE } from "../../../e2e/ports.mjs";
@@ -168,6 +168,12 @@ const [ra, rb] = racers;
 ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000, timeScale: 1000 });
 await until(() => ra.view.settings.mode === "race", 5000, "race mode");
 assert(ra.view.settings.raceMs !== 7000, "client-sent allowRaceMs was honoured");
+// Clients from before the rename (#52) send mode "party": the room takes it as Classic.
+ra.send({ type: "settings", mode: "party" });
+await until(() => ra.view.settings.mode === "classic", 5000, "old client's party mode as classic");
+assert((await api(`/api/rooms/${raceRoom.code}`)).body.mode === "classic", "room status mode isn't classic");
+ra.send({ type: "settings", mode: "race" });
+await until(() => ra.view.settings.mode === "race", 5000, "back to race mode");
 ra.send({ type: "settings", raceMs: 60000 });
 await until(() => ra.view.settings.raceMs === 60000, 5000, "race length");
 const raceStart = Date.now();

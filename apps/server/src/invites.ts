@@ -75,13 +75,13 @@ async function willPush(env: Env, me: Player, friendIds: string[]): Promise<Set<
   return new Set((subs!.results ?? []).filter((r) => validEndpoint(env, r.endpoint) && !capped.has(r.id)).map((r) => r.id));
 }
 
-/** "Race · 2 min · Idioms" or "Party game · 8 rounds". */
+/** "Race · 2 min · Idioms" or "Classic · 8 rounds". */
 function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: string[] }): string {
   if (s.mode === "race") {
     const packs = (s.packs ?? []).map((id) => PACKS[id]?.name ?? id).join(", ");
     return `Race · ${Math.round((s.raceMs ?? 120_000) / 60_000)} min${packs ? ` · ${packs}` : ""}`;
   }
-  return `Party game · ${s.rounds ?? 8} rounds`;
+  return `Classic · ${s.rounds ?? 8} rounds`;
 }
 
 /**
