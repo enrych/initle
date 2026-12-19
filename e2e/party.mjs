@@ -104,6 +104,9 @@ while (Date.now() < deadline) {
   if (await host.getByRole("button", { name: "Submit fake" }).isVisible().catch(() => false)) {
     await snap(host, "write");
     for (const [i, p] of players.entries()) {
+      // This phone may still be on the previous screen when the host's already on this one: wait for its own letters
+      // (reading them early gives [], an empty fake, and a Submit button that never enables).
+      await p.locator('[aria-label="Letter check"] span').first().waitFor();
       const letters = await p.locator('[aria-label="Letter check"] span').allTextContents();
       const fake = letters.map((c, j) => `${c}${"aeiou"[j % 5]}${"bdgkm"[i]}zz`).join(" ");
       await p.getByLabel("Your fake answer").fill(fake);
@@ -113,14 +116,8 @@ while (Date.now() < deadline) {
     continue;
   }
   if (await host.getByLabel("Your guess", { exact: true }).isVisible().catch(() => false) || text.includes("This is your puzzle")) {
-    // A wrong guess (shake) and a partial guess, then the host skips to keep the test fast.
-    for (const p of players) {
-      const input = p.getByLabel("Your guess", { exact: true });
-      if (await input.isVisible().catch(() => false)) {
-        await input.fill("the of and a");
-        await input.press("Enter");
-      }
-    }
+    // Round 0 comes first: the pause and the switch to No timer happen right as the round starts, while its clock still
+    // has time. After guesses on three phones a loaded machine could run the round out before No timer applied.
     if (rounds === 0) {
       // Pause: everyone sees it, guesses are blocked, resume brings the round back.
       await host.getByRole("button", { name: "Pause game" }).click();
@@ -143,6 +140,14 @@ while (Date.now() < deadline) {
       await guests[0].getByText(/No timer · worth/).first().waitFor({ timeout: 15000 });
       const seats = await host.locator('[aria-label="Players"] li').count();
       if (seats !== 3) throw new Error(`expected 3 seats after reload, got ${seats}`);
+    }
+    // A wrong guess (shake) and a partial guess, then the host skips to keep the test fast.
+    for (const p of players) {
+      const input = p.getByLabel("Your guess", { exact: true });
+      if (await input.isVisible().catch(() => false)) {
+        await input.fill("the of and a");
+        await input.press("Enter");
+      }
     }
     await snap(host, `play-${rounds}`);
     await snap(tv, `stage-play-${rounds}`);
@@ -194,7 +199,8 @@ await solo.goto(`${BASE}/solo`);
 await solo.getByRole("button", { name: "Start playing" }).click();
 const soloInput = solo.getByRole("textbox", { name: "Your guess" });
 await soloInput.waitFor();
-await soloInput.fill("definitely not it");
+// Gibberish: the puzzle is random and a real phrase can lock one of its words ("not", "it" -> "+1 word", not "no match").
+await soloInput.fill("qzxjv wkqz");
 await soloInput.press("Enter");
 await solo.getByText("no match").waitFor();
 await snap(solo, "solo-playing");
