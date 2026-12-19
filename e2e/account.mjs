@@ -40,6 +40,16 @@ await new Promise((r) => stub.listen(PORTS.google, r));
 
 const myCode = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("initle:me") ?? "null")?.id);
 
+/** Today's answer, learnt the way a player would: a throwaway account fails the Daily. */
+async function todaysAnswer() {
+  const { day } = await (await fetch(`${BASE}/api/daily`)).json();
+  const headers = { "content-type": "application/json", "x-initle-token": randomBytes(18).toString("hex") };
+  let res = {};
+  for (let i = 0; i < 6 && !res.done; i++) res = await (await fetch(`${BASE}/api/daily/guess`, { method: "POST", headers, body: JSON.stringify({ day, guess: "qqq zzz" }) })).json();
+  if (!res.answer) fail("couldn't learn today's answer " + JSON.stringify(res));
+  return res.answer;
+}
+
 async function device(browser) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   return ctx.newPage();
@@ -96,6 +106,46 @@ try {
   if ((await b.getByText(codeA, { exact: true }).count()) === 0) fail("device B doesn't show A's friend code");
   await shot(b, "3-second-device");
 
+  // Today's Daily belongs to the account (#50): progress made on A shows on B, and once finished it's finished everywhere.
+  const answer = await todaysAnswer();
+  const firstWord = answer.split(/\s+/)[0];
+  const guesses = (page) => page.getByRole("list", { name: "Your guesses" });
+  await a.goto(`${BASE}/daily`);
+  await a.getByPlaceholder("Your guess").fill(firstWord);
+  await a.getByPlaceholder("Your guess").press("Enter");
+  await guesses(a).getByText(/\+\d+ words?/).waitFor({ timeout: 15000 });
+  await b.goto(`${BASE}/daily`);
+  await guesses(b).getByText(firstWord).waitFor({ timeout: 15000 });
+  if (!(await guesses(b).getByText(/\+\d+ words?/).count())) fail("device B doesn't show the words A found");
+  await b.getByText(/4 guesses left/).waitFor();
+  await shot(b, "3b-daily-progress-on-second-device");
+  // B finishes. A's page still shows the game in progress: its next guess gets the finished game, not a new guess.
+  await b.getByPlaceholder("Your guess").fill(answer);
+  await b.getByPlaceholder("Your guess").press("Enter");
+  await b.getByText("Solved in 2!").waitFor({ timeout: 15000 });
+  await a.getByPlaceholder("Your guess").fill("qqq zzz");
+  await a.getByPlaceholder("Your guess").press("Enter");
+  await a.getByText("Solved in 2!").waitFor({ timeout: 15000 });
+  await a.reload();
+  await a.getByText("Solved in 2!").waitFor({ timeout: 15000 });
+  await a.getByText(answer, { exact: true }).first().waitFor();
+  if (await a.getByPlaceholder("Your guess").count()) fail("device A can play the Daily again after finishing it");
+  await shot(a, "3c-daily-finished-on-first-device");
+  // Re-sending the final guess (twice at once) counts nothing again: result, streak.
+  const tokenA = await a.evaluate(() => JSON.parse(localStorage.getItem("initle:identity")).token);
+  const headersA = { "content-type": "application/json", "x-initle-token": tokenA };
+  const { day } = await (await fetch(`${BASE}/api/daily`)).json();
+  const resent = await Promise.all(
+    [0, 1].map(async () => (await fetch(`${BASE}/api/daily/guess`, { method: "POST", headers: headersA, body: JSON.stringify({ day, guess: answer, made: 1 }) })).json()),
+  );
+  if (!resent.every((r) => r.done && r.solved && r.stage === 1 && r.counted === false)) fail("re-sent final guess " + JSON.stringify(resent));
+  const board = await (await fetch(`${BASE}/api/leaderboard?day=${day}`, { headers: headersA })).json();
+  if (board.me?.today?.guesses !== 2 || !board.me.today.solved) fail("the account's result changed " + JSON.stringify(board.me));
+  const meA = await (await fetch(`${BASE}/api/me`, { headers: headersA })).json();
+  if (meA.streak !== 1 || meA.best !== 1) fail("the streak counted twice " + JSON.stringify(meA));
+  await b.goto(`${BASE}/friends`);
+  await b.getByText("Your friend code").waitFor({ timeout: 15000 });
+
   // Signing out gives device B a fresh guest; A's player is untouched.
   await b.getByRole("button", { name: "Your account" }).click();
   await b.getByRole("button", { name: "Sign out" }).click();
@@ -108,6 +158,18 @@ try {
   await a.getByRole("button", { name: "Your account" }).waitFor({ timeout: 15000 });
   if ((await myCode(a)) !== codeA) fail("device A lost its player when device B signed out");
   await shot(b, "4-signed-out");
+
+  // Another account plays its own Daily: B's new guest (whose browser still holds A's finished game) and an incognito window.
+  const incognito = await device(browser);
+  for (const page of [b, incognito]) {
+    await page.goto(`${BASE}/daily`);
+    await page.getByPlaceholder("Your guess").fill("qqq zzz");
+    await page.getByPlaceholder("Your guess").press("Enter");
+    await page.getByText(/4 guesses left/).waitFor({ timeout: 15000 });
+    if ((await guesses(page).locator("li").count()) !== 1) fail("a new account didn't start its own Daily");
+  }
+  const codeI = await myCode(incognito);
+  if (!codeI || codeI === codeA || codeI === afterOut) fail(`the incognito window plays as ${codeI}`);
 
   // Over the new-player limit (#44), a visitor quietly plays on as a guest without a player: no failing requests.
   // Spend one client IP's budget (as Cloudflare's edge sets it, wrangler dev passes it through), then browse from it.
