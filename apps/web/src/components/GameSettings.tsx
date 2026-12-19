@@ -34,7 +34,7 @@ const SPEEDS: { id: Exclude<Speed, "custom">; label: string; hint: string }[] = 
 ];
 
 const TIMER_ROWS: { key: keyof Timers; label: string; hint: string }[] = [
-  { key: "stageMs", label: "Time between hints", hint: "Crack it: time between hints" },
+  { key: "stageMs", label: "Time between hints", hint: "Crack it: how often a new hint appears" },
   { key: "voteMs", label: "Voting", hint: "Fake it: time to vote" },
 ];
 

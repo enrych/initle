@@ -190,7 +190,7 @@ export function DailyPage() {
             </div>
           ) : (
             <p className="text-center text-sm text-muted">
-              {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left. Every guess gives a hint. Correct words stay green.
+              {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left. Each miss gives a hint. Correct words stay green.
             </p>
           )}
           <form onSubmit={submit} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
