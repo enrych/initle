@@ -1,7 +1,7 @@
 {
   "name": "Initle",
   "short_name": "Initle",
-  "description": "The party game of initials. Crack them, fake them, and fool your friends.",
+  "description": "Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#2a1160",
