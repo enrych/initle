@@ -4,10 +4,10 @@ import {
   CONFIG,
   PACKS,
   initialRoom,
-  normalizeMode,
   parseClientMessage,
   pickItems,
   reduce,
+  restoreRoom,
   toView,
   type Action,
   type GameEvent,
@@ -45,19 +45,7 @@ export class Room extends Server<Env> {
   async onStart() {
     const saved = await this.ctx.storage.get<{ room: RoomState; gameStartedAt: number }>(STORAGE_KEY);
     if (saved) {
-      // Merge with defaults so rooms saved by an older version gain new fields.
-      const defaults = initialRoom(this.name);
-      this.state = { ...defaults, ...saved.room, settings: { ...defaults.settings, ...saved.room.settings } };
-      // Rooms saved before the rename say mode "party": that is Classic.
-      this.state.settings.mode = normalizeMode(this.state.settings.mode);
-      // Rooms saved before the Set round was removed: a game stuck in its old Prep phase goes back to the lobby.
-      if ((this.state.phase as string) === "prep") {
-        this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
-      }
-      if (this.state.round && (this.state.round.type as string) === "set") this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
-      // Custom packs were removed: rooms saved with one keep only built-in packs.
-      const packs = this.state.settings.packs.filter((id) => BUILT_IN_PACK_IDS.includes(id));
-      if (packs.length !== this.state.settings.packs.length) this.state = { ...this.state, settings: { ...this.state.settings, packs: packs.length ? packs : defaults.settings.packs } };
+      this.state = restoreRoom(saved.room, this.name);
       this.gameStartedAt = saved.gameStartedAt;
     } else {
       this.state = initialRoom(this.name);
