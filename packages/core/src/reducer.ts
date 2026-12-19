@@ -64,8 +64,15 @@ const HOST_PACED = ["play", "write", "vote"];
 
 /** Deadline for a host-paceable phase, or null when the room plays without timers. */
 function timed(s: Room, from: number, ms: number): number | null {
-  return s.settings.speed === "untimed" ? null : from + ms;
+  return s.settings.speed === "untimed" ? null : from + scaled(ms);
 }
+
+/**
+ * Tests only: every room timer is divided by this (see reduce's `timeScale`). 1 in production. Set at the start of
+ * each reduce call, which runs synchronously, so it never leaks between calls.
+ */
+let timeScale = 1;
+const scaled = (ms: number) => Math.round(ms / timeScale);
 
 function phaseMs(s: Room): number {
   const t = s.settings.timers;
@@ -172,7 +179,7 @@ function startRound(s: Room, now: number) {
     index,
     type,
     item,
-    startedAt: now + CONFIG.INTRO_MS,
+    startedAt: now + scaled(CONFIG.INTRO_MS),
     stage: 0,
     multiplier: index === s.plan.length - 1 ? CONFIG.FINAL_MULTIPLIER : 1,
     locked: {},
@@ -184,7 +191,7 @@ function startRound(s: Room, now: number) {
     skipped: false,
   };
   s.phase = "intro";
-  s.deadline = now + CONFIG.INTRO_MS;
+  s.deadline = now + scaled(CONFIG.INTRO_MS);
 }
 
 /** Same casing and punctuation for every Fake option, so the real one can't be spotted by its formatting. */
@@ -256,7 +263,7 @@ function toReveal(s: Room, now: number) {
   for (const id of s.order) s.players[id]!.score += awarded[id] ?? 0;
   r.awarded = awarded;
   s.phase = "reveal";
-  s.deadline = now + (r.type === "fake" && !r.skipped ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS);
+  s.deadline = now + scaled(r.type === "fake" && !r.skipped ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS);
 }
 
 function toFinal(s: Room) {
@@ -289,7 +296,7 @@ function advance(s: Room, now: number) {
       case "intro":
         if (s.race) {
           s.phase = "race";
-          s.race.endsAt = at + s.settings.raceMs;
+          s.race.endsAt = at + scaled(s.settings.raceMs);
           // Late joiners get no run: they sit this race out.
           for (const id of connectedIds(s)) s.race.runs[id] = newRun(s, 0);
           s.deadline = raceDeadline(s.race);
@@ -324,7 +331,7 @@ function advance(s: Room, now: number) {
         if (s.round!.index >= s.plan.length - 1) toFinal(s);
         else {
           s.phase = "scoreboard";
-          s.deadline = at + CONFIG.SCOREBOARD_MS;
+          s.deadline = at + scaled(CONFIG.SCOREBOARD_MS);
         }
         break;
       case "scoreboard":
@@ -337,7 +344,7 @@ function advance(s: Room, now: number) {
 }
 
 /** The alarm fires after the grace period, so late guesses still land (view shows endsAt). */
-const raceDeadline = (r: NonNullable<Room["race"]>) => r.endsAt + RACE.GRACE_MS;
+const raceDeadline = (r: NonNullable<Room["race"]>) => r.endsAt + scaled(RACE.GRACE_MS);
 
 /** The item at `idx` of this race; family mode can't change mid-race (settings are locked). */
 const raceItemAt = (s: Room, idx: number) => raceItem(racePool(s.race!.packs, s.settings.family), s.race!.seed, idx);
@@ -386,7 +393,12 @@ function resetForLobby(s: Room) {
   ensureHost(s);
 }
 
-export function reduce(prev: Room, action: Action, now: number): ReduceResult {
+/**
+ * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides every room timer:
+ * intro, hint stages, writing/voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
+ */
+export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number } = {}): ReduceResult {
+  timeScale = opts.timeScale !== undefined && Number.isFinite(opts.timeScale) && opts.timeScale >= 1 ? opts.timeScale : 1;
   const s = structuredClone(prev);
   const events: GameEvent[] = [];
   const done = (): ReduceResult => ({ state: s, events });
@@ -463,7 +475,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (s.phase === "final") return fail(prev, action.playerId, "BAD_PHASE", "The game is over. Play again to change settings.");
       if (s.race) return fail(prev, action.playerId, "BAD_PHASE", "Settings are locked during a race.");
       if (s.phase === "lobby" && action.mode) s.settings.mode = action.mode;
-      if (action.raceMs !== undefined && (RACE.DURATIONS.includes(action.raceMs) || action.raceMs === action.allowRaceMs))
+      if (action.raceMs !== undefined && RACE.DURATIONS.includes(action.raceMs))
         s.settings.raceMs = action.raceMs;
       const inGame = s.phase !== "lobby";
       if (action.packs && action.packs.length > 0) {
@@ -495,7 +507,7 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       // Switching timers on or off takes effect in the current phase too.
       const nowUntimed = s.settings.speed === "untimed";
       if (inGame && !s.paused && HOST_PACED.includes(s.phase) && s.phase !== "write" && wasUntimed !== nowUntimed) {
-        s.deadline = nowUntimed ? null : now + phaseMs(s);
+        s.deadline = nowUntimed ? null : now + scaled(phaseMs(s));
       }
       if (inGame) replan(s);
       return done();
@@ -569,9 +581,9 @@ export function reduce(prev: Room, action: Action, now: number): ReduceResult {
       if (race) {
         s.pool = [];
         s.plan = [];
-        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + CONFIG.INTRO_MS + s.settings.raceMs, runs: {} };
+        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs), runs: {} };
         s.phase = "intro";
-        s.deadline = now + CONFIG.INTRO_MS;
+        s.deadline = now + scaled(CONFIG.INTRO_MS);
       } else beginRounds(s, now);
       return done();
     }
