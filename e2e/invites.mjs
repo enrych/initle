@@ -1,15 +1,16 @@
 // HTTP test for room invites and Web Push: subscriptions, invites on room create and from a seat,
 // accept ("X is in" push to an absent inviter), decline, a push service answering 410, at most one
 // invite push per inviter and friend in 10 minutes, and the lobby's "notified" flag for each invite.
-// A local receiver on :8798 plays the push service and decrypts what the Worker sends (RFC 8291).
+// A local receiver on PORTS.push plays the push service and decrypts what the Worker sends (RFC 8291).
 // The Worker must run with PUSH_ALLOW_HTTP=1 and a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // Usage: node e2e/invites.mjs [baseUrl]
 import "./client.mjs";
 import { createServer } from "node:http";
 import { randomBytes, webcrypto } from "node:crypto";
+import { PORTS } from "./ports.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
-const PUSH = "http://localhost:8798";
+const PUSH = `http://localhost:${PORTS.push}`;
 const subtle = webcrypto.subtle;
 const fail = (msg) => {
   console.error(`INVITES E2E FAILED: ${msg}`);
@@ -33,7 +34,7 @@ const server = createServer((req, res) => {
     res.writeHead(req.url === "/gone" ? 410 : 201).end();
   });
 });
-await new Promise((r) => server.listen(8798, r));
+await new Promise((r) => server.listen(PORTS.push, r));
 const hits = (path) => received.filter((h) => h.path === path);
 /** The n-th push (0-based) delivered to `path`, waiting up to 8 s. */
 async function nextPush(path, n) {

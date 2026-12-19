@@ -28,6 +28,7 @@ import { randomBytes } from "node:crypto";
 import { distinctClients } from "./client.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PORTS } from "./ports.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -228,7 +229,7 @@ async function notifyChecks() {
     // Bo has notifications on somewhere: a localhost endpoint (PUSH_ALLOW_HTTP) nobody answers, so the send fails (best effort).
     const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
     const p256dh = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64url");
-    await bo.call("/api/push", "POST", { endpoint: "http://localhost:8797/bo", keys: { p256dh, auth: randomBytes(16).toString("base64url") } });
+    await bo.call("/api/push", "POST", { endpoint: `http://localhost:${PORTS.deadPush}/bo`, keys: { p256dh, auth: randomBytes(16).toString("base64url") } });
 
     /** A phone signed in as Ada; `blocked` makes the browser report notifications as denied. */
     const phone = async (blocked) => {

@@ -1,13 +1,14 @@
 // End-to-end test for Google sign-in, over plain HTTP (no browser, no real Google).
-// Starts a stand-in for Google's token endpoint on port 8799; the Worker must run with
+// Starts a stand-in for Google's token endpoint on PORTS.google (e2e/ports.mjs); the Worker must run with
 // GOOGLE_CLIENT_ID=test-client, GOOGLE_CLIENT_SECRET=test-secret,
-// GOOGLE_AUTH_URL=http://localhost:8799/auth and GOOGLE_TOKEN_URL=http://localhost:8799/token.
-// Also a PostHog stand-in on port 8796 (POSTHOG_HOST, POSTHOG_KEY=test): a guest who signs in to an existing
+// GOOGLE_AUTH_URL=http://localhost:<google>/auth and GOOGLE_TOKEN_URL=http://localhost:<google>/token.
+// Also a PostHog stand-in on PORTS.posthog (POSTHOG_HOST, POSTHOG_KEY=test): a guest who signs in to an existing
 // account must be merged into it there with one $create_alias.
 // Usage: node e2e/google.mjs [baseUrl]
 import "./client.mjs";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { PORTS } from "./ports.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const CLIENT_ID = "test-client";
@@ -37,7 +38,7 @@ const stub = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id_token: `${b64url({ alg: "none" })}.${b64url(claims)}.x` }));
   });
 });
-await new Promise((r) => stub.listen(8799, r));
+await new Promise((r) => stub.listen(PORTS.google, r));
 
 const events = [];
 const posthog = createServer((req, res) => {
@@ -48,7 +49,7 @@ const posthog = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" }).end('{"status":"Ok"}');
   });
 });
-await new Promise((r) => posthog.listen(8796, r));
+await new Promise((r) => posthog.listen(PORTS.posthog, r));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const aliases = () => events.filter((e) => e.event === "$create_alias");
@@ -102,7 +103,7 @@ try {
   eq(await signedIn(a), false, "signed in before Google");
   eq((await signOut(a)).status, 400, "signing out a player nothing can sign back into");
   const s = await start(a);
-  eq(s.url.origin + s.url.pathname, "http://localhost:8799/auth", "auth URL");
+  eq(s.url.origin + s.url.pathname, `http://localhost:${PORTS.google}/auth`, "auth URL");
   eq(s.url.searchParams.get("client_id"), CLIENT_ID, "client_id");
   eq(s.url.searchParams.get("scope"), "openid", "scope");
   eq(s.url.searchParams.get("redirect_uri"), `http://${host}/api/auth/google/callback`, "redirect_uri");
