@@ -26,7 +26,7 @@ export function initialRoom(code = ""): Room {
     created: false,
     hostId: null,
     settings: {
-      mode: "party",
+      mode: "classic",
       raceMs: RACE.DEFAULT_MS,
       packs: ["idioms", "movies"],
       rounds: CONFIG.DEFAULT_ROUNDS,

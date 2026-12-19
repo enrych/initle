@@ -167,7 +167,7 @@ try {
   const invite = await openPush(await nextPush("/bo", 0), subs.bo, vapidKey, 300);
   assert(invite.kind === "invite" && invite.room === code && invite.inviteId, "invite payload " + JSON.stringify(invite));
   assert(invite.title === "Ada invited you to play Initle", "title " + invite.title);
-  assert(invite.body === "Party game · 8 rounds", "body " + invite.body);
+  assert(invite.body === "Classic · 8 rounds", "body " + invite.body);
 
   // Bo sees it on Home; others don't.
   const list = await bo.call("/api/invites");

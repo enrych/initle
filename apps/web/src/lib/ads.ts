@@ -2,7 +2,7 @@
  * Google H5 Games Ads (Ad Placement API).
  *
  * On by default with Enrych's publisher ID. Set VITE_ADSENSE_CLIENT=off to build without ads.
- * Ads only ever run in Solo and Daily, never in Party rooms or on the stage screen.
+ * Ads only ever run in Solo and Daily, never in rooms or on the stage screen.
  * Ad blockers are fine: if the script never loads, every call resolves at once and the game carries on.
  */
 

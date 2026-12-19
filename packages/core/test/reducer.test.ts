@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlan, CONFIG, initialRoom, reduce, toView, type Item } from "../src";
+import { buildPlan, CONFIG, initialRoom, normalizeMode, parseClientMessage, reduce, toView, type Item } from "../src";
 import { items, lobby, Sim } from "./harness";
 
 describe("plan", () => {
@@ -435,5 +435,22 @@ describe("view privacy", () => {
     const v = toView(sim.s, "", sim.t);
     expect(v.round!.mySolve).toBeNull();
     expect(v.round!.myFake).toBeNull();
+  });
+});
+
+describe("Classic mode (was \"party\")", () => {
+  it("new rooms are Classic", () => {
+    expect(initialRoom().settings.mode).toBe("classic");
+  });
+  it("old clients sending mode party get Classic", () => {
+    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "party" }))).toEqual({ type: "settings", mode: "classic" });
+    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "classic" }))).toEqual({ type: "settings", mode: "classic" });
+    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "race" }))).toEqual({ type: "settings", mode: "race" });
+    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "solo" }))).toBeNull();
+  });
+  it("saved rooms with mode party normalize to Classic", () => {
+    expect(normalizeMode("party")).toBe("classic");
+    expect(normalizeMode("race")).toBe("race");
+    expect(normalizeMode(undefined)).toBe("classic");
   });
 });

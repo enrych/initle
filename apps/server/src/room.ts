@@ -4,6 +4,7 @@ import {
   CONFIG,
   PACKS,
   initialRoom,
+  normalizeMode,
   parseClientMessage,
   pickItems,
   reduce,
@@ -47,6 +48,8 @@ export class Room extends Server<Env> {
       // Merge with defaults so rooms saved by an older version gain new fields.
       const defaults = initialRoom(this.name);
       this.state = { ...defaults, ...saved.room, settings: { ...defaults.settings, ...saved.room.settings } };
+      // Rooms saved before the rename say mode "party": that is Classic.
+      this.state.settings.mode = normalizeMode(this.state.settings.mode);
       // Rooms saved before the Set round was removed: a game stuck in its old Prep phase goes back to the lobby.
       if ((this.state.phase as string) === "prep") {
         this.state = { ...this.state, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
@@ -98,7 +101,7 @@ export class Room extends Server<Env> {
       phase: this.state.phase,
       players: this.state.order.length,
       full: this.state.order.length >= CONFIG.MAX_PLAYERS,
-      // For the invite notification's "Race · 2 min · …" / "Party game · 8 rounds" line.
+      // For the invite notification's "Race · 2 min · …" / "Classic · 8 rounds" line.
       mode: this.state.settings.mode,
       raceMs: this.state.settings.raceMs,
       rounds: this.state.settings.rounds,

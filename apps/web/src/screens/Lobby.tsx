@@ -154,7 +154,7 @@ function SettingsSummary() {
           ["Packs", packs.join(", ")],
         ]
       : [
-          ["Mode", "Party game"],
+          ["Mode", "Classic"],
           ["Rounds", String(st.rounds)],
           ["Round types", types.join(", ")],
           ["Speed", speed],

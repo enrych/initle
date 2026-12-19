@@ -5,6 +5,9 @@ import type { ErrorCode, GameEvent, View } from "./types";
 /** Built-in pack ids only (custom packs were removed on 2026-12-06). */
 export const PackIdSchema = z.string().regex(/^[a-z]{2,16}$/);
 
+/** Classic was called "party" before 2026-12-19: old clients and saved rooms may still say so. */
+export const normalizeMode = (mode: string | undefined): "classic" | "race" => (mode === "race" ? "race" : "classic");
+
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("join"),
@@ -27,7 +30,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
         voteMs: z.number().int().optional(),
       })
       .optional(),
-    mode: z.enum(["party", "race"]).optional(),
+    mode: z.enum(["classic", "race", "party"]).transform(normalizeMode).optional(),
     raceMs: z.number().int().optional(),
   }),
   z.object({ type: z.literal("pause") }),

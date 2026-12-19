@@ -62,8 +62,8 @@ export type RoundState = {
 };
 
 export type Settings = {
-  /** "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
-  mode: "party" | "race";
+  /** "classic": shared rounds, each Crack it or Fake it. "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
+  mode: "classic" | "race";
   raceMs: number;
   packs: PackId[];
   rounds: number;

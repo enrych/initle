@@ -39,7 +39,7 @@ const KEY = "initle:solo";
 const emptyRun = (): Run => ({ score: 0, solved: 0, played: 0, streak: 0, bestStreak: 0 });
 const initial = (): SoloState => ({ packs: ["idioms", "movies"], seen: [], run: null, current: null, best: { score: 0, streak: 0, solved: 0 } });
 
-/** Points for a solve: the same stage scale as Party, plus a bonus for consecutive solves (capped). */
+/** Points for a solve: the same stage scale as Classic, plus a bonus for consecutive solves (capped). */
 function pointsFor(stage: number, streak: number): number {
   return (CONFIG.STAGE_POINTS[stage] ?? 100) + Math.min(streak, 10) * 10;
 }

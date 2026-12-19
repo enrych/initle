@@ -163,7 +163,7 @@ export function RaceScreen() {
           <p className="text-center text-xs text-muted">A wrong guess gives you a hint too. Solve as many as you can.</p>
         </>
       )}
-      {/* At the bottom, as in a party round: the answer flash covers the top. */}
+      {/* At the bottom, as in a Classic round: the answer flash covers the top. */}
       <div className="mt-auto">
         <ScoreChips view={view} />
       </div>

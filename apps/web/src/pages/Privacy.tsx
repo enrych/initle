@@ -20,7 +20,7 @@ export function PrivacyPage() {
             <b>On your device:</b> your nickname, avatar, Solo progress and Daily streak, kept in your browser's local storage. Clearing site data removes them.
           </li>
           <li>
-            <b>During a party game:</b> nicknames, guesses and the phrases players write live in that room on our server. Rooms are wiped 6 hours after the last activity.
+            <b>During a game in a room:</b> nicknames, guesses and the phrases players write live in that room on our server. Rooms are wiped 6 hours after the last activity.
           </li>
           <li>
             <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), avatar, a public friend code, a
@@ -56,7 +56,7 @@ export function PrivacyPage() {
 
         <h2 className="font-display text-xl">Ads</h2>
         <p>
-          Solo mode may show ads from Google. Party rooms and the TV screen never show ads. Google and its partners may use cookies to serve and measure ads, and may personalize them based on
+          Solo mode may show ads from Google. Rooms and the TV screen never show ads. Google and its partners may use cookies to serve and measure ads, and may personalize them based on
           your visits to this and other sites. You can turn off personalized ads at{" "}
           <a className="underline" href="https://adssettings.google.com" target="_blank" rel="noreferrer">
             Google Ad Settings

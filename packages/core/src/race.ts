@@ -11,7 +11,7 @@ export const RACE = {
   GRACE_MS: 2_000,
 } as const;
 
-/** Points for a solve at a stage: earlier is worth more, like Party mode. */
+/** Points for a solve at a stage: earlier is worth more, like Classic. */
 export const racePoints = (stage: number) => CONFIG.STAGE_POINTS[stage] ?? 100;
 
 /** The puzzle at `index`; `pool` must come from `racePool`. Endless: each pass over the pool is shuffled anew. */
