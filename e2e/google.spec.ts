@@ -16,14 +16,20 @@ test("Google sign-in: new and known accounts, other devices, failures", async ({
   const { events } = posthog;
   const aliases = () => events.filter((e) => e.event === "$create_alias");
   type Device = { headers: Record<string, string>; id: string };
-  /** The device's private account id, as PostHog sees it: the distinct_id of the events one Solo request sends. */
-  async function accountOf(d: Device) {
+  /**
+   * The device's private account id, as PostHog sees it: the distinct_id of the game_opened that opening the app
+   * (GET /api/me) sends. Also checks the event's is_signed_in against `signedIn`.
+   */
+  async function accountOf(d: Device, signedIn: boolean) {
+    // Let the game_opened of any earlier GET /api/me land first.
+    await sleep(300);
     const before = events.length;
-    await fetch(`${BASE}/api/solo/next`, { method: "POST", headers: d.headers, body: JSON.stringify({ packs: ["idioms"], exclude: [] }) });
+    await fetch(`${BASE}/api/me`, { headers: d.headers });
     for (let i = 0; i < 60 && events.length === before; i++) await sleep(50);
-    const id = events.slice(before)[0]?.properties?.distinct_id;
-    assert(V7.test(id ?? ""), `no account id for a device: ${id}`);
-    return id as string;
+    const p = events.slice(before)[0]?.properties;
+    assert(V7.test(p?.distinct_id ?? ""), `no account id for a device: ${JSON.stringify(p)}`);
+    eq(p.is_signed_in, signedIn, "is_signed_in");
+    return p.distinct_id as string;
   }
 
   const host = new URL(BASE).host;
@@ -92,9 +98,9 @@ test("Google sign-in: new and known accounts, other devices, failures", async ({
 
   // Device B continues with ALICE: a known account switches B to A's player; B's unsaved guest is dropped,
   // and analytics merges B's guest history into A's account (one alias: guest -> account).
-  const aAccount = await accountOf(a);
+  const aAccount = await accountOf(a, true);
   const b = await device("Tester B");
-  const bAccount = await accountOf(b);
+  const bAccount = await accountOf(b, false);
   eq(bAccount !== aAccount, true, "guest B has its own account id");
   const aliasesBefore = aliases().length;
   eq(await flow(b, ALICE), "ok", "continue on another device");
@@ -128,7 +134,7 @@ test("Google sign-in: new and known accounts, other devices, failures", async ({
   eq(await signedIn(c), false, "device C after failures");
   // A saved player isn't dropped when its device switches to another, and isn't merged into it either.
   eq(await flow(c, CAROL), "ok", "save carol");
-  const carolAccount = await accountOf(c);
+  const carolAccount = await accountOf(c, true);
   eq(await flow(c, ALICE), "ok", "carol's device switches to alice");
   await sleep(500);
   eq(aliases().filter((e) => e.properties.alias === carolAccount).length, 0, "aliases for carol's saved account");

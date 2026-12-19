@@ -10,6 +10,8 @@ const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((fn) => fn());
 
 export const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+/** For the server's analytics (is_installed_app): sent as the x-initle-platform header on /api requests. */
+export const platform = (): "web" | "installed_app" => (isStandalone() ? "installed_app" : "web");
 // iPadOS reports itself as a Mac; touch points tell them apart.
 export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isMacSafari = () => /Macintosh/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox/.test(navigator.userAgent);

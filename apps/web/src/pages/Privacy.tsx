@@ -48,10 +48,12 @@ export function PrivacyPage() {
           track you across sites.
         </p>
         <p>
-          To count how many people play each day and to improve the game, our server sends a few game events to PostHog (hosted in the EU): your player's private account ID (not your friend code), the event (for
-          example "played today", "finished the Daily" with the day, whether you solved it and at which stage, "joined a room" and its mode) and the game name. No nickname, email or
-          IP address is sent, and no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
-          earlier guest ID belongs to that account, so your games are counted as one person.
+          To count how many people play each day, our server tells PostHog (hosted in the EU) each time you open Initle: a "game opened" signal that carries only your player's private
+          account ID (not your friend code), whether you are signed in, whether you use the installed app, and the kind of device: its operating system (such as iOS or
+          Windows), browser (such as Safari or Chrome) and type (phone, tablet or computer), worked out on our server from what your browser reports; that browser report itself is
+          not kept or sent. Nothing about your games or
+          what you type, no nickname, email or IP address, and no location; no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
+          earlier guest ID belongs to that account, so you are counted as one person.
         </p>
 
         <h2 className="font-display text-xl">Deleting your account</h2>
@@ -68,7 +70,7 @@ export function PrivacyPage() {
             saved to your player.
           </li>
           <li>
-            <b>Analytics:</b> the game events already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
+            <b>Analytics:</b> the "game opened" signals already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
             or to any device, and those events never contained a nickname, email or IP address.
           </li>
           <li>

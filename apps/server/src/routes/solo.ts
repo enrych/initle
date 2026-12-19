@@ -4,7 +4,7 @@
 import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens, sha256Hex } from "@initle/core";
 import { Hono } from "hono";
 import { ended, getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
-import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
+import { type AppEnv, ctxOf, error, json, progressSecret, readJson } from "../http";
 import { writesPaused } from "../maintenance";
 import { type Player, readToken } from "../social";
 import { limit } from "../limits";
@@ -12,7 +12,7 @@ import { limit } from "../limits";
 /** A puzzle by id (Solo progress names it), playable or not: one taken out of play mid-puzzle still finishes. */
 const findItem = (env: Env, id: string): Promise<Item | null> => getPuzzle(env.DB, id);
 
-async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
+async function soloNext(env: Env, req: Request, known?: Player | null): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
   // The player's place is kept on the server; with writes paused (maintenance.ts) Solo plays on without keeping it.
@@ -25,7 +25,6 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: P
   const pick = await nextPuzzle(env.DB, who, parsed.data.packs);
   if (!pick) return error(400, "Those packs have no puzzles.");
   const { item, remaining, cycled } = pick;
-  visit(env, ctx, req, [], known);
   return json({
     id: item.id,
     pack: packName(await getPacks(env.DB), item.pack),
@@ -37,7 +36,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: P
   });
 }
 
-async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
+async function soloGuess(env: Env, req: Request): Promise<Response> {
   const secret = progressSecret(env, "Solo");
   if (secret instanceof Response) return secret;
   const parsed = SoloGuessBody.safeParse(await readJson(req));
@@ -50,7 +49,6 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: 
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
-  visit(env, ctx, req, [], known);
   const done = result.solved || stage >= CONFIG.STAGES - 1;
   const next = result.solved ? stage : Math.min(stage + 1, CONFIG.STAGES - 1);
   return json({
@@ -79,6 +77,6 @@ async function soloGiveUp(env: Env, req: Request, ctx: ExecutionContext): Promis
 
 export const solo = new Hono<AppEnv>()
   .get("/api/packs", async (c) => json({ packs: packSummaries(await getPacks(c.env.DB)) }))
-  .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c), c.var.player))
-  .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c), c.var.player))
+  .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, c.var.player))
+  .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw))
   .post("/api/solo/giveup", limit("solo"), (c) => soloGiveUp(c.env, c.req.raw, ctxOf(c)));
