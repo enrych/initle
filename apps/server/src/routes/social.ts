@@ -1,0 +1,59 @@
+// Players, friends, leaderboards.
+import { Hono } from "hono";
+import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../http";
+import { player, rateLimit } from "../middleware";
+import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
+
+const dayParam = (url: URL) => {
+  const d = Number(url.searchParams.get("day") ?? today());
+  return Number.isInteger(d) && d >= 1 && d <= today() ? d : today();
+};
+
+const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidden: !!p.hidden, streak: liveStreak(p, today()), best: p.best_streak });
+
+export const social = new Hono<AppEnv>()
+  .post("/api/me", async (c) => {
+    const token = readToken(c.req.raw);
+    if (!token) return error(401, "Missing player token.");
+    const body = (await readJson(c.req.raw)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
+    if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
+    const res = await upsertPlayer(c.env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(c.env, c.req.raw));
+    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
+  })
+  .get("/api/me", async (c) => {
+    const token = readToken(c.req.raw);
+    if (!token) return error(401, "Missing player token.");
+    // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
+    const me = await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
+    if (!me) return json(null);
+    // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
+    const now = Date.now();
+    ctxOf(c).waitUntil(c.env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
+    return json(meJson(me));
+  })
+  .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
+    const code = c.req.param("code");
+    const p = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code, today()) : null;
+    return p ? json(p) : error(404, "No player with that code.");
+  })
+  .get("/api/friends", player, async (c) => {
+    const day = dayParam(new URL(c.req.url));
+    const players = await friendsBoard(c.env.DB, c.var.player, day, today());
+    return json({ day, players });
+  })
+  .post("/api/friends", rateLimit("CREATE_LIMITER", "friend"), player, async (c) => {
+    const body = (await readJson(c.req.raw)) as { code?: unknown } | null;
+    const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
+    if (!FRIEND_CODE_RE.test(code)) return error(400, "Friend codes are 6 or 7 letters and numbers.");
+    const res = await addFriend(c.env.DB, c.var.player, code);
+    return "error" in res ? error(400, res.error) : json(res);
+  })
+  .delete("/api/friends/:code{[A-Z0-9]{6,7}}", player, async (c) => {
+    await removeFriend(c.env.DB, c.var.player, c.req.param("code"));
+    return json({ ok: true });
+  })
+  .get("/api/leaderboard", async (c) => {
+    const token = readToken(c.req.raw);
+    const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
+    return json(await globalBoard(c.env.DB, dayParam(new URL(c.req.url)), today(), me));
+  });

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@initle/core": "workspace:*",
+    "hono": "^5.0.3",
     "partyserver": "^0.5.10"
   },
   "devDependencies": {
