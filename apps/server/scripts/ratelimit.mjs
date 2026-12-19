@@ -17,7 +17,7 @@ const req = (path, { t, ip, method = "POST", body } = {}) =>
   });
 const me = async (t, ip) => {
   const r = await req("/api/me", { t, ip, method: "GET" });
-  assert(r.status === 200, `GET /api/me for a new token -> ${r.status}`);
+  assert(r.status === 200, `GET /api/me for a new token -> ${r.status} ${r.status === 200 ? "" : await r.text()}`);
   return r.json();
 };
 

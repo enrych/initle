@@ -21,6 +21,13 @@ export const json = (data: unknown, status = 200) =>
 export const error = (status: number, message: string) => json({ error: message }, status);
 export const notFound = () => error(404, "Not found");
 
+/** An error as one log string: its stack (wrangler prints a bare Error as just "[Error: message]"), and its cause's. */
+export function errorText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const own = e.stack ?? `${e.name}: ${e.message}`;
+  return e.cause === undefined ? own : `${own}\nCaused by: ${errorText(e.cause)}`;
+}
+
 export function today(): number {
   return dayNumber(Date.now());
 }

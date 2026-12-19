@@ -136,6 +136,11 @@ run smoke cheat invites party friends account invites-ui-asks invites-ui-play no
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "E2E FAILED: ${FAILED[*]} ($((SECONDS - START)) s). Worker log: tail of $TMP/wrangler.log follows." >&2
   [ -f "$TMP/wrangler.log" ] && tail -n 40 "$TMP/wrangler.log" >&2
+  # The tail rarely reaches back to the failure: every 5xx and Worker error in the whole log, with the lines after it (stacks).
+  if [ -f "$TMP/wrangler.log" ]; then
+    echo "--- Every 5xx and Worker error in $TMP/wrangler.log (posthog stand-in noise left out):" >&2
+    grep -v "posthog capture failed" "$TMP/wrangler.log" | grep -E -A 12 " 5[0-9][0-9] |ERROR" | head -n 200 >&2 || true
+  fi
   exit 1
 fi
 echo "E2E OK: ${SUITES[*]} ($((SECONDS - START)) s)"
