@@ -2,6 +2,7 @@
 export * from "./config";
 export * from "./types";
 export * from "./text";
+export { suggestName } from "./account";
 export { buildBoard, revealedPositions } from "./view";
 export type { ClientMessage, ServerMessage, PackSummary } from "./protocol";
 export { RACE, racePoints, raceRanking } from "./race";

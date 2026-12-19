@@ -1,4 +1,4 @@
-import { AVATARS } from "@initle/core/client";
+import { AVATARS, suggestName } from "@initle/core/client";
 import { store } from "./storage";
 
 export type Identity = { token: string; name: string; avatar: string };
@@ -57,11 +57,5 @@ export function resetIdentity(): Identity {
   return id;
 }
 
-const ADJ = ["Sneaky", "Swift", "Lucky", "Clever", "Brave", "Fuzzy", "Witty", "Sly", "Jolly", "Cosmic", "Spicy", "Sunny", "Quiet", "Wild", "Bold"];
-const NOUN = ["Otter", "Panda", "Falcon", "Mango", "Tiger", "Koala", "Comet", "Pickle", "Raven", "Lemur", "Badger", "Walrus", "Yak", "Gecko", "Moose"];
-
-/** A ready-made nickname (max 13 chars) so new players can start in one tap; they can still edit it. */
-export function suggestName(): string {
-  const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]!;
-  return `${pick(ADJ)} ${pick(NOUN)}`;
-}
+/** A ready-made nickname (shared with the server, which names players it creates itself). */
+export { suggestName };

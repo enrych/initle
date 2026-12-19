@@ -19,8 +19,8 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
-import { ensureSchema, recordGame } from "./db";
-import { sha256 } from "./social";
+import { recordGame } from "./db";
+import { ensurePlayer, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -131,7 +131,9 @@ export class Room extends Server<Env> {
 
     if (msg.type === "join") {
       // The seat's account comes only from our own lookup of the token, never from the message.
-      const friendId = await this.friendIdFor(msg.token);
+      // A new visitor's join creates their player, named as they joined.
+      const account = await this.accountFor(msg.token, msg.name, msg.avatar);
+      const friendId = account?.friendId ?? null;
       const seatOf = (token: string) => this.state.order.find((id) => this.state.players[id]!.token === token);
       const existing = seatOf(msg.token);
       const current = conn.state?.role === "player" ? conn.state.playerId : null;
@@ -158,7 +160,7 @@ export class Room extends Server<Env> {
       conn.setState({ role: "player", playerId });
       // Analytics: room_joined for a new seat only (not reconnects); player_active once a day.
       const joined = seated.has(playerId) ? [] : [{ event: "room_joined", properties: { mode: this.state.settings.mode } }];
-      this.ctx.waitUntil(track(this.env, msg.token, joined, friendId));
+      if (account) this.ctx.waitUntil(track(this.env, msg.token, joined, account.accountId));
       return this.broadcastViews();
     }
 
@@ -265,14 +267,18 @@ export class Room extends Server<Env> {
     return null;
   }
 
-  /** The account (friend code) behind a device token, or null for guests or if D1 can't answer. Lowercased like readToken. */
-  private async friendIdFor(token: string): Promise<string | null> {
+  /**
+   * The player behind a device token (created for a new visitor): friend code and private account id.
+   * Null for a malformed token or if D1 can't answer. Lowercased like readToken.
+   */
+  private async accountFor(raw: string, name: string, avatar: string): Promise<{ friendId: string; accountId: string } | null> {
+    const token = raw.toLowerCase();
+    if (!validToken(token)) return null;
     try {
-      await ensureSchema(this.env.DB);
-      const row = await this.env.DB.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(await sha256(token.toLowerCase())).first<{ player_id: string }>();
-      return row?.player_id ?? null;
+      const p = await ensurePlayer(this.env.DB, token, { name, avatar });
+      return { friendId: p.id, accountId: p.account_id };
     } catch (e) {
-      console.error("friendIdFor failed", e);
+      console.error("accountFor failed", e);
       return null;
     }
   }

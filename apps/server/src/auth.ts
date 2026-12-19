@@ -3,7 +3,10 @@
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
 import { ensureSchema } from "./db";
-import { type Player, sha256 } from "./social";
+import { type Player, forgetToken, sha256 } from "./social";
+
+/** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
+export type Merge = { from: string; into: string };
 
 export type Provider = "google";
 
@@ -55,17 +58,22 @@ export async function takeChallenge(db: D1Database, id: string) {
 
 /**
  * Point the device whose token hashes to `hash` at `playerId`. The device's old profile is removed only
- * if nothing else can sign into it (another device, or any saved sign-in).
+ * if nothing else can sign into it (another device, or any saved sign-in). When it is removed, returns the
+ * merge of its account into `playerId`'s, so analytics can join their histories.
  */
-export async function linkTokenHash(db: D1Database, hash: string, playerId: string) {
+export async function linkTokenHash(db: D1Database, hash: string, playerId: string): Promise<Merge | null> {
   await ensureSchema(db);
-  const old = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(hash).first<{ player_id: string }>();
+  const old = await db
+    .prepare("SELECT t.player_id, p.account_id FROM player_tokens t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?")
+    .bind(hash)
+    .first<{ player_id: string; account_id: string }>();
   const stmts = [
     db
       .prepare("INSERT INTO player_tokens (token_hash, player_id, created_at) VALUES (?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET player_id = excluded.player_id")
       .bind(hash, playerId, Date.now()),
   ];
-  if (old && old.player_id !== playerId) {
+  const switching = old && old.player_id !== playerId;
+  if (switching) {
     // passkeys and recovery_codes are no longer created, but older players may still have them.
     stmts.push(
       db
@@ -75,30 +83,32 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: stri
         .bind(old.player_id, hash),
     );
   }
-  await db.batch(stmts);
+  const results = await db.batch(stmts);
+  forgetToken(hash);
+  // A guest that lives on (another device, its own sign-in) stays its own account: no merge.
+  if (!switching || !results[1]?.meta.changes) return null;
+  const into = await db.prepare("SELECT account_id FROM players WHERE id = ?").bind(playerId).first<{ account_id: string }>();
+  return into ? { from: old.account_id, into: into.account_id } : null;
 }
 
 /**
  * The one rule for every provider: an account seen before switches this device to its player;
  * a new account is saved to the player this device has now.
  */
-export async function signInWith(db: D1Database, provider: Provider, subject: string, tokenHash: string): Promise<"ok" | "failed"> {
+export async function signInWith(db: D1Database, provider: Provider, subject: string, tokenHash: string): Promise<{ result: "ok" | "failed"; merge?: Merge | null }> {
   await ensureSchema(db);
   const owner = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: string }>();
-  if (owner) {
-    await linkTokenHash(db, tokenHash, owner.player_id);
-    return "ok";
-  }
+  if (owner) return { result: "ok", merge: await linkTokenHash(db, tokenHash, owner.player_id) };
   const mine = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(tokenHash).first<{ player_id: string }>();
-  if (!mine) return "failed";
+  if (!mine) return { result: "failed" };
   await db
     .prepare("INSERT OR IGNORE INTO identities (provider, subject, player_id, created_at) VALUES (?, ?, ?, ?)")
     .bind(provider, subject, mine.player_id, Date.now())
     .run();
   // Someone may have saved the same account a moment earlier: then this device follows them.
   const saved = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: string }>();
-  if (saved && saved.player_id !== mine.player_id) await linkTokenHash(db, tokenHash, saved.player_id);
-  return saved ? "ok" : "failed";
+  if (!saved) return { result: "failed" };
+  return { result: "ok", merge: saved.player_id !== mine.player_id ? await linkTokenHash(db, tokenHash, saved.player_id) : null };
 }
 
 /**
@@ -107,7 +117,9 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
  */
 export async function signOut(db: D1Database, token: string, push?: { playerId: string; endpoint: string }) {
   await ensureSchema(db);
-  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(await sha256(token))];
+  const hash = await sha256(token);
+  forgetToken(hash);
+  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(hash)];
   if (push) stmts.push(db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(push.endpoint, push.playerId));
   await db.batch(stmts);
 }

@@ -1,3 +1,4 @@
+import { uuidv7 } from "@initle/core";
 import initSql from "../migrations/0001_init.sql";
 import socialSql from "../migrations/0002_social.sql";
 import googleSql from "../migrations/0003_google.sql";
@@ -15,9 +16,36 @@ const STATEMENTS = `${initSql};\n${socialSql};\n${googleSql};\n${identitiesSql};
   .filter(Boolean);
 let schemaReady: Promise<void> | null = null;
 
+const BACKFILL_BATCH = 500;
+
+/**
+ * Accounts (#44): every player gets a private, permanent `account_id` (UUIDv7). ALTER TABLE ... ADD COLUMN
+ * can't say IF NOT EXISTS, so the column is added in code, only when missing. Players from before get one,
+ * a batch at a time, only where it is still NULL (safe to run again or in parallel). Links between tables
+ * stay on players.id for now.
+ */
+async function migrateAccounts(db: D1Database) {
+  const hasColumn = async () => ((await db.prepare("PRAGMA table_info(players)").all<{ name: string }>()).results ?? []).some((c) => c.name === "account_id");
+  if (!(await hasColumn())) {
+    try {
+      await db.prepare("ALTER TABLE players ADD COLUMN account_id TEXT").run();
+    } catch (e) {
+      if (!(await hasColumn())) throw e; // another isolate added it first: fine
+    }
+  }
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS players_account ON players(account_id)").run();
+  for (;;) {
+    const { results } = await db.prepare(`SELECT id FROM players WHERE account_id IS NULL LIMIT ${BACKFILL_BATCH}`).all<{ id: string }>();
+    if (!results?.length) return;
+    await db.batch(results.map((r) => db.prepare("UPDATE players SET account_id = ? WHERE id = ? AND account_id IS NULL").bind(uuidv7(), r.id)));
+    if (results.length < BACKFILL_BATCH) return;
+  }
+}
+
 export function ensureSchema(db: D1Database): Promise<void> {
   schemaReady ??= db
     .batch(STATEMENTS.map((sql) => db.prepare(sql)))
+    .then(() => migrateAccounts(db))
     .then(() => undefined)
     .catch((e) => {
       schemaReady = null; // retry on the next request

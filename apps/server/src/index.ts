@@ -24,7 +24,7 @@ import { track } from "./analytics";
 import { getDailyStats, recordDaily } from "./db";
 import { linkedProviders, signOut } from "./auth";
 import { googleCallback, googleEnabled, googleStart } from "./google";
-import { FRIEND_CODE_RE, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
+import { FRIEND_CODE_RE, accountIdFor, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, trackDailyGuess, upsertPlayer, type Player } from "./social";
 
 import { INVITE_ID_RE, InviteError, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
 import { deleteSubscription, parseSubscription, saveSubscription, validEndpoint } from "./push";
@@ -54,6 +54,19 @@ async function limited(limiter: RateLimit, req: Request | string, scope: string)
   } catch {
     return null;
   }
+}
+
+/**
+ * Every token-bearing request has a player (created on the first one) and counts for analytics.
+ * In the background: never slows the response. Pass `accountId` when the caller already has the player.
+ */
+function visit(env: Env, ctx: ExecutionContext, token: string | null, events: Parameters<typeof track>[2] = [], accountId?: string) {
+  if (!token) return;
+  ctx.waitUntil(
+    (accountId ? Promise.resolve(accountId) : accountIdFor(env.DB, token))
+      .then((id) => track(env, token, events, id))
+      .catch((e) => console.error("visit failed", e)),
+  );
 }
 
 async function readJson(req: Request): Promise<unknown> {
@@ -156,19 +169,16 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
   const nowLocked = [...locked, ...result.newlyLocked];
 
   // Leaderboards: count this guess server-side for today's puzzle (archive days don't count).
+  // A new visitor's first guess creates their player.
   const token = readToken(req);
-  let friendId: string | null | undefined;
-  if (token && day === today()) {
-    const player = await findPlayer(env.DB, token).catch(() => null);
-    friendId = player?.id ?? null;
-    if (player) await trackDailyGuess(env.DB, player, day, result.solved).catch((e) => console.error("trackDailyGuess", e));
-  }
+  const player = token ? await ensurePlayer(env.DB, token).catch((e) => (console.error("ensurePlayer", e), null)) : null;
+  if (player && day === today()) await trackDailyGuess(env.DB, player, day, result.solved).catch((e) => console.error("trackDailyGuess", e));
 
   const finish = async (solvedStage: number | null) => {
     ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
     // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
     const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
-    ctx.waitUntil(track(env, token, day === today() ? [finished] : [], friendId));
+    visit(env, ctx, token, day === today() ? [finished] : [], player?.account_id);
     const stats = await getDailyStats(env.DB, day).catch(() => null);
     return json({
       done: true,
@@ -185,7 +195,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
   if (result.solved) return finish(stage);
   if (stage >= CONFIG.STAGES - 1) return finish(null);
-  ctx.waitUntil(track(env, token, [], friendId));
+  visit(env, ctx, token, [], player?.account_id);
   const next = stage + 1;
   return json({
     done: false,
@@ -220,7 +230,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext): Promise<
   // Everything seen? Start the cycle again rather than running dry.
   const from = fresh.length > 0 ? fresh : pool;
   const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
-  ctx.waitUntil(track(env, readToken(req)));
+  visit(env, ctx, readToken(req));
   return json({
     id: item.id,
     pack: PACKS[item.pack]?.name ?? item.pack,
@@ -245,7 +255,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext): Promise
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
-  ctx.waitUntil(track(env, readToken(req)));
+  visit(env, ctx, readToken(req));
   const done = result.solved || stage >= CONFIG.STAGES - 1;
   const next = result.solved ? stage : Math.min(stage + 1, CONFIG.STAGES - 1);
   return json({
@@ -284,7 +294,7 @@ const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidde
 async function requirePlayer(env: Env, req: Request): Promise<Player | Response> {
   const token = readToken(req);
   if (!token) return error(401, "Missing player token.");
-  return (await findPlayer(env.DB, token)) ?? error(401, "Unknown player. Reload the page.");
+  return ensurePlayer(env.DB, token);
 }
 
 async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response | null> {
@@ -305,7 +315,7 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     ctx.waitUntil(env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
     return json(meJson(me));
   }
-  const profile = pathname.match(/^\/api\/players\/([A-Z0-9]{6})$/);
+  const profile = pathname.match(/^\/api\/players\/([A-Z0-9]{6,7})$/);
   if (profile && req.method === "GET") {
     const p = FRIEND_CODE_RE.test(profile[1]!) ? await publicProfile(env.DB, profile[1]!, today()) : null;
     return p ? json(p) : error(404, "No player with that code.");
@@ -324,22 +334,22 @@ async function social(env: Env, req: Request, url: URL, ctx: ExecutionContext): 
     if (me instanceof Response) return me;
     const body = (await readJson(req)) as { code?: unknown } | null;
     const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
-    if (!FRIEND_CODE_RE.test(code)) return error(400, "Friend codes are 6 letters and numbers.");
+    if (!FRIEND_CODE_RE.test(code)) return error(400, "Friend codes are 6 or 7 letters and numbers.");
     const res = await addFriend(env.DB, me, code);
     return "error" in res ? error(400, res.error) : json(res);
   }
-  const unfriend = pathname.match(/^\/api\/friends\/([A-Z0-9]{6})$/);
+  const unfriend = pathname.match(/^\/api\/friends\/([A-Z0-9]{6,7})$/);
   if (unfriend && req.method === "DELETE") {
     const me = await requirePlayer(env, req);
     if (me instanceof Response) return me;
     await removeFriend(env.DB, me, unfriend[1]!);
     return json({ ok: true });
   }
-  if (pathname.startsWith("/api/auth/") || pathname === "/api/account") return auth(env, req, url);
+  if (pathname.startsWith("/api/auth/") || pathname === "/api/account") return auth(env, req, url, ctx);
   if (pathname.startsWith("/api/push") || pathname.startsWith("/api/invites") || /^\/api\/rooms\/[^/]+\/invites$/.test(pathname)) return invites(env, req, url, ctx);
   if (pathname === "/api/leaderboard" && req.method === "GET") {
     const token = readToken(req);
-    const me = token ? await findPlayer(env.DB, token) : null;
+    const me = token ? await ensurePlayer(env.DB, token) : null;
     return json(await globalBoard(env.DB, dayParam(url), today(), me));
   }
   return null;
@@ -383,17 +393,18 @@ async function invites(env: Env, req: Request, url: URL, ctx: ExecutionContext):
   return error(404, "Not found");
 }
 
-async function auth(env: Env, req: Request, url: URL): Promise<Response> {
+async function auth(env: Env, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = url;
   if (pathname.startsWith("/api/auth/google/")) {
     if (!googleEnabled(env)) return error(404, "Not found");
     // Google sends the browser back here: a plain page load, so no token header.
-    if (pathname === "/api/auth/google/callback" && req.method === "GET") return googleCallback(env, req, url);
+    if (pathname === "/api/auth/google/callback" && req.method === "GET") return googleCallback(env, req, url, ctx);
     if (pathname === "/api/auth/google/start" && req.method === "POST") {
       const blocked = await limited(env.CREATE_LIMITER, req, "auth");
       if (blocked) return blocked;
       const token = readToken(req);
       if (!token) return error(401, "Missing player token.");
+      await ensurePlayer(env.DB, token); // signing in saves to the player this device has
       const { url: to, cookie } = await googleStart(env, req, token);
       return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
     }

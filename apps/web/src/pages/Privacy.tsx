@@ -12,7 +12,7 @@ export function PrivacyPage() {
         <p className="text-sm font-bold text-muted">Last updated: 19 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
-        <p>Initle needs no account and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
+        <p>Initle needs no sign-up and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
 
         <h2 className="font-display text-xl">What we store</h2>
         <ul className="list-disc space-y-1 pl-6">
@@ -23,8 +23,8 @@ export function PrivacyPage() {
             <b>During a party game:</b> nicknames, guesses and the phrases players write live in that room on our server. Rooms are wiped 6 hours after the last activity.
           </li>
           <li>
-            <b>Friends and leaderboards:</b> when you play the Daily or open Friends, we store your nickname, avatar, a public friend code, a random device ID (hashed), your friends list, and your
-            Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
+            <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), avatar, a public friend code, a
+            private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, and your Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
           </li>
           <li>
             <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
@@ -48,9 +48,10 @@ export function PrivacyPage() {
           track you across sites.
         </p>
         <p>
-          To count how many people play each day and to improve the game, our server sends a few game events to PostHog (hosted in the EU): your player's friend code, the event (for
+          To count how many people play each day and to improve the game, our server sends a few game events to PostHog (hosted in the EU): your player's private account ID (not your friend code), the event (for
           example "played today", "finished the Daily" with the day, whether you solved it and at which stage, "joined a room" and its mode) and the game name. No nickname, email or
-          IP address is sent, no PostHog cookies or scripts run in your browser, and players without a friend code send nothing.
+          IP address is sent, and no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
+          earlier guest ID belongs to that account, so your games are counted as one person.
         </p>
 
         <h2 className="font-display text-xl">Ads</h2>

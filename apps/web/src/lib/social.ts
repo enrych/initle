@@ -64,9 +64,19 @@ export const social = {
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),
 };
 
-/** Presence for friends' lists ("active 3m ago"): players ping on open. The server writes at most once a minute. */
-export function touchPresence() {
-  if (cachedMe()) fetch("/api/me", { headers: authHeaders() }).catch(() => {});
+/**
+ * On every app start. Every visitor has a player from their first visit: the server creates it (with a suggested
+ * name) on the first request that carries the token, here at the latest. A nickname picked on this device is sent
+ * first. A device that never picked one keeps it unpicked (room links still ask), and the server's name stands
+ * until they do. The GET is also presence for friends' lists ("active 3m ago"), written at most once a minute.
+ * Not while coming back from sign-in (`?google=`): that page adopts the signed-in player before anything is sent.
+ */
+export function startPlayer() {
+  if (new URLSearchParams(location.search).has("google")) return;
+  (getIdentity().name ? ensureProfile() : Promise.resolve(null))
+    .then(() => call<Me>("/api/me"))
+    .then((me) => store.set(ME_KEY, me))
+    .catch(() => {});
 }
 
 /** "active now" (under 2 minutes), "active 12m ago", "active 3h ago", "active 2d ago". 0 = never seen. */

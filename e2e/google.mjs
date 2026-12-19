@@ -2,6 +2,8 @@
 // Starts a stand-in for Google's token endpoint on port 8799; the Worker must run with
 // GOOGLE_CLIENT_ID=test-client, GOOGLE_CLIENT_SECRET=test-secret,
 // GOOGLE_AUTH_URL=http://localhost:8799/auth and GOOGLE_TOKEN_URL=http://localhost:8799/token.
+// Also a PostHog stand-in on port 8796 (POSTHOG_HOST, POSTHOG_KEY=test): a guest who signs in to an existing
+// account must be merged into it there with one $create_alias.
 // Usage: node e2e/google.mjs [baseUrl]
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -35,6 +37,29 @@ const stub = createServer((req, res) => {
   });
 });
 await new Promise((r) => stub.listen(8799, r));
+
+const events = [];
+const posthog = createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    events.push(...(JSON.parse(body).batch ?? []));
+    res.writeHead(200, { "content-type": "application/json" }).end('{"status":"Ok"}');
+  });
+});
+await new Promise((r) => posthog.listen(8796, r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const aliases = () => events.filter((e) => e.event === "$create_alias");
+/** The device's private account id, as PostHog sees it: the distinct_id of the events one Solo request sends. */
+async function accountOf(d) {
+  const before = events.length;
+  await fetch(`${BASE}/api/solo/next`, { method: "POST", headers: d.headers, body: JSON.stringify({ packs: ["idioms"], exclude: [] }) });
+  for (let i = 0; i < 60 && events.length === before; i++) await sleep(50);
+  const id = events.slice(before)[0]?.properties?.distinct_id;
+  if (!V7.test(id ?? "")) fail(`no account id for a device: ${id}`);
+  return id;
+}
 
 const host = new URL(BASE).host;
 async function device(name) {
@@ -101,15 +126,28 @@ try {
   eq(await me(a), a.id, "device A keeps its player");
   eq(await flow(a, ALICE), "ok", "continue with the same account again");
 
-  // Device B continues with ALICE: a known account switches B to A's player; B's unsaved guest is dropped.
+  // Device B continues with ALICE: a known account switches B to A's player; B's unsaved guest is dropped,
+  // and analytics merges B's guest history into A's account (one alias: guest -> account).
+  const aAccount = await accountOf(a);
   const b = await device("Tester B");
+  const bAccount = await accountOf(b);
+  eq(bAccount !== aAccount, true, "guest B has its own account id");
+  const aliasesBefore = aliases().length;
   eq(await flow(b, ALICE), "ok", "continue on another device");
   eq(await me(b), a.id, "device B after signing in");
   eq((await fetch(`${BASE}/api/players/${b.id}`)).status, 404, "device B's unsaved guest profile after signing in");
+  for (let i = 0; i < 60 && aliases().length === aliasesBefore; i++) await sleep(50);
+  await sleep(300);
+  const merged = aliases().slice(aliasesBefore);
+  eq(merged.length, 1, "alias events after device B signs in");
+  eq(merged[0].properties.distinct_id, aAccount, "alias target (the account)");
+  eq(merged[0].properties.alias, bAccount, "alias source (B's guest account)");
+  eq("$process_person_profile" in merged[0].properties, false, "the alias is sent with a person profile");
 
   // Sign out: the device forgets the player, the player stays and can be signed back into.
   eq((await signOut(b)).status, 200, "sign out");
-  eq((await fetch(`${BASE}/api/me`, { headers: b.headers })).status, 401, "device B after signing out");
+  // (The app starts a new guest with a new token. The old token alone just gets a new guest player.)
+  eq(await me(b) !== a.id, true, "device B's token after signing out");
   eq((await fetch(`${BASE}/api/players/${a.id}`)).status, 200, "player A after device B signs out");
   eq(await me(a), a.id, "device A after device B signs out");
   const b2 = await device("Tester B2");
@@ -124,13 +162,17 @@ try {
   eq(await flow(c, "wrong-aud"), "failed", "ID token for another app");
   eq(await callback({ code: CAROL, state: "0".repeat(32) }, "initle_g=abc"), "expired", "unknown state");
   eq(await signedIn(c), false, "device C after failures");
-  // A saved player isn't dropped when its device switches to another.
+  // A saved player isn't dropped when its device switches to another, and isn't merged into it either.
   eq(await flow(c, CAROL), "ok", "save carol");
+  const carolAccount = await accountOf(c);
   eq(await flow(c, ALICE), "ok", "carol's device switches to alice");
+  await sleep(500);
+  eq(aliases().filter((e) => e.properties.alias === carolAccount).length, 0, "aliases for carol's saved account");
   eq(await me(c), a.id, "device C after switching");
   eq((await fetch(`${BASE}/api/players/${c.id}`)).status, 200, "carol's saved player still exists");
 
   console.log("GOOGLE E2E OK");
 } finally {
   stub.close();
+  posthog.close();
 }
