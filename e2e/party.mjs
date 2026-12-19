@@ -130,16 +130,17 @@ while (Date.now() < deadline) {
       await snap(tv, "stage-paused");
       await host.getByRole("dialog", { name: "Game paused" }).getByRole("button", { name: "▶ Resume" }).click();
       await guests[1].getByRole("dialog", { name: "Game paused" }).waitFor({ state: "detached" });
-      // Change settings mid-game: slower speed, one more round.
+      // Change settings mid-game: no timer (so this round waits for the reload below however slow the machine is;
+      // it applies at once), one more round. Relaxed comes back after the skip.
       await host.getByRole("button", { name: "Menu" }).click();
       await host.getByRole("button", { name: "Game settings" }).click();
-      await host.getByRole("radio", { name: /Relaxed/ }).click();
+      await host.getByRole("radio", { name: /No timer/ }).click();
       await host.getByRole("button", { name: "More rounds" }).click();
       await snap(host, "settings-midgame");
       await host.getByRole("button", { name: "Close" }).click();
       // Reconnect: a guest reloads mid-round and must land back in the same game with the same seat.
       await guests[0].reload();
-      await guests[0].getByText(/Next reveal|Last chance|Round skipped|Leaderboard/).first().waitFor({ timeout: 15000 });
+      await guests[0].getByText(/No timer · worth/).first().waitFor({ timeout: 15000 });
       const seats = await host.locator('[aria-label="Players"] li').count();
       if (seats !== 3) throw new Error(`expected 3 seats after reload, got ${seats}`);
     }
@@ -150,6 +151,13 @@ while (Date.now() < deadline) {
     await host.waitForTimeout(300);
     await snap(host, `reveal-${rounds}`);
     rounds++;
+    if (rounds === 1) {
+      // Timers back on for the rest of the game, slower than before.
+      await host.getByRole("button", { name: "Menu" }).click();
+      await host.getByRole("button", { name: "Game settings" }).click();
+      await host.getByRole("radio", { name: /Relaxed/ }).click();
+      await host.getByRole("button", { name: "Close" }).click();
+    }
     await host.waitForFunction(() => !document.body.innerText.includes("Round skipped"), null, { timeout: 30000 });
     continue;
   }

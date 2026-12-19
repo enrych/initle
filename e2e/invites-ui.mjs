@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import { distinctClients } from "./client.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PORTS } from "./ports.mjs";
+import { PORTS, TIME_SCALE } from "./ports.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
@@ -542,7 +542,7 @@ async function race(ada, bo, code, browser) {
     [ada, "Bo"],
     [bo, "You"],
   ]) {
-    await p.getByRole("heading", { name: "Time's up!" }).waitFor({ timeout: 20000 });
+    await p.getByRole("heading", { name: "Time's up!" }).waitFor({ timeout: 60000 / TIME_SCALE + 10000 });
     const row = p.getByRole("list", { name: "Race results" }).getByRole("listitem").first();
     const text = await row.innerText();
     if (!text.startsWith("1") || !text.includes(top)) fail(`results don't rank Bo first: ${text.replace(/\s+/g, " ")}`);

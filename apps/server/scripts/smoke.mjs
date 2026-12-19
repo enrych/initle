@@ -1,6 +1,7 @@
 // End-to-end smoke test against a running server: 3 bots play a full Party game.
 // Usage: node scripts/smoke.mjs [http://localhost:8787]
 import "../../../e2e/client.mjs";
+import { TIME_SCALE } from "../../../e2e/ports.mjs";
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const WS = BASE.replace(/^http/, "ws");
 
@@ -177,9 +178,9 @@ assert(ra.view.race.puzzle && JSON.stringify(ra.view.race.puzzle.board) === JSON
 ra.send({ type: "race", index: 0, skip: true });
 await until(() => ra.view.race.puzzle.index === 1, 5000, "skip moves A");
 assert(rb.view.race.puzzle.index === 0, "skip by A moved B");
-await until(() => ra.view.phase === "final", 60000 + 5000, "race ends");
-// A client-sent timeScale of 1000 would have ended it within ms: the clock is the Worker's alone.
-assert(raceEndsAt - raceStart > 1000, "race clock shorter than the Worker's scale allows");
+await until(() => ra.view.phase === "final", 60000 / TIME_SCALE + 10000, "race ends");
+// The clock is the Worker's alone: a client-sent timeScale of 1000 would have ended it within ms.
+assert(raceEndsAt - raceStart >= 60000 / TIME_SCALE, `race clock ${raceEndsAt - raceStart} ms, expected at least ${60000 / TIME_SCALE}`);
 assert(racers.every((b) => b.errors.length === 0), "race errors: " + JSON.stringify(racers.map((b) => b.errors)));
 racers.forEach((b) => b.ws.close());
 console.log("race OK");

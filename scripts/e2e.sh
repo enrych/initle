@@ -23,6 +23,8 @@ want() { case " ${SUITES[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # One base for every port: the Worker, the no-secret Worker, their inspectors and the stand-ins (e2e/ports.mjs).
 export E2E_PORT_BASE="${E2E_PORT_BASE:-${PORT:-8787}}"
+# Room timers run this many times faster on the test Worker; suites read it too (e2e/ports.mjs) for their waits.
+export E2E_TIME_SCALE="${E2E_TIME_SCALE:-5}"
 PORT=$E2E_PORT_BASE
 NOSECRET_PORT=$((PORT + 3))
 POSTHOG_PORT=$((PORT + 9))
@@ -65,7 +67,7 @@ console.log(`VAPID_PUBLIC_KEY=${pub}\nVAPID_PRIVATE_KEY=${(await crypto.subtle.e
   # Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
   PROGRESS_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
   # TEST_TIME_SCALE divides every room timer; it exists only here, never in wrangler.jsonc.
-  $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --inspector-port $((PORT + 1003)) --env-file $TMP/vapid.env --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var TEST_TIME_SCALE:${E2E_TIME_SCALE:-5} --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:$GOOGLE_PORT/auth --var GOOGLE_TOKEN_URL:http://localhost:$GOOGLE_PORT/token --var POSTHOG_HOST:http://localhost:$POSTHOG_PORT --var POSTHOG_KEY:test" >"$TMP/wrangler.log" 2>&1 &
+  $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $PORT --inspector-port $((PORT + 1003)) --env-file $TMP/vapid.env --var PUSH_ALLOW_HTTP:1 --var PROGRESS_SECRET:$PROGRESS_SECRET --var TEST_TIME_SCALE:$E2E_TIME_SCALE --var GOOGLE_CLIENT_ID:test-client --var GOOGLE_CLIENT_SECRET:test-secret --var GOOGLE_AUTH_URL:http://localhost:$GOOGLE_PORT/auth --var GOOGLE_TOKEN_URL:http://localhost:$GOOGLE_PORT/token --var POSTHOG_HOST:http://localhost:$POSTHOG_PORT --var POSTHOG_KEY:test" >"$TMP/wrangler.log" 2>&1 &
   WRANGLER=$!
 fi
 if want nosecret; then
@@ -78,8 +80,16 @@ if want nosecret; then
   $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $NOSECRET_PORT --inspector-port $((PORT + 1004)) --persist-to $TMP/nosecret --env-file $TMP/nosecret/empty.env" >"$TMP/wrangler-nosecret.log" 2>&1 &
   NOSECRET=$!
 fi
+# Wait up to 60 s for each Worker; if one never answers, stop with its log.
 for p in $( [ $MAIN = 1 ] && echo "$PORT"; want nosecret && echo "$NOSECRET_PORT"); do
-  for _ in $(seq 1 60); do curl -sf "http://localhost:$p/api/health" >/dev/null && break; sleep 1; done
+  up=""
+  for _ in $(seq 1 60); do curl -sf "http://localhost:$p/api/health" >/dev/null && up=1 && break; sleep 1; done
+  if [ -z "$up" ]; then
+    log="$TMP/wrangler.log"; [ "$p" = "$NOSECRET_PORT" ] && log="$TMP/wrangler-nosecret.log"
+    echo "The Worker on port $p didn't start within 60 s. Its log:" >&2
+    tail -n 40 "$log" >&2
+    exit 1
+  fi
 done
 
 BROWSER_PATH="$(npm root -g)${NODE_PATH:+:$NODE_PATH}"

@@ -23,6 +23,9 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    env:
+      # Pinned (not in the lockfile: the e2e scripts use a global install). Bump it here; the browser cache follows.
+      PLAYWRIGHT_VERSION: 1.66.1
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -31,15 +34,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(npm view playwright version)" >>"$GITHUB_OUTPUT"
-      - run: npm install -g playwright@${{ steps.playwright.outputs.version }}
+      - run: npm install -g playwright@${{ env.PLAYWRIGHT_VERSION }}
       # Browsers are cached per Playwright version; system libraries still come from apt every run.
       - id: browsers
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
       - if: steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
       - if: steps.browsers.outputs.cache-hit == 'true'

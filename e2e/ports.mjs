@@ -1,3 +1,6 @@
+/** Room timers on the test Worker run this many times faster (TEST_TIME_SCALE; scripts/e2e.sh passes the same). */
+export const TIME_SCALE = Number(process.env.E2E_TIME_SCALE) || 5;
+
 // Every port an e2e run uses comes from one base (E2E_PORT_BASE, default 8787), so two runs on one machine
 // don't collide. scripts/e2e.sh derives the same numbers for the Workers it starts.
 const base = Number(process.env.E2E_PORT_BASE) || 8787;
