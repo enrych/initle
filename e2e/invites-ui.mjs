@@ -10,8 +10,8 @@
 // 2. Play with friends (any Chromium): Ada picks Bo on /play and starts a room, the lobby shows Bo invited,
 //    Bo plays the invite from Home's Invites strip and lands in the room, Ada's lobby lists Bo. Guests get
 //    no picker. An invite to a room that has ended says so and never makes a room.
-// 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (the page sends 8 s instead, which a
-//    Worker run with RACE_TEST_MS=8000 allows) and starts; both see the same first board, Ada skips and reads
+// 3. Race (any Chromium): in that lobby Ada switches to Race · 1 min (a test Worker with TEST_TIME_SCALE runs
+//    that clock faster) and starts; both see the same first board, Ada skips and reads
 //    the answer, Bo solves with it, time runs out, results rank Bo first (the TV stage shows the live
 //    scoreboard), and Play again returns to the lobby. Then a party game for the mid-game invite.
 //
@@ -490,20 +490,13 @@ async function playWithFriends() {
 
 /** A race in the lobby both are in; ends back in that lobby. */
 async function race(ada, bo, code, browser) {
-  // The UI offers 1/2/3 min; swap 1 min for 8 s on the wire (the Worker's RACE_TEST_MS lets 8 s through).
-  await ada.evaluate(() => {
-    const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function (data) {
-      if (typeof data === "string" && data.includes('"raceMs":60000')) data = data.replace('"raceMs":60000', '"raceMs":8000');
-      return send.call(this, data);
-    };
-  });
+  // 1 min in the room; the test Worker's TEST_TIME_SCALE runs the clock faster.
   await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Race/ }).click();
   await ada.getByRole("radiogroup", { name: "Race time" }).getByRole("radio", { name: "1 min" }).click();
   // Bo's summary shows the length the room actually took.
   const summary = bo.locator("dl");
   await summary.getByText("Race", { exact: true }).waitFor({ timeout: 10000 });
-  await summary.getByText("8 s", { exact: true }).waitFor({ timeout: 10000 });
+  await summary.getByText("1 min", { exact: true }).waitFor({ timeout: 10000 });
   if (await ada.getByRole("heading", { name: "Rounds" }).count()) fail("race settings still show rounds");
   await shot(ada, "9-race-lobby");
   await shot(bo, "9-race-lobby-guest");

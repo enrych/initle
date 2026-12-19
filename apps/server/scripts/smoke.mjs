@@ -153,7 +153,7 @@ assert(adaBot.ws.readyState === WebSocket.OPEN, "Ada's socket was closed by the 
 adaBot.ws.close();
 thief.ws.close();
 
-// Race: two bots on one clock (the Worker runs with RACE_TEST_MS=8000).
+// Race: two bots on one clock (1 min; the test Worker's TEST_TIME_SCALE shortens the clock, not the setting).
 const { body: raceRoom } = await api("/api/rooms", { method: "POST" });
 const racers = ["Ana", "Ben"].map((n) => bot(raceRoom.code, n));
 await Promise.all(racers.map((b) => b.ready));
@@ -162,19 +162,23 @@ for (const [i, b] of racers.entries()) {
   await until(() => b.view?.me, 5000, "race join " + b.name);
 }
 const [ra, rb] = racers;
-// The client can't widen the allowed lengths: allowRaceMs is server-only.
-ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000 });
+// Only the listed lengths, and a client can't change the server's clock (zod strips unknown fields).
+ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000, timeScale: 1000 });
 await until(() => ra.view.settings.mode === "race", 5000, "race mode");
 assert(ra.view.settings.raceMs !== 7000, "client-sent allowRaceMs was honoured");
-ra.send({ type: "settings", raceMs: 8000 });
-await until(() => ra.view.settings.raceMs === 8000, 5000, "race length");
+ra.send({ type: "settings", raceMs: 60000 });
+await until(() => ra.view.settings.raceMs === 60000, 5000, "race length");
+const raceStart = Date.now();
 ra.send({ type: "start" });
 await until(() => ra.view.phase === "race" && rb.view.phase === "race", 10000, "race phase");
+const raceEndsAt = ra.view.race.endsAt;
 assert(ra.view.race.puzzle && JSON.stringify(ra.view.race.puzzle.board) === JSON.stringify(rb.view.race.puzzle.board), "same first puzzle for everyone");
 ra.send({ type: "race", index: 0, skip: true });
 await until(() => ra.view.race.puzzle.index === 1, 5000, "skip moves A");
 assert(rb.view.race.puzzle.index === 0, "skip by A moved B");
-await until(() => ra.view.phase === "final", 8000 + 2000 + 5000, "race ends");
+await until(() => ra.view.phase === "final", 60000 + 5000, "race ends");
+// A client-sent timeScale of 1000 would have ended it within ms: the clock is the Worker's alone.
+assert(raceEndsAt - raceStart > 1000, "race clock shorter than the Worker's scale allows");
 assert(racers.every((b) => b.errors.length === 0), "race errors: " + JSON.stringify(racers.map((b) => b.errors)));
 racers.forEach((b) => b.ws.close());
 console.log("race OK");

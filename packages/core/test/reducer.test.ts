@@ -122,6 +122,22 @@ describe("host controls (v2.1)", () => {
     sim.act({ type: "end", playerId: "p2" });
     expect(sim.s.phase).toBe("final");
   });
+
+  it("a test time scale divides every phase timer; without one, timers are real", () => {
+    for (const scale of [1, 4]) {
+      const sim = lobby({ fake: false, rounds: 3 });
+      sim.timeScale = scale;
+      sim.act({ type: "start", playerId: "p1", items, seed: 1 });
+      expect(sim.s.deadline! - sim.t).toBe(CONFIG.INTRO_MS / scale);
+      sim.next();
+      expect(sim.s.deadline! - sim.t).toBe(sim.s.settings.timers.stageMs / scale);
+      sim.act({ type: "skip", playerId: "p1" });
+      expect(sim.s.deadline! - sim.t).toBe(CONFIG.REVEAL_MS / scale);
+      sim.next();
+      expect(sim.s.phase).toBe("scoreboard");
+      expect(sim.s.deadline! - sim.t).toBe(CONFIG.SCOREBOARD_MS / scale);
+    }
+  });
 });
 
 describe("lobby rules", () => {

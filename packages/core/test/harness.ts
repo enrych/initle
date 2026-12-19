@@ -12,8 +12,10 @@ export class Sim {
   s: Room = initialRoom();
   t = 0;
   last!: ReduceResult;
+  /** Tests only: divides every room timer (TEST_TIME_SCALE on the Worker). */
+  timeScale = 1;
   act(a: Action) {
-    this.last = reduce(this.s, a, this.t);
+    this.last = reduce(this.s, a, this.t, { timeScale: this.timeScale });
     this.s = this.last.state;
     return this.last;
   }
