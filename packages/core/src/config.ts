@@ -1,3 +1,5 @@
+import type { Phase } from "./types";
+
 export const CONFIG = {
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 10,
@@ -44,7 +46,7 @@ export const ROOM_CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN
 /** How long a room with nobody connected keeps its code: a game paused mid-way 6 h, a lobby or finished room 1 h. */
 export const IDLE_TTL_PAUSED_MS = 6 * 60 * 60 * 1000;
 export const IDLE_TTL_DONE_MS = 60 * 60 * 1000;
-export function idleTtlMs(phase: string): number {
+export function idleTtlMs(phase: Phase): number {
   return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
 }
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;

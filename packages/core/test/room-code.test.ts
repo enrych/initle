@@ -6,7 +6,7 @@ describe("idleTtlMs", () => {
     expect(idleTtlMs("lobby")).toBe(IDLE_TTL_DONE_MS);
     expect(idleTtlMs("final")).toBe(IDLE_TTL_DONE_MS);
     expect(IDLE_TTL_DONE_MS).toBe(3_600_000);
-    for (const p of ["intro", "writing", "voting", "reveal", "scoreboard", "playing"]) expect(idleTtlMs(p)).toBe(IDLE_TTL_PAUSED_MS);
+    for (const p of (["intro", "play", "write", "vote", "reveal", "scoreboard", "race"] as const)) expect(idleTtlMs(p)).toBe(IDLE_TTL_PAUSED_MS);
     expect(IDLE_TTL_PAUSED_MS).toBe(6 * 3_600_000);
   });
 });
