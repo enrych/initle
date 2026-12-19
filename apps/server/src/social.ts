@@ -83,20 +83,6 @@ export async function findPlayer(db: D1Database, token: string): Promise<Player 
 /** Whether this request may create a new player row. Asked only when the token has none. */
 export type MayCreate = () => Promise<boolean>;
 
-/**
- * New players per IP (a minute's budget on the CREATE_LIMITER binding, scope "player"), so random tokens
- * can't fill the table. Fails open if the binding errors, like the other limits.
- */
-export const newPlayerGate =
-  (limiter: RateLimit, ip: string): MayCreate =>
-  async () => {
-    try {
-      return (await limiter.limit({ key: `player:${ip}` })).success;
-    } catch {
-      return true;
-    }
-  };
-
 export const requestIp = (req: Request): string => req.headers.get("cf-connecting-ip") ?? "local";
 
 /** Create the player for this token, or update their name/avatar. Returns an error if the name is rejected or over the new-player limit. */

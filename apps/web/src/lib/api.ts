@@ -63,7 +63,8 @@ export type SoloPuzzle = { id: string; pack: string; wordCount: number; stages: 
 export type SoloGuessResult = { done: boolean; solved: boolean; stage: number; newlyLocked: number; locked: number[]; hint: string | null; board: BoardTile[]; answer?: string; progress?: string | null };
 
 export const api = {
-  createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST" }),
+  // With the token: room creation is limited per account (#20), not per network.
+  createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST", headers: { "x-initle-token": getIdentity().token } }),
   roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
   packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
   soloNext: (packs: string[], exclude: string[]) =>

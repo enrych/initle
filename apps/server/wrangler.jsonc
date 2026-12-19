@@ -23,10 +23,12 @@
     { "tag": "v2", "new_sqlite_classes": ["Hub"] },
     { "tag": "v3", "deleted_classes": ["Hub"] }
   ],
-  // Per-IP limits for the write endpoints (Workers Rate Limiting binding). Room sockets are limited in the reducer.
+  // Rate limit budgets (Workers Rate Limiting binding). Which action uses which, and why these numbers: src/limits.ts.
+  // Room sockets are limited inside the Room. New namespace ids: 1001/1002 were per-IP budgets, retired with #20.
   "ratelimits": [
-    { "name": "CREATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
-    { "name": "GUESS_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+    { "name": "IP_LIMITER", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } },
+    { "name": "PLAY_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
+    { "name": "WRITE_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
   ],
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {

@@ -3,7 +3,7 @@
 import { CONFIG, type Item, PACKS, type PackSummary, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
 import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
-import { rateLimit } from "../middleware";
+import { limit } from "../limits";
 
 function builtInSummaries(): PackSummary[] {
   return Object.values(PACKS).map((p) => ({ id: p.id, name: p.name, label: p.label, region: p.region, description: p.description, count: p.items.length }));
@@ -80,6 +80,6 @@ async function soloGiveUp(env: Env, req: Request): Promise<Response> {
 
 export const solo = new Hono<AppEnv>()
   .get("/api/packs", () => json({ packs: builtInSummaries() }))
-  .post("/api/solo/next", rateLimit("GUESS_LIMITER", "solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c)))
-  .post("/api/solo/guess", rateLimit("GUESS_LIMITER", "solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c)))
+  .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c)))
+  .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c)))
   .post("/api/solo/giveup", (c) => soloGiveUp(c.env, c.req.raw));

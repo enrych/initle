@@ -130,9 +130,8 @@ START=$SECONDS
 # One after another first: both stand in for PostHog and count every event the Worker sends.
 run posthog
 run google
-run smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret
-# Last: spends the default client IP's friend-request and new-player budget for a minute.
-run ratelimit
+# ratelimit spends budgets only of its own accounts and client IPs (#20), so it runs alongside the rest.
+run smoke cheat invites party friends account invites-ui-asks invites-ui-play nosecret ratelimit
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "E2E FAILED: ${FAILED[*]} ($((SECONDS - START)) s). Worker log: tail of $TMP/wrangler.log follows." >&2

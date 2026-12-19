@@ -2,10 +2,11 @@
 import type { Context } from "hono";
 import { ROOM_CODE_RE, dayNumber } from "@initle/core";
 import { track } from "./analytics";
-import { type Player, TOO_MANY, accountIdFor, ensurePlayer, newPlayerGate, readToken, requestIp } from "./social";
+import { newAccountGate } from "./limits";
+import { type Player, TOO_MANY, accountIdFor, ensurePlayer, readToken, requestIp } from "./social";
 
-/** Hono's environment: the Worker's bindings. Routes behind the `player` middleware also get `c.var.player`. */
-export type AppEnv = { Bindings: Env };
+/** Hono's environment: the Worker's bindings. Routes behind the `player` or `limit` middleware also get `c.var.player`. */
+export type AppEnv = { Bindings: Env; Variables: { player?: Player } };
 
 /** The Worker's ExecutionContext (Hono types its own, narrower one). */
 export const ctxOf = (c: Pick<Context, "executionCtx">) => c.executionCtx as ExecutionContext;
@@ -32,19 +33,8 @@ export async function readJson(req: Request): Promise<unknown> {
   }
 }
 
-/** Rate limit via the Workers Rate Limiting binding: per IP, or per `key` (a player id). Fails open if the binding errors. */
-export async function limited(limiter: RateLimit, req: Request | string, scope: string): Promise<Response | null> {
-  const who = typeof req === "string" ? req : (req.headers.get("cf-connecting-ip") ?? "local");
-  try {
-    const { success } = await limiter.limit({ key: `${scope}:${who}` });
-    return success ? null : error(429, "Too many requests. Take a breath and try again in a minute.");
-  } catch {
-    return null;
-  }
-}
-
-/** New player rows are limited per IP (see social.ts newPlayerGate). */
-export const mayCreate = (env: Env, req: Request) => newPlayerGate(env.CREATE_LIMITER, requestIp(req));
+/** New player rows are limited per IP (the new-account backstop, limits.ts). */
+export const mayCreate = (env: Env, req: Request) => newAccountGate(env, requestIp(req));
 
 /** The player for this request's token (made on its first request, within the per-IP limit), or a 401. */
 export async function requirePlayer(env: Env, req: Request): Promise<Player | Response> {

@@ -1,7 +1,8 @@
 // Players, friends, leaderboards.
 import { Hono } from "hono";
 import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../http";
-import { player, rateLimit } from "../middleware";
+import { limit } from "../limits";
+import { player } from "../middleware";
 import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
 
 const dayParam = (url: URL) => {
@@ -12,7 +13,7 @@ const dayParam = (url: URL) => {
 const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidden: !!p.hidden, streak: liveStreak(p, today()), best: p.best_streak });
 
 export const social = new Hono<AppEnv>()
-  .post("/api/me", async (c) => {
+  .post("/api/me", limit("profile"), async (c) => {
     const token = readToken(c.req.raw);
     if (!token) return error(401, "Missing player token.");
     const body = (await readJson(c.req.raw)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
@@ -41,14 +42,14 @@ export const social = new Hono<AppEnv>()
     const players = await friendsBoard(c.env.DB, c.var.player, day, today());
     return json({ day, players });
   })
-  .post("/api/friends", rateLimit("CREATE_LIMITER", "friend"), player, async (c) => {
+  .post("/api/friends", player, limit("friend"), async (c) => {
     const body = (await readJson(c.req.raw)) as { code?: unknown } | null;
     const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
     if (!FRIEND_CODE_RE.test(code)) return error(400, "Friend codes are 6 or 7 letters and numbers.");
     const res = await addFriend(c.env.DB, c.var.player, code);
     return "error" in res ? error(400, res.error) : json(res);
   })
-  .delete("/api/friends/:code{[A-Z0-9]{6,7}}", player, async (c) => {
+  .delete("/api/friends/:code{[A-Z0-9]{6,7}}", player, limit("friend"), async (c) => {
     await removeFriend(c.env.DB, c.var.player, c.req.param("code"));
     return json({ ok: true });
   })

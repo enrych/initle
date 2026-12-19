@@ -80,7 +80,7 @@ Every later push to `main` redeploys.
 
 Schema: the numbered SQL files in `apps/server/migrations/`, applied in order and tracked in the `d1_migrations` table. The deploy command applies new ones before the new Worker serves, so a migration must also work with the Worker it replaces (add first; drop in a later deploy, once nothing reads it). New one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. `pnpm dev`, `pnpm test` and `pnpm e2e` apply them to their local D1 first.
 
-Write endpoints are rate-limited per IP by the Workers Rate Limiting binding (`ratelimits` in `wrangler.jsonc`: 20/min for creating rooms and packs, 60/min for Daily guesses). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
+Write endpoints are rate-limited per account by the Workers Rate Limiting binding, never shared by players on one IP; only new accounts are limited per IP, with a budget sized for carrier NAT (the table is `apps/server/src/limits.ts`, the budgets `ratelimits` in `wrangler.jsonc`). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
 
 ## Friends and leaderboards
 

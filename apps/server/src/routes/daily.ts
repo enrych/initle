@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { type DailyGame, readGame, saveGuess } from "../daily";
 import { getDailyStats, recordDaily } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
-import { rateLimit } from "../middleware";
+import { limit } from "../limits";
 import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
@@ -192,4 +192,4 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
 
 export const daily = new Hono<AppEnv>()
   .get("/api/daily", (c) => getDaily(c.env, c.req.raw, new URL(c.req.url)))
-  .post("/api/daily/guess", rateLimit("GUESS_LIMITER", "daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c)));
+  .post("/api/daily/guess", limit("daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c)));
