@@ -4,7 +4,7 @@ import { type DailyGame, readGame, saveGuess } from "../daily";
 import { getDailyStats, recordDaily } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
 import { rateLimit } from "../middleware";
-import { type Player, ensurePlayer, readToken } from "../social";
+import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
 // token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
@@ -13,6 +13,13 @@ function dailyMeta(day: number) {
   const item = dailyItem(day);
   return { item, packName: PACKS[item.pack]?.name ?? item.pack };
 }
+
+/**
+ * What a progress token is for. Today's tokens also name whose game they are (an account, or "guest" on the
+ * stateless path), so one account's token can't be moved onto another account's game (#62). Unnamed `daily:<day>`
+ * tokens are archive days, and today's tokens from before that: only the deploy-day recovery below reads those.
+ */
+const puzzleOf = (day: number, owner?: string) => (owner ? `daily:${day}:${owner}` : `daily:${day}`);
 
 const FRESH_GAME: DailyGame = { guesses: 0, locked: [], attempts: [], done: false, solved: false };
 
@@ -68,12 +75,13 @@ async function getDaily(env: Env, req: Request, url: URL): Promise<Response> {
  */
 async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, player: Player, body: DailyGuessBody, item: Item, secret: string): Promise<Response> {
   const { day } = body;
-  const puzzle = `daily:${day}`;
+  const puzzle = puzzleOf(day, player.id);
   const stored = await readGame(env.DB, player.id, day);
   let from: DailyGame | null = stored;
   if (stored?.legacy && !stored.done) {
-    // Begun before the server kept the words found: take them from the signed progress, if it's at the same guess.
-    const p = await readProgress(secret, puzzle, body.progress, wordTokens(item.text).length);
+    // Begun before the server kept the words found (#50's deploy day): take them from the signed progress, if it's
+    // at the same guess. Only an unnamed token, as the page held then: never a guest's or another account's (#62).
+    const p = await readProgress(secret, puzzleOf(day), body.progress, wordTokens(item.text).length);
     if (p.stage === stored.guesses) from = { ...stored, locked: p.locked };
   }
   const reply = async (g: DailyGame, newlyLocked: number, counted: boolean) => {
@@ -130,15 +138,25 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext): Promis
     }
   }
 
-  // Archive days (practice) and guests over the new-player limit: stateless, on signed progress.
-  const puzzle = `daily:${day}`;
-  const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
+  // Archive days (practice), and today's for a guest: no token (sent without one, as a script might) or over the
+  // new-player limit. Stateless, on signed progress.
+  const puzzle = puzzleOf(day, day === today() ? "guest" : undefined);
+  const words = wordTokens(item.text).length;
+  let progress = await readProgress(secret, puzzle, parsed.data.progress, words);
+  if (day !== today() && progress.stage === 0) {
+    // A page left open past midnight holds the token it got while this was today's, named for its player (or
+    // "guest"): carry that on, but never another player's.
+    const token = readToken(req);
+    const me = token ? await findPlayer(env.DB, token).catch(() => null) : null;
+    progress = await readProgress(secret, puzzleOf(day, me?.id ?? "guest"), parsed.data.progress, words);
+  }
+  const { stage, locked } = progress;
   const result = evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
 
   const finish = async (solvedStage: number | null) => {
-    // Archive days are practice: only today's puzzle counts in the stats.
-    if (day === today()) ctx.waitUntil(recordDaily(env.DB, day, solvedStage).catch(() => {}));
+    // Nothing here counts in the day's stats: archive days are practice, and today's stats count each account's one
+    // game (accountGuess), not a guest's, which could be replayed from its last token or played again (#62).
     // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
     const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
     visit(env, ctx, req, day === today() ? [finished] : []);
