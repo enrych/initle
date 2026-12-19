@@ -1,5 +1,6 @@
 // End-to-end smoke test against a running server: 3 bots play a full Party game.
 // Usage: node scripts/smoke.mjs [http://localhost:8787]
+import "../../../e2e/client.mjs";
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const WS = BASE.replace(/^http/, "ws");
 

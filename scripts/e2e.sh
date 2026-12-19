@@ -49,7 +49,10 @@ node apps/server/scripts/ratelimit.mjs "http://localhost:$PORT"
 # Fail closed: a second, short-lived Worker without PROGRESS_SECRET (own port, state, inspector; empty env file
 # so a local .dev.vars can't supply one). Daily/Solo guesses must answer 503.
 : >"$NOSECRET_STATE/empty.env"
+# It also starts from a pre-#44 players table (no account_id), to check the backfill on its first cold start.
+node e2e/backfill.mjs seed "$NOSECRET_STATE"
 $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $NOSECRET_PORT --inspector-port $((PORT + 1004)) --persist-to $NOSECRET_STATE --env-file $NOSECRET_STATE/empty.env" >/tmp/initle-wrangler-nosecret.log 2>&1 &
 NOSECRET=$!
 for _ in $(seq 1 60); do curl -sf "http://localhost:$NOSECRET_PORT/api/health" >/dev/null && break; sleep 1; done
 node e2e/nosecret.mjs "http://localhost:$NOSECRET_PORT"
+node e2e/backfill.mjs check "http://localhost:$NOSECRET_PORT" "$NOSECRET_STATE"

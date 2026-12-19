@@ -2,6 +2,7 @@ import type { ClientMessage, GameEvent, ServerMessage, View } from "@initle/core
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "./identity";
+import { playerReady } from "./social";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
 
@@ -40,10 +41,11 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
 
     ws.addEventListener("open", () => {
       setStatus("open");
-      if (role === "player") {
-        const id = getIdentity();
-        sendRaw({ type: "join", token: id.token, name: id.name || "Player", avatar: id.avatar });
-      }
+      if (role === "player")
+        void playerReady().then(() => {
+          const id = getIdentity();
+          sendRaw({ type: "join", token: id.token, name: id.name || "Player", avatar: id.avatar });
+        });
       sendRaw({ type: "ping", t: Date.now() });
       clearInterval(pingTimer);
       pingTimer = setInterval(() => sendRaw({ type: "ping", t: Date.now() }), 15_000);

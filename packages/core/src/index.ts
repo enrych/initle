@@ -11,3 +11,4 @@ export * from "./race";
 export * from "./race-pool";
 export * from "./webpush";
 export * from "./progress";
+export * from "./account";

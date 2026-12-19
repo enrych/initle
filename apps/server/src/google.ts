@@ -1,10 +1,11 @@
 // Sign in with Google: the first sign-in provider (see auth.ts for what every provider shares).
 // We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
-import { pageOrigin, saveChallenge, signInWith, takeChallenge } from "./auth";
+import { alias } from "./analytics";
+import { type Merge, pageOrigin, saveChallenge, signInWith, takeChallenge } from "./auth";
 import { ensureSchema } from "./db";
 import { sha256 } from "./social";
 
-type GoogleEnv = Pick<Env, "DB" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL">;
+type GoogleEnv = Pick<Env, "DB" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST">;
 /** What the app is told when the browser comes back (`/friends?google=...`). */
 type Result = "ok" | "denied" | "expired" | "failed";
 type State = { h: string; n: string; o: string };
@@ -83,7 +84,7 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
   }
 }
 
-async function finish(env: GoogleEnv, req: Request, url: URL, state: State | null): Promise<Result> {
+async function finish(env: GoogleEnv, req: Request, url: URL, state: State | null): Promise<Result | { result: Result; merge?: Merge | null }> {
   const cfg = config(env)!;
   if (!state) return "expired";
   const nonce = req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${cookieName(state.o)}=([0-9a-f]{32})`))?.[1];
@@ -98,7 +99,7 @@ async function finish(env: GoogleEnv, req: Request, url: URL, state: State | nul
 }
 
 /** Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. */
-export async function googleCallback(env: GoogleEnv, req: Request, url: URL): Promise<Response> {
+export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
   await ensureSchema(env.DB);
   const id = url.searchParams.get("state") ?? "";
   let state: State | null = null;
@@ -114,7 +115,10 @@ export async function googleCallback(env: GoogleEnv, req: Request, url: URL): Pr
   const origin = siteOrigin(state?.o ?? pageOrigin(req));
   let result: Result;
   try {
-    result = await finish(env, req, url, state);
+    const done = await finish(env, req, url, state);
+    result = typeof done === "string" ? done : done.result;
+    // A guest joined an existing account: analytics merges the guest's history into it.
+    if (typeof done !== "string" && done.merge) ctx.waitUntil(alias(env, done.merge));
   } catch (e) {
     console.error(e);
     result = "failed";

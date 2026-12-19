@@ -3,6 +3,7 @@
 // The Worker must run with the GOOGLE_* test settings that scripts/e2e.sh passes.
 // Usage: node e2e/account.mjs [baseUrl] [screenshotDir]
 import { randomBytes } from "node:crypto";
+import { distinctClients } from "./client.mjs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -43,7 +44,7 @@ async function device(browser) {
   return ctx.newPage();
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+const browser = distinctClients(await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined }));
 try {
   // Device A plays the Daily page as a guest, then saves its player with Google from the corner button.
   const a = await device(browser);
@@ -106,6 +107,36 @@ try {
   await a.getByRole("button", { name: "Your account" }).waitFor({ timeout: 15000 });
   if ((await myCode(a)) !== codeA) fail("device A lost its player when device B signed out");
   await shot(b, "4-signed-out");
+
+  // Over the new-player limit (#44), a visitor quietly plays on as a guest without a player: no failing requests.
+  // Spend one client IP's budget (as Cloudflare's edge sets it, wrangler dev passes it through), then browse from it.
+  // (The budget refills when the limiter's minute ends, so only the first visit is sure to be over it.)
+  const ip = `192.0.2.${Math.floor(Math.random() * 250) + 1}`;
+  for (let i = 0; i < 40; i++) {
+    const r = await fetch(`${BASE}/api/me`, { headers: { "x-initle-token": randomBytes(16).toString("hex"), "cf-connecting-ip": ip } });
+    if ((await r.json()) === null) break;
+  }
+  const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, clientIp: ip });
+  const c = await cctx.newPage();
+  const bad = [];
+  c.on("console", (m) => m.type() === "error" && bad.push(m.text()));
+  c.on("pageerror", (e) => bad.push(e.message));
+  c.on("response", (r) => r.url().includes("/api/") && r.status() >= 400 && bad.push(`${r.status()} ${r.url()}`));
+  const firstMe = c.waitForResponse((r) => new URL(r.url()).pathname === "/api/me" && r.request().method() === "GET").then((r) => r.json());
+  await c.goto(`${BASE}/`);
+  await c.getByLabel("Your name").waitFor({ timeout: 15000 });
+  await c.waitForTimeout(800);
+  await c.getByLabel("Your name").fill("Capped");
+  await c.getByRole("button", { name: "Save", exact: true }).click();
+  await c.goto(`${BASE}/daily`);
+  await c.getByRole("textbox").first().fill("qqq zzz");
+  await c.keyboard.press("Enter");
+  await c.waitForTimeout(1500);
+  await c.goto(`${BASE}/play`);
+  await c.getByRole("button", { name: "Create a room" }).waitFor({ timeout: 15000 });
+  await c.waitForTimeout(800);
+  if ((await firstMe) !== null) fail("the capped visitor's first visit made a player");
+  if (bad.length) fail(`a capped visitor saw errors: ${bad.join(" | ")}`);
 
   console.log("ACCOUNT E2E OK");
 } finally {

@@ -1,5 +1,6 @@
 // Daily/Solo progress can't be forged (#19): the server only trusts the stage and found words it signed itself.
 // Usage: node e2e/cheat.mjs [http://localhost:8787]   (the Worker needs PROGRESS_SECRET, see scripts/e2e.sh)
+import "./client.mjs";
 import { randomBytes } from "node:crypto";
 
 const BASE = process.argv[2] ?? "http://localhost:8787";

@@ -35,20 +35,39 @@ export async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const cachedMe = () => store.get<Me | null>(ME_KEY, null);
 
 let pending: Promise<Me> | null = null;
+let ready: Promise<void> = Promise.resolve();
+
+/**
+ * When the server last declined to create a player for this device (too many new players from this network).
+ * Until a minute has passed the app plays on as a guest without a player and doesn't ask again, so nothing
+ * fails in the background.
+ */
+let cappedAt = 0;
+const CAP_RETRY_MS = 60_000;
+const TOO_MANY = /Too many new players/;
+const capped = () => !cachedMe() && Date.now() - cappedAt < CAP_RETRY_MS;
 
 /**
  * Make sure the server knows this player under their current name and avatar.
  * Players who never picked a name get a fun one, as on the home screen.
+ * Waits for the startup check (startPlayer) first, so a device over the new-player limit asks nothing.
  */
-export function ensureProfile(opts: { hidden?: boolean } = {}): Promise<Me> {
+export const ensureProfile = (opts: { hidden?: boolean } = {}): Promise<Me> => ready.then(() => profileNow(opts));
+
+function profileNow(opts: { hidden?: boolean }): Promise<Me> {
+  if (capped()) return Promise.reject(new ApiError("Too many new players from your network. Try again in a minute."));
   const id = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
   if (cached && cached.name === id.name && cached.avatar === id.avatar && opts.hidden === undefined) return Promise.resolve(cached);
-  if (pending) return pending.then(() => ensureProfile(opts));
+  if (pending) return pending.then(() => profileNow(opts));
   pending = call<Me>("/api/me", { method: "POST", body: JSON.stringify({ name: id.name, avatar: id.avatar, ...opts }) })
     .then((me) => {
       store.set(ME_KEY, me);
       return me;
+    })
+    .catch((e: unknown) => {
+      if (e instanceof Error && TOO_MANY.test(e.message)) cappedAt = Date.now();
+      throw e;
     })
     .finally(() => {
       pending = null;
@@ -64,9 +83,29 @@ export const social = {
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),
 };
 
-/** Presence for friends' lists ("active 3m ago"): players ping on open. The server writes at most once a minute. */
-export function touchPresence() {
-  if (cachedMe()) fetch("/api/me", { headers: authHeaders() }).catch(() => {});
+/**
+ * On every app start. Every visitor has a player from their first visit: the server creates it (with a suggested
+ * name) on the first request that carries the token, here at the latest. A nickname picked on this device is sent
+ * next. A device that never picked one keeps it unpicked (room links still ask), and the server's name stands
+ * until they do. The GET is also presence for friends' lists ("active 3m ago"), written at most once a minute.
+ * Not while coming back from sign-in (`?google=`): that page adopts the signed-in player before anything is sent.
+ */
+/**
+ * Resolves once startup has made sure this device has a player (or gave up), waiting at most `ms`.
+ * A room join waits for it, so the room finds the player instead of making one itself.
+ */
+export const playerReady = (ms = 3000) => Promise.race([ready, new Promise<void>((r) => setTimeout(r, ms))]);
+
+export function startPlayer() {
+  if (new URLSearchParams(location.search).has("google")) return;
+  ready = call<Me | null>("/api/me")
+    .then(async (me) => {
+      // null: the server didn't make a player for us (too many new players from this network). Play on as a guest.
+      if (!me) return void (cappedAt = Date.now());
+      store.set(ME_KEY, me);
+      if (getIdentity().name) await profileNow({});
+    })
+    .catch(() => {});
 }
 
 /** "active now" (under 2 minutes), "active 12m ago", "active 3h ago", "active 2d ago". 0 = never seen. */

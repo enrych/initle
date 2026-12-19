@@ -25,6 +25,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
+import { distinctClients } from "./client.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -91,7 +92,7 @@ async function noVapidChecks() {
  * no-key case fakes /api/push/key (as production before VAPID): no steps, no row, and the ask record stays unset.
  */
 async function iphoneChecks() {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
+  const browser = distinctClients(await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" }));
   const userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
   try {
     for (const noKey of key ? [false, true] : [true]) {
@@ -219,7 +220,7 @@ async function apiPlayer(name) {
 }
 
 async function notifyChecks() {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
+  const browser = distinctClients(await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" }));
   const DAY = 24 * 60 * 60 * 1000;
   try {
     const [ada, bo, cy] = [await apiPlayer("Ada"), await apiPlayer("Bo"), await apiPlayer("Cy")];
@@ -331,7 +332,7 @@ async function notifyChecks() {
 
 async function playWithFriends() {
   // Full Chromium, not the headless shell: the shell denies notifications whatever the context grants.
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" });
+  const browser = distinctClients(await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chromium" }));
   // Notifications granted, as on a phone where the player allowed them: otherwise incognito says "denied" and nothing asks.
   const phone = { viewport: { width: 390, height: 844 }, permissions: ["notifications"] };
   const errors = [];
@@ -344,13 +345,16 @@ async function playWithFriends() {
     const ada = await player("Ada");
     const bo = await player("Bo");
 
-    // A guest (no player profile yet) gets the share-code path, not the picker, and no profile is made.
+    // A new visitor gets a player silently on their first visit (#44), but with no friends yet sees no picker.
+    // Their nickname stays unpicked on the device, so room links still ask for one.
     const guest = await player("Guest");
     await guest.goto(`${BASE}/play`);
     await guest.getByRole("button", { name: "Create a room" }).waitFor({ timeout: 15000 });
-    await guest.waitForTimeout(500);
-    if (await guest.getByRole("checkbox").count()) fail("a guest sees the friends picker");
-    if (await guest.evaluate(() => localStorage.getItem("initle:me"))) fail("opening /play made a guest a player");
+    await guest.waitForFunction(() => localStorage.getItem("initle:me"), null, { timeout: 15000 });
+    if (await guest.getByRole("checkbox").count()) fail("a new visitor sees the friends picker");
+    const fresh = await guest.evaluate(() => ({ me: JSON.parse(localStorage.getItem("initle:me")), name: JSON.parse(localStorage.getItem("initle:identity") ?? "{}").name ?? "" }));
+    if (!/^[A-Z0-9]{6,7}$/.test(fresh.me?.id ?? "") || Object.keys(fresh.me).some((k) => /account/i.test(k))) fail("new visitor's player " + JSON.stringify(fresh.me));
+    if (fresh.name) fail("opening /play picked a nickname on the device: " + fresh.name);
 
     // Ada and Bo become friends.
     await ada.goto(BASE);

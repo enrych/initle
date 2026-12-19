@@ -90,7 +90,7 @@ export function FriendsPage() {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length !== 6 || busy) return;
+    if (code.length < 6 || busy) return;
     setBusy(true);
     try {
       const res = await social.addFriend(code);
@@ -184,14 +184,14 @@ export function FriendsPage() {
             <form onSubmit={add} className="flex gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(CODE_RE, "").slice(0, 6))}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(CODE_RE, "").slice(0, 7))}
                 placeholder="FRIEND CODE"
                 aria-label="Friend code"
                 autoCapitalize="characters"
                 autoComplete="off"
                 className="h-13 w-full rounded-2xl field px-4 text-center font-display text-xl tracking-[0.25em] placeholder:tracking-[0.1em]"
               />
-              <Button type="submit" variant="secondary" disabled={busy || code.length !== 6}>
+              <Button type="submit" variant="secondary" disabled={busy || code.length < 6}>
                 {busy ? <Spinner /> : "Add"}
               </Button>
             </form>

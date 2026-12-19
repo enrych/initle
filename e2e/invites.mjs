@@ -4,6 +4,7 @@
 // A local receiver on :8798 plays the push service and decrypts what the Worker sends (RFC 8291).
 // The Worker must run with PUSH_ALLOW_HTTP=1 and a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
 // Usage: node e2e/invites.mjs [baseUrl]
+import "./client.mjs";
 import { createServer } from "node:http";
 import { randomBytes, webcrypto } from "node:crypto";
 
