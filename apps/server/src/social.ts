@@ -150,17 +150,15 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
 }
 
 /**
- * The player behind this token, created on the spot for a new visitor: there is no "no player" state.
- * `seed` names a new player (the room join message carries one); otherwise they get a suggested name.
+ * The player behind this token, created on the spot (with a suggested name) for a new visitor. Only the HTTP
+ * path creates players; rooms just look them up (room.ts accountFor).
  * Null only when `mayCreate` refuses (too many new players from one IP): the request then goes on as a guest.
  */
-export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate, seed?: { name: string; avatar: string }): Promise<Player | null> {
+export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate): Promise<Player | null> {
   const found = await findPlayer(db, token);
   if (found) return found;
   if (!(await mayCreate())) return null;
-  const name = seed ? checkName(seed.name) : null;
-  const avatar = seed && (AVATARS as readonly string[]).includes(seed.avatar) ? seed.avatar : AVATARS[Math.floor(Math.random() * AVATARS.length)]!;
-  return createPlayer(db, token, name?.ok ? name.text : suggestName(), avatar, 1);
+  return createPlayer(db, token, suggestName(), AVATARS[Math.floor(Math.random() * AVATARS.length)]!, 1);
 }
 
 /** Token hash → account id, so hot paths (Solo, analytics) skip D1. Short-lived: sign-in can move a token. */

@@ -108,7 +108,10 @@ async function seat(p, code) {
   ws.addEventListener("message", (e) => {
     seen.push(String(e.data));
     const m = JSON.parse(e.data);
-    if (m.type === "view" && m.view.me) seated = true;
+    if (m.type === "view" && m.view.me) {
+      seated = true;
+      ws.seat = m.view.players.find((x) => x.id === m.view.me);
+    }
   });
   await new Promise((r, j) => (ws.addEventListener("open", r), ws.addEventListener("error", j)));
   ws.send(JSON.stringify({ type: "join", token: p.token, name: p.name, avatar: "🦊" }));
@@ -195,14 +198,22 @@ try {
   await learnAccount(cy, async () => (cyWs = await seat(cy, code)));
   await until(() => of(cy.account, "room_joined").length === 1, "no room_joined for Cy");
   assert(of(cy.account, "room_joined")[0].properties.mode === "race", "Cy's room_joined mode " + JSON.stringify(of(cy.account, "room_joined")));
-  // A new visitor joining a room by link gets a player (named as they joined) and counts.
+  // Rooms never create players (#72): a token without one (its GET /api/me hasn't made it: over the new-player limit,
+  // maintenance, or too slow) sits as a guest: no player row, no friend code, no events.
   const dee = player("Dee");
-  let deeWs;
+  const players = () => d1("SELECT COUNT(*) AS n FROM players")[0].n;
+  const rowsBefore = players();
+  before = events.length;
+  let deeWs = await seat(dee, code);
+  assert(deeWs.seat?.name === "Dee" && deeWs.seat.friendId === null, "Dee's guest seat " + JSON.stringify(deeWs.seat));
+  await quiet(before, "a guest seat sent events");
+  assert(players() === rowsBefore, "a room join made a player");
+  deeWs.close();
+  // The app's GET /api/me (always first) makes the player; the room finds it and the seat takes its account.
+  dee.id = (await dee.get("/api/me")).id;
+  assert(players() === rowsBefore + 1, "GET /api/me didn't make Dee's player");
   await learnAccount(dee, async () => (deeWs = await seat(dee, code)));
-  await until(() => of(dee.account, "room_joined").length === 1, "no room_joined for the new visitor Dee");
-  const deeMe = await dee.get("/api/me");
-  assert(deeMe.name === "Dee", "Dee's player name " + JSON.stringify(deeMe));
-  dee.id = deeMe.id;
+  assert(deeWs.seat?.friendId === dee.id, `Dee's seat after /api/me: ${JSON.stringify(deeWs.seat)} (expected ${dee.id})`);
   before = events.length;
   cyWs.close();
   const cyAgain = await seat(cy, code);
