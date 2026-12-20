@@ -1,4 +1,5 @@
-// The schema after #94 (migrations/0011), #95 (0013, games dropped) and #103 (0014: solo_progress; 0015: content_version dropped).
+// The schema after #94 (migrations/0011), #95 (0013, games dropped), #103 (0014: solo_progress; 0015: content_version
+// dropped) and #104 (0018: puzzles.source).
 import { describe, expect, it } from "vitest";
 import { count, dailyItem, db, makePlayer } from "./helpers";
 
@@ -55,5 +56,16 @@ describe("schema (#94)", () => {
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, 'nope-1', '[]', 1)", player.id);
     await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
     expect(await count("daily_results", "player_id = ?", player.id)).toBe(0);
+  });
+
+  it("keeps one puzzle per import source, in the 'wikidata:Q<n>' form (#104)", async () => {
+    const add = (n: number, source: string | null) =>
+      db.prepare("INSERT INTO puzzles (id, pack_id, answer, hint, source) VALUES (?, 'movies', ?, 'a hint', ?)").bind(`movies-${900000 + n}`, `Answer Number ${n}`, source).run();
+    await add(1, "wikidata:Q42");
+    await add(2, null);
+    await add(3, null);
+    await expect(add(4, "wikidata:Q42")).rejects.toThrow();
+    for (const bad of ["wikidata:Q", "wikidata:Q0", "wikidata:Q12a", "Q42", "imdb:tt0111161"]) await expect(add(5, bad), bad).rejects.toThrow();
+    expect(await count("puzzles", "source = 'wikidata:Q42'")).toBe(1);
   });
 });

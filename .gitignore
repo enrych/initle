@@ -9,3 +9,7 @@
 **/.DS_Store
 **/.wrangler-m2*.jsonc
 **/e2e/.workers
+
+# Raw Wikidata results and import batches (answers) of tools/import (#104): local only, never in this public repo
+tools/import/.cache
+tools/import/batches
