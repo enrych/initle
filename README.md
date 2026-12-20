@@ -1,128 +1,119 @@
-# Initle
+<p align="center">
+  <a href="https://initle.enry.ch"><img src="apps/web/public/og.png" alt="Initle" width="600"></a>
+</p>
 
-Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.
+<h3 align="center">Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.</h3>
 
-- **Rooms**: private, with a 4-letter code or link. Two modes: **Race** (same puzzles for everyone, one clock) and **Classic**, whose rounds mix two types:
-  - **Crack it**: you get a new hint every 7 to 16s, depending on the speed. Solve earlier for more points; correct words lock in green.
-  - **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
-- **Stage screen** (`/stage/CODE`): a big read-only view for a TV or laptop, while phones act as controllers.
-- **Daily** (`/daily`): one puzzle a day, five guesses, a shareable emoji grid, streaks, and global stats.
+<p align="center">
+  <a href="https://initle.enry.ch"><strong>Play now</strong></a>
+</p>
 
-Requirements, decisions and change history live in [GitHub issues](https://github.com/enrych/initle/issues) and their PRs: one issue per work item.
+<p align="center">
+  <a href="https://github.com/enrych/initle/actions/workflows/ci.yml"><img src="https://github.com/enrych/initle/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://initle.enry.ch"><img src="https://img.shields.io/badge/play-initle.enry.ch-111?logo=googlechrome&logoColor=white" alt="Live site"></a>
+</p>
+
+## Why Initle exists
+
+Game nights kept losing half the evening to getting everyone to install the same app. Initle is the fix: a party game that runs in any phone browser, with nothing to install and no account to make. It's part of [Enrych](https://enry.ch/about): small tools that are free, respect your privacy, and do one thing well.
+
+## How it plays
+
+Every puzzle is a phrase you already know (an idiom, a film, a song, a quote), shown only as its first letters. The longer you wait, the more is revealed; solve early to score more.
+
+- **Daily** (`/daily`): one puzzle a day, the same for everyone, five guesses. Share an emoji grid, keep a streak, compare with friends.
+- **Solo** (`/solo`): endless puzzles from the packs you choose.
+- **Rooms**: 2 to 10 players join with a 4-letter code or a link.
+  - **Classic** mixes two round types. **Crack it**: race to guess while hints appear; correct words lock in green. **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
+  - **Race**: everyone gets the same puzzles against one clock; most solved wins.
+- **Stage screen** (`/stage/CODE`): a big read-only board for a TV or laptop while phones act as controllers.
 
 ## Architecture
 
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative game state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so answers never reach the client early. D1 (SQLite) holds players, friends, Daily results and the puzzle catalogue. A daily cron picks upcoming Dailies.
+
+```mermaid
+flowchart LR
+  B["Browser / PWA<br/>React app"] --> W["Worker<br/>Hono API on /api<br/>static assets"]
+  W -->|"WebSocket"| R["Room Durable Object<br/>one per room code"]
+  W --> D[("D1<br/>players, results, puzzles")]
+  R --> D
+  C["Cron, 18:00 UTC<br/>picks Dailies"] --> D
 ```
-apps/web        React 19 + Vite + Tailwind 4 single-page app (phones, stage screen, Daily, packs)
-apps/server     Cloudflare Worker: REST API + one Durable Object per room (partyserver) + D1
-packages/core   Pure TypeScript game engine shared by both: reducer, views, matching, packs, protocol
-```
 
-- Each room is a **Durable Object** that owns the authoritative state. It runs the pure `reduce(state, action, now)` from `packages/core`, persists after every change, schedules phase timers as DO alarms, and pushes a per-player `view` over WebSocket. Answers and other players' private text never leave the server.
-- **D1** stores players, friends, Daily results and stats and game summaries. All packs ship in code.
-- The Worker serves the built SPA as static assets and handles `/api/*` and `/parties/*`.
+Full design, request flows, schema and decisions: [#82](https://github.com/enrych/initle/issues/82).
 
-## Develop
+## Getting started
 
-Requirements: Node 22+, pnpm 10.
+Requirements: Node 22+, pnpm 10 (pinned in `packageManager`; `corepack enable` picks it up).
 
 ```bash
 pnpm install
+pnpm build   # once: the Worker serves apps/web/dist
+pnpm dev     # applies migrations to the local D1, then runs the Worker (:8787) and Vite (:5173)
 ```
+
+Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
+
+Daily and Solo need a signing key locally. Create `apps/server/.dev.vars` (git-ignored):
+
+```
+PROGRESS_SECRET=<any long random string, e.g. openssl rand -hex 32>
+```
+
+Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) and push (`VAPID_PRIVATE_KEY`). See `apps/server/src/env.d.ts`.
+
+### Tests
 
 ```bash
-pnpm dev
+pnpm typecheck   # all packages
+pnpm test        # unit tests: engine (packages/core) and Worker with a real local D1 (apps/server)
+pnpm e2e         # builds, starts a fresh local Worker, runs every e2e suite in parallel
 ```
 
-`pnpm dev` runs the Worker on `:8787` and Vite on `:5173`; Vite proxies `/api` and `/parties` to the Worker. Open http://localhost:5173 on your machine, and on your phone use your machine's LAN IP with port 5173.
+`pnpm e2e` needs Playwright with Chromium: `npm i -g playwright && npx playwright install chromium`. Run a few suites with `scripts/e2e.sh party friends`; `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=/some/dir` saves screenshots. The suite list and options are at the top of `scripts/e2e.sh`.
 
-## Test
+### Scripts
 
-```bash
-pnpm test
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Worker and Vite with a local D1 |
+| `pnpm build` | Build the web app |
+| `pnpm typecheck` | TypeScript across the workspace |
+| `pnpm test` | Unit tests |
+| `pnpm e2e` | End-to-end suites against a local Worker |
+
+### Database
+
+Schema lives in numbered SQL files in `apps/server/migrations/`. `pnpm dev` and `pnpm test` apply them locally. A new one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. Deploys apply migrations before the new Worker serves, so each one must also work with the Worker it replaces (add first, drop in a later deploy).
+
+## Project layout
+
+```
+apps/
+  web/        React 19 + Vite + Tailwind 4 app: phones, stage screen, Daily, Solo
+  server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
+    migrations/   D1 schema, applied in order
+    test/         Worker tests (Vitest in workerd)
+packages/
+  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol
+e2e/          End-to-end suites (WebSocket bots, Playwright, HTTP)
+scripts/      e2e runner
 ```
 
-```bash
-pnpm typecheck
-```
+## How we work
 
-```bash
-pnpm e2e
-```
+- **Issue first.** Every bug, feature or chore starts as a [GitHub issue](https://github.com/enrych/initle/issues) written as a minimal PRD: problem, requirements checklist, out of scope, notes. Later decisions go in its comments.
+- **One issue = one branch**, named `<issue#>-<type>-<slug>` (e.g. `117-docs-readme-rewrite`). Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`. An issue can ship as several small PRs from that branch.
+- **PRs** are titled after the issue, start with `Closes #<n>`, need green CI (typecheck, unit, build, e2e), and are squash-merged: one commit per issue on `main`.
+- **Deploys** happen on merge to `main` via Cloudflare Workers Builds: build, apply D1 migrations, then deploy the Worker.
 
-- `pnpm test`: unit tests for the engine (scoring, matching, round flow, privacy of views).
-- `pnpm e2e`: builds the app, starts a fresh local Worker, and runs every e2e suite against it in parallel: a WebSocket smoke test (3 bots play a full game), Playwright tests (3 phones + stage screen play through the real UI, friends, accounts, invites, Race) and HTTP suites. It prints each suite's result and time and fails if any suite fails. Needs Playwright with Chromium available (`npm i -g playwright && npx playwright install chromium`). Set `SHOTS=/some/dir` to save screenshots of every screen (one folder per suite).
-- One or a few suites while fixing: `scripts/e2e.sh party` or `scripts/e2e.sh invites invites-ui` (suites: `smoke posthog google cheat invites party friends account invites-ui ratelimit nosecret`; `invites-ui` runs as two halves at once, `invites-ui-asks` and `invites-ui-play`). `E2E_SKIP_BUILD=1` reuses the last build.
-- The test Worker runs room timers 5× faster (`TEST_TIME_SCALE`, set by `scripts/e2e.sh` only; `E2E_TIME_SCALE=1` for real timing). Production never sets it.
-- Every port comes from `E2E_PORT_BASE` (default 8787; see `e2e/ports.mjs`), so two runs can share a machine: `E2E_PORT_BASE=9700 pnpm e2e`.
+## Privacy
 
-## Deploy (Cloudflare)
-
-Deploys use Cloudflare's Git integration (Workers Builds): Cloudflare pulls this repo and builds it on every push to the production branch. No API tokens, no GitHub secrets.
-
-One-time setup in the Cloudflare dashboard:
-
-1. **Workers & Pages → Create → Import a repository**, connect GitHub and pick `enrych/initle`.
-2. Settings:
-
-   | Field | Value |
-   | --- | --- |
-   | Project name | `initle` (must match `name` in `apps/server/wrangler.jsonc`) |
-   | Production branch | `main` |
-   | Build command | `pnpm build` |
-   | Deploy command | `cd apps/server && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy` |
-   | Root directory | `/` |
-
-3. **Add the secret `PROGRESS_SECRET`** (Settings → Variables and Secrets; any long random string, e.g. `openssl rand -hex 32`). It signs Daily/Solo progress; without it Daily and Solo guesses fail with "unavailable right now" (503) and the Worker logs why. Locally, put it in `apps/server/.dev.vars`; `scripts/e2e.sh` makes a throwaway one.
-4. **Create the database and Deploy.** `npx wrangler d1 create <name> --location apac`, put its name and id in `apps/server/wrangler.jsonc` (`d1_databases`), then Save and Deploy. Turn on read replication in the dashboard (D1 → the database → Settings). The live `*.workers.dev` URL appears on the Worker's page.
-
-Every later push to `main` redeploys.
-
-Schema: the numbered SQL files in `apps/server/migrations/`, applied in order and tracked in the `d1_migrations` table. The deploy command applies new ones before the new Worker serves, so a migration must also work with the Worker it replaces (add first; drop in a later deploy, once nothing reads it). New one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. `pnpm dev`, `pnpm test` and `pnpm e2e` apply them to their local D1 first.
-
-Write endpoints are rate-limited per account by the Workers Rate Limiting binding, never shared by players on one IP; only new accounts are limited per IP, with a budget sized for carrier NAT (the table is `apps/server/src/limits.ts`, the budgets `ratelimits` in `wrangler.jsonc`). Durable Objects with SQLite storage, D1 and static assets all work on the Workers free plan for early traffic.
-
-## Friends and leaderboards
-
-- Players are identified by the random device token already kept in local storage (sent as `x-initle-token`, stored hashed in `devices`). Others see a public 6-character friend code (`players.friend_code`). Inside the database a player is `players.id` (an integer every table links to with a cascading foreign key); `players.account_id` (a UUIDv7) is the private id for rooms, analytics and rate limits. Neither leaves the server.
-- `/friends`: today's Daily with friends, friend code and invite link, add by code; Global tab with today's ranking, longest streaks and a "show me on global boards" toggle.
-- `/f/:code`: invite link. Opening it adds both players as friends and drops you into the Daily. The Daily share link is your invite link.
-- Scores are counted by the server (`daily_results`), one result per player per day, today's puzzle only. Ranking: solved, then fewest guesses, then fastest.
-- Signing in (optional): the avatar button in the corner of Home, Daily, Solo and Friends opens the account sheet. "Continue with Google" saves the current player to a Google account, or, for a Google account used before, switches the device to that player. "Sign out" gives the device a fresh guest identity; the player stays saved. A guest also sees "Save your streak" after the Daily.
-- Providers share one table, `identities (provider, subject, player_id)`, and one rule (`signInWith` in `apps/server/src/auth.ts`). Adding a provider (email, Apple) = a server module that turns a login into a stable `subject`, plus an entry in `PROVIDERS` and a button in `apps/web/src/components/Account.tsx`. Only an opaque account ID is stored.
-- Google is off until configured: create an OAuth client (Web application) in Google Cloud with the redirect URI `https://initle.enry.ch/api/auth/google/callback`, then add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` as secrets on the Worker (dashboard → Settings → Variables and Secrets, top section, then Deploy). Locally, put them in `apps/server/.dev.vars`. Code: `apps/server/src/google.ts`. Tests: `e2e/google.mjs` (HTTP, stand-in for Google) and `e2e/account.mjs` (browser).
-- Code: `apps/server/src/social.ts`, `apps/server/migrations/0002_social.sql`, `apps/web/src/lib/social.ts`, `apps/web/src/pages/Friends.tsx`. Test: `e2e/friends.mjs`.
-
-## Play with friends
-
-- Home and the lobby have a friend picker: invite friends into a room. Invitees get a push notification (if they turned on "Invite notifications" in the account sheet) or see the invite in-app on Home and in the lobby.
-- Race mode: everyone solves the same puzzles for a fixed time; most solved wins.
-- Domain: the production host is set once per environment: Worker var `PRODUCTION_HOST` (`apps/server/wrangler.jsonc`) and build variable `VITE_SITE_URL` (`apps/web/.env`, overridable from the build environment). `VAPID_SUBJECT` is a separate contact URI. The custom-domain route in `wrangler.jsonc` still names the host.
-- Push needs VAPID keys: set `VAPID_PUBLIC_KEY` in `apps/server/wrangler.jsonc` and `VAPID_PRIVATE_KEY` as a Cloudflare secret. Without them notification options are hidden; invites still work in-app. `VAPID_SUBJECT` is already set.
-- Tests: `e2e/invites.mjs` (HTTP/WebSocket), `e2e/invites-ui.mjs` (browser). `scripts/e2e.sh` generates throwaway keys and sets `PUSH_ALLOW_HTTP` and `TEST_TIME_SCALE` for the test Worker only.
-
-## Ads
-
-Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher `ca-pub-4399872503638784`. Code: `apps/web/src/lib/ads.ts`.
-
-- Where: an interstitial between Solo puzzles only. Rooms, the stage screen and Daily stay ad-free.
-- Ad blockers: if Google's script can't load, ad breaks are skipped instantly and the game carries on.
-- Initle is the only Enrych site that serves ads. enry.ch keeps just the `google-adsense-account` meta tag and `ads.txt` for site ownership.
-- To build without ads, set `VITE_ADSENSE_CLIENT=off`. The local E2E run does this.
-- Privacy policy: `/privacy` (`apps/web/src/pages/Privacy.tsx`). EU/UK consent is handled by Google's consent message, set up in AdSense → Privacy & messaging.
-
-## Content
-
-Packs and puzzles live in D1 (`packs`, `puzzles`; schema in `apps/server/migrations/0008_puzzles.sql` and `0014_catalogue_at_scale.sql`). Edit them in the Cloudflare dashboard's D1 console; no deploy needed. Workers read puzzles on demand by indexed queries and cache only the packs list, the Daily and single puzzles, for 5 minutes: a change shows within that (`apps/server/src/content.ts`).
-
-- New puzzle: `INSERT INTO puzzles (id, pack_id, answer, hint, aliases) VALUES ('idioms-241', 'idioms', 'Piece of cake', 'Very easy', '[]')`. The id is `<pack>-<next number>`; `aliases` is a JSON list of other accepted answers. Leave out `seq` (the puzzle's number in its pack, given on insert) and `packs.puzzle_count` (kept by triggers).
-- The database refuses: changing an id or pack; changing the answer or date of a Daily of today, tomorrow (UTC) or before, or deleting it, or changing its aliases (found words are replayed from the guesses; its hint and `about` stay editable); a `daily_date` in the past or already taken; an answer of one word; `INSERT OR REPLACE` / `REPLACE` (edit rows with `UPDATE`).
-- Later Dailies (2+ days out) can still be swapped: set their `daily_date` to NULL, or edit or delete them.
-- Deleting a puzzle that was never a Daily frees its id, and nothing stops a later insert from reusing it; a Solo game in progress on the old puzzle would then continue on the new one. Give new puzzles the next unused number.
-- Puzzles are checked when written (the database's checks; the import pipeline, #104, also checks that a hint doesn't give an answer word away and that no answer repeats in its pack). A puzzle that still fails the checks when read (say, a console edit gave a word away) is skipped by Solo, rooms and new Dailies, with an error in the logs. A Daily already scheduled is always served.
-- Solo keeps each player's place per pack on the server (`solo_progress`): a shuffled order per player, no repeats until the chosen packs are played through, new puzzles join the end of the current round.
-- The Daily: a scheduled job (daily at 18:00 UTC) gives today and the next 2 dates a random unused puzzle (`daily_date`). To choose one yourself, set `daily_date` on it for a future date before the job does. Fewer than 60 unused puzzles left: the job warns in the logs. None left: an error is logged and each new date repeats the Daily of a year before.
+No account needed: a random device token identifies you, and sign-in with Google is optional. Ads appear only between Solo puzzles; rooms, the stage screen and Daily are ad-free. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
 
 ## License
 
-All rights reserved © the Initle authors.
+There is no open-source license. The source is public for transparency, but all rights are reserved: you may read it, not reuse or redistribute it. Bug reports, ideas and pull requests are welcome through [issues](https://github.com/enrych/initle/issues).
+
+© the Initle authors. All rights reserved.
