@@ -118,4 +118,4 @@ No account needed: a random device token identifies you, and sign-in with Google
 
 There is no open-source license. The source is public for transparency, but all rights are reserved: you may read it, not reuse or redistribute it. Bug reports, ideas and pull requests are welcome through [issues](https://github.com/enrych/initle/issues).
 
-© the Initle authors. All rights reserved.
+© Enrych. All rights reserved.
