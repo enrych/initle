@@ -4,7 +4,8 @@
 import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
 import { ended, getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
-import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";import { writesPaused } from "../maintenance";
+import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
+import { writesPaused } from "../maintenance";
 import { type Player, readToken, sha256 } from "../social";
 import { limit } from "../limits";
 
