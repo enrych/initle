@@ -51,7 +51,6 @@ Requirements: Node 22+, pnpm 10 (pinned in `packageManager`; `corepack enable` p
 
 ```bash
 pnpm install
-pnpm build   # once: the Worker serves apps/web/dist
 pnpm dev     # applies migrations to the local D1, then runs the Worker (:8787) and Vite (:5173)
 ```
 
