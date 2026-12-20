@@ -54,13 +54,3 @@ export async function getDailyStats(db: D1Database, puzzleId: string): Promise<D
   rememberDailyStats(puzzleId, stats);
   return stats;
 }
-
-export async function recordGame(
-  db: D1Database,
-  g: { code: string; players: number; rounds: number; plan: string; packs: string; durationMs: number },
-) {
-  await db
-    .prepare("INSERT INTO games (code, players, rounds, plan, packs, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(g.code, g.players, g.rounds, g.plan, g.packs, g.durationMs, Date.now())
-    .run();
-}

@@ -30,9 +30,9 @@ export type Player = {
   avatar: string;
   /**
    * The account's private id (players.account_id): one seat per account. Null for guests. Server-only: never in a
-   * view. Missing on rooms saved before M2 (#94): the Room upgrades them when it starts (upgradeRoomAccounts).
+   * view.
    */
-  accountId?: string | null;
+  accountId: string | null;
   /** The account's friend code as it joined (shown, and for the invite picker); null for guests. */
   friendId: string | null;
   score: number;

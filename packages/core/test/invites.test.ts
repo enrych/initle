@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, INVITE_TTL_MS, type Room, legacyFriendCodes, needsAccountUpgrade, restoreRoom, toView, upgradeRoomAccounts } from "../src";
+import { CONFIG, INVITE_TTL_MS, type Room, restoreRoom, toView } from "../src";
 import { Sim } from "./harness";
 
 const acct = (x: string | number) => ({ accountId: `acct-${x}`, friendId: `F${x}` });
@@ -154,46 +154,30 @@ describe("invites", () => {
   });
 });
 
-describe("rooms saved before M2 (#94)", () => {
-  /** A room as the previous version saved it: accounts by friend code. */
-  function legacy(): Room {
+describe("rooms saved before #94 (accounts named by friend code)", () => {
+  /** A room as the version before #94 saved it: accounts by friend code. */
+  function old(): Room {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", account: acct("B") });
-    sim.act({ type: "join", playerId: "p3", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(1)] });
     const s = structuredClone(sim.s) as unknown as Record<string, unknown> & Room;
-    for (const p of Object.values(s.players)) delete p.accountId;
+    for (const p of Object.values(s.players)) delete (p as Partial<typeof p>).accountId;
     s.invites = s.invites.map(({ accountId: _a, inviterAccountId: _i, ...i }) => ({ ...i, inviterFriendId: "FA" })) as unknown as Room["invites"];
-    const { ownerAccountId: _o, bannedAccounts: _b, ...old } = s;
-    return { ...old, ownerFriendId: "FA", bannedFriends: ["FZ", "GONE99"] } as unknown as Room;
+    const { ownerAccountId: _o, bannedAccounts: _b, ...rest } = s;
+    return { ...rest, ownerFriendId: "FA", bannedFriends: ["FZ"] } as unknown as Room;
   }
 
-  it("names every account it holds, once", () => {
-    const s = restoreRoom(legacy(), "BCDF");
-    expect(needsAccountUpgrade(s)).toBe(true);
-    expect(legacyFriendCodes(s).sort()).toEqual(["F1", "FA", "FB", "FZ", "GONE99"]);
+  it("aren't restored: the Room starts them afresh", () => {
+    expect(restoreRoom(old(), "BCDF")).toBeNull();
+    // Any one seat or invite without an account id is enough.
+    const seat = structuredClone(room("acct-A").s);
+    delete (seat.players.p1 as Partial<Room["players"][string]>).accountId;
+    expect(restoreRoom(seat, "BCDF")).toBeNull();
   });
 
-  it("upgrades seats, invites, owner and bans to account ids; a code without an account leaves a guest", () => {
-    const accounts = new Map([["FA", "acct-A"], ["FB", "acct-B"], ["F1", "acct-1"], ["FZ", "acct-Z"]]);
-    const up = upgradeRoomAccounts(restoreRoom(legacy(), "BCDF"), accounts);
-    expect(needsAccountUpgrade(up)).toBe(false);
-    expect(Object.values(up.players).map((p) => [p.accountId, p.friendId])).toEqual([["acct-A", "FA"], ["acct-B", "FB"], [null, null]]);
-    expect(up.invites.map((i) => [i.accountId, i.friendId, i.inviterAccountId])).toEqual([["acct-1", "F1", "acct-A"]]);
-    expect(up.ownerAccountId).toBe("acct-A");
-    expect(up.bannedAccounts).toEqual(["acct-Z"]);
-    expect("ownerFriendId" in up || "bannedFriends" in up).toBe(false);
-    // The upgraded room plays on: the same account on a new device takes its seat.
-    const sim = new Sim();
-    sim.s = up;
-    sim.act({ type: "join", playerId: "p9", token: "tok-ada-phone", name: "Ada", avatar: "🦊", account: acct("A") });
-    expect(sim.s.order).toEqual(["p1", "p2", "p3"]);
-    // An unknown deleted account: the seat stays as a guest seat.
-    const lost = upgradeRoomAccounts(restoreRoom(legacy(), "BCDF"), new Map());
-    expect(Object.values(lost.players).map((p) => p.accountId)).toEqual([null, null, null]);
-  });
-
-  it("a room saved by this version needs nothing", () => {
-    expect(needsAccountUpgrade(restoreRoom(room("acct-A").s, "BCDF"))).toBe(false);
+  it("a room saved by this version is restored as it was, guest seats included", () => {
+    const sim = room("acct-A");
+    sim.act({ type: "join", playerId: "p3", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });
+    expect(restoreRoom(structuredClone(sim.s), "BCDF")).toEqual(sim.s);
   });
 });

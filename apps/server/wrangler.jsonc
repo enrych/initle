@@ -50,8 +50,7 @@
     {
       "binding": "DB",
       // The Asia-Pacific database (#94; created with --location apac, read replication on). The US one it was copied
-      // from ("initle", 794f8f1d-…) is kept untouched as the rollback until M3. Tables: migrations/, applied by the
-      // deploy command (README).
+      // from ("initle", 794f8f1d-…) is no longer used. Tables: migrations/, applied by the deploy command (README).
       "database_name": "initle-apac",
       "database_id": "f23542bc-38cf-47f9-807a-2b758c5aa0d7",
       "migrations_dir": "migrations"

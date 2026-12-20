@@ -7,11 +7,8 @@ import {
   pickItems,
   racePool,
   reduce,
-  legacyFriendCodes,
-  needsAccountUpgrade,
   restoreRoom,
   toView,
-  upgradeRoomAccounts,
   type Action,
   type GameEvent,
   type InviteTarget,
@@ -25,9 +22,7 @@ import {
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
 import { getContent, packItems, packName } from "./content";
-import { recordGame } from "./db";
 import { newAccountGate } from "./limits";
-import { writesPaused } from "./maintenance";
 import { ensurePlayer, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
@@ -51,40 +46,19 @@ export class Room extends Server<Env> {
   static options = { hibernate: true };
 
   private state: RoomState = initialRoom();
-  private gameStartedAt = 0;
 
   async onStart() {
-    const saved = await this.ctx.storage.get<{ room: RoomState; gameStartedAt: number }>(STORAGE_KEY);
-    if (saved) {
-      this.state = restoreRoom(saved.room, this.name);
-      this.gameStartedAt = saved.gameStartedAt;
-      // A race saved before its pool was frozen in the room (#31) draws from its packs' puzzles, as it did then.
-      const race = this.state.race;
-      if (race && !race.pool) race.pool = racePool(packItems(await getContent(this.env.DB), race.packs) ?? [], this.state.settings.family);
-      if (needsAccountUpgrade(this.state)) await this.upgradeAccounts();
-    } else {
-      this.state = initialRoom(this.name);
+    const saved = await this.ctx.storage.get<{ room: RoomState }>(STORAGE_KEY);
+    const room = saved && restoreRoom(saved.room, this.name);
+    if (saved && !room) {
+      // Saved in a format this version no longer reads (restoreRoom): forget it, as an idle room is forgotten.
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.deleteAlarm();
     }
-  }
-
-  /**
-   * Until M3 (#95): a room saved before M2 (#94) names its accounts by friend code. One D1 lookup turns them into
-   * account ids, saved at once so it happens once. If D1 can't answer, the room plays on with those seats as guests
-   * for now (a rejoin sets the seat's account again) and tries again on its next start.
-   */
-  private async upgradeAccounts() {
-    const codes = legacyFriendCodes(this.state);
-    try {
-      const { results } = codes.length
-        ? await this.env.DB.prepare(`SELECT friend_code, account_id FROM players WHERE friend_code IN (${codes.map(() => "?").join(", ")})`)
-            .bind(...codes)
-            .all<{ friend_code: string; account_id: string }>()
-        : { results: [] };
-      this.state = upgradeRoomAccounts(this.state, new Map(results.map((r) => [r.friend_code, r.account_id])));
-      await this.persist();
-    } catch (e) {
-      console.error("Upgrading the room's accounts failed", e);
-    }
+    this.state = room ?? initialRoom(this.name);
+    // A race saved before its pool was frozen in the room (#31) draws from its packs' puzzles, as it did then.
+    const race = this.state.race;
+    if (race && !race.pool) race.pool = racePool(packItems(await getContent(this.env.DB), race.packs) ?? [], this.state.settings.family);
   }
 
   /**
@@ -230,12 +204,7 @@ export class Room extends Server<Env> {
         const race = this.state.settings.mode === "race";
         const items = race ? (resolved?.items ?? []) : pickItems(resolved?.items ?? [], POOL_SIZE);
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-        const err = await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn);
-        if (!err) {
-          this.gameStartedAt = now;
-          await this.persist();
-        }
-        return;
+        return void (await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn));
       }
       case "guess":
       case "fake":
@@ -306,7 +275,6 @@ export class Room extends Server<Env> {
     if (result.state === before) return null;
 
     this.state = result.state;
-    if (before.phase !== "final" && this.state.phase === "final") this.onGameOver();
     await this.persist();
     await this.schedule();
     this.broadcastViews();
@@ -367,27 +335,12 @@ export class Room extends Server<Env> {
   }
 
   private async persist() {
-    await this.ctx.storage.put(STORAGE_KEY, { room: this.state, gameStartedAt: this.gameStartedAt });
+    await this.ctx.storage.put(STORAGE_KEY, { room: this.state });
   }
 
   private async schedule() {
     const at = this.state.deadline ?? Date.now() + idleTtlMs(this.state.phase);
     await this.ctx.storage.setAlarm(at);
-  }
-
-  private onGameOver() {
-    const s = this.state;
-    const race = s.settings.mode === "race";
-    const row = {
-      code: s.code,
-      players: s.order.length,
-      rounds: race ? 0 : s.plan.length,
-      plan: race ? "race" : s.plan.join(","),
-      packs: s.settings.packs.join(","),
-      durationMs: this.gameStartedAt ? Date.now() - this.gameStartedAt : 0,
-    };
-    // Writes paused (maintenance.ts): the game just isn't recorded.
-    if (!writesPaused(this.env)) this.ctx.waitUntil(recordGame(this.env.DB, row).catch((e) => console.error("recordGame failed", e)));
   }
 
   /** Validate pack ids and collect their playable puzzles (null: a pack doesn't exist). */

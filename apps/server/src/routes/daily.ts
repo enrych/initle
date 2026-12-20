@@ -17,8 +17,7 @@ const dailyMeta = (env: Env, day: number, ctx: ExecutionContext) => dailyPuzzle(
 /**
  * What a progress token is for. Today's tokens also name whose game they are (an account's opaque owner tag, core
  * ownerTag, or "guest" on the stateless path), so one account's token can't be moved onto another account's game
- * (#62). Unnamed `daily:<day>` tokens are archive days. Tokens made before M2 (#94) named the account by its friend
- * code: accepted for 1 day (see dailyGuess), then never again; M3 (#95) removes that.
+ * (#62). Unnamed `daily:<day>` tokens are archive days.
  */
 const puzzleOf = (day: number, owner?: string) => (owner ? `daily:${day}:${owner}` : `daily:${day}`);
 
@@ -183,9 +182,6 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
     const token = readToken(req);
     const me = known !== undefined ? known : token ? await findPlayer(env.DB, token).catch(() => null) : null;
     progress = await readProgress(secret, puzzleOf(day, me ? await ownerTag(secret, me.account_id) : "guest"), parsed.data.progress, words);
-    // Until M3 (#95): a token made before M2 named its player by friend code. Only yesterday's can still be carried
-    // on, so this accepts such a token for 1 day after the deploy, then none can match.
-    if (me && progress.stage === 0 && day === today() - 1) progress = await readProgress(secret, puzzleOf(day, me.friend_code), parsed.data.progress, words);
   }
   const { stage, locked } = progress;
   const result = evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
