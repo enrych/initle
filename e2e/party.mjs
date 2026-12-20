@@ -108,7 +108,8 @@ while (Date.now() < deadline) {
       // (reading them early gives [], an empty fake, and a Submit button that never enables).
       await p.locator('[aria-label="Letter check"] span').first().waitFor();
       const letters = await p.locator('[aria-label="Letter check"] span').allTextContents();
-      const fake = letters.map((c, j) => `${c}${"aeiou"[j % 5]}${"bdgkm"[i]}zz`).join(" ");
+      // An "&" tile ("Thelma & Louise") is only matched by "&" or "and" (Fake.tsx, fitsInitials): "&ebzz" never fits.
+      const fake = letters.map((c, j) => (c === "&" ? "and" : `${c}${"aeiou"[j % 5]}${"bdgkm"[i]}zz`)).join(" ");
       await p.getByLabel("Your fake answer").fill(fake);
       await p.getByRole("button", { name: "Submit fake" }).click();
     }
