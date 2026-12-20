@@ -6,9 +6,9 @@ import { dailyPuzzle } from "../src/content";
 import { ZONE_HEADER } from "../src/http";
 import { daily } from "../src/routes/daily";
 import { social } from "../src/routes/social";
-import { TOKEN_HEADER } from "../src/social";
+import { TOKEN_HEADER, addFriend, forgetBoards, friendsBoard, globalBoard, publicProfile } from "../src/social";
 import { validZone } from "../src/zones";
-import { db, makePlayer } from "./helpers";
+import { dailyItem, db, makePlayer } from "./helpers";
 
 const testEnv = { ...env, PROGRESS_SECRET: "test-progress-secret" } as Env;
 
@@ -153,5 +153,29 @@ describe("streaks count consecutive local dates", () => {
     const back = await solveAt("2027-05-10T05:00:00Z", "Pacific/Honolulu", token);
     expect(back).toEqual({ day: dateDay("2027-05-09"), streak: 1 });
     expect(await solveAt("2027-05-11T12:00:00Z", "Pacific/Honolulu", token)).toEqual({ day: dateDay("2027-05-11"), streak: 2 });
+  });
+});
+
+describe("streaks on boards use each player's own date", () => {
+  it("friends, profiles and the global streak board: alive or lapsed by the player's zone, not the viewer's", async () => {
+    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
+    const now = Date.parse("2027-08-10T12:00:00Z");
+    const viewer = (await makePlayer("Viewer")).player;
+    const ahead = (await makePlayer("Ahead")).player;
+    const behind = (await makePlayer("Behind")).player;
+    const solved9th = (await dailyItem(dateDay("2027-08-09"))).id;
+    for (const [p, zone] of [[ahead, "Pacific/Kiritimati"], [behind, "Etc/GMT+12"]] as const) {
+      await db.prepare("UPDATE players SET time_zone = ?, cur_streak = 30, best_streak = 30, last_solved_puzzle_id = ? WHERE id = ?").bind(zone, solved9th, p.id).run();
+      await addFriend(db, viewer, p.friend_code);
+    }
+    // Both solved the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
+    const rows = await friendsBoard(db, viewer, solved9th, now);
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
+    expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);
+    expect((await publicProfile(db, behind.friend_code, now))!.streak).toBe(30);
+    forgetBoards();
+    const names = (await globalBoard(db, dateDay("2027-08-09"), solved9th, null, now)).streaks.map((r) => r.name);
+    expect(names).toContain("Behind");
+    expect(names).not.toContain("Ahead");
   });
 });

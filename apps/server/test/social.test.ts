@@ -4,7 +4,9 @@ import { TOO_MANY, addFriend, findPlayer, forgetBoards, friendsBoard, globalBoar
 import type { Player } from "../src/social";
 import { count, dailyItem, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
 
-const boardOf = async (day: number, today: number, me: Player | null) => globalBoard(db, day, (await dailyItem(day)).id, today, me);
+/** Noon UTC of day `day`: players without a time zone are on that day. */
+const noon = (day: number) => Date.parse(`${dayDate(day)}T12:00:00Z`);
+const boardOf = async (day: number, today: number, me: Player | null) => globalBoard(db, day, (await dailyItem(day)).id, me, noon(today));
 
 describe("liveStreak", () => {
   it("survives until the day after the last solve ends", () => {
@@ -76,7 +78,7 @@ describe("friendsBoard", () => {
     await putResult(pal.id, 100, { guesses: 2, solved: true, ms: 7000 });
     await putResult(stranger.id, 100, { guesses: 1, solved: true });
 
-    const friends = await friendsBoard(db, me, (await dailyItem(100)).id, 100);
+    const friends = await friendsBoard(db, me, (await dailyItem(100)).id, noon(100));
     expect(friends.map((r) => r.id).sort()).toEqual([me.friend_code, pal.friend_code].sort());
     const mine = friends.find((r) => r.me)!;
     const theirs = friends.find((r) => r.id === pal.friend_code)!;

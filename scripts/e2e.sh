@@ -25,6 +25,9 @@ want() { case " ${SUITES[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 export E2E_PORT_BASE="${E2E_PORT_BASE:-${PORT:-8787}}"
 # Room timers run this many times faster on the test Worker; suites read it too (e2e/ports.mjs) for their waits.
 export E2E_TIME_SCALE="${E2E_TIME_SCALE:-5}"
+# One time zone for the browsers and the suites' own API calls (#91: the Daily is the player's local date's). Calls
+# made without a page send no zone and get UTC's date, so the browsers are on UTC too, as on CI.
+export TZ=UTC
 PORT=$E2E_PORT_BASE
 NOSECRET_PORT=$((PORT + 3))
 MAINT_PORT=$((PORT + 4))

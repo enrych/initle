@@ -23,7 +23,7 @@ function GoogleMark() {
 const PUSH_NOTE: Record<PushState, string> = {
   on: "Friends' invites, and a nudge before your streak ends",
   off: "Friends' invites, and a nudge before your streak ends",
-  "needs-install": "Add Initle to your Home Screen to get invites",
+  "needs-install": "Add Initle to your Home Screen to get notifications",
   blocked: "Blocked on this browser",
   unsupported: "Not available on this browser",
 };

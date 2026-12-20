@@ -69,13 +69,13 @@ export const social = new Hono<AppEnv>()
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
     const code = c.req.param("code");
-    const p = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code, playerToday(c.req.raw)) : null;
+    const p = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code) : null;
     return p ? json(p) : error(404, "No player with that code.");
   })
   .get("/api/friends", player, async (c) => {
     const today = playerToday(c.req.raw, c.var.player);
     const day = dayParam(new URL(c.req.url), today);
-    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day), today);
+    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day));
     return json({ day, players });
   })
   .post("/api/friends", player, limit("friend"), async (c) => {
@@ -94,5 +94,5 @@ export const social = new Hono<AppEnv>()
     const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
     const today = playerToday(c.req.raw, me);
     const day = dayParam(new URL(c.req.url), today);
-    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day), today, me));
+    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day), me));
   });
