@@ -1,5 +1,5 @@
 // The real UI end to end: 3 phones and a stage screen play a full game; then the Daily and Solo.
-import { assert, test } from "./fixtures";
+import { assert, expect, test } from "./fixtures";
 import type { BrowserContextOptions, Page } from "@playwright/test";
 
 const phone: BrowserContextOptions = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -183,7 +183,9 @@ test("Daily and Solo through the UI; custom packs are gone", async ({ baseURL, n
   for (let i = 0; i < 5; i++) {
     await dailyInput.fill("wrong guess " + i);
     await dailyInput.press("Enter");
-    await solo.waitForTimeout(400);
+    // Wait for the guess to land: Enter while the last one is still in flight is ignored (Daily.tsx, busy), and a
+    // fixed pause lost a guess on a loaded CI runner.
+    await expect(solo.getByRole("list", { name: "Your guesses" }).locator("li")).toHaveCount(i + 1, { timeout: 15000 });
   }
   await solo.getByText("Share result").waitFor();
   await shot(solo, "party-daily-done", 400);
