@@ -58,7 +58,8 @@ try {
   const guess = bob.getByPlaceholder("Your guess");
   await guess.fill("nothing like it");
   await guess.press("Enter");
-  await bob.waitForTimeout(800);
+  // Wait for the miss to land: while a guess is in flight the page ignores Enter, and its reply clears the field.
+  await bob.getByRole("list", { name: "Your guesses" }).getByText("nothing like it").waitFor({ timeout: 15000 });
   await guess.fill(answer);
   await guess.press("Enter");
   await bob.getByText("Friends today").waitFor({ timeout: 15000 });
@@ -85,7 +86,8 @@ try {
   await bob.goto(`${BASE}/friends`);
   await bob.getByRole("radio", { name: "Global" }).click();
   await bob.getByRole("switch", { name: "Show me on global boards" }).click();
-  await bob.waitForTimeout(800);
+  // The switch turns off once the server has saved it.
+  await bob.getByRole("switch", { name: "Show me on global boards", checked: false }).waitFor({ timeout: 15000 });
   await alice.reload();
   await alice.getByRole("radio", { name: "Global" }).click();
   await alice.getByText("Longest streaks").waitFor();
