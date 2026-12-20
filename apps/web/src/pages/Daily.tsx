@@ -1,4 +1,4 @@
-import type { BoardTile } from "@initle/core/client";
+import { resetText, streakAtRiskText, type BoardTile } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -10,6 +10,7 @@ import { api, type DailyPuzzle, type DailyStats } from "../lib/api";
 import { cn } from "../lib/cn";
 import { dailyShareText, shareOrCopy } from "../lib/share";
 import { STREAK_MILESTONES, getRecord, streakStatus, updateRecord, type DailyRecord } from "../lib/streak";
+import { msToLocalMidnight, useMidnight } from "../lib/midnight";
 import { sfx } from "../lib/sound";
 import { confetti } from "../lib/confetti";
 import { store } from "../lib/storage";
@@ -62,18 +63,9 @@ function startState(p: DailyPuzzle, saved: DayState | null): DayState {
   };
 }
 
+/** Time to the next Daily, at this device's local midnight (#91), as h:mm:ss. */
 function useNextPuzzleCountdown() {
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    const tick = () => {
-      const now = new Date();
-      const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-      setLeft(next - now.getTime());
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, []);
+  const left = useMidnight();
   const h = Math.floor(left / 3_600_000);
   const m = Math.floor((left % 3_600_000) / 60_000);
   const s = Math.floor((left % 60_000) / 1000);
@@ -221,6 +213,12 @@ export function DailyPage() {
 
       {!st.done ? (
         <>
+          {puzzle.day === puzzle.today && (
+            <div className="text-center text-sm font-bold" data-testid="daily-clock">
+              {streak.atRisk && <p className="text-ink">🔥 {streakAtRiskText(streak.streak)}</p>}
+              <p className="text-muted">{resetText(msToLocalMidnight())}</p>
+            </div>
+          )}
           {st.attempts.length === 0 ? (
             <div className="panel-sm space-y-1.5 p-4 text-sm">
               <p className="font-display text-lg">How it works</p>

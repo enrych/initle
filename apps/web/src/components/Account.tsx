@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
 import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
-import { cachedMe } from "../lib/social";
+import { cachedMe, ensureProfile } from "../lib/social";
 import { cn } from "../lib/cn";
 import { toast } from "./Toasts";
 import { Button, Modal, Spinner, Toggle } from "./ui";
@@ -21,17 +21,28 @@ function GoogleMark() {
 }
 
 const PUSH_NOTE: Record<PushState, string> = {
-  on: "Get a buzz when friends invite you to play",
-  off: "Get a buzz when friends invite you to play",
-  "needs-install": "Add Initle to your Home Screen to get invites",
+  on: "Friends' invites, and a nudge before your streak ends",
+  off: "Friends' invites, and a nudge before your streak ends",
+  "needs-install": "Add Initle to your Home Screen to get notifications",
   blocked: "Blocked on this browser",
   unsupported: "Not available on this browser",
 };
 
-/** Invite notifications on/off for this browser. */
+/** Notifications on/off for this browser; once on, the streak reminder on/off for the player (#91). */
 function NotifyRow() {
   const state = usePushState();
   const [busy, setBusy] = useState(false);
+  const [reminders, setReminders] = useState(() => cachedMe()?.reminders ?? true);
+  const setRemind = async (on: boolean) => {
+    setBusy(true);
+    try {
+      setReminders((await ensureProfile({ reminders: on })).reminders);
+    } catch (e) {
+      toast((e as Error).message || "Couldn't save that.", "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
   const set = async (on: boolean) => {
     setBusy(true);
     try {
@@ -48,7 +59,16 @@ function NotifyRow() {
   if (!pushAvailable()) return null;
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
-      <Toggle label="Invite notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />
+      <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />
+      {state === "on" && (
+        <Toggle
+          label="Streak reminders"
+          description="A few hours before midnight, if you haven't played the Daily"
+          checked={reminders}
+          disabled={busy}
+          onChange={(on) => void setRemind(on)}
+        />
+      )}
       {state === "blocked" && <UnblockSteps className="pb-2" />}
     </div>
   );

@@ -4,7 +4,7 @@
 // account id (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own
 // key (#94): it never leaves this layer. No emails.
 // Every visitor gets a player on their first request that carries a token (ensurePlayer).
-import { AVATARS, checkName, dayDate, suggestName, uuidv7 } from "@initle/core";
+import { AVATARS, checkName, dayDate, dayNumber, localDay, suggestName, uuidv7 } from "@initle/core";
 import { RANK, finished } from "./db";
 
 export const TOKEN_HEADER = "x-initle-token";
@@ -14,6 +14,8 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const FRIEND_CODE_RE = /^[A-HJ-NP-Z2-9]{6,7}$/;
 const MAX_FRIENDS = 200;
 const BOARD_SIZE = 50;
+/** Extra streak-board candidates read, for the few whose streak lapsed on their own date but not on UTC's. */
+const STREAK_SLACK = 25;
 
 export type Player = {
   /** Internal: never in a response, a room or analytics. */
@@ -30,11 +32,15 @@ export type Player = {
   last_solved_puzzle_id: string | null;
   /** The daily_date of last_solved_puzzle_id (read with the player): the streak lives while it's yesterday or later. */
   last_solved_date: string | null;
+  /** IANA zone (#91): decides the player's today when a request doesn't name one, and when reminders go out. */
+  time_zone: string | null;
+  /** 1: send a reminder before the streak breaks (#91). The settings opt-out sets 0. */
+  streak_reminders: number;
 };
 
 /** A Player as every query reads it: `p` is players, `z` the puzzle last solved (LAST_SOLVED). */
 export const PLAYER_COLUMNS =
-  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date";
+  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date, p.time_zone, p.streak_reminders";
 export const LAST_SOLVED = "LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_id";
 
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
@@ -72,7 +78,7 @@ async function codeLength(db: D1Database): Promise<number> {
   return codeLen.length;
 }
 
-/** Streak as it stands on day `today`: a streak survives until the day after its last solve ends. */
+/** Streak as it stands on day `today` (the player's own today): a streak survives until the day after its last solve ends. */
 export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_date">, today: number): number {
   return p.last_solved_date !== null && p.last_solved_date >= dayDate(today - 1) ? p.cur_streak : 0;
 }
@@ -97,7 +103,7 @@ export const requestIp = (req: Request): string => req.headers.get("cf-connectin
 export async function upsertPlayer(
   db: D1Database,
   token: string,
-  input: { name: string; avatar: string; hidden?: boolean },
+  input: { name: string; avatar: string; hidden?: boolean; reminders?: boolean },
   mayCreate: MayCreate,
   known?: Player | null,
 ): Promise<{ player: Player } | { error: string }> {
@@ -108,12 +114,21 @@ export async function upsertPlayer(
   const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) {
     const show = input.hidden === undefined ? existing.show_on_leaderboard : input.hidden ? 0 : 1;
-    await db.prepare("UPDATE players SET name = ?, avatar = ?, show_on_leaderboard = ?, last_seen_at = ? WHERE id = ?").bind(name.text, avatar, show, now, existing.id).run();
+    const remind = input.reminders === undefined ? existing.streak_reminders : input.reminders ? 1 : 0;
+    await db
+      .prepare("UPDATE players SET name = ?, avatar = ?, show_on_leaderboard = ?, streak_reminders = ?, last_seen_at = ? WHERE id = ?")
+      .bind(name.text, avatar, show, remind, now, existing.id)
+      .run();
     if (show !== existing.show_on_leaderboard || name.text !== existing.name || avatar !== existing.avatar) forgetBoards();
-    return { player: { ...existing, name: name.text, avatar, show_on_leaderboard: show } };
+    return { player: { ...existing, name: name.text, avatar, show_on_leaderboard: show, streak_reminders: remind } };
   }
   if (!(await mayCreate())) return { error: TOO_MANY };
-  return { player: await createPlayer(db, token, name.text, avatar, input.hidden ? 0 : 1) };
+  const made = await createPlayer(db, token, name.text, avatar, input.hidden ? 0 : 1);
+  if (input.reminders === false) {
+    await db.prepare("UPDATE players SET streak_reminders = 0 WHERE id = ?").bind(made.id).run();
+    made.streak_reminders = 0;
+  }
+  return { player: made };
 }
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
@@ -138,7 +153,7 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
         db.prepare("INSERT INTO devices (token_hash, player_id, created_at) SELECT ?, id, ? FROM players WHERE account_id = ?").bind(hash, now, accountId),
       ]);
       const id = made!.results[0]!.id;
-      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null };
+      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null, time_zone: null, streak_reminders: 1 };
     } catch (e) {
       // A collision on the friend code: try another. Anything else (e.g. the token was registered
       // by a parallel request) falls through to a lookup.
@@ -214,9 +229,12 @@ export async function deleteAccount(db: D1Database, token: string): Promise<stri
   return gone.account_id;
 }
 
-export async function publicProfile(db: D1Database, code: string, today: number) {
+/** A player's streak as it stands at `now` on their own date (#91: their time zone, not the viewer's). */
+const ownStreak = (p: Pick<Player, "cur_streak" | "last_solved_date" | "time_zone">, now: number) => liveStreak(p, localDay(p.time_zone, now));
+
+export async function publicProfile(db: D1Database, code: string, now = Date.now()) {
   const p = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p ${LAST_SOLVED} WHERE p.friend_code = ?`).bind(code).first<Player>();
-  return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: liveStreak(p, today), best: p.best_streak } : null;
+  return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: ownStreak(p, now), best: p.best_streak } : null;
 }
 
 export async function addFriend(db: D1Database, me: Player, code: string): Promise<{ ok: true; friend: { id: string; name: string; avatar: string } } | { error: string }> {
@@ -255,6 +273,7 @@ type BoardRow = {
   cur_streak: number;
   best_streak: number;
   last_solved_date: string | null;
+  time_zone: string | null;
 };
 
 /** A game's columns as the boards read them (`r`: daily_results). */
@@ -262,11 +281,11 @@ const resultColumns = (t: string) => `${RANK.attempts(t)} AS guesses, ${t}.solve
 
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses ?? 0, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
-/** Me plus my friends, each with the Daily `puzzleId`'s result (if played) and streaks as of day `today`. */
-export async function friendsBoard(db: D1Database, me: Player, puzzleId: string, today: number) {
+/** Me plus my friends, each with the Daily `puzzleId`'s result (if played) and streaks as of `now`, each on their own date. */
+export async function friendsBoard(db: D1Database, me: Player, puzzleId: string, now = Date.now()) {
   const { results } = await db
     .prepare(
-      `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.last_seen_at, ${resultColumns("r")}
+      `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
          FROM players p ${LAST_SOLVED}
          LEFT JOIN daily_results r ON r.player_id = p.id AND r.puzzle_id = ?
         WHERE p.id = ? OR p.id IN (SELECT friend_id FROM friends WHERE player_id = ?)`,
@@ -279,7 +298,7 @@ export async function friendsBoard(db: D1Database, me: Player, puzzleId: string,
     avatar: r.avatar,
     me: r.friend_code === me.friend_code,
     lastSeen: r.last_seen_at ?? 0,
-    streak: liveStreak(r, today),
+    streak: ownStreak(r, now),
     best: r.best_streak,
     today: r.guesses ? toResult(r) : null,
   }));
@@ -298,8 +317,13 @@ const boardsCache = new Map<string, { at: number; boards: Boards }>();
 /** A Daily finished or a player hid or showed themself here: the next view reads the boards again. */
 export const forgetBoards = () => boardsCache.clear();
 
-async function readBoards(db: D1Database, puzzleId: string, today: number): Promise<Boards> {
-  const key = `${puzzleId}:${today}`;
+/**
+ * The streak board's candidates: every streak alive on some date somewhere (last solve on or after 2 days before
+ * UTC's date), longest first. globalBoard keeps those alive on each player's own date (#91).
+ */
+async function readBoards(db: D1Database, puzzleId: string, now: number): Promise<Boards> {
+  const utc = dayNumber(now);
+  const key = `${puzzleId}:${utc}`;
   const hit = boardsCache.get(key);
   if (hit && Date.now() - hit.at < BOARDS_TTL_MS) return hit.boards;
   // The board's order is the daily_results_rank index's (db.ts RANK), so it reads ~BOARD_SIZE entries, in order.
@@ -316,12 +340,12 @@ async function readBoards(db: D1Database, puzzleId: string, today: number): Prom
     db.prepare(`SELECT COUNT(*) AS n FROM daily_results r JOIN players p ON p.id = r.player_id WHERE ${shown}`).bind(puzzleId),
     db
       .prepare(
-        `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date
+        `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.time_zone
            FROM players p JOIN puzzles z ON z.id = p.last_solved_puzzle_id
           WHERE p.show_on_leaderboard = 1 AND p.cur_streak > 0 AND z.daily_date >= ?
-          ORDER BY p.cur_streak DESC, z.daily_date DESC LIMIT ${BOARD_SIZE}`,
+          ORDER BY p.cur_streak DESC, z.daily_date DESC LIMIT ${BOARD_SIZE + STREAK_SLACK}`,
       )
-      .bind(dayDate(today - 1)),
+      .bind(dayDate(utc - 2)),
   ]);
   const boards = { top: (top!.results ?? []) as BoardRow[], total: (total!.results?.[0] as { n: number } | undefined)?.n ?? 0, streaks: (streaks!.results ?? []) as BoardRow[] };
   boardsCache.set(key, { at: Date.now(), boards });
@@ -345,13 +369,14 @@ async function myRank(db: D1Database, puzzleId: string, me: Player): Promise<{ r
 }
 
 /** Global ranking for the Daily of `day` (puzzle `puzzleId`): solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, puzzleId: string, today: number, me: Player | null) {
-  const [boards, mine] = await Promise.all([readBoards(db, puzzleId, today), me ? myRank(db, puzzleId, me) : null]);
+export async function globalBoard(db: D1Database, day: number, puzzleId: string, me: Player | null, now = Date.now()) {
+  const [boards, mine] = await Promise.all([readBoards(db, puzzleId, now), me ? myRank(db, puzzleId, me) : null]);
+  const streaks = boards.streaks.filter((r) => ownStreak(r, now) > 0).slice(0, BOARD_SIZE);
   return {
     day,
     total: boards.total,
     top: boards.top.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: r.avatar, me: r.friend_code === me?.friend_code, today: toResult(r) })),
-    streaks: boards.streaks.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: r.avatar, me: r.friend_code === me?.friend_code, streak: r.cur_streak, best: r.best_streak })),
+    streaks: streaks.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: r.avatar, me: r.friend_code === me?.friend_code, streak: r.cur_streak, best: r.best_streak })),
     me: mine,
   };
 }

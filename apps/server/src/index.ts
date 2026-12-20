@@ -7,6 +7,7 @@ import { maintenance, writesPaused } from "./maintenance";
 import { auth } from "./routes/auth";
 import { daily } from "./routes/daily";
 import { invites } from "./routes/invites";
+import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders";
 import { push } from "./routes/push";
 import { rooms } from "./routes/rooms";
 import { social } from "./routes/social";
@@ -53,15 +54,29 @@ export default {
     return env.ASSETS.fetch(req);
   },
 
-  // The Cron Trigger (wrangler.jsonc): keep the next Dailies picked, so requests only read.
-  async scheduled(_controller, env) {
+  // The hourly Cron Trigger (wrangler.jsonc): keep the next Dailies picked, so requests only read; then queue the
+  // streak reminders of the zones where it's evening now (src/reminders.ts).
+  async scheduled(controller, env) {
     // Writes paused (the database is being copied): skip; 2 dates are kept ahead, so the next run catches up.
-    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies this run");
+    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies or reminding this run");
+    let failed: unknown = null;
     try {
       await pickAhead(env.DB);
     } catch (e) {
       console.error("Picking the next Dailies failed:", errorText(e));
-      throw e;
+      failed = e;
     }
+    try {
+      await queueReminders(env, controller.scheduledTime);
+    } catch (e) {
+      console.error("Queueing streak reminders failed:", errorText(e));
+      failed ??= e;
+    }
+    if (failed) throw failed;
   },
-} satisfies ExportedHandler<Env>;
+
+  // The reminders queue's consumer: sends the pushes the scheduled job queued.
+  async queue(batch, env) {
+    await deliverReminders(env, batch);
+  },
+} satisfies ExportedHandler<Env, ReminderMessage>;

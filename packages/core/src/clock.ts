@@ -1,0 +1,81 @@
+// The Daily's clock (#91, #82 D16/D17): each player gets a new Daily at their own local midnight. A puzzle belongs to
+// a calendar date (puzzles.daily_date, the same for everyone); a player's "today" is that date in their IANA time
+// zone, computed when needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
+// one day of the UTC date: anything else is refused (falls back to the UTC date).
+import { dayNumber } from "./packs";
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per zone (making one is the slow part). Throws a RangeError for a zone Intl doesn't know. */
+function formatIn(zone: string): Intl.DateTimeFormat {
+  let f = formats.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    formats.set(zone, f);
+  }
+  return f;
+}
+
+/** The wall clock in `zone` at `now`: its date (YYYY-MM-DD), hour (0-23) and minute. Null for a zone Intl doesn't know. */
+export function wallClock(zone: string, now: number): { date: string; hour: number; minute: number } | null {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = formatIn(zone).formatToParts(now);
+  } catch {
+    return null;
+  }
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) % 24, minute: Number(get("minute")) };
+}
+
+/**
+ * Today's Daily number for a player in `zone` (day 1 = 2026-11-01): the number of their local date. No zone, an
+ * unknown one, or a date more than a day from UTC's: the UTC date's.
+ */
+export function localDay(zone: string | null | undefined, now = Date.now()): number {
+  const utc = dayNumber(now);
+  const wall = zone ? wallClock(zone, now) : null;
+  if (!wall) return utc;
+  const local = dayNumber(Date.parse(`${wall.date}T00:00:00Z`));
+  return Math.abs(local - utc) <= 1 ? local : utc;
+}
+
+/** The Daily number of the date `date` (YYYY-MM-DD). */
+export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
+
+/** Whether `day` is a date some player can be on at `now`: within one day of the UTC date. */
+export const dayInRange = (day: number, now = Date.now()) => Math.abs(day - dayNumber(now)) <= 1;
+
+/**
+ * Milliseconds from `now` to the next midnight in `zone` (when that player's Daily changes). Found from the wall
+ * clock, then corrected once for a DST change in between, so a 23- or 25-hour day comes out right.
+ */
+export function msToMidnight(zone: string, now: number): number {
+  const wall = wallClock(zone, now);
+  if (!wall) return msToMidnight("UTC", now);
+  const elapsed = (wall.hour * 60 + wall.minute) * 60_000 + (now % 60_000);
+  let left = 86_400_000 - elapsed;
+  // A DST change before midnight moves it by up to an hour: step to the guess, see what the clock says, adjust.
+  const there = wallClock(zone, now + left);
+  if (there && there.date === wall.date) left += (24 * 60 - (there.hour * 60 + there.minute)) * 60_000;
+  else if (there && (there.hour !== 0 || there.minute !== 0)) left -= (there.hour * 60 + there.minute) * 60_000;
+  return left;
+}
+
+/** "3 h 12 m", "45 m", "under a minute": how long until the next puzzle. */
+export function untilText(ms: number): string {
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 1) return "under a minute";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? `${h} h ${m} m` : `${m} m`;
+}
+
+/** When today's Daily ends, in the player's own time: "New puzzle at midnight · in 3 h 12 m". */
+export const resetText = (msLeft: number) => `New puzzle at midnight · in ${untilText(msLeft)}`;
+
+/** The streak at risk, shown before playing: "Play today to keep your 6-day streak". */
+export const streakAtRiskText = (streak: number) => `Play today to keep your ${streak}-day streak`;
+
+/** The reminder push: "Your 6-day streak ends at midnight". */
+export const reminderText = (streak: number) => `Your ${streak}-day streak ends at midnight`;

@@ -5,7 +5,7 @@ import { apiFetch } from "./bookmark";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "./storage";
 
-export type Me = { id: string; name: string; avatar: string; hidden: boolean; streak: number; best: number };
+export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number };
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
 export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen: number; streak: number; best: number; today: TodayResult | null };
 export type Leaderboard = {
@@ -59,13 +59,13 @@ const capped = () => goGuest("Too many new players from your network. Try again 
  * Players who never picked a name get a fun one, as on the home screen.
  * Waits for the startup check (startPlayer) first, so a device over the new-player limit asks nothing.
  */
-export const ensureProfile = (opts: { hidden?: boolean } = {}): Promise<Me> => ready.then(() => profileNow(opts));
+export const ensureProfile = (opts: { hidden?: boolean; reminders?: boolean } = {}): Promise<Me> => ready.then(() => profileNow(opts));
 
-function profileNow(opts: { hidden?: boolean }): Promise<Me> {
+function profileNow(opts: { hidden?: boolean; reminders?: boolean }): Promise<Me> {
   if (guest()) return Promise.reject(new ApiError(guestWhy));
   const id = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
-  if (cached && cached.name === id.name && cached.avatar === id.avatar && opts.hidden === undefined) return Promise.resolve(cached);
+  if (cached && cached.name === id.name && cached.avatar === id.avatar && opts.hidden === undefined && opts.reminders === undefined) return Promise.resolve(cached);
   if (pending) return pending.then(() => profileNow(opts));
   pending = call<Me>("/api/me", { method: "POST", body: JSON.stringify({ name: id.name, avatar: id.avatar, ...opts }) })
     .then((me) => {

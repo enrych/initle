@@ -14,3 +14,4 @@ export * from "./webpush";
 export * from "./progress";
 export * from "./account";
 export * from "./restore";
+export * from "./clock";

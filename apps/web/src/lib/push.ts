@@ -9,7 +9,7 @@ import { isIos, isStandalone } from "./pwa";
 import { authHeaders, ensureProfile } from "./social";
 import { store } from "./storage";
 
-/** What the server sends (apps/server/src/push.ts). */
+/** What the server sends about rooms (apps/server/src/push.ts). Streak reminders (#91) only show as notifications. */
 export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
 export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocked";
 
@@ -130,7 +130,7 @@ export function initPush() {
   mirrorToken(getIdentity().token); // players from before the mirror existed
   navigator.serviceWorker.addEventListener("message", (e) => {
     const m = (e.data as { type?: string; msg?: PushMessage } | null)?.type === "push" ? (e.data as { msg: PushMessage }).msg : null;
-    if (m) inviteListeners.forEach((fn) => fn(m));
+    if (m?.room) inviteListeners.forEach((fn) => fn(m));
   });
   void (async () => {
     const reg = await registration();

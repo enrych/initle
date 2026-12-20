@@ -342,14 +342,14 @@ describe("picking the Daily", () => {
     expect(await dailyOf("2099-03-01")).toEqual([a]);
   });
 
-  it("the job keeps today and the next 2 dates picked; a second run changes nothing", async () => {
+  it("the job keeps yesterday (UTC-12 is still on it), today and the next 2 dates picked (UTC+14); a second run changes nothing", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     await pickAhead(db);
-    const dates = [0, 1, 2].map((d) => dayDate(dayNumber(Date.now()) + d));
+    const dates = [-1, 0, 1, 2].map((d) => dayDate(dayNumber(Date.now()) + d));
     const picked = await Promise.all(dates.map(dailyOf));
     expect(picked.every((list) => list.length === 1)).toBe(true);
     // Today and tomorrow came from the seed (the compiled order).
-    expect(picked[0]).toEqual(await dailyOf(today));
+    expect(picked[1]).toEqual(await dailyOf(today));
     await pickAhead(db);
     expect(await Promise.all(dates.map(dailyOf))).toEqual(picked);
   });
