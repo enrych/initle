@@ -7,8 +7,13 @@
     "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter web build",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e",
     "deploy": "pnpm build && pnpm --filter server deploy",
-    "e2e": "./scripts/e2e.sh"
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
   }
 }

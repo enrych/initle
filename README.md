@@ -67,12 +67,12 @@ Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT
 ### Tests
 
 ```bash
-pnpm typecheck   # all packages
+pnpm typecheck   # all packages and the e2e tests
 pnpm test        # unit tests: engine (packages/core) and Worker with a real local D1 (apps/server)
-pnpm e2e         # builds, starts a fresh local Worker, runs every e2e suite in parallel
+pnpm e2e         # Playwright Test: builds once, starts local Workers, runs every e2e test in parallel
 ```
 
-`pnpm e2e` needs Playwright with Chromium: `npm i -g playwright && npx playwright install chromium`. Run a few suites with `scripts/e2e.sh party friends`; `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=/some/dir` saves screenshots. The suite list and options are at the top of `scripts/e2e.sh`.
+`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance) with a fresh local D1; Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. Failures keep a trace, screenshots and video: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `CHROME_PATH=<Google Chrome>` also runs the push subscribe test.
 
 ### Scripts
 
@@ -82,7 +82,7 @@ pnpm e2e         # builds, starts a fresh local Worker, runs every e2e suite in 
 | `pnpm build` | Build the web app |
 | `pnpm typecheck` | TypeScript across the workspace |
 | `pnpm test` | Unit tests |
-| `pnpm e2e` | End-to-end suites against a local Worker |
+| `pnpm e2e` | End-to-end tests (Playwright) against local Workers |
 
 ### Database
 
@@ -98,8 +98,7 @@ apps/
     test/         Worker tests (Vitest in workerd)
 packages/
   core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol
-e2e/          End-to-end suites (WebSocket bots, Playwright, HTTP)
-scripts/      e2e runner
+e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts
 ```
 
 ## How we work

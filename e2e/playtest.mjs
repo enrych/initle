@@ -1,10 +1,10 @@
 // Realistic playtest: a first-time host, a friend joining by invite link, a late joiner, and a TV.
 // Bots behave like people: one knows answers (looks them up in the packs), one guesses wrong first,
 // one drops out and comes back. Saves a screenshot and the visible text of every screen for review.
+// Not a test: a review aid, run by hand against a running Worker (pnpm dev, or one an e2e run started).
 // Usage: node e2e/playtest.mjs [baseUrl] [outDir]
-import { createRequire } from "node:module";
+import { chromium } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.argv[2] ?? "http://localhost:8787";
 const OUT = process.argv[3] ?? "playtest-out";
