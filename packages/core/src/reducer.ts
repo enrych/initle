@@ -11,6 +11,7 @@ import type {
   FakeOption,
   GameEvent,
   InviteTarget,
+  Item,
   Player,
   RaceRun,
   ReduceError,
@@ -284,7 +285,7 @@ function checkEarlyEnd(s: Room, now: number, scale: number) {
 }
 
 /** Advance timed phases while their deadline has passed. */
-function advance(s: Room, now: number, scale: number) {
+function advance(s: Room, now: number, scale: number, look: PuzzleLookup) {
   let guard = 0;
   while (s.deadline !== null && now >= s.deadline && guard++ < 100) {
     const at = s.deadline;
@@ -294,7 +295,7 @@ function advance(s: Room, now: number, scale: number) {
           s.phase = "race";
           s.race.endsAt = at + scaled(s.settings.raceMs, scale);
           // Late joiners get no run: they sit this race out.
-          for (const id of connectedIds(s)) s.race.runs[id] = newRun(s, 0);
+          for (const id of connectedIds(s)) s.race.runs[id] = newRun(s, 0, look);
           s.deadline = raceDeadline(s.race, scale);
         } else if (s.round!.type === "fake") {
           // Writing fakes is never timed: it ends when everyone has written one (or the host moves on).
@@ -342,12 +343,22 @@ function advance(s: Room, now: number, scale: number) {
 /** The alarm fires after the grace period, so late guesses still land (view shows endsAt). */
 const raceDeadline = (r: NonNullable<Room["race"]>, scale: number) => r.endsAt + scaled(RACE.GRACE_MS, scale);
 
-/** The item at `idx` of this race; family mode can't change mid-race (settings are locked). */
-const raceItemAt = (s: Room, idx: number) => raceItem(racePool(s.race!.packs, s.settings.family), s.race!.seed, idx);
+/** A puzzle by id, from the server's current content (reduce's `puzzle` option). */
+export type PuzzleLookup = (id: string) => Item | undefined;
 
-function newRun(s: Room, idx: number, last: RaceRun["last"] = null): RaceRun {
-  const { text, hint, pack } = raceItemAt(s, idx);
-  return { idx, stage: 0, locked: [], solved: 0, points: 0, guesses: 0, last, item: { text, hint, pack } };
+/**
+ * A run at puzzle `idx` of the race's frozen pool, or at the next one that still exists (a puzzle deleted mid-race
+ * is skipped). The run keeps the puzzle whole, so an edit can't change it mid-play.
+ */
+function newRun(s: Room, idx: number, look: PuzzleLookup, last: RaceRun["last"] = null): RaceRun {
+  const { pool, seed } = s.race!;
+  for (let at = idx; at < idx + pool.length; at++) {
+    const item = look(raceItem(pool, seed, at));
+    if (!item) continue;
+    const { text, hint, pack, aliases } = item;
+    return { idx: at, stage: 0, locked: [], solved: 0, points: 0, guesses: 0, last, item: { text, hint, pack, aliases } };
+  }
+  throw new Error("None of this race's puzzles exists any more.");
 }
 
 function pauseGame(s: Room, now: number, auto: boolean) {
@@ -393,8 +404,9 @@ function resetForLobby(s: Room) {
  * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides every room timer:
  * intro, hint stages, writing/voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
  */
-export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number } = {}): ReduceResult {
+export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number; puzzle?: PuzzleLookup } = {}): ReduceResult {
   const scale = opts.timeScale !== undefined && Number.isFinite(opts.timeScale) && opts.timeScale >= 1 ? opts.timeScale : 1;
+  const look: PuzzleLookup = opts.puzzle ?? (() => undefined);
   const s = structuredClone(prev);
   const events: GameEvent[] = [];
   const done = (): ReduceResult => ({ state: s, events });
@@ -528,7 +540,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (s.race && s.phase !== "final") return fail(prev, action.playerId, "BAD_PHASE", "A race runs on one clock.");
       if (s.paused || !["intro", "play", "write", "vote", "reveal", "scoreboard"].includes(s.phase)) return { state: prev, events };
       s.deadline = now;
-      advance(s, now, scale);
+      advance(s, now, scale, look);
       return done();
     }
 
@@ -556,7 +568,9 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (connectedIds(s).length < CONFIG.MIN_PLAYERS)
         return fail(prev, action.playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
       const race = s.settings.mode === "race";
-      if (race ? racePool(s.settings.packs, s.settings.family).length === 0 : action.items.length === 0)
+      // `items`: a sample of the packs for Classic; all of their puzzles for a race, which freezes them to its pool.
+      const pool = race ? racePool(action.items, s.settings.family) : [];
+      if (race ? pool.length === 0 : action.items.length === 0)
         return fail(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
       for (const id of [...s.order]) {
         const p = s.players[id]!;
@@ -577,7 +591,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (race) {
         s.pool = [];
         s.plan = [];
-        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs, scale), runs: {} };
+        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs, scale), runs: {}, pool };
         s.phase = "intro";
         s.deadline = now + scaled(CONFIG.INTRO_MS, scale);
       } else beginRounds(s, now, scale);
@@ -667,8 +681,8 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
         p.guessTimes.push(now);
         run.guesses++;
       }
-      const item = raceItemAt(s, run.idx);
-      const result = guess ? evaluateGuess(item.text, item.aliases, guess, run.locked) : { newlyLocked: [], solved: false };
+      const item = run.item;
+      const result = guess ? evaluateGuess(item.text, item.aliases ?? [], guess, run.locked) : { newlyLocked: [], solved: false };
       let ended: RaceRun["last"] = null;
       if (result.solved) {
         const points = racePoints(run.stage);
@@ -680,7 +694,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
         ended = { answer: item.text, solved: false, points: 0 };
       }
       if (ended) {
-        race.runs[p.id] = { ...newRun(s, run.idx + 1, ended), solved: run.solved, points: run.points, guesses: run.guesses };
+        race.runs[p.id] = { ...newRun(s, run.idx + 1, look, ended), solved: run.solved, points: run.points, guesses: run.guesses };
       } else {
         // As in Solo: a wrong guess also shows the next stage.
         run.stage++;
@@ -774,7 +788,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
 
     case "tick": {
       if (s.deadline === null || now < s.deadline) return { state: prev, events };
-      advance(s, now, scale);
+      advance(s, now, scale, look);
       return done();
     }
   }

@@ -7,6 +7,20 @@ export const items: Item[] = [
   { id: "d", pack: "idioms", text: "Bite the bullet", hint: "Be brave", aliases: [] },
 ];
 
+const WORDS = ["Amber", "Brisk", "Cedar", "Dune", "Ember", "Fable", "Grove", "Harbor", "Ivory", "Juniper", "Kestrel", "Lantern"];
+/** Packs as the server loads them from D1 (40 puzzles each); "movies-7" is blocked in family mode. */
+export const PUZZLES: Item[] = ["idioms", "movies", "tv"].flatMap((pack, p) =>
+  Array.from({ length: 40 }, (_, i) => ({
+    id: `${pack}-${i + 1}`,
+    pack,
+    text: pack === "movies" && i === 6 ? "What the fuck" : `${WORDS[i % 12]} ${WORDS[(i + p + 5) % 12]} ${pack} ${i + 1}`,
+    hint: `Clue number ${i + 1}`,
+    aliases: [],
+  })),
+);
+/** All puzzles of these packs, as the Room passes them to a race's start. */
+export const packItems = (packs: string[]) => PUZZLES.filter((i) => packs.includes(i.pack));
+
 /** Tiny harness: tracks time, dispatches actions, fires ticks. */
 export class Sim {
   s: Room = initialRoom();
@@ -14,8 +28,10 @@ export class Sim {
   last!: ReduceResult;
   /** Tests only: divides every room timer (TEST_TIME_SCALE on the Worker). */
   timeScale = 1;
+  /** The content a race looks its puzzles up in (the server's current copy). */
+  content = new Map(PUZZLES.map((i) => [i.id, i]));
   act(a: Action) {
-    this.last = reduce(this.s, a, this.t, { timeScale: this.timeScale });
+    this.last = reduce(this.s, a, this.t, { timeScale: this.timeScale, puzzle: (id) => this.content.get(id) });
     this.s = this.last.state;
     return this.last;
   }

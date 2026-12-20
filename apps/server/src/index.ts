@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { type AppEnv, CODE_RE, error, errorText, json, notFound, today } from "./http";
+import { pickAhead } from "./content";
 import { InviteError } from "./invites";
 import { maintenance } from "./maintenance";
 import { auth } from "./routes/auth";
@@ -49,5 +50,15 @@ export default {
     if (pathname.startsWith("/api/")) return api.fetch(req, env, ctx);
 
     return env.ASSETS.fetch(req);
+  },
+
+  // The Cron Trigger (wrangler.jsonc): keep the next Dailies picked, so requests only read.
+  async scheduled(_controller, env) {
+    try {
+      await pickAhead(env.DB);
+    } catch (e) {
+      console.error("Picking the next Dailies failed:", errorText(e));
+      throw e;
+    }
   },
 } satisfies ExportedHandler<Env>;

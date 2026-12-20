@@ -2,7 +2,6 @@
 // The server owns the clock and the answers; this file is the shared rulebook.
 import { CONFIG } from "./config";
 import { mulberry32, shuffle } from "./random";
-import type { Item } from "./types";
 
 export const RACE = {
   DURATIONS: [60_000, 120_000, 180_000] as readonly number[],
@@ -14,8 +13,8 @@ export const RACE = {
 /** Points for a solve at a stage: earlier is worth more, like Classic. */
 export const racePoints = (stage: number) => CONFIG.STAGE_POINTS[stage] ?? 100;
 
-/** The puzzle at `index`; `pool` must come from `racePool`. Endless: each pass over the pool is shuffled anew. */
-export function raceItem(pool: readonly Item[], seed: number, index: number): Item {
+/** The puzzle (id) at `index`; `pool` must come from `racePool`. Endless: each pass over the pool is shuffled anew. */
+export function raceItem<T>(pool: readonly T[], seed: number, index: number): T {
   const n = pool.length;
   const pass = Math.floor(index / n);
   return shuffle(pool, mulberry32((seed + pass * 0x9e3779b1) >>> 0))[index % n]!;

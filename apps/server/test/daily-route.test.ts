@@ -1,6 +1,7 @@
-import { CONFIG, dailyItem, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, dayDate, signProgress, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { dailyPuzzle } from "../src/content";
 import { readGame } from "../src/daily";
 import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/db";
 import { today } from "../src/http";
@@ -12,7 +13,7 @@ import { count, countingDb, db, makePlayer, putResult } from "./helpers";
 const SECRET = "test-progress-secret";
 const testEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
 const day = today();
-const item = dailyItem(day);
+const { item } = await dailyPuzzle(db, dayDate(day));
 const firstWord = wordTokens(item.text)[0]!.index;
 
 /** Call the Daily routes; resolves once the request's background work (stats, analytics) is done too. */
@@ -80,9 +81,11 @@ describe("Daily deploy-day recovery (locked NULL)", () => {
   });
 });
 
+const pastItem = (await dailyPuzzle(db, dayDate(day - 1))).item;
+
 describe("Daily archive day (a page left open past midnight)", () => {
   const past = day - 1;
-  const pastWord = wordTokens(dailyItem(past).text)[0]!.index;
+  const pastWord = wordTokens(pastItem.text)[0]!.index;
   const archiveGuess = async (puzzle: string, token?: string) => {
     const progress = await signProgress(SECRET, puzzle, { stage: 1, locked: [pastWord] });
     return (await call("/api/daily/guess", { body: { day: past, guess: "qqq zzz", progress }, token })).body;

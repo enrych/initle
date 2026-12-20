@@ -113,7 +113,12 @@ Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher 
 
 ## Content
 
-Built-in packs live in `packages/core/src/packs-data.ts` as `[text, hint, aliases?]` entries. Add entries there and run `pnpm test`: the tests check that every item produces valid initials.
+Packs and puzzles live in D1 (`packs`, `puzzles`; schema in `apps/server/migrations/0008_puzzles.sql`). Edit them in the Cloudflare dashboard's D1 console; no deploy needed. Workers pick up a change within 30 s.
+
+- New puzzle: `INSERT INTO puzzles (id, pack_id, answer, hint, aliases) VALUES ('idioms-241', 'idioms', 'Piece of cake', 'Very easy', '[]')`. The id is `<pack>-<next number>`; `aliases` is a JSON list of other accepted answers.
+- The database refuses: changing an id or pack; changing the answer or date of a puzzle that has been a Daily, or deleting it (its hint, aliases and `about` stay editable); a `daily_date` in the past; an answer of one word.
+- Each Worker checks puzzles as it loads them: one whose hint gives an answer word away, or that repeats another in its pack, is left out of Solo, rooms and new Dailies, with a warning in the logs. A Daily already scheduled is always served.
+- The Daily: a scheduled job (daily at 18:00 UTC) gives today and the next 2 dates a random unused puzzle (`daily_date`). To choose one yourself, set `daily_date` on it for a future date before the job does. Fewer than 60 unused puzzles left: the job warns in the logs.
 
 ## License
 
