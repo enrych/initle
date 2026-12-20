@@ -3,6 +3,7 @@
 // that arrive while the app is open to the page.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "./api";
+import { apiFetch } from "./bookmark";
 import { getIdentity, mirrorToken } from "./identity";
 import { isIos, isStandalone } from "./pwa";
 import { authHeaders, ensureProfile } from "./social";
@@ -51,7 +52,7 @@ const subscribe = (fn: () => void) => {
 export const usePushState = (): PushState => useSyncExternalStore(subscribe, pushState);
 
 async function api(method: string, path: string, body?: unknown) {
-  const res = await fetch(path, { method, headers: { "content-type": "application/json", ...authHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
+  const res = await apiFetch(path, { method, headers: { "content-type": "application/json", ...authHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
   if (!res) throw new ApiError("You seem to be offline.");
   const data = (await res.json().catch(() => ({}))) as { error?: string; key?: string | null };
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`);

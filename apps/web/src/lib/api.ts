@@ -1,4 +1,5 @@
 import type { BoardTile, PackSummary } from "@initle/core/client";
+import { apiFetch } from "./bookmark";
 import { getIdentity } from "./identity";
 
 export class ApiError extends Error {}
@@ -6,7 +7,7 @@ export class ApiError extends Error {}
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    res = await apiFetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   } catch {
     throw new ApiError("You seem to be offline.");
   }

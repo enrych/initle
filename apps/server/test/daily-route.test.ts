@@ -1,14 +1,13 @@
-import { CONFIG, dayDate, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, dayDate, fromB64url, ownerTag, signProgress, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { dailyPuzzle } from "../src/content";
-import { readGame } from "../src/daily";
 import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/db";
 import { today } from "../src/http";
 import { daily } from "../src/routes/daily";
 import { social } from "../src/routes/social";
 import { TOKEN_HEADER } from "../src/social";
-import { count, countingDb, db, makePlayer, putResult } from "./helpers";
+import { countingDb, dailyItem, db, makePlayer, putResult } from "./helpers";
 
 const SECRET = "test-progress-secret";
 const testEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -28,80 +27,56 @@ async function call(path: string, init: { body?: unknown; token?: string } = {})
 }
 const guess = (body: Record<string, unknown>, token?: string) => call("/api/daily/guess", { body: { day, ...body }, token });
 
-/** A game in progress from before #50 kept the words found: its row has a guess count, `locked` NULL. */
-const legacyRow = (playerId: string, guesses: number) =>
-  db.prepare("INSERT INTO daily_results (player_id, day, guesses, solved, done, started_at) VALUES (?, ?, ?, 0, 0, 1000)").bind(playerId, day, guesses).run();
+/** The JSON a signed progress token carries (readable by the page; the MAC is what can't be forged). */
+const tokenBody = (t: string) => JSON.parse(new TextDecoder().decode(fromB64url(t.split(".")[0]!))) as { p: string };
 
-describe("Daily deploy-day recovery (locked NULL)", () => {
-  it("carries over the words found from the page's unnamed token at the same guess", async () => {
-    const { player, token } = await makePlayer();
-    await legacyRow(player.id, 1);
-    const progress = await signProgress(SECRET, `daily:${day}`, { stage: 1, locked: [firstWord] });
-    const { body } = await guess({ guess: "qqq zzz", progress }, token);
-    expect(body).toMatchObject({ counted: true, stage: 2, done: false });
-    expect(body.locked).toEqual([firstWord]);
-    expect(await readGame(db, player.id, day)).toMatchObject({ guesses: 2, locked: [firstWord], legacy: false });
-  });
-
-  it("ignores a token for another stage, another account or a guest", async () => {
-    const other = await makePlayer();
-    const tokens = [
-      await signProgress(SECRET, `daily:${day}`, { stage: 2, locked: [firstWord] }),
-      await signProgress(SECRET, `daily:${day}:${other.player.id}`, { stage: 1, locked: [firstWord] }),
-      await signProgress(SECRET, `daily:${day}:guest`, { stage: 1, locked: [firstWord] }),
-    ];
-    for (const progress of tokens) {
-      const { player, token } = await makePlayer();
-      await legacyRow(player.id, 1);
-      const { body } = await guess({ guess: "qqq zzz", progress }, token);
-      expect(body).toMatchObject({ counted: true, stage: 2, locked: [] });
-    }
-  });
-
-  it("answers a game finished before the server kept guesses as finished, with no guess list, and counts nothing again", async () => {
-    // Finished on #50's deploy day: `locked` and `attempts` NULL. The page then keeps the guesses this device saved.
-    const { player, token } = await makePlayer();
-    await db
-      .prepare("INSERT INTO daily_results (player_id, day, guesses, solved, done, started_at, finished_at) VALUES (?, ?, 2, 1, 1, 1000, 5000)")
-      .bind(player.id, day)
-      .run();
-    const { body } = await call(`/api/daily?day=${day}`, { token });
-    expect(body.game).toMatchObject({ done: true, solved: true, stage: 1, locked: [], attempts: [], answer: item.text });
-    const again = await guess({ guess: item.text }, token);
-    expect(again.body).toMatchObject({ counted: false, done: true, solved: true, attempts: [] });
-    expect(await readGame(db, player.id, day)).toMatchObject({ guesses: 2, done: true, solved: true, legacy: true });
-  });
-
-  it("an account's own tokens are named for it, so another account can't take them", async () => {
+describe("Daily progress tokens (#94)", () => {
+  it("name an account by an opaque tag of its account id, never its friend code", async () => {
     const ada = await makePlayer();
-    const { body } = await guess({ guess: item.text.split(/\s+/)[0]! }, ada.token);
-    const eve = await makePlayer();
-    await legacyRow(eve.player.id, 1);
-    expect((await guess({ guess: "qqq zzz", progress: body.progress }, eve.token)).body.locked).toEqual([]);
+    const { body } = await guess({ guess: "qqq zzz", made: 0 }, ada.token);
+    const { p } = tokenBody(body.progress);
+    expect(p).toBe(`daily:${day}:${await ownerTag(SECRET, ada.player.account_id)}`);
+    expect(p).not.toContain(ada.player.friend_code);
+    expect(p).not.toContain(ada.player.account_id);
+    expect(await ownerTag(SECRET, (await makePlayer()).player.account_id)).not.toBe(p.split(":")[2]);
   });
 });
 
 const pastItem = (await dailyPuzzle(db, dayDate(day - 1))).item;
+const olderItem = (await dailyPuzzle(db, dayDate(day - 2))).item;
 
 describe("Daily archive day (a page left open past midnight)", () => {
-  const past = day - 1;
-  const pastWord = wordTokens(pastItem.text)[0]!.index;
-  const archiveGuess = async (puzzle: string, token?: string) => {
-    const progress = await signProgress(SECRET, puzzle, { stage: 1, locked: [pastWord] });
-    return (await call("/api/daily/guess", { body: { day: past, guess: "qqq zzz", progress }, token })).body;
+  const archiveGuess = async (past: number, puzzle: string, token?: string) => {
+    const word = wordTokens((past === day - 1 ? pastItem : olderItem).text)[0]!.index;
+    const progress = await signProgress(SECRET, puzzle, { stage: 1, locked: [word] });
+    const res = (await call("/api/daily/guess", { body: { day: past, guess: "qqq zzz", progress }, token })).body;
+    return { res, word };
   };
 
   it("carries on from an unnamed token, the requester's own named token, or a guest's with no account", async () => {
     const { player, token } = await makePlayer();
-    for (const res of [await archiveGuess(`daily:${past}`, token), await archiveGuess(`daily:${past}:${player.id}`, token), await archiveGuess(`daily:${past}:guest`)])
-      expect(res).toMatchObject({ stage: 2, locked: [pastWord] });
+    const past = day - 1;
+    const mine = `daily:${past}:${await ownerTag(SECRET, player.account_id)}`;
+    for (const [puzzle, t] of [[`daily:${past}`, token], [mine, token], [`daily:${past}:guest`, undefined]] as const) {
+      const { res, word } = await archiveGuess(past, puzzle, t);
+      expect(res).toMatchObject({ stage: 2, locked: [word] });
+    }
   });
 
   it("restarts from another player's named token", async () => {
     const { token } = await makePlayer();
     const other = await makePlayer();
-    expect(await archiveGuess(`daily:${past}:${other.player.id}`, token)).toMatchObject({ stage: 1, locked: [] });
-    expect(await archiveGuess(`daily:${past}:${other.player.id}`)).toMatchObject({ stage: 1, locked: [] });
+    const theirs = `daily:${day - 1}:${await ownerTag(SECRET, other.player.account_id)}`;
+    expect((await archiveGuess(day - 1, theirs, token)).res).toMatchObject({ stage: 1, locked: [] });
+    expect((await archiveGuess(day - 1, theirs)).res).toMatchObject({ stage: 1, locked: [] });
+    expect((await archiveGuess(day - 1, `daily:${day - 1}:${other.player.friend_code}`, token)).res).toMatchObject({ stage: 1, locked: [] });
+  });
+
+  it("accepts a token named by friend code (made before M2) for yesterday only, then never", async () => {
+    const { player, token } = await makePlayer();
+    const yesterday = await archiveGuess(day - 1, `daily:${day - 1}:${player.friend_code}`, token);
+    expect(yesterday.res).toMatchObject({ stage: 2, locked: [yesterday.word] });
+    expect((await archiveGuess(day - 2, `daily:${day - 2}:${player.friend_code}`, token)).res).toMatchObject({ stage: 1, locked: [] });
   });
 });
 
@@ -134,7 +109,7 @@ describe("GET /api/daily", () => {
 });
 
 /** The day's stats straight from D1 (getDailyStats keeps a copy for 60 s). */
-const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, d).all<{ solved: number; guesses: number; n: number }>()).results);
+const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, (await dailyItem(d)).id).all<{ solved: number; guesses: number; n: number }>()).results);
 
 describe("Daily stats", () => {
   it("count an account's game, not a play sent without a token", async () => {
@@ -161,14 +136,7 @@ describe("Daily stats", () => {
     await putResult((await makePlayer()).player.id, d, { guesses: 2, solved: false, done: false }); // still playing
     await putResult((await makePlayer("hid", { hidden: true })).player.id, d, { guesses: 4, solved: true }); // hidden players count too
     expect(await freshStats(d)).toEqual({ s0: 1, s1: 2, s2: 0, s3: 1, s4: 1, failed: 2 });
-    expect(await getDailyStats(db, d)).toEqual(await freshStats(d));
-  });
-
-  it("are no longer written to daily_stats", async () => {
-    const before = await count("daily_stats");
-    const { token } = await makePlayer();
-    await guess({ guess: item.text, made: 0 }, token);
-    expect(await count("daily_stats")).toBe(before);
+    expect(await getDailyStats(db, (await dailyItem(d)).id)).toEqual(await freshStats(d));
   });
 });
 

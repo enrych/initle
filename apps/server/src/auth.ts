@@ -33,17 +33,18 @@ export function pageOrigin(req: Request, productionHost: string): string {
 
 /**
  * Point the device whose token hashes to `hash` at `playerId`. The device's old profile is removed only
- * if nothing else can sign into it (another device, or any saved sign-in). When it is removed, returns the
+ * if nothing else can sign into it (another device, or any saved sign-in), and its friends, results, push and invites
+ * go with it (foreign keys cascade, #94). When it is removed, returns the
  * merge of its account into `playerId`'s, so analytics can join their histories.
  */
-export async function linkTokenHash(db: D1Database, hash: string, playerId: string): Promise<Merge | null> {
+export async function linkTokenHash(db: D1Database, hash: string, playerId: number): Promise<Merge | null> {
   const old = await db
-    .prepare("SELECT t.player_id, p.account_id FROM player_tokens t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?")
+    .prepare("SELECT t.player_id, p.account_id FROM devices t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?")
     .bind(hash)
-    .first<{ player_id: string; account_id: string }>();
+    .first<{ player_id: number; account_id: string }>();
   const stmts = [
     db
-      .prepare("INSERT INTO player_tokens (token_hash, player_id, created_at) VALUES (?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET player_id = excluded.player_id")
+      .prepare("INSERT INTO devices (token_hash, player_id, created_at) VALUES (?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET player_id = excluded.player_id")
       .bind(hash, playerId, Date.now()),
   ];
   const switching = old && old.player_id !== playerId;
@@ -51,7 +52,7 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: stri
     stmts.push(
       db
         .prepare(
-          "DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM player_tokens WHERE player_id = ?1 AND token_hash != ?2) AND NOT EXISTS (SELECT 1 FROM identities WHERE player_id = ?1)",
+          "DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM devices WHERE player_id = ?1 AND token_hash != ?2) AND NOT EXISTS (SELECT 1 FROM identities WHERE player_id = ?1)",
         )
         .bind(old.player_id, hash),
     );
@@ -69,16 +70,16 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: stri
  * a new account is saved to the player this device has now.
  */
 export async function signInWith(db: D1Database, provider: Provider, subject: string, tokenHash: string): Promise<{ result: "ok" | "failed"; merge?: Merge | null }> {
-  const owner = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: string }>();
+  const owner = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: number }>();
   if (owner) return { result: "ok", merge: await linkTokenHash(db, tokenHash, owner.player_id) };
-  const mine = await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(tokenHash).first<{ player_id: string }>();
+  const mine = await db.prepare("SELECT player_id FROM devices WHERE token_hash = ?").bind(tokenHash).first<{ player_id: number }>();
   if (!mine) return { result: "failed" };
   await db
     .prepare("INSERT OR IGNORE INTO identities (provider, subject, player_id, created_at) VALUES (?, ?, ?, ?)")
     .bind(provider, subject, mine.player_id, Date.now())
     .run();
   // Someone may have saved the same account a moment earlier: then this device follows them.
-  const saved = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: string }>();
+  const saved = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: number }>();
   if (!saved) return { result: "failed" };
   return { result: "ok", merge: saved.player_id !== mine.player_id ? await linkTokenHash(db, tokenHash, saved.player_id) : null };
 }
@@ -87,10 +88,10 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
  * Sign this device out. The player and its saved sign-ins stay; the device starts again as a guest.
  * The browser's push subscription (if the page sent it) goes too, so the next player here doesn't get these invites.
  */
-export async function signOut(db: D1Database, token: string, push?: { playerId: string; endpoint: string }) {
+export async function signOut(db: D1Database, token: string, push?: { playerId: number; endpoint: string }) {
   const hash = await sha256(token);
   forgetToken(hash);
-  const stmts = [db.prepare("DELETE FROM player_tokens WHERE token_hash = ?").bind(hash)];
+  const stmts = [db.prepare("DELETE FROM devices WHERE token_hash = ?").bind(hash)];
   if (push) stmts.push(db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(push.endpoint, push.playerId));
   await db.batch(stmts);
 }

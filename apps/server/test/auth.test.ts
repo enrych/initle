@@ -3,11 +3,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { linkTokenHash, linkedProviders, pageOrigin, signInWith, signOut } from "../src/auth";
 import { googleCallback, googleStart } from "../src/google";
-import { findPlayer } from "../src/social";
-import { count, db, makePlayer, newToken } from "./helpers";
+import { addFriend, findPlayer } from "../src/social";
+import { count, db, makePlayer, newToken, putResult } from "./helpers";
 
-const hasPlayer = async (id: string) => (await count("players", "id = ?", id)) === 1;
-const tokenOwner = async (hash: string) => (await db.prepare("SELECT player_id FROM player_tokens WHERE token_hash = ?").bind(hash).first<{ player_id: string }>())?.player_id;
+const hasPlayer = async (id: number) => (await count("players", "id = ?", id)) === 1;
+const tokenOwner = async (hash: string) => (await db.prepare("SELECT player_id FROM devices WHERE token_hash = ?").bind(hash).first<{ player_id: number }>())?.player_id;
 
 describe("signInWith", () => {
   it("saves a new sign-in to the player this device already has", async () => {
@@ -34,6 +34,21 @@ describe("signInWith", () => {
     expect((await findPlayer(db, phone.token))?.id).toBe(home.player.id);
   });
 
+  it("removing the guest also removes its friends, results, push and invites (foreign keys cascade, #94)", async () => {
+    const home = await makePlayer("Home");
+    await signInWith(db, "google", "sub-6", home.hash);
+    const guest = await makePlayer("Guest");
+    const pal = await makePlayer("Pal");
+    await addFriend(db, guest.player, pal.player.friend_code);
+    await putResult(guest.player.id, 10, { guesses: 1, solved: true });
+    await db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES ('https://fcm.googleapis.com/x6', ?, 'k', 'a', 1)").bind(guest.player.id).run();
+    await db.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, created_at) VALUES ('0123456789abcdef0606', 'BCDF', ?, ?, 1)").bind(pal.player.id, guest.player.id).run();
+    expect((await signInWith(db, "google", "sub-6", guest.hash)).merge).not.toBeNull();
+    for (const [table, col] of [["friends", "player_id"], ["friends", "friend_id"], ["daily_results", "player_id"], ["push_subscriptions", "player_id"], ["room_invites", "invitee_id"]])
+      expect(await count(table!, `${col} = ?`, guest.player.id)).toBe(0);
+    expect(await count("friends", "player_id = ?", pal.player.id)).toBe(0);
+  });
+
   it("keeps the old guest when it is still used: another device or its own sign-in", async () => {
     const home = await makePlayer("Home");
     await signInWith(db, "google", "sub-3", home.hash);
@@ -41,7 +56,7 @@ describe("signInWith", () => {
     // Guest with a second device.
     const guest = await makePlayer("Guest");
     const second = newToken();
-    await db.prepare("INSERT INTO player_tokens (token_hash, player_id, created_at) VALUES (?, ?, 0)").bind(second, guest.player.id).run();
+    await db.prepare("INSERT INTO devices (token_hash, player_id, created_at) VALUES (?, ?, 0)").bind(second, guest.player.id).run();
     expect((await signInWith(db, "google", "sub-3", guest.hash)).merge).toBeNull();
     expect(await hasPlayer(guest.player.id)).toBe(true);
     expect(await tokenOwner(second)).toBe(guest.player.id);
@@ -96,11 +111,11 @@ describe("Google sign-in state (signed cookie, #93)", () => {
   }
 
   it("lives in an HttpOnly cookie for 5 minutes, not in the database; Google gets only the nonce", async () => {
-    const before = await count("auth_challenges");
+
     const s = await started();
     expect(s.state).toMatch(/^[0-9a-f]{32}$/);
     expect(s.header).toMatch(/^initle_g=[\w-]+\.[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax$/);
-    expect(await count("auth_challenges")).toBe(before);
+
     // Passes every check (cancelled at Google is the outcome checked after the state), and the cookie is cleared.
     expect(await back({ state: s.state, error: "access_denied" }, s.cookie)).toEqual({ result: "denied", setCookie: expect.stringMatching(/^initle_g=; .*Max-Age=0/) });
   });

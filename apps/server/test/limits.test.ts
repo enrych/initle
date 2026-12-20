@@ -102,7 +102,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     await leave(ip, 2);
     const t = newToken();
     expect((await call("/api/me", { token: t, ip, body: { name: "   ", avatar: "fox" } })).status).toBe(400);
-    expect(await count("player_tokens", "token_hash = ?", await sha256(t))).toBe(0);
+    expect(await count("devices", "token_hash = ?", await sha256(t))).toBe(0);
     expect(await remaining(ip)).toBe(2);
   });
 

@@ -7,8 +7,11 @@ import {
   pickItems,
   racePool,
   reduce,
+  legacyFriendCodes,
+  needsAccountUpgrade,
   restoreRoom,
   toView,
+  upgradeRoomAccounts,
   type Action,
   type GameEvent,
   type InviteTarget,
@@ -16,6 +19,7 @@ import {
   type ReduceError,
   type ReduceResult,
   type Room as RoomState,
+  type SeatAccount,
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
@@ -57,8 +61,29 @@ export class Room extends Server<Env> {
       // A race saved before its pool was frozen in the room (#31) draws from its packs' puzzles, as it did then.
       const race = this.state.race;
       if (race && !race.pool) race.pool = racePool(packItems(await getContent(this.env.DB), race.packs) ?? [], this.state.settings.family);
+      if (needsAccountUpgrade(this.state)) await this.upgradeAccounts();
     } else {
       this.state = initialRoom(this.name);
+    }
+  }
+
+  /**
+   * Until M3 (#95): a room saved before M2 (#94) names its accounts by friend code. One D1 lookup turns them into
+   * account ids, saved at once so it happens once. If D1 can't answer, the room plays on with those seats as guests
+   * for now (a rejoin sets the seat's account again) and tries again on its next start.
+   */
+  private async upgradeAccounts() {
+    const codes = legacyFriendCodes(this.state);
+    try {
+      const { results } = codes.length
+        ? await this.env.DB.prepare(`SELECT friend_code, account_id FROM players WHERE friend_code IN (${codes.map(() => "?").join(", ")})`)
+            .bind(...codes)
+            .all<{ friend_code: string; account_id: string }>()
+        : { results: [] };
+      this.state = upgradeRoomAccounts(this.state, new Map(results.map((r) => [r.friend_code, r.account_id])));
+      await this.persist();
+    } catch (e) {
+      console.error("Upgrading the room's accounts failed", e);
     }
   }
 
@@ -66,30 +91,30 @@ export class Room extends Server<Env> {
    * RPC from the Worker: mark this code as a real room. Returns false if it already existed.
    * With an owner account, that account's seat hosts; `invites` are recorded before anyone has a seat.
    */
-  async create(code: string, ownerFriendId?: string, invites?: InviteTarget[]): Promise<boolean> {
+  async create(code: string, ownerAccountId?: string, invites?: InviteTarget[]): Promise<boolean> {
     if (this.state.created) return false;
-    await this.apply({ type: "create", code, ownerFriendId, invites });
+    await this.apply({ type: "create", code, ownerAccountId, invites });
     return true;
   }
 
   /**
-   * RPC: a seated player (by token) invites friends. `inviterFriendId` is the account the Worker verified
-   * for that token. Returns the invite ids actually recorded.
+   * RPC: a seated player (by token) invites friends. `inviter` is the account the Worker verified for that token.
+   * Returns the invite ids actually recorded.
    */
-  async addInvites(inviterToken: string, list: InviteTarget[], inviterFriendId?: string): Promise<{ added: string[]; error?: string }> {
+  async addInvites(inviterToken: string, list: InviteTarget[], inviter?: SeatAccount): Promise<{ added: string[]; error?: string }> {
     const before = new Set(this.state.invites.map((i) => i.id));
-    const err = await this.apply({ type: "invite", inviterToken, list, inviterFriendId });
+    const err = await this.apply({ type: "invite", inviterToken, list, inviter });
     if (err) return { added: [], error: err.message };
     const ids = new Set(list.map((t) => t.id));
     return { added: this.state.invites.filter((i) => ids.has(i.id) && !before.has(i.id)).map((i) => i.id) };
   }
 
   /** RPC: an invitee answered. Tells the Worker who invited them and whether that seat is online (for the "X is in" push). */
-  async setInviteStatus(inviteId: string, status: "accepted" | "declined"): Promise<{ inviterFriendId: string | null; inviterConnected: boolean }> {
+  async setInviteStatus(inviteId: string, status: "accepted" | "declined"): Promise<{ inviterAccountId: string | null; inviterConnected: boolean }> {
     await this.apply({ type: "invite-status", inviteId, status });
-    const inviterFriendId = this.state.invites.find((i) => i.id === inviteId)?.inviterFriendId || null;
-    const seat = inviterFriendId ? this.state.order.map((id) => this.state.players[id]!).find((p) => p.friendId === inviterFriendId) : undefined;
-    return { inviterFriendId, inviterConnected: !!seat?.connected };
+    const inviterAccountId = this.state.invites.find((i) => i.id === inviteId)?.inviterAccountId || null;
+    const seat = inviterAccountId ? this.state.order.map((id) => this.state.players[id]!).find((p) => p.accountId === inviterAccountId) : undefined;
+    return { inviterAccountId, inviterConnected: !!seat?.connected };
   }
 
   /** RPC: lightweight status for the join screen. */
@@ -148,7 +173,6 @@ export class Room extends Server<Env> {
       // The seat's account comes only from our own lookup of the token, never from the message.
       // A new visitor's join creates their player, named as they joined.
       const account = await this.accountFor(conn, msg.token, msg.name, msg.avatar);
-      const friendId = account?.friendId ?? null;
       const seatOf = (token: string) => this.state.order.find((id) => this.state.players[id]!.token === token);
       const existing = seatOf(msg.token);
       const current = conn.state?.role === "player" ? conn.state.playerId : null;
@@ -158,7 +182,7 @@ export class Room extends Server<Env> {
       const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
       const seated = new Set(this.state.order);
       const err = await this.apply(
-        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, friendId },
+        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, account },
         conn,
       );
       if (err) return;
@@ -293,13 +317,13 @@ export class Room extends Server<Env> {
    * The player behind a device token (created for a new visitor): friend code and private account id.
    * Null for a malformed token or if D1 can't answer. Lowercased like readToken.
    */
-  private async accountFor(conn: Connection<ConnState>, raw: string, name: string, avatar: string): Promise<{ friendId: string; accountId: string } | null> {
+  private async accountFor(conn: Connection<ConnState>, raw: string, name: string, avatar: string): Promise<SeatAccount | null> {
     const token = raw.toLowerCase();
     if (!validToken(token)) return null;
     try {
       // New players are limited per IP, as in the Worker: over the limit, the seat is a guest without a player.
       const p = await ensurePlayer(this.env.DB, token, newAccountGate(this.env, this.ips.get(conn.id) ?? "local"), { name, avatar });
-      return p ? { friendId: p.id, accountId: p.account_id } : null;
+      return p ? { accountId: p.account_id, friendId: p.friend_code } : null;
     } catch (e) {
       console.error("accountFor failed", e);
       return null;

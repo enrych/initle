@@ -158,11 +158,11 @@ try {
   // Re-sending the final guess (with its progress token) shows the finished Daily, but counts nothing again:
   // no second daily_finished, no second entry in the day's stats (#50). This suite runs alone, so the stats hold still.
   await sleep(500);
-  const failedBefore = d1(`SELECT COUNT(*) AS failed FROM daily_results WHERE day = ${day} AND done = 1 AND solved = 0`)[0]?.failed;
+  const failedBefore = d1(`SELECT COUNT(*) AS failed FROM daily_results r JOIN puzzles z ON z.id = r.puzzle_id WHERE z.daily_date = date('2026-11-01', '+${day - 1} days') AND r.failed_at IS NOT NULL`)[0]?.failed;
   const again = await Promise.all([0, 1].map(() => ada.call("/api/daily/guess", { day, guess: `qqq zzz ${stages - 1}`, progress: last })));
   assert(again.every((r) => r.done && !r.solved && r.counted === false), "re-sent final guess " + JSON.stringify(again));
   await sleep(500);
-  assert(d1(`SELECT COUNT(*) AS failed FROM daily_results WHERE day = ${day} AND done = 1 AND solved = 0`)[0]?.failed === failedBefore, "a re-sent final guess counted in the day's stats again");
+  assert(d1(`SELECT COUNT(*) AS failed FROM daily_results r JOIN puzzles z ON z.id = r.puzzle_id WHERE z.daily_date = date('2026-11-01', '+${day - 1} days') AND r.failed_at IS NOT NULL`)[0]?.failed === failedBefore, "a re-sent final guess counted in the day's stats again");
   const adaSolo = await ada.call("/api/solo/next", { packs: ["idioms"], exclude: [] });
   await ada.call("/api/solo/guess", { id: adaSolo.id, guess: "qqq zzz" });
   await sleep(800);
@@ -222,7 +222,7 @@ try {
   assert(!seen.some((t) => /"account_?id"/i.test(t)), "an account_id field reached the browser");
 
   // 6. In the database: every player has a unique UUIDv7 account id, and the events' ids are those players'.
-  const rows = d1("SELECT id, account_id FROM players");
+  const rows = d1("SELECT friend_code AS id, account_id FROM players");
   assert(rows.length > 0 && rows.every((r) => V7.test(r.account_id ?? "")), "players without a valid account_id: " + JSON.stringify(rows.filter((r) => !V7.test(r.account_id ?? ""))));
   assert(new Set(rows.map((r) => r.account_id)).size === rows.length, "duplicate account_id in players");
   for (const p of [guest, ada, bo, cy, dee]) assert(rows.some((r) => r.id === p.id && r.account_id === p.account), `${p.name}'s events aren't keyed by their player's account_id`);

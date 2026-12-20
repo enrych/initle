@@ -46,6 +46,15 @@ export async function readSignedJson(secret: string | undefined, token: unknown,
   }
 }
 
+/**
+ * The opaque tag an account's progress tokens carry as their owner (#82 §4.3): 12 bytes of an HMAC of its private
+ * account id, so a token names its account without showing who (the friend code it carried before M2 is public).
+ */
+export async function ownerTag(secret: string, accountId: string): Promise<string> {
+  const mac = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(`owner\0${accountId}`));
+  return b64url(new Uint8Array(mac).slice(0, 12));
+}
+
 /** `puzzle` names what the progress is for ("daily:123", "solo:idioms-7"), so a token can't move to another puzzle. */
 export const signProgress = (secret: string, puzzle: string, p: Progress): Promise<string> => signJson(secret, { v: 1, p: puzzle, s: p.stage, l: p.locked });
 

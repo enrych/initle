@@ -7,3 +7,4 @@
 **/.vscode/*
 !**/.vscode/extensions.json
 **/.DS_Store
+**/.wrangler-m2*.jsonc

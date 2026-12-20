@@ -93,7 +93,7 @@ if want maintenance; then
   export MAINT_TOKEN="$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
   MAINT_HASH="$(node -e 'console.log(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$MAINT_TOKEN")"
   (cd apps/server && npx wrangler d1 migrations apply DB --local --persist-to "$TMP/maint" >"$TMP/migrate-maint.log" 2>&1 &&
-    npx wrangler d1 execute DB --local --persist-to "$TMP/maint" --command "INSERT INTO players (id, account_id, name, avatar, hidden, created_at, last_seen) VALUES ('MAINTA', '01890000-0000-7000-8000-000000000001', 'Known', '🦊', 0, 1, 1); INSERT INTO player_tokens (token_hash, player_id, created_at) VALUES ('$MAINT_HASH', 'MAINTA', 1);" >>"$TMP/migrate-maint.log" 2>&1) || { cat "$TMP/migrate-maint.log" >&2; exit 1; }
+    npx wrangler d1 execute DB --local --persist-to "$TMP/maint" --command "INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at) VALUES (1, '01890000-0000-7000-8000-000000000001', 'MANTAB', 'Known', '🦊', 1, 1); INSERT INTO devices (token_hash, player_id, created_at) VALUES ('$MAINT_HASH', 1, 1);" >>"$TMP/migrate-maint.log" 2>&1) || { cat "$TMP/migrate-maint.log" >&2; exit 1; }
   $SETSID bash -c "cd apps/server && exec npx wrangler dev --port $MAINT_PORT --inspector-port $((PORT + 1005)) --persist-to $TMP/maint --env-file $TMP/maint/empty.env --var MAINTENANCE:writes --var PROGRESS_SECRET:$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')" >"$TMP/wrangler-maint.log" 2>&1 &
   MAINT=$!
 fi

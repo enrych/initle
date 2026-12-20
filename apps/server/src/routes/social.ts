@@ -1,5 +1,7 @@
 // Players, friends, leaderboards.
+import { dayDate } from "@initle/core";
 import { Hono } from "hono";
+import { dailyPuzzle } from "../content";
 import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../http";
 import { limit } from "../limits";
 import { writesPaused } from "../maintenance";
@@ -11,7 +13,10 @@ const dayParam = (url: URL) => {
   return Number.isInteger(d) && d >= 1 && d <= today() ? d : today();
 };
 
-const meJson = (p: Player) => ({ id: p.id, name: p.name, avatar: p.avatar, hidden: !!p.hidden, streak: liveStreak(p, today()), best: p.best_streak });
+/** The Daily of `day` (puzzles.daily_date): its results are keyed by the puzzle (#94). */
+const puzzleOfDay = async (env: Env, day: number, ctx: ExecutionContext) => (await dailyPuzzle(env.DB, dayDate(day), (p) => ctx.waitUntil(p))).item.id;
+
+const meJson = (p: Player) => ({ id: p.friend_code, name: p.name, avatar: p.avatar, hidden: !p.show_on_leaderboard, streak: liveStreak(p, today()), best: p.best_streak });
 
 export const social = new Hono<AppEnv>()
   // create: false: a player is made only once the name checks out (upsertPlayer).
@@ -31,7 +36,7 @@ export const social = new Hono<AppEnv>()
     if (!me) return json(null);
     // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
     const now = Date.now();
-    if (!writesPaused(c.env)) ctxOf(c).waitUntil(c.env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ? AND last_seen < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
+    if (!writesPaused(c.env)) ctxOf(c).waitUntil(c.env.DB.prepare("UPDATE players SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
     return json(meJson(me));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
@@ -41,7 +46,7 @@ export const social = new Hono<AppEnv>()
   })
   .get("/api/friends", player, async (c) => {
     const day = dayParam(new URL(c.req.url));
-    const players = await friendsBoard(c.env.DB, c.var.player, day, today());
+    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day, ctxOf(c)), today());
     return json({ day, players });
   })
   .post("/api/friends", player, limit("friend"), async (c) => {
@@ -58,5 +63,6 @@ export const social = new Hono<AppEnv>()
   .get("/api/leaderboard", async (c) => {
     const token = readToken(c.req.raw);
     const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
-    return json(await globalBoard(c.env.DB, dayParam(new URL(c.req.url)), today(), me));
+    const day = dayParam(new URL(c.req.url));
+    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day, ctxOf(c)), today(), me));
   });

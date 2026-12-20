@@ -29,8 +29,8 @@ describe("a new token's first requests", () => {
     const ids = new Set(await Promise.all(res.filter((_, i) => paths[i] === "/api/me").map(async (r) => ((await r.json()) as { id: string }).id)));
     expect(ids.size).toBe(1);
     const hash = await sha256(token);
-    expect(await count("player_tokens", "token_hash = ?", hash)).toBe(1);
-    expect(await count("players", "id = ?", [...ids][0])).toBe(1);
+    expect(await count("devices", "token_hash = ?", hash)).toBe(1);
+    expect(await count("players", "friend_code = ?", [...ids][0])).toBe(1);
   });
 
   it("logs a 500's cause with its stack (wrangler prints a bare Error as just its message)", async () => {
@@ -41,6 +41,9 @@ describe("a new token's first requests", () => {
       DB: {
         prepare: () => {
           throw new Error("D1_ERROR: Failed to get session commit token", { cause });
+        },
+        withSession(): unknown {
+          return { prepare: (this as unknown as D1Database).prepare, getBookmark: () => null };
         },
       } as unknown as D1Database,
     };
