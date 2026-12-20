@@ -70,12 +70,12 @@ describe("MAINTENANCE=writes", () => {
     expect(await count("players", "id = ? AND last_seen_at = 1", player.id)).toBe(1);
   });
 
-  it("lets a room seat existing players but makes no player for a new visitor (the Room's gate)", async () => {
+  it("finds existing players but makes no player for a new visitor (the new-player gate)", async () => {
     const { token, player } = await makePlayer();
     const gate = newAccountGate(paused, "10.93.1.1");
     expect((await ensurePlayer(db, token, gate))?.id).toBe(player.id);
     const fresh = newToken();
-    expect(await ensurePlayer(db, fresh, gate, { name: "New", avatar: "fox" })).toBeNull();
+    expect(await ensurePlayer(db, fresh, gate)).toBeNull();
     expect(await hasPlayer(fresh)).toBe(false);
   });
 

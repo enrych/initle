@@ -39,14 +39,20 @@ let pending: Promise<Me> | null = null;
 let ready: Promise<void> = Promise.resolve();
 
 /**
- * When the server last declined to create a player for this device (too many new players from this network).
- * Until a minute has passed the app plays on as a guest without a player and doesn't ask again, so nothing
- * fails in the background.
+ * Quiet guest mode: since the server last declined to create a player for this device (too many new players from
+ * this network), or the startup check didn't answer in time (READY_MS). Until a minute has passed the app plays on
+ * as a guest without a player and doesn't ask again, so nothing fails or hangs in the background.
  */
-let cappedAt = 0;
-const CAP_RETRY_MS = 60_000;
+let guestAt = 0;
+let guestWhy = "";
+const GUEST_RETRY_MS = 60_000;
 const TOO_MANY = /Too many new players/;
-const capped = () => !cachedMe() && Date.now() - cappedAt < CAP_RETRY_MS;
+const guest = () => !cachedMe() && Date.now() - guestAt < GUEST_RETRY_MS;
+const goGuest = (why: string) => {
+  guestAt = Date.now();
+  guestWhy = why;
+};
+const capped = () => goGuest("Too many new players from your network. Try again in a minute.");
 
 /**
  * Make sure the server knows this player under their current name and avatar.
@@ -56,7 +62,7 @@ const capped = () => !cachedMe() && Date.now() - cappedAt < CAP_RETRY_MS;
 export const ensureProfile = (opts: { hidden?: boolean } = {}): Promise<Me> => ready.then(() => profileNow(opts));
 
 function profileNow(opts: { hidden?: boolean }): Promise<Me> {
-  if (capped()) return Promise.reject(new ApiError("Too many new players from your network. Try again in a minute."));
+  if (guest()) return Promise.reject(new ApiError(guestWhy));
   const id = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
   if (cached && cached.name === id.name && cached.avatar === id.avatar && opts.hidden === undefined) return Promise.resolve(cached);
@@ -67,7 +73,7 @@ function profileNow(opts: { hidden?: boolean }): Promise<Me> {
       return me;
     })
     .catch((e: unknown) => {
-      if (e instanceof Error && TOO_MANY.test(e.message)) cappedAt = Date.now();
+      if (e instanceof Error && TOO_MANY.test(e.message)) capped();
       throw e;
     })
     .finally(() => {
@@ -84,6 +90,16 @@ export const social = {
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),
 };
 
+/** How long anything waits for the startup check before going on in quiet guest mode. */
+const READY_MS = 3000;
+
+/**
+ * Resolves once startup has made sure this device has a player, gave up, or took longer than READY_MS (the app
+ * then goes on in quiet guest mode). Never hangs. A room join waits for it: rooms only seat players made here,
+ * over HTTP; a token without one sits as a guest.
+ */
+export const playerReady = () => ready;
+
 /**
  * On every app start. Every visitor has a player from their first visit: the server creates it (with a suggested
  * name) on the first request that carries the token, here at the latest. A nickname picked on this device is sent
@@ -91,22 +107,28 @@ export const social = {
  * until they do. The GET is also presence for friends' lists ("active 3m ago"), written at most once a minute.
  * Not while coming back from sign-in (`?google=`): that page adopts the signed-in player before anything is sent.
  */
-/**
- * Resolves once startup has made sure this device has a player (or gave up), waiting at most `ms`.
- * A room join waits for it, so the room finds the player instead of making one itself.
- */
-export const playerReady = (ms = 3000) => Promise.race([ready, new Promise<void>((r) => setTimeout(r, ms))]);
-
 export function startPlayer() {
   if (new URLSearchParams(location.search).has("google")) return;
-  ready = call<Me | null>("/api/me")
+  let settled = false;
+  const check = call<Me | null>("/api/me")
     .then(async (me) => {
       // null: the server didn't make a player for us (too many new players from this network). Play on as a guest.
-      if (!me) return void (cappedAt = Date.now());
+      if (!me) return void capped();
       store.set(ME_KEY, me);
       if (getIdentity().name) await profileNow({});
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      settled = true;
+    });
+  const late = new Promise<void>((r) =>
+    setTimeout(() => {
+      // Still waiting on the server: don't let anything hang on it. If it answers later, cachedMe ends guest mode.
+      if (!settled) goGuest("Can't reach the server right now. Try again in a minute.");
+      r();
+    }, READY_MS),
+  );
+  ready = Promise.race([check, late]);
 }
 
 /** "active now" (under 2 minutes), "active 12m ago", "active 3h ago", "active 2d ago". 0 = never seen. */

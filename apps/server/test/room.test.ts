@@ -5,7 +5,8 @@ import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { describe, expect, it, vi } from "vitest";
 import { getPuzzles, testHooks } from "../src/content";
-import { db } from "./helpers";
+import { sha256 } from "../src/social";
+import { count, db, makePlayer, newToken } from "./helpers";
 
 describe("Room restore", () => {
   it("forgets a room saved in the old format and starts empty: no state, no alarm", async () => {
@@ -92,5 +93,27 @@ describe("Room restore", () => {
       expect(await r.drawPuzzles(["idioms"], 5, false)).toMatchObject({ items: expect.any(Array) });
       vi.restoreAllMocks();
     });
+  });
+});
+
+describe("Room join (#72)", () => {
+  it("never creates a player: an unknown token sits as a guest; a known one takes its account", async () => {
+    const code = "JOIN";
+    await (await getServerByName(env.Room, code)).create(code);
+    const known = await makePlayer("Ada");
+    const fresh = newToken();
+    const players = await count("players");
+    await runInDurableObject(env.Room.get(env.Room.idFromName(code)), async (room) => {
+      const r = room as unknown as { state: RoomState; onMessage: (conn: unknown, raw: string) => Promise<void> };
+      const join = async (id: string, token: string, name: string) => {
+        const conn = { id, state: { role: "pending" }, send() {}, close() {}, setState(s: unknown) { conn.state = s as never; } };
+        await r.onMessage(conn, JSON.stringify({ type: "join", token, name, avatar: "🦊" }));
+        return r.state.players[(conn.state as unknown as { playerId: string }).playerId]!;
+      };
+      expect(await join("c1", fresh, "New")).toMatchObject({ name: "New", accountId: null, friendId: null });
+      expect(await join("c2", known.token, "Ada")).toMatchObject({ accountId: known.player.account_id, friendId: known.player.friend_code });
+    });
+    expect(await count("players")).toBe(players);
+    expect(await count("devices", "token_hash = ?", await sha256(fresh))).toBe(0);
   });
 });

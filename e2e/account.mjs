@@ -201,6 +201,30 @@ try {
   if ((await firstMe) !== null) fail("the capped visitor's first visit made a player");
   if (bad.length) fail(`a capped visitor saw errors: ${bad.join(" | ")}`);
 
+  // The startup GET /api/me never answers (#72): after a few seconds every screen goes on in quiet guest mode.
+  const hctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await hctx.route(
+    (u) => u.pathname === "/api/me",
+    (route) => (route.request().method() === "GET" ? undefined : route.continue()), // GET: left hanging
+  );
+  const h = await hctx.newPage();
+  const crashed = [];
+  h.on("pageerror", (e) => crashed.push(e.message));
+  await h.goto(`${BASE}/friends`);
+  await h.getByText("Can't reach the server right now").waitFor({ timeout: 10000 });
+  await h.goto(`${BASE}/daily`);
+  await h.getByPlaceholder("Your guess").fill("qqq zzz");
+  await h.getByPlaceholder("Your guess").press("Enter");
+  await h.getByText(/4 guesses left/).waitFor({ timeout: 15000 });
+  await h.goto(`${BASE}/`);
+  await h.getByLabel("Your name").fill("Slow");
+  await h.getByRole("button", { name: "Create a room" }).click();
+  await h.waitForURL(/\/r\/[A-Z]{4,5}$/, { timeout: 15000 });
+  await h.getByText("Invite friends").waitFor({ timeout: 15000 });
+  await shot(h, "5-me-hangs");
+  if (crashed.length) fail(`with /api/me hanging the app crashed: ${crashed.join(" | ")}`);
+  await hctx.close();
+
   console.log("ACCOUNT E2E OK");
 } finally {
   await browser.close();
