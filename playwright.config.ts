@@ -64,7 +64,7 @@ export default defineConfig<TestOptions>({
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   // The suites spend most of their time waiting on room timers and the Worker, not CPU.
-  workers: process.env.CI ? 8 : undefined,
+  workers: process.env.CI ? 6 : undefined,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
   timeout: 120_000,
@@ -73,7 +73,8 @@ export default defineConfig<TestOptions>({
     timezoneId: "UTC",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    // Video encoding for every page of every test costs CPU the runner needs: in CI, record it on the retry only.
+    video: process.env.CI ? "on-first-retry" : "retain-on-failure",
     // Full Chromium, not the headless shell: the shell denies notifications whatever the context grants (invites-ui).
     // One browser for every test, so they all share workers and run in file order.
     ...(process.env.CHROME_PATH ? { launchOptions: { executablePath: process.env.CHROME_PATH } } : { channel: "chromium" }),
