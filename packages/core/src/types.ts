@@ -223,7 +223,9 @@ export type ErrorCode =
   | "REAL_ANSWER"
   | "NO_ITEMS"
   | "UNKNOWN_PACK"
-  | "BANNED";
+  | "BANNED"
+  /** The server couldn't load puzzles (D1 trouble): nothing changed, try again. */
+  | "TRY_AGAIN";
 
 export type ReduceError = { to: string; code: ErrorCode; message: string };
 

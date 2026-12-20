@@ -3,8 +3,8 @@ import { type Room as RoomState, initialRoom, reduce } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
-import { describe, expect, it } from "vitest";
-import { getPuzzles } from "../src/content";
+import { describe, expect, it, vi } from "vitest";
+import { getPuzzles, testHooks } from "../src/content";
 import { db } from "./helpers";
 
 describe("Room restore", () => {
@@ -58,6 +58,39 @@ describe("Room restore", () => {
       const race = (room as unknown as { state: RoomState }).state.race!;
       expect(race.pool).toEqual(["idioms-1", "idioms-2", "idioms-3"]);
       expect(race.items!.map((i) => i.id).sort()).toEqual(race.pool);
+    });
+  });
+
+  it("D1 down at the start: the host is told to try again, and the room stays as it was", async () => {
+    const code = "DOWN";
+    const stub = env.Room.get(env.Room.idFromName(code));
+    const room0 = await getServerByName(env.Room, code);
+    await room0.create(code);
+    await runInDurableObject(stub, async (room) => {
+      const r = room as unknown as {
+        env: Env;
+        state: RoomState;
+        drawPuzzles: (ids: string[], n: number, family: boolean) => Promise<unknown>;
+        onMessage: (conn: unknown, raw: string) => Promise<void>;
+      };
+      const broken = { prepare: () => { throw new Error("D1 is down"); }, batch: () => Promise.reject(new Error("D1 is down")) } as unknown as D1Database;
+      const real = r.env.DB;
+      r.env = { ...r.env, DB: broken };
+      testHooks.forget(); // nothing cached: the draw must reach D1
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(await r.drawPuzzles(["idioms"], 5, false)).toBe("failed");
+      // A host's start over the socket: an error to them, no state change.
+      const sent: string[] = [];
+      const conn = { id: "c1", state: { role: "player", playerId: "p1" }, send: (m: string) => sent.push(m), setState() {}, close() {} };
+      r.state = { ...r.state, hostId: "p1", players: { ...r.state.players }, order: [...r.state.order] };
+      const before = JSON.stringify(r.state);
+      await r.onMessage(conn, JSON.stringify({ type: "start" }));
+      expect(sent.map((m) => JSON.parse(m))).toContainEqual({ type: "error", code: "TRY_AGAIN", message: "Couldn't load puzzles, try again." });
+      expect(JSON.stringify(r.state)).toBe(before);
+      expect(error).toHaveBeenCalledWith("Drawing puzzles failed", expect.any(Error));
+      r.env = { ...r.env, DB: real };
+      expect(await r.drawPuzzles(["idioms"], 5, false)).toMatchObject({ items: expect.any(Array) });
+      vi.restoreAllMocks();
     });
   });
 });

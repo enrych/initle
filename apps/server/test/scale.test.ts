@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { SQL, dailyPuzzle, pickDaily, randomPuzzles, soloNext, testHooks } from "../src/content";
 import { db, explain, makePlayer } from "./helpers";
 
+const SECRET = "test-progress-secret";
+
 const PACKS = 10;
 const PER_PACK = 50_000;
 const TOTAL = PACKS * PER_PACK;
@@ -46,8 +48,8 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} puzzles`, () => {
     // foreign keys' (deleting a puzzle or a pack checks what names it).
     const queries: [string, string][] = [
       ...Object.entries(SQL).map(([name, q]): [string, string] => [name, typeof q === "function" ? q(16) : q]),
-      ["trigger seq", "SELECT COALESCE(MAX(seq), 0) + 1 FROM puzzles WHERE pack_id = ?"],
-      ["trigger count", "UPDATE packs SET puzzle_count = puzzle_count + 1 WHERE id = ?"],
+      ["trigger seq", "SELECT next_seq FROM packs WHERE id = ?"],
+      ["trigger count", "UPDATE packs SET next_seq = next_seq + 1, puzzle_count = puzzle_count + 1 WHERE id = ?"],
       ["fk daily_results", "SELECT 1 FROM daily_results WHERE puzzle_id = ?"],
       ["fk players", "SELECT 1 FROM players WHERE last_solved_puzzle_id = ?"],
       ["fk puzzles of a pack", "SELECT 1 FROM puzzles WHERE pack_id = ?"],
@@ -59,6 +61,9 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} puzzles`, () => {
       plans[name] = plan.join("; ");
       // No step reads a whole table (or a whole index) but packs (a few rows, read whole by design).
       for (const step of plan) expect(`${name}: ${step}`).not.toMatch(/: SCAN (?!packs\b|\(subquery)/);
+      // A seek on daily_date for `IS NULL` walks every unused puzzle: only the bounded count (LIMIT 60) may do that;
+      // the others use it for a real date.
+      if (!["byDate", "byDates", "setDaily", "unusedLeft"].includes(name)) expect(`${name}: ${plans[name]}`).not.toMatch(/daily_date=\?/);
     }
 
     testHooks.forget();
@@ -72,7 +77,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} puzzles`, () => {
       unusedFrom: await time(200, () => db.prepare(SQL.unusedFrom).bind(packs[rand(PACKS) - 1], rand(PER_PACK)).first()),
       packs: await time(50, () => db.prepare(SQL.packs).all()),
       unusedLeft: await time(50, () => db.prepare(SQL.unusedLeft).first()),
-      soloNext: await time(100, () => soloNext(db, { playerId: player.id }, packs.slice(0, 3))),
+      soloNext: await time(100, () => soloNext(db, { playerId: player.id, secret: SECRET }, packs.slice(0, 3))),
       roomDraw120: await time(20, () => randomPuzzles(db, packs, 120)),
       // For comparison only: what one full scan of the table costs.
       fullScan: await time(5, () => db.prepare("SELECT COUNT(*) FROM puzzles WHERE hint LIKE '%zz%'").first()),
@@ -94,5 +99,6 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} puzzles`, () => {
       expect(t, name).toBeLessThan(10);
     expect(ms.soloNext).toBeLessThan(30);
     expect(ms.roomDraw120).toBeLessThan(100);
+    expect(pickDailyMs).toBeLessThan(50);
   });
 });

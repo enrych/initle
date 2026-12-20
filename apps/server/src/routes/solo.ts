@@ -17,8 +17,11 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: P
   if (!parsed.success) return error(400, "Pick at least one pack.");
   // The player's place is kept on the server; with writes paused (maintenance.ts) Solo plays on without keeping it.
   // `known`: the player `limit` looked up (null: none); undefined when it knew the token's account from its cache.
+  // Without PROGRESS_SECRET (which keys the shuffles) the same: a random puzzle (guessing fails closed anyway).
   const token = readToken(req);
-  const who = writesPaused(env) || known === null ? null : known ? { playerId: known.id } : token ? { tokenHash: await sha256(token) } : null;
+  const secret = env.PROGRESS_SECRET;
+  const who =
+    !secret || writesPaused(env) || known === null ? null : known ? { playerId: known.id, secret } : token ? { tokenHash: await sha256(token), secret } : null;
   const pick = await nextPuzzle(env.DB, who, parsed.data.packs);
   if (!pick) return error(400, "Those packs have no puzzles.");
   const { item, remaining, cycled } = pick;
