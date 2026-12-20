@@ -193,6 +193,27 @@ function rememberAccount(hash: string, id: string) {
 /** This isolate forgets a token's account (it signed in elsewhere or out). */
 export const forgetToken = (hash: string) => void accounts.delete(hash);
 
+/**
+ * Delete the player behind this token, for good (#105): one statement, and the foreign keys (ON DELETE CASCADE)
+ * remove its devices, sign-ins, friends (both ways), Daily results, Solo progress, push subscriptions and room
+ * invites (sent and received). Returns the deleted account id, or null when the token has no player (already
+ * deleted, or never made): deleting twice is harmless. This isolate forgets the account and its boards at once;
+ * other isolates' caches expire on their own (accounts: 10 min, ids only; boards: 10 s).
+ */
+export async function deleteAccount(db: D1Database, token: string): Promise<string | null> {
+  const hash = await sha256(token);
+  const gone = await db
+    .prepare("DELETE FROM players WHERE id = (SELECT player_id FROM devices WHERE token_hash = ?) RETURNING account_id")
+    .bind(hash)
+    .first<{ account_id: string }>();
+  forgetToken(hash);
+  if (!gone) return null;
+  // The account's other devices, as this isolate cached them.
+  for (const [h, a] of accounts) if (a.id === gone.account_id) accounts.delete(h);
+  forgetBoards();
+  return gone.account_id;
+}
+
 export async function publicProfile(db: D1Database, code: string, today: number) {
   const p = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p ${LAST_SOLVED} WHERE p.friend_code = ?`).bind(code).first<Player>();
   return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: liveStreak(p, today), best: p.best_streak } : null;

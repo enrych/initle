@@ -171,6 +171,45 @@ try {
   const codeI = await myCode(incognito);
   if (!codeI || codeI === codeA || codeI === afterOut) fail(`the incognito window plays as ${codeI}`);
 
+  // Deleting the account (#105): the incognito player befriends A, then A deletes itself from the account sheet.
+  const tokenI = await incognito.evaluate(() => JSON.parse(localStorage.getItem("initle:identity")).token);
+  const headersI = { "content-type": "application/json", "x-initle-token": tokenI };
+  const befriend = await fetch(`${BASE}/api/friends`, { method: "POST", headers: headersI, body: JSON.stringify({ code: codeA }) });
+  if (!befriend.ok) fail("couldn't befriend A " + (await befriend.text()));
+  const friendCodes = async () => (await (await fetch(`${BASE}/api/friends`, { headers: headersI })).json()).players.map((p) => p.id);
+  if (!(await friendCodes()).includes(codeA)) fail("A isn't on the incognito player's friends board");
+  await a.goto(`${BASE}/`);
+  await a.getByRole("button", { name: "Your account" }).first().click();
+  await a.getByRole("button", { name: "Delete my account" }).click();
+  const confirm = a.getByRole("alertdialog", { name: "Delete your account?" });
+  await confirm.getByText("This can't be undone").waitFor();
+  await confirm.getByText("your Google sign-in, on every device").waitFor();
+  await shot(a, "6-delete-confirm");
+  // "Keep it" backs out without deleting.
+  await confirm.getByRole("button", { name: "Keep it" }).click();
+  if ((await fetch(`${BASE}/api/players/${codeA}`)).status !== 200) fail("backing out deleted the account");
+  await a.getByRole("button", { name: "Delete my account" }).click();
+  const deleted = a.waitForResponse((r) => new URL(r.url()).pathname === "/api/me" && r.request().method() === "DELETE");
+  await a.getByRole("button", { name: "Delete forever" }).click();
+  if ((await deleted).status() !== 200) fail("DELETE /api/me failed");
+  // The page starts again as a brand-new guest: new token, new player, nothing of A left on this device.
+  await a.getByText("Guest · your scores stay on this device").waitFor({ timeout: 15000 });
+  await a.waitForTimeout(800);
+  const after = await a.evaluate(() => ({ token: JSON.parse(localStorage.getItem("initle:identity")).token, keys: Object.keys(localStorage) }));
+  if (after.token === tokenA) fail("the device kept its token after deleting the account");
+  const codeNew = await myCode(a);
+  if (!codeNew || codeNew === codeA) fail(`after deleting, device A plays as ${codeNew}`);
+  if (after.keys.includes("initle:daily")) fail("the device kept A's Daily after deleting the account");
+  await shot(a, "7-deleted");
+  // Gone for everyone: no public profile, off the friend's board, off today's leaderboard.
+  if ((await fetch(`${BASE}/api/players/${codeA}`)).status !== 404) fail("A's profile is still there");
+  if ((await friendCodes()).includes(codeA)) fail("A is still on the friend's board");
+  const boardAfter = await (await fetch(`${BASE}/api/leaderboard?day=${day}`, { headers: headersI })).json();
+  if (boardAfter.top.some((r) => r.id === codeA)) fail("A is still on the leaderboard");
+  // The old token (device A's, and the sign-in B used) is a stranger now: it would start a new, empty player.
+  const meOld = await (await fetch(`${BASE}/api/me`, { headers: headersA })).json();
+  if (!meOld || meOld.id === codeA || meOld.streak !== 0) fail("the old token still reaches A " + JSON.stringify(meOld));
+
   // Over the new-player limit (#44), a visitor quietly plays on as a guest without a player: no failing requests.
   // Spend one client IP's budget (as Cloudflare's edge sets it, wrangler dev passes it through), then browse from it.
   // (The budget, 300 new accounts a minute per IP, refills when the limiter's minute ends, so only the first visit is sure to be over it.)

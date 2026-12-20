@@ -6,7 +6,7 @@ import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../
 import { limit } from "../limits";
 import { writesPaused } from "../maintenance";
 import { player } from "../middleware";
-import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
+import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, deleteAccount, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
 
 const dayParam = (url: URL) => {
   const d = Number(url.searchParams.get("day") ?? today());
@@ -27,6 +27,14 @@ export const social = new Hono<AppEnv>()
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
     const res = await upsertPlayer(c.env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(c.env, c.req.raw), c.var.player);
     return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
+  })
+  // Delete my account and everything kept for it (#105). create: false: never makes a player just to delete it.
+  // `forgetToken`: the page drops this device's token and starts again as a new guest.
+  .delete("/api/me", limit("delete-account", { create: false }), async (c) => {
+    const token = readToken(c.req.raw);
+    if (!token) return error(401, "Missing player token.");
+    const deleted = (await deleteAccount(c.env.DB, token)) !== null;
+    return json({ ok: true, deleted, forgetToken: true });
   })
   .get("/api/me", async (c) => {
     const token = readToken(c.req.raw);
