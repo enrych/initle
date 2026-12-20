@@ -1,4 +1,4 @@
-/** Pack ids are short lowercase words (see PACKS). */
+/** Pack ids are short lowercase words (packs.id in D1). */
 export type PackId = string;
 
 export type RoundType = "crack" | "fake";
@@ -84,12 +84,15 @@ export type RaceRun = {
   guesses: number;
   /** The puzzle that just ended for this player. */
   last: { answer: string; solved: boolean; points: number } | null;
-  /** What the view needs of the current puzzle (view.ts can't load the packs). Never sent as is. */
-  item: { text: string; hint: string; pack: PackId };
+  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. Saved before #31: no aliases. */
+  item: { text: string; hint: string; pack: PackId; aliases?: string[] };
 };
 
-/** Only pack ids and the seed: the puzzles are derived (raceItem), so state stays small. */
-export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun> };
+/**
+ * `pool`: ids of the puzzles this race draws from, frozen at the start (race-pool.ts), so a content edit mid-race
+ * can't change the sequence. Each player's puzzle at an index comes from it by seed (raceItem).
+ */
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[] };
 
 export type InviteStatus = "open" | "accepted" | "declined";
 

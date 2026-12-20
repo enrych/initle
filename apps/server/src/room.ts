@@ -1,12 +1,11 @@
 import {
   AVATARS,
-  BUILT_IN_PACK_IDS,
   CONFIG,
-  PACKS,
   idleTtlMs,
   initialRoom,
   parseClientMessage,
   pickItems,
+  racePool,
   reduce,
   restoreRoom,
   toView,
@@ -21,6 +20,7 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
+import { getContent, packItems, packName } from "./content";
 import { recordGame } from "./db";
 import { newAccountGate } from "./limits";
 import { writesPaused } from "./maintenance";
@@ -54,6 +54,9 @@ export class Room extends Server<Env> {
     if (saved) {
       this.state = restoreRoom(saved.room, this.name);
       this.gameStartedAt = saved.gameStartedAt;
+      // A race saved before its pool was frozen in the room (#31) draws from its packs' puzzles, as it did then.
+      const race = this.state.race;
+      if (race && !race.pool) race.pool = racePool(packItems(await getContent(this.env.DB), race.packs) ?? [], this.state.settings.family);
     } else {
       this.state = initialRoom(this.name);
     }
@@ -199,9 +202,9 @@ export class Room extends Server<Env> {
       case "start": {
         if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
         const resolved = await this.resolvePacks(this.state.settings.packs);
-        // A race draws its puzzles from the packs by seed (core racePool), so it needs no items here.
+        // A race gets all of the packs' puzzles: it freezes their ids as its pool (core racePool). Classic, a sample.
         const race = this.state.settings.mode === "race";
-        const items = race ? [] : pickItems(resolved?.items ?? [], POOL_SIZE);
+        const items = race ? (resolved?.items ?? []) : pickItems(resolved?.items ?? [], POOL_SIZE);
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
         const err = await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn);
         if (!err) {
@@ -262,9 +265,15 @@ export class Room extends Server<Env> {
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
+    // A race looks up each next puzzle of its frozen pool in the current content (an edited hint shows; a deleted
+    // puzzle is skipped). Nothing else needs content here: Classic's puzzles are in the state.
+    const content = this.state.race ? await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) }) : null;
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
-    const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
+    const result: ReduceResult = reduce(before, action, Date.now(), {
+      timeScale: Number(this.env.TEST_TIME_SCALE) || 1,
+      puzzle: (id) => content?.byId.get(id),
+    });
     if (result.error) {
       if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
       return result.error;
@@ -357,15 +366,10 @@ export class Room extends Server<Env> {
     if (!writesPaused(this.env)) this.ctx.waitUntil(recordGame(this.env.DB, row).catch((e) => console.error("recordGame failed", e)));
   }
 
-  /** Validate pack ids and collect their items. Only built-in packs exist. */
+  /** Validate pack ids and collect their playable puzzles (null: a pack doesn't exist). */
   private async resolvePacks(ids: string[]): Promise<{ names: Record<string, string>; items: Item[] } | null> {
-    const names: Record<string, string> = {};
-    const items: Item[] = [];
-    for (const id of ids) {
-      if (!BUILT_IN_PACK_IDS.includes(id)) return null;
-      names[id] = PACKS[id]!.name;
-      items.push(...PACKS[id]!.items);
-    }
-    return { names, items };
+    const content = await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) });
+    const items = packItems(content, ids);
+    return items && { names: Object.fromEntries(ids.map((id) => [id, packName(content, id)])), items };
   }
 }

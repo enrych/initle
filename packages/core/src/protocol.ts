@@ -76,8 +76,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 // ---------- HTTP API shapes ----------
 
 
-/** Built-in packs also carry their region (see PACK_REGIONS) and the short label shown under it. */
-export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string; label?: string };
+/** `region`: the pack's category (packs.category), which groups the picker (see PACK_REGIONS). */
+export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string };
 
 const ProgressToken = z.string().max(600).nullish();
 

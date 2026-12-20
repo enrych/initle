@@ -10,9 +10,9 @@ const BASE = process.argv[2] ?? "http://localhost:8787";
 const OUT = process.argv[3] ?? "playtest-out";
 mkdirSync(OUT, { recursive: true });
 
-// Known answers: every built-in phrase, keyed by its initials.
-const packs = readFileSync(new URL("../packages/core/src/packs-data.ts", import.meta.url), "utf8");
-const phrases = [...packs.matchAll(/^\s*\["((?:[^"\\]|\\.)+)"/gm)].map((m) => m[1]);
+// Known answers: every puzzle as first seeded into D1 (later console edits aside), keyed by its initials.
+const seed = readFileSync(new URL("../apps/server/migrations/0009_puzzles_seed.sql", import.meta.url), "utf8");
+const phrases = [...seed.matchAll(/^INSERT INTO puzzles .*? VALUES \('[^']+', '[^']+', '((?:[^']|'')+)'/gm)].map((m) => m[1].replaceAll("''", "'"));
 const initialsOf = (t) =>
   t
     .split(/\s+/)

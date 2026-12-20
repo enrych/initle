@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { BUILT_IN_PACK_IDS, CONFIG, RACE, raceItem, racePool, toView } from "../src";
-import { lobby } from "./harness";
+import { CONFIG, RACE, type Item, raceItem, toView } from "../src";
+import { PUZZLES, lobby, packItems } from "./harness";
 
 const PACKS = ["idioms", "movies"];
-const item = (sim: ReturnType<typeof lobby>, index: number) =>
-  raceItem(racePool(sim.s.race!.packs, sim.s.settings.family), sim.s.race!.seed, index);
+const item = (sim: ReturnType<typeof lobby>, index: number) => sim.content.get(raceItem(sim.s.race!.pool, sim.s.race!.seed, index))!;
 
 /** Three players, Race mode, past the intro. */
 function racing(settings: Parameters<typeof lobby>[0] = {}) {
   const sim = lobby({ mode: "race", packs: PACKS, ...settings });
-  const r = sim.act({ type: "start", playerId: "p1", items: [], seed: 42 });
+  const r = sim.act({ type: "start", playerId: "p1", items: packItems(sim.s.settings.packs), seed: 42 });
   expect(r.error).toBeUndefined();
   expect(sim.s.phase).toBe("intro");
   sim.next();
@@ -116,7 +115,7 @@ describe("race mode", () => {
 
   it("next/skip/settings are refused during a race", () => {
     const sim = lobby({ mode: "race", packs: PACKS });
-    sim.act({ type: "start", playerId: "p1", items: [], seed: 42 });
+    sim.act({ type: "start", playerId: "p1", items: packItems(PACKS), seed: 42 });
     expect(sim.act({ type: "settings", playerId: "p1", raceMs: 60_000 }).error?.code).toBe("BAD_PHASE");
     sim.next();
     for (const type of ["next", "skip"] as const) expect(sim.act({ type, playerId: "p1" }).error?.code).toBe("BAD_PHASE");
@@ -133,9 +132,44 @@ describe("race mode", () => {
     expect(JSON.stringify(view(sim, ""))).not.toContain(item(sim, 1).text);
   });
 
-  it("race state stays small with every pack", () => {
-    const sim = racing({ packs: BUILT_IN_PACK_IDS });
-    expect(JSON.stringify(sim.s).length).toBeLessThan(20_000);
+  it("race state stays small with every pack: the pool is ids only", () => {
+    // As many puzzles as every pack held at the switch to D1 (2,110).
+    const many: Item[] = Array.from({ length: 2110 }, (_, i) => ({ id: `hindisongs-${i + 1}`, pack: "hindisongs", text: "Long answer text here", hint: "x", aliases: [] }));
+    const sim = lobby({ mode: "race", packs: ["hindisongs"] });
+    sim.content = new Map(many.map((i) => [i.id, i]));
+    sim.act({ type: "start", playerId: "p1", items: many, seed: 42 });
+    sim.next();
+    expect(JSON.stringify(sim.s).length).toBeLessThan(40_000);
+  });
+
+  it("the pool is frozen at the start: puzzles added or edited mid-race don't change it", () => {
+    const sim = racing();
+    const pool = [...sim.s.race!.pool];
+    expect(pool).toEqual(packItems(PACKS).map((i) => i.id).sort());
+    const first = item(sim, 0);
+    const second = raceItem(pool, 42, 1);
+    // An answer edited mid-puzzle: the player keeps playing (and is checked against) what they were shown.
+    sim.content.set(first.id, { ...first, text: "Edited answer now" });
+    sim.content.set("idioms-99", { id: "idioms-99", pack: "idioms", text: "Brand new puzzle", hint: "New", aliases: [] });
+    sim.act({ type: "race", playerId: "p1", index: 0, guess: first.text });
+    expect(run(sim, "p1")).toMatchObject({ idx: 1, solved: 1 });
+    expect(sim.s.race!.pool).toEqual(pool);
+    expect(run(sim, "p1").item.text).toBe(sim.content.get(second)!.text);
+  });
+
+  it("a puzzle deleted mid-race is skipped", () => {
+    const sim = racing();
+    sim.content.delete(raceItem(sim.s.race!.pool, 42, 1));
+    sim.act({ type: "race", playerId: "p1", index: 0, skip: true });
+    expect(run(sim, "p1").idx).toBe(2);
+    expect(run(sim, "p1").item.text).toBe(item(sim, 2).text);
+  });
+
+  it("family mode leaves blocked puzzles out of the pool", () => {
+    const sim = racing({ family: true });
+    expect(sim.s.race!.pool).not.toContain("movies-7");
+    expect(sim.s.race!.pool.length).toBe(packItems(PACKS).length - 1);
+    expect(PUZZLES.find((i) => i.id === "movies-7")).toBeDefined();
   });
 
   it("raceMs outside the list is ignored", () => {
@@ -150,7 +184,7 @@ describe("race mode", () => {
   it("a test time scale shortens the race clock, not the setting", () => {
     const sim = lobby({ mode: "race", raceMs: 60_000 });
     sim.timeScale = 10;
-    sim.act({ type: "start", playerId: "p1", items: [], seed: 42 });
+    sim.act({ type: "start", playerId: "p1", items: packItems(sim.s.settings.packs), seed: 42 });
     expect(sim.s.deadline).toBe(CONFIG.INTRO_MS / 10);
     sim.next();
     expect(sim.s.race!.endsAt).toBe(CONFIG.INTRO_MS / 10 + 6_000);

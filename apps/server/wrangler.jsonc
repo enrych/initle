@@ -5,6 +5,9 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
+  // Daily at 18:00 UTC: keep today's Daily and the next 2 dates picked (src/content.ts pickAhead), before any
+  // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before).
+  "triggers": { "crons": ["0 18 * * *"] },
   // Public address. The workers.dev URL keeps working as a fallback.
   "routes": [{ "pattern": "initle.enry.ch", "custom_domain": true }],
   "assets": {

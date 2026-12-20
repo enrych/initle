@@ -1,6 +1,7 @@
-import { CONFIG, DailyGuessBody, type Item, PACKS, buildBoard, cleanText, dailyItem, dayDate, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, DailyGuessBody, type Item, buildBoard, cleanText, dayDate, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
+import { dailyPuzzle } from "../content";
 import { type DailyGame, type StoredGame, findPlayerGame, readGame, saveGuess } from "../daily";
 import { getDailyStats } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
@@ -10,10 +11,8 @@ import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
 // token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
 
-function dailyMeta(day: number) {
-  const item = dailyItem(day);
-  return { item, packName: PACKS[item.pack]?.name ?? item.pack };
-}
+/** A day's puzzle: the Daily of its calendar date (puzzles.daily_date). */
+const dailyMeta = (env: Env, day: number, ctx: ExecutionContext) => dailyPuzzle(env.DB, dayDate(day), (p) => ctx.waitUntil(p));
 
 /**
  * What a progress token is for. Today's tokens also name whose game they are (an account, or "guest" on the
@@ -86,9 +85,9 @@ function requestedDay(url: URL): number {
 /** The game read with the player (withToday) if it's for `day`, else from D1. */
 const gameOf = (env: Env, player: Player, day: number, read?: DailyEnv["Variables"]["today"]) => (read?.day === day ? Promise.resolve(read.game) : readGame(env.DB, player.id, day));
 
-async function getDaily(env: Env, req: Request, url: URL, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
+async function getDaily(env: Env, req: Request, ctx: ExecutionContext, url: URL, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
   const day = requestedDay(url);
-  const { item, packName } = dailyMeta(day);
+  const { item, packName } = await dailyMeta(env, day, ctx);
   const puzzle = {
     day,
     date: dayDate(day),
@@ -164,7 +163,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
   if (!parsed.success) return error(400, "Bad guess.");
   const { day, guess } = parsed.data;
   if (day > today()) return error(400, "That puzzle isn't out yet.");
-  const { item } = dailyMeta(day);
+  const { item } = await dailyMeta(env, day, ctx);
 
   // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
   const player = await dailyPlayer(env, req, day, known);
@@ -230,5 +229,5 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
 }
 
 export const daily = new Hono<DailyEnv>()
-  .get("/api/daily", withToday, (c) => getDaily(c.env, c.req.raw, new URL(c.req.url), c.var.player, c.var.today))
+  .get("/api/daily", withToday, (c) => getDaily(c.env, c.req.raw, ctxOf(c), new URL(c.req.url), c.var.player, c.var.today))
   .post("/api/daily/guess", limit("daily"), withToday, (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.player, c.var.today));

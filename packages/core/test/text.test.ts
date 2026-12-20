@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateGuess, initials, osaDistance, phraseKey, wordsMatch, PACKS } from "../src";
+import { evaluateGuess, initials, osaDistance, phraseKey, wordsMatch } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -11,10 +11,6 @@ describe("initials", () => {
   });
   it("shows numbers whole", () => {
     expect(initials("12 Angry Men")).toBe("12 A M");
-  });
-  it("every pack item produces at least two words", () => {
-    for (const pack of Object.values(PACKS))
-      for (const item of pack.items) expect(initials(item.text).split(" ").length, item.text).toBeGreaterThan(1);
   });
 });
 
@@ -54,28 +50,13 @@ describe("evaluateGuess", () => {
   });
 });
 
-import { fitsInitials, dailyItem, dayNumber, dayDate, checkPhrase, containsBlocked, wordKey, wordTokens } from "../src";
+import { fitsInitials, dayNumber, dayDate, checkPhrase, containsBlocked, puzzleProblems, type Item } from "../src";
 
 describe("fake initials", () => {
   it("accepts matching initials, any case", () => {
     expect(fitsInitials("Piece of cake", "pizza or crumble")).toBe(true);
     expect(fitsInitials("Piece of cake", "pizza crumble")).toBe(false);
     expect(fitsInitials("The Lord of the Rings: The Two Towers", "Tiny Lamps on Tall Rocks: Ten Tiny Toads")).toBe(true);
-  });
-});
-
-describe("daily", () => {
-  it("day 1 is 2026-11-01 and is deterministic", () => {
-    expect(dayNumber(Date.UTC(2026, 10, 1, 12))).toBe(1);
-    expect(dayDate(1)).toBe("2026-11-01");
-    expect(dailyItem(5)).toEqual(dailyItem(5));
-    expect(dailyItem(5).id).not.toBe(dailyItem(6).id);
-  });
-  it("adding puzzles never changes past or current days (day 1 was To Kill a Mockingbird)", () => {
-    expect(dailyItem(1).text).toBe("To Kill a Mockingbird");
-    const total = Object.values(PACKS).reduce((n, p) => n + p.items.length, 0);
-    const seen = new Set(Array.from({ length: total }, (_, i) => dailyItem(i + 1).id));
-    expect(seen.size).toBe(total); // every puzzle appears once per cycle
   });
 });
 
@@ -88,23 +69,30 @@ describe("moderation", () => {
   });
 });
 
-const COMMON = new Set(["your", "you", "before", "have", "than", "what", "with", "from", "that", "this", "they", "them", "when", "there", "then", "more", "its", "it", "are", "for", "not", "all", "one", "can", "cant", "dont"]);
-
-describe("pack content", () => {
-  it("hints never contain a meaningful answer word", () => {
-    const offenders: string[] = [];
-    for (const pack of Object.values(PACKS))
-      for (const item of pack.items) {
-        const hintKeys = new Set(item.hint.split(/\s+/).map((w) => wordKey(w)));
-        const leaked = wordTokens(item.text).filter((w) => w.key.length >= 3 && !w.dim && !COMMON.has(w.key) && hintKeys.has(w.key));
-        if (leaked.length) offenders.push(`${item.text} ← ${item.hint}`);
-      }
-    expect(offenders).toEqual([]);
-  });
-  it("no duplicate items within a pack", () => {
-    for (const pack of Object.values(PACKS)) {
-      const keys = pack.items.map((i) => phraseKey(i.text));
-      expect(new Set(keys).size, pack.id).toBe(keys.length);
-    }
+describe("daily calendar", () => {
+  it("day 1 is 2026-11-01 (UTC)", () => {
+    expect(dayNumber(Date.UTC(2026, 10, 1, 12))).toBe(1);
+    expect(dayDate(1)).toBe("2026-11-01");
+    expect(dayDate(dayNumber(Date.UTC(2026, 11, 20, 23, 59)))).toBe("2026-12-20");
   });
 });
+
+describe("puzzleProblems (content checked on load)", () => {
+  const p = (id: string, text: string, hint: string, pack = "idioms"): Item => ({ id, pack, text, hint, aliases: [] });
+  it("passes good puzzles", () => {
+    expect(puzzleProblems([p("idioms-1", "Piece of cake", "Very easy"), p("idioms-2", "Don't cry over spilt milk", "No point regretting it")]).size).toBe(0);
+  });
+  it("flags one word, a hint that gives an answer word away, and a repeat within a pack (the first stays)", () => {
+    const problems = puzzleProblems([
+      p("idioms-1", "Piece of cake", "Very easy"),
+      p("idioms-2", "Mockingbird", "A bird"),
+      p("idioms-3", "Kill two birds with one stone", "Two birds, one throw"),
+      p("idioms-4", "piece of CAKE!", "Simple"),
+      p("movies-1", "Piece of Cake", "A film", "movies"),
+      p("idioms-5", "What you see", "What's on show"),
+    ]);
+    expect([...problems.keys()]).toEqual(["idioms-2", "idioms-3", "idioms-4"]);
+    expect(problems.get("idioms-3")).toContain("birds");
+  });
+});
+

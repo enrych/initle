@@ -1,5 +1,4 @@
-import { BUILT_IN_PACK_IDS } from "./packs";
-import { normalizeMode } from "./protocol";
+import { PackIdSchema, normalizeMode } from "./protocol";
 import { initialRoom } from "./reducer";
 import type { Room } from "./types";
 
@@ -14,8 +13,8 @@ export function restoreRoom(saved: Room, code: string): Room {
   if ((room.phase as string) === "prep" || (room.round && (room.round.type as string) === "set")) {
     room = { ...room, phase: "lobby", deadline: null, round: null, plan: [], pool: [], paused: null };
   }
-  // Custom packs were removed: rooms saved with one keep only built-in packs.
-  const packs = room.settings.packs.filter((id) => BUILT_IN_PACK_IDS.includes(id));
+  // Custom packs (ids like c_1a2b3c4d) were removed: rooms saved with one keep only the others.
+  const packs = room.settings.packs.filter((id) => PackIdSchema.safeParse(id).success);
   if (packs.length !== room.settings.packs.length) room = { ...room, settings: { ...room.settings, packs: packs.length ? packs : defaults.settings.packs } };
   return room;
 }
