@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { linkedProviders, signOut } from "../auth";
 import { googleCallback, googleEnabled, googleStart } from "../google";
-import { type AppEnv, ctxOf, error, json, mayCreate, notFound, readJson } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, notFound, progressSecret, readJson } from "../http";
 import { limit } from "../limits";
 import { player } from "../middleware";
 import { validEndpoint } from "../push";
@@ -23,7 +23,10 @@ export const auth = new Hono<AppEnv>()
     // Signing in saves to the player this device has.
     const me = c.var.player !== undefined ? c.var.player : await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
     if (!me) return error(429, TOO_MANY);
-    const { url: to, cookie } = await googleStart(c.env, c.req.raw, token);
+    // The sign-in's state cookie is signed with the same secret as progress tokens.
+    const secret = progressSecret(c.env, "Sign-in");
+    if (secret instanceof Response) return secret;
+    const { url: to, cookie } = await googleStart(c.env, c.req.raw, token, secret);
     return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
   })
   .all(GOOGLE, () => notFound())

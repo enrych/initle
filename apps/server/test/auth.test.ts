@@ -1,5 +1,8 @@
+import { b64url, fromB64url, signJson } from "@initle/core";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { linkTokenHash, linkedProviders, pageOrigin, saveChallenge, signInWith, signOut, takeChallenge } from "../src/auth";
+import { linkTokenHash, linkedProviders, pageOrigin, signInWith, signOut } from "../src/auth";
+import { googleCallback, googleStart } from "../src/google";
 import { findPlayer } from "../src/social";
 import { count, db, makePlayer, newToken } from "./helpers";
 
@@ -76,17 +79,74 @@ describe("signOut", () => {
   });
 });
 
-describe("challenges", () => {
-  it("work once", async () => {
-    const id = await saveChallenge(db, "abc", null);
-    expect(await takeChallenge(db, id)).toEqual({ challenge: "abc", player_id: null });
-    expect(await takeChallenge(db, id)).toBeNull();
+describe("Google sign-in state (signed cookie, #93)", () => {
+  const SECRET = "test-progress-secret";
+  const genv = { ...env, PROGRESS_SECRET: SECRET, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "s", GOOGLE_TOKEN_URL: "http://127.0.0.1:9/never" } as Env;
+  const page = () => new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { "x-initle-host": "localhost:8787", "x-initle-proto": "http:" } });
+  const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+  /** The browser coming back from Google: the outcome the app is shown, and the cookie it's told to set. */
+  async function back(params: Record<string, string>, cookie: string | null, e: Env = genv) {
+    const url = new URL(`http://localhost:8787/api/auth/google/callback?${new URLSearchParams(params)}`);
+    const res = await googleCallback(e, new Request(url, { headers: cookie ? { cookie } : {} }), url, ctx);
+    return { result: new URL(res.headers.get("location")!).searchParams.get("google"), setCookie: res.headers.get("set-cookie") };
+  }
+  async function started() {
+    const { url, cookie } = await googleStart(genv, page(), newToken(), SECRET);
+    return { state: new URL(url).searchParams.get("state")!, cookie: cookie.split(";")[0]!, header: cookie };
+  }
+
+  it("lives in an HttpOnly cookie for 5 minutes, not in the database; Google gets only the nonce", async () => {
+    const before = await count("auth_challenges");
+    const s = await started();
+    expect(s.state).toMatch(/^[0-9a-f]{32}$/);
+    expect(s.header).toMatch(/^initle_g=[\w-]+\.[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax$/);
+    expect(await count("auth_challenges")).toBe(before);
+    // Passes every check (cancelled at Google is the outcome checked after the state), and the cookie is cleared.
+    expect(await back({ state: s.state, error: "access_denied" }, s.cookie)).toEqual({ result: "denied", setCookie: expect.stringMatching(/^initle_g=; .*Max-Age=0/) });
   });
 
-  it("expire", async () => {
-    const id = await saveChallenge(db, "old", null);
-    await db.prepare("UPDATE auth_challenges SET expires_at = 1 WHERE id = ?").bind(id).run();
-    expect(await takeChallenge(db, id)).toBeNull();
+  it("works once; a return without the cookie (another browser) gets nothing and can't spoil it", async () => {
+    const s = await started();
+    expect((await back({ state: s.state, error: "access_denied" }, s.cookie)).result).toBe("denied");
+    expect((await back({ state: s.state, error: "access_denied" }, s.cookie)).result).toBe("expired");
+    const t = await started();
+    expect((await back({ state: t.state, error: "access_denied" }, null)).result).toBe("expired");
+    expect((await back({ state: t.state, error: "access_denied" }, t.cookie)).result).toBe("denied");
+  });
+
+  it("over https is only the __Host- cookie, Secure, HttpOnly and SameSite=Lax", async () => {
+    const https = new Request("https://initle.enry.ch/api/auth/google/start", { method: "POST", headers: { origin: "https://initle.enry.ch" } });
+    const { url, cookie } = await googleStart(genv, https, newToken(), SECRET);
+    expect(cookie).toMatch(/^__Host-initle_g=[\w-]+\.[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+    const state = new URL(url).searchParams.get("state")!;
+    const value = cookie.split(";")[0]!.slice("__Host-initle_g=".length);
+    expect((await back({ state, error: "x" }, `initle_g=${value}`)).result).toBe("expired");
+    expect((await back({ state, error: "x" }, `__Host-initle_g=${value}`)).result).toBe("denied");
+  });
+
+  it("is refused when forged, edited, for another state, signed with another secret or for another purpose, or expired", async () => {
+    const s = await started();
+    const [body, mac] = s.cookie.slice("initle_g=".length).split(".");
+    const edited = JSON.parse(new TextDecoder().decode(fromB64url(body!)));
+    edited.h = "f".repeat(64);
+    expect((await back({ state: s.state, error: "x" }, `initle_g=${b64url(new TextEncoder().encode(JSON.stringify(edited)))}.${mac}`)).result).toBe("expired");
+    const other = await started();
+    expect((await back({ state: other.state, error: "x" }, s.cookie)).result).toBe("expired");
+    const third = await started();
+    const foreign = await signJson("another-secret", { ...edited, n: third.state });
+    expect((await back({ state: third.state, error: "x" }, `initle_g=${foreign}`)).result).toBe("expired");
+    const fourth = await started();
+    const old = await signJson(SECRET, { ...edited, n: fourth.state, e: Date.now() - 1 }, "google-state");
+    expect((await back({ state: fourth.state, error: "x" }, `initle_g=${old}`)).result).toBe("expired");
+    // Signed as a progress token is (no purpose): never a sign-in state.
+    const fifth = await started();
+    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state });
+    expect((await back({ state: fifth.state, error: "x" }, `initle_g=${progressStyle}`)).result).toBe("expired");
+  });
+
+  it("signs nobody in while writes are paused", async () => {
+    const s = await started();
+    expect((await back({ state: s.state, code: "sub" }, s.cookie, { ...genv, MAINTENANCE: "writes" } as unknown as Env)).result).toBe("failed");
   });
 });
 

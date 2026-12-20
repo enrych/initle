@@ -9,6 +9,7 @@
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
 import { createMiddleware } from "hono/factory";
 import { type AppEnv, error } from "./http";
+import { writesPaused } from "./maintenance";
 import { type MayCreate, accountFor, readToken, requestIp } from "./social";
 
 export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER";
@@ -56,11 +57,11 @@ export async function allowed(env: Env, action: Action, who: { account: string }
 
 export const TOO_FAST = "Too many requests. Take a breath and try again in a minute.";
 
-/** The new-account backstop: may a request from `ip` create a player row? */
+/** The new-account backstop: may a request from `ip` create a player row? Never while writes are paused (maintenance.ts). */
 export const newAccountGate =
   (env: Env, ip: string): MayCreate =>
-  () =>
-    allowed(env, "account", { ip });
+  async () =>
+    !writesPaused(env) && allowed(env, "account", { ip });
 
 const NO_CREATE: MayCreate = async () => false;
 

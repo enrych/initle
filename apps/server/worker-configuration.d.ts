@@ -11,6 +11,7 @@ interface __BaseEnv_Env {
 	VAPID_PUBLIC_KEY: "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM";
 	VAPID_SUBJECT: "https://initle.enry.ch";
 	POSTHOG_HOST: "https://eu.i.posthog.com";
+	MAINTENANCE: "";
 	Room: DurableObjectNamespace<import("./src/index").Room>;
 }
 declare namespace Cloudflare {
@@ -25,7 +26,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PRODUCTION_HOST" | "VAPID_PUBLIC_KEY" | "VAPID_SUBJECT" | "POSTHOG_HOST">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PRODUCTION_HOST" | "VAPID_PUBLIC_KEY" | "VAPID_SUBJECT" | "POSTHOG_HOST" | "MAINTENANCE">> {}
 }
 declare module "*.txt" {
 	const value: string;

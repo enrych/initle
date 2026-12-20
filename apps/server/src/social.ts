@@ -65,7 +65,8 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_day">, to
   return p.last_solved_day >= today - 1 ? p.cur_streak : 0;
 }
 
-export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
+/** `mayRepair`: asked before the one write below (ensurePlayer passes its new-player gate, which says no while writes are paused). */
+export async function findPlayer(db: D1Database, token: string, mayRepair?: MayCreate): Promise<Player | null> {
   const find = async () =>
     db
       .prepare(
@@ -75,6 +76,7 @@ export async function findPlayer(db: D1Database, token: string): Promise<Player 
       .first<Player>();
   const p = await find();
   if (!p || p.account_id) return p;
+  if (mayRepair && !(await mayRepair())) return null;
   // Made by the previous Worker version while this one was deploying (after the backfill): give it one now.
   await db.prepare("UPDATE players SET account_id = ? WHERE id = ? AND account_id IS NULL").bind(uuidv7(), p.id).run();
   return find();
@@ -104,6 +106,7 @@ export async function upsertPlayer(
   if (existing) {
     const hidden = input.hidden === undefined ? existing.hidden : input.hidden ? 1 : 0;
     await db.prepare("UPDATE players SET name = ?, avatar = ?, hidden = ?, last_seen = ? WHERE id = ?").bind(name.text, avatar, hidden, now, existing.id).run();
+    if (hidden !== existing.hidden || name.text !== existing.name || avatar !== existing.avatar) forgetBoards();
     return { player: { ...existing, name: name.text, avatar, hidden } };
   }
   if (!(await mayCreate())) return { error: TOO_MANY };
@@ -147,7 +150,7 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
  * Null only when `mayCreate` refuses (too many new players from one IP): the request then goes on as a guest.
  */
 export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate, seed?: { name: string; avatar: string }): Promise<Player | null> {
-  const found = await findPlayer(db, token);
+  const found = await findPlayer(db, token, mayCreate);
   if (found) return found;
   if (!(await mayCreate())) return null;
   const name = seed ? checkName(seed.name) : null;
@@ -241,8 +244,23 @@ export async function friendsBoard(db: D1Database, me: Player, day: number, toda
   }));
 }
 
-/** Global ranking for one Daily: solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, today: number, me: Player | null) {
+type Boards = { top: BoardRow[]; total: number; streaks: BoardRow[] };
+
+/**
+ * The global boards are the same for every viewer, so each isolate keeps them 10 s per day (#93): views cost
+ * no D1 reads in between. Short on purpose: a player who hides leaves every isolate's boards within 10 s.
+ * This isolate drops them at once when one of its requests changes them (forgetBoards).
+ */
+const BOARDS_TTL_MS = 10_000;
+const boardsCache = new Map<string, { at: number; boards: Boards }>();
+
+/** A Daily finished or a player hid or showed themself here: the next view reads the boards again. */
+export const forgetBoards = () => boardsCache.clear();
+
+async function readBoards(db: D1Database, day: number, today: number): Promise<Boards> {
+  const key = `${day}:${today}`;
+  const hit = boardsCache.get(key);
+  if (hit && Date.now() - hit.at < BOARDS_TTL_MS) return hit.boards;
   const order = "r.solved DESC, r.guesses ASC, (r.finished_at - r.started_at) ASC";
   const [top, total, streaks] = await db.batch([
     db
@@ -262,31 +280,36 @@ export async function globalBoard(db: D1Database, day: number, today: number, me
       )
       .bind(today - 1),
   ]);
+  const boards = { top: (top!.results ?? []) as BoardRow[], total: (total!.results?.[0] as { n: number } | undefined)?.n ?? 0, streaks: (streaks!.results ?? []) as BoardRow[] };
+  boardsCache.set(key, { at: Date.now(), boards });
+  if (boardsCache.size > 16) boardsCache.delete(boardsCache.keys().next().value!);
+  return boards;
+}
 
-  let mine: { rank: number; today: TodayResult } | null = null;
-  if (me) {
-    const r = await db
-      .prepare("SELECT guesses, solved, done, (finished_at - started_at) AS ms FROM daily_results WHERE player_id = ? AND day = ? AND done = 1")
-      .bind(me.id, day)
-      .first<{ guesses: number; solved: number; done: number; ms: number }>();
-    if (r) {
-      const better = await db
-        .prepare(
-          `SELECT COUNT(*) AS n FROM daily_results r JOIN players p ON p.id = r.player_id
-            WHERE r.day = ? AND r.done = 1 AND p.hidden = 0 AND r.player_id != ?
-              AND (r.solved > ? OR (r.solved = ? AND (r.guesses < ? OR (r.guesses = ? AND (r.finished_at - r.started_at) < ?))))`,
-        )
-        .bind(day, me.id, r.solved, r.solved, r.guesses, r.guesses, r.ms)
-        .first<{ n: number }>();
-      mine = { rank: (better?.n ?? 0) + 1, today: toResult(r) };
-    }
-  }
+/** My result and rank for one Daily, always read fresh (one query): null until I finish. Hidden players don't push me down. */
+async function myRank(db: D1Database, day: number, me: Player): Promise<{ rank: number; today: TodayResult } | null> {
+  const r = await db
+    .prepare(
+      `SELECT m.guesses, m.solved, m.done, (m.finished_at - m.started_at) AS ms,
+              (SELECT COUNT(*) FROM daily_results r JOIN players p ON p.id = r.player_id
+                WHERE r.day = m.day AND r.done = 1 AND p.hidden = 0 AND r.player_id != m.player_id
+                  AND (r.solved > m.solved OR (r.solved = m.solved AND (r.guesses < m.guesses
+                       OR (r.guesses = m.guesses AND (r.finished_at - r.started_at) < (m.finished_at - m.started_at)))))) AS better
+         FROM daily_results m WHERE m.player_id = ? AND m.day = ? AND m.done = 1`,
+    )
+    .bind(me.id, day)
+    .first<{ guesses: number; solved: number; done: number; ms: number; better: number }>();
+  return r ? { rank: r.better + 1, today: toResult(r) } : null;
+}
 
+/** Global ranking for one Daily: solved first, then fewest guesses, then fastest. Hidden players are left out. */
+export async function globalBoard(db: D1Database, day: number, today: number, me: Player | null) {
+  const [boards, mine] = await Promise.all([readBoards(db, day, today), me ? myRank(db, day, me) : null]);
   return {
     day,
-    total: (total!.results?.[0] as { n: number } | undefined)?.n ?? 0,
-    top: ((top!.results ?? []) as BoardRow[]).map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, avatar: r.avatar, me: r.id === me?.id, today: toResult(r) })),
-    streaks: ((streaks!.results ?? []) as BoardRow[]).map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, avatar: r.avatar, me: r.id === me?.id, streak: r.cur_streak, best: r.best_streak })),
+    total: boards.total,
+    top: boards.top.map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, avatar: r.avatar, me: r.id === me?.id, today: toResult(r) })),
+    streaks: boards.streaks.map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, avatar: r.avatar, me: r.id === me?.id, streak: r.cur_streak, best: r.best_streak })),
     me: mine,
   };
 }

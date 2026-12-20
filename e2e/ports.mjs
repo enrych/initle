@@ -10,6 +10,8 @@ export const PORTS = {
   worker: base,
   /** The second Worker, without PROGRESS_SECRET. */
   nosecret: base + 3,
+  /** The third Worker, with MAINTENANCE=writes. */
+  maintenance: base + 4,
   /** PostHog stand-in (POSTHOG_HOST). */
   posthog: base + 9,
   /** A push endpoint nobody listens on. */

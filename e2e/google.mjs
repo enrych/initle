@@ -118,13 +118,13 @@ try {
   if (backTo !== "https://initle.enry.ch" && backTo !== new URL(BASE).origin) fail(`callback for an unknown host redirected to ${backTo}`);
   eq((evil.headers.getSetCookie()[0] ?? "").split("=")[0], "__Host-initle_g", "cookie name over https");
 
-  // Someone else's browser (no cookie) opening the link must not link anything, and burns the state.
+  // Someone else's browser (no cookie) opening the link must not link anything, nor spoil it for this browser.
   eq(await callback({ code: ALICE, state: s.state }, null), "expired", "callback without cookie");
   eq(await signedIn(a), false, "signed in after a cookie-less callback");
-  eq(await callback({ code: ALICE, state: s.state }, s.cookie), "expired", "reused state");
-
-  eq(await flow(a, ALICE), "ok", "continue with a new account");
+  eq(await callback({ code: ALICE, state: s.state }, s.cookie), "ok", "continue with a new account");
   eq(await signedIn(a), true, "signed in after Google");
+  // Each state works once.
+  eq(await callback({ code: ALICE, state: s.state }, s.cookie), "expired", "reused state");
   eq(await me(a), a.id, "device A keeps its player");
   eq(await flow(a, ALICE), "ok", "continue with the same account again");
 
