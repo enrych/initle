@@ -380,7 +380,11 @@ function resumeGame(s: Room, now: number, scale: number) {
   const p = s.paused;
   if (!p) return;
   s.paused = null;
-  if (p.remaining !== null) s.deadline = now + Math.max(1_000, p.remaining);
+  // The timer setting may have changed while paused: the current setting wins.
+  const pacedPhase = HOST_PACED.includes(s.phase) && s.phase !== "write";
+  if (pacedPhase && s.settings.speed === "untimed") s.deadline = null;
+  else if (p.remaining !== null) s.deadline = now + Math.max(1_000, p.remaining);
+  else if (pacedPhase) s.deadline = now + scaled(phaseMs(s), scale);
   // Keep "solve speed" fair: the pause doesn't count as thinking time.
   if (s.round) s.round.startedAt += now - p.since;
   // Race: the total clock stops while paused.
