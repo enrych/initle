@@ -3,7 +3,7 @@
 // on any 5xx in the Workers' logs.
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { PORTS, TIME_SCALE, WORKERS_DIR, type WorkerName } from "../playwright.config";
 
@@ -57,13 +57,17 @@ function maintenanceSeed() {
   );
 }
 
-async function prepare(name: WorkerName, env: Record<string, string>) {
-  mkdirSync(dir(name), { recursive: true });
-  writeFileSync(`${dir(name)}/.env`, Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join(""));
-  const persist = ["--local", "--persist-to", `../../${dir(name)}/state`];
-  // The schema, as the deploy creates it.
-  await sh("apps/server", "npx", ["wrangler", "d1", "migrations", "apply", "DB", ...persist]);
-  if (name === "maintenance") await sh("apps/server", "npx", ["wrangler", "d1", "execute", "DB", ...persist, "--command", maintenanceSeed()]);
+/** Each Worker's settings file and local state: the schema as the deploy creates it, migrated once and copied. */
+async function prepare(env: Record<WorkerName, Record<string, string>>) {
+  const names = Object.keys(env) as WorkerName[];
+  for (const name of names) {
+    mkdirSync(dir(name), { recursive: true });
+    writeFileSync(`${dir(name)}/.env`, Object.entries(env[name]).map(([k, v]) => `${k}=${v}\n`).join(""));
+  }
+  const persist = (name: WorkerName) => ["--local", "--persist-to", `../../${dir(name)}/state`];
+  await sh("apps/server", "npx", ["wrangler", "d1", "migrations", "apply", "DB", ...persist("default")]);
+  for (const name of names) if (name !== "default") cpSync(`${dir("default")}/state`, `${dir(name)}/state`, { recursive: true });
+  await sh("apps/server", "npx", ["wrangler", "d1", "execute", "DB", ...persist("maintenance"), "--command", maintenanceSeed()]);
 }
 
 /**
@@ -96,7 +100,7 @@ export default async function globalSetup() {
   const env = settings();
   await Promise.all([
     process.env.E2E_SKIP_BUILD ? null : sh("apps/web", "npx", ["vite", "build"], { ...process.env, VITE_ADSENSE_CLIENT: "off" }),
-    ...(Object.keys(env) as WorkerName[]).map((name) => prepare(name, env[name])),
+    prepare(env),
   ]);
   console.log(`e2e setup: build and ${Object.keys(env).length} databases in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 

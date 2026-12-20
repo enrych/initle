@@ -26,9 +26,6 @@ import type { BrowserType, Page } from "@playwright/test";
 import { TIME_SCALE } from "../playwright.config";
 import { assert, createPlayer, fetch, storedMe, test, type ApiPlayer } from "./fixtures";
 
-// Full Chromium, not the headless shell: the shell denies notifications whatever the context grants.
-test.use(process.env.CHROME_PATH ? {} : { channel: "chromium" });
-
 const pushKey = async (baseURL: string): Promise<string | null> => (await (await fetch(`${baseURL}/api/push/key`)).json()).key;
 
 /** A persistent (non-incognito) profile, as push needs. */
