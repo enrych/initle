@@ -6,16 +6,20 @@
 // players (streaks). Only today's game is ever replayed from its guesses (daily.ts readGame; archive days are
 // stateless), so a game this old is never read for them.
 //
-// Sized for the Workers Free limits (10 ms CPU, 50 subrequests): the hourly cron runs at most MAX_CHUNKS statements of
-// at most CHUNK rows each, all the work in SQL. The job walks daily_results in rowid order from its cursor
+// Sized for the Workers Free limits (10 ms CPU, 50 subrequests, 100k D1 rows written a day for the whole account): the
+// hourly cron runs at most MAX_CHUNKS statements of at most CHUNK rows each, all the work in SQL. Writes budget: a
+// compacted row costs 2 rows written (the table and daily_results_rank, whose json_array_length key is recomputed;
+// the primary key index isn't touched), + 1 for the cursor per chunk. ≤ 500 rows a run × 24 runs = 12k rows,
+// ≤ 24k + 120 writes a day: under a quarter of the Free cap, leaving the rest to the game. That keeps up with ~12k
+// games a day; past that (well before 100k DAU, which the Free plan can't serve anyway) raise MAX_CHUNKS on Paid. The job walks daily_results in rowid order from its cursor
 // (job_cursors): rowid follows started_at, as a row is inserted when its game starts, so a chunk is one rowid range
 // of the table itself, never a scan or an extra index. It stops at the first row not yet old enough and resumes there
 // next hour. Idempotent: a compacted row isn't written again.
 
-/** Rows per statement: a few ms of D1 time, so other queries never wait long behind it. */
-export const CHUNK = 500;
-/** Statements per run (1 subrequest each, + 1 to read the cursor): 8,000 rows an hour, ~190k a day. */
-export const MAX_CHUNKS = 16;
+/** Rows per statement: about a ms of D1 time, so other queries never wait behind it. */
+export const CHUNK = 100;
+/** Statements per run (1 subrequest each, + 1 to read the cursor): ≤ 500 rows an hour, ≤ 24k D1 writes a day. */
+export const MAX_CHUNKS = 5;
 const CURSOR = "compact_daily_results";
 const DAY_MS = 86_400_000;
 /** Only today's game (a day either side of UTC's) is replayed from its guesses: never compact younger than this. */
@@ -43,12 +47,18 @@ export const CHUNK_END = `(SELECT COALESCE(MAX(w.id), ?1) FROM ${window("w")}
 export const COMPACT_CHUNK = `UPDATE daily_results SET attempts = ${COMPACTED}
   WHERE rowid > ?1 AND rowid <= ${CHUNK_END} AND ${UNCOMPACTED}`;
 
-export const ADVANCE = `UPDATE job_cursors SET value = MAX(value, ${CHUNK_END}) WHERE name = '${CURSOR}' RETURNING value`;
+export const ADVANCE = `UPDATE job_cursors SET value = ${CHUNK_END} WHERE name = '${CURSOR}' RETURNING value`;
+
+/**
+ * The cursor, no higher than the table's last rowid: after a copy or restore renumbers the rows, a cursor past the
+ * end would wait for new rows to pass it. Reset it to 0 after a copy/restore (README) to also redo the rows before it.
+ */
+export const READ_CURSOR = `SELECT MIN(value, COALESCE((SELECT MAX(rowid) FROM daily_results), 0)) AS value FROM job_cursors WHERE name = '${CURSOR}'`;
 
 /** Compact what's older than the cutoff, up to MAX_CHUNKS chunks. Returns the rows compacted. */
 export async function compactDailyResults(db: D1Database, now: number, days: number, { chunks = MAX_CHUNKS, chunk = CHUNK } = {}): Promise<number> {
   const cutoff = now - days * DAY_MS;
-  const start = await db.prepare("SELECT value FROM job_cursors WHERE name = ?").bind(CURSOR).first<{ value: number }>();
+  const start = await db.prepare(READ_CURSOR).first<{ value: number }>();
   if (!start) return 0;
   let cursor: number = start.value;
   let compacted = 0;
@@ -56,7 +66,8 @@ export async function compactDailyResults(db: D1Database, now: number, days: num
     const [rows, advanced] = await db.batch<{ value: number }>([db.prepare(COMPACT_CHUNK).bind(cursor, cutoff, chunk), db.prepare(ADVANCE).bind(cursor, cutoff, chunk)]);
     compacted += rows!.meta.changes ?? 0;
     const next: number = advanced!.results?.[0]?.value ?? cursor;
-    if (next === cursor) break; // Caught up: the next row isn't old enough yet (or there is none).
+    // Caught up: the next row isn't old enough yet (or there is none). The first chunk stores a clamped cursor.
+    if (next === cursor) break;
     cursor = next;
   }
   return compacted;

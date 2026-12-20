@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ADVANCE, CHUNK, COMPACT_CHUNK, MAX_CHUNKS, compactAfterDays, compactDailyResults } from "../src/compact";
 import { RANK, dailyStatsQuery, finished, toDailyStats } from "../src/db";
 import { addFriend, forgetBoards, friendsBoard, globalBoard } from "../src/social";
-import { countingDb, dailyItem, db, explain, makePlayer, setStreak } from "./helpers";
+import { count, countingDb, dailyItem, db, explain, makePlayer, setStreak } from "./helpers";
 
 const DAY_MS = 86_400_000;
 const NOW = Date.now();
@@ -111,9 +111,51 @@ describe("compacting old Daily games (#107)", () => {
     expect(trips.n).toBe(3);
     expect((await rows()).map((r) => r.attempts)).toEqual([...Array(6).fill("[1,1]"), JSON.stringify(att(1, 1))]);
     expect(await compactDailyResults(db, NOW, 30, { chunks: 2, chunk: 3 })).toBe(1);
-    // Free plan: one cron run stays far under 50 subrequests and does a bounded amount of work.
-    expect(1 + MAX_CHUNKS).toBeLessThanOrEqual(20);
-    expect(MAX_CHUNKS * CHUNK * 24).toBeGreaterThan(100_000); // keeps up with 100k games a day
+  });
+
+  it("stays inside the Free plan's 100k D1 writes a day: ≤ 500 rows a run, ~2 writes each, and stops when nothing is left", async () => {
+    await reset();
+    // 750 old games: 3 players × 250 puzzles, in started_at order.
+    const players = await Promise.all([makePlayer("A"), makePlayer("B"), makePlayer("C")]);
+    await db
+      .prepare(
+        `INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at)
+         SELECT p.value, z.id, '[{"guess":"a bird in the hand","newlyLocked":2},{"guess":"is worth two","newlyLocked":3}]', ?1 + ROW_NUMBER() OVER (), ?1 + 100000
+           FROM json_each(?2) p, (SELECT id FROM puzzles ORDER BY id LIMIT 250) z`,
+      )
+      .bind(NOW - 40 * DAY_MS, JSON.stringify(players.map((p) => p.player.id)))
+      .run();
+    const run = async () => {
+      const { db: counted, trips } = countingDb(db);
+      return { rows: await compactDailyResults(counted, NOW, 30), trips: trips.n };
+    };
+    expect(await run()).toEqual({ rows: 500, trips: 1 + MAX_CHUNKS }); // the cap, with more left
+    expect(await run()).toEqual({ rows: 250, trips: 1 + 3 + 1 }); // the rest, then one empty chunk ends it
+    expect(await run()).toEqual({ rows: 0, trips: 2 });
+    expect(await count("daily_results", "json_type(attempts, '$[0]') = 'object'")).toBe(0);
+    // A day of hourly runs: 24 × 500 rows, each written to the table and daily_results_rank only.
+    await reset();
+    await put(players[0]!.player.id, OLD, { attempts: att(1, 1), started: NOW - 40 * DAY_MS, solved: true });
+    const [one] = await db.batch([db.prepare(COMPACT_CHUNK).bind(0, NOW - 30 * DAY_MS, CHUNK)]);
+    expect(one!.meta.changes).toBe(1);
+    expect(one!.meta.rows_written).toBeLessThanOrEqual(2);
+    expect(24 * (MAX_CHUNKS * CHUNK * 2 + MAX_CHUNKS)).toBeLessThanOrEqual(25_000);
+  });
+
+  it("clamps a cursor past the table's end (a copied or restored database) to its last rowid", async () => {
+    await reset();
+    const a = await makePlayer();
+    await put(a.player.id, OLD, { attempts: att(1), started: NOW - 40 * DAY_MS, solved: true });
+    const last = (await rows()).at(-1)!.rowid as number;
+    await db.prepare("UPDATE job_cursors SET value = 1000000000").run();
+    expect(await compactDailyResults(db, NOW, 30)).toBe(0);
+    expect(await cursor()).toBe(last);
+    // Games after it are compacted again; a reset to 0 redoes the ones before.
+    await put(a.player.id, OLD - 1, { attempts: att(2), started: NOW - 39 * DAY_MS, solved: true });
+    expect(await compactDailyResults(db, NOW, 30)).toBe(1);
+    await db.prepare("UPDATE job_cursors SET value = 0").run();
+    expect(await compactDailyResults(db, NOW, 30)).toBe(1);
+    expect((await rows()).map((r) => r.attempts)).toEqual(["[1]", "[2]"]);
   });
 
   it("reads one rowid range of the table per chunk, never a scan", async () => {
