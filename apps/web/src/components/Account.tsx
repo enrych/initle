@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PROVIDERS, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
+import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
 import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
 import { cachedMe } from "../lib/social";
@@ -129,8 +129,55 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
           </>
         )}
         <NotifyRow />
+        <DeleteRow signedIn={signedIn} />
       </div>
     </Modal>
+  );
+}
+
+/** "Delete my account", behind a confirmation that says what goes and that it can't be undone (#105). */
+function DeleteRow({ signedIn }: { signedIn: boolean }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!confirming)
+    return (
+      <div className="border-t-[3px] border-outline/40 pt-2">
+        <Button variant="ghost" size="sm" className="w-full" onClick={() => setConfirming(true)}>
+          Delete my account
+        </Button>
+      </div>
+    );
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await deleteAccount();
+      location.replace("/");
+    } catch (e) {
+      toast((e as Error).message || "Couldn't delete your account. Try again.", "bad");
+      setBusy(false);
+    }
+  };
+  return (
+    <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} role="alertdialog" aria-label="Delete your account?" className="space-y-3 rounded-2xl border-[3px] border-bad p-4 text-left">
+      <p className="font-display text-lg">Delete your account?</p>
+      <p className="text-sm">This deletes, from our server and this device:</p>
+      <ul className="list-disc space-y-0.5 pl-5 text-sm">
+        <li>your nickname, avatar and friend code</li>
+        <li>your friends list (you leave your friends' lists too)</li>
+        <li>your Daily results and streaks, and your place on the leaderboards</li>
+        <li>your Solo progress, room invites and invite notifications</li>
+        {signedIn && <li>your Google sign-in, on every device</li>}
+      </ul>
+      <p className="text-sm font-bold">This can't be undone. You'll start again as a new guest.</p>
+      <div className="flex gap-2">
+        <Button variant="secondary" size="sm" className="flex-1" disabled={busy} onClick={() => setConfirming(false)}>
+          Keep it
+        </Button>
+        <Button variant="danger" size="sm" className="flex-1" disabled={busy} onClick={() => void remove()}>
+          {busy ? <Spinner /> : "Delete forever"}
+        </Button>
+      </div>
+    </div>
   );
 }
 

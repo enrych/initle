@@ -9,7 +9,7 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 19 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 20 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>Initle needs no sign-up and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
@@ -54,6 +54,29 @@ export function PrivacyPage() {
           earlier guest ID belongs to that account, so your games are counted as one person.
         </p>
 
+        <h2 className="font-display text-xl">Deleting your account</h2>
+        <p>
+          Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
+          nickname, avatar, friend code, private account ID, device IDs, Google sign-in, friends list (you also leave your friends' lists), Daily results and streaks (so you leave the
+          leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
+          It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
+        </p>
+        <p>What is kept after deletion:</p>
+        <ul className="list-disc space-y-1 pl-6">
+          <li>
+            <b>A room you are playing in:</b> your nickname, avatar and guesses stay in that room until it is wiped, 6 hours after its last activity at most. Nothing from a room is
+            saved to your player.
+          </li>
+          <li>
+            <b>Analytics:</b> the game events already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
+            or to any device, and those events never contained a nickname, email or IP address.
+          </li>
+          <li>
+            <b>Your other devices:</b> another device you played this player on keeps what its own browser stored (such as your nickname) until you clear its site data; on our server
+            it starts over as a new, empty player.
+          </li>
+        </ul>
+
         <h2 className="font-display text-xl">Ads</h2>
         <p>
           Solo mode may show ads from Google. Rooms and the TV screen never show ads. Google and its partners may use cookies to serve and measure ads, and may personalize them based on
@@ -73,7 +96,7 @@ export function PrivacyPage() {
 
         <h2 className="font-display text-xl">Contact</h2>
         <p>
-          Questions or removal requests: open an issue at{" "}
+          Questions, or deletion requests if you can't use the button above: open an issue at{" "}
           <a className="underline" href="https://github.com/enrych/initle/issues" target="_blank" rel="noreferrer">
             github.com/enrych/initle
           </a>

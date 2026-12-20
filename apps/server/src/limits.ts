@@ -34,6 +34,7 @@ export const LIMITS = {
   invite: { key: "account", binding: "WRITE_LIMITER" }, // POST /api/rooms/:code/invites, POST /api/rooms with invites
   friend: { key: "account", binding: "WRITE_LIMITER" }, // POST/DELETE /api/friends
   profile: { key: "account", binding: "WRITE_LIMITER" }, // POST /api/me
+  "delete-account": { key: "account", binding: "WRITE_LIMITER" }, // DELETE /api/me
   push: { key: "account", binding: "WRITE_LIMITER" }, // POST/DELETE /api/push
   auth: { key: "account", binding: "WRITE_LIMITER" }, // POST /api/auth/google/start, /api/auth/signout
 } as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;

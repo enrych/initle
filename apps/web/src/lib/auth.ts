@@ -5,7 +5,7 @@ import { ApiError } from "./api";
 import { apiFetch } from "./bookmark";
 import { resetIdentity, saveIdentity } from "./identity";
 import { pushEndpoint, syncPush } from "./push";
-import { authHeaders, ensureProfile, type Me } from "./social";
+import { authHeaders, call, ensureProfile, type Me } from "./social";
 import { store } from "./storage";
 
 export type Provider = "google";
@@ -137,5 +137,26 @@ export async function signOut(): Promise<void> {
   resetIdentity();
   store.remove("initle:me");
   store.remove(ACCOUNT_KEY);
+  changed();
+}
+
+// ---------- Delete ----------
+
+/**
+ * Delete this account and everything the server keeps for it (#105), then wipe this device: every `initle:` key
+ * (name, streak, Solo and Daily copies, settings), the push subscription and the D1 bookmark, and a brand-new token.
+ * The caller reloads, so the app (and any room socket in this tab) starts again as a new guest.
+ */
+export async function deleteAccount(): Promise<void> {
+  await call("/api/me", { method: "DELETE" });
+  const sub = await (await navigator.serviceWorker?.getRegistration().catch(() => undefined))?.pushManager?.getSubscription().catch(() => null);
+  await sub?.unsubscribe().catch(() => {});
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith("initle:")) localStorage.removeItem(key);
+    sessionStorage.clear();
+  } catch {
+    // Storage blocked: nothing kept there anyway.
+  }
+  resetIdentity();
   changed();
 }
