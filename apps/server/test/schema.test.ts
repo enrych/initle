@@ -1,4 +1,4 @@
-// The schema after M2 (#94, migrations/0011): 9 tables of #82 plus games (dropped in M3) and the content version.
+// The schema after #94 (migrations/0011) and #95 (0013, games dropped): the tables of #82 and the content version.
 import { describe, expect, it } from "vitest";
 import { count, dailyItem, db, makePlayer } from "./helpers";
 
@@ -13,7 +13,6 @@ describe("schema (#94)", () => {
       "daily_results",
       "devices",
       "friends",
-      "games",
       "identities",
       "packs",
       "players",
@@ -21,7 +20,7 @@ describe("schema (#94)", () => {
       "puzzles",
       "room_invites",
     ]);
-    for (const t of tables.filter((t) => t.name !== "games")) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
+    for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
   });
 
   it("links every player column with a cascading foreign key", async () => {

@@ -2,8 +2,12 @@ import { PackIdSchema, normalizeMode } from "./protocol";
 import { initialRoom } from "./reducer";
 import type { Room } from "./types";
 
-/** A room as saved in Durable Object storage, possibly by an older version, upgraded to the current shape. */
-export function restoreRoom(saved: Room, code: string): Room {
+/**
+ * A room as saved in Durable Object storage, possibly by an older version, upgraded to the current shape. Null for a
+ * room that names its accounts by friend code instead of account id (saved before #94): the Room starts it afresh.
+ */
+export function restoreRoom(saved: Room, code: string): Room | null {
+  if (!namesAccounts(saved)) return null;
   // Merge with defaults so rooms saved by an older version gain new fields.
   const defaults = initialRoom(code);
   let room: Room = { ...defaults, ...saved, settings: { ...defaults.settings, ...saved.settings } };
@@ -19,55 +23,8 @@ export function restoreRoom(saved: Room, code: string): Room {
   return room;
 }
 
-/** What a room saved before M2 (#94) has: accounts named by their friend codes. Gone in M3 (#95). */
-type LegacyRoom = Omit<Room, "invites"> & {
-  ownerFriendId?: string | null;
-  bannedFriends?: string[];
-  invites: (Omit<Room["invites"][number], "accountId" | "inviterAccountId"> & { accountId?: string; inviterAccountId?: string; inviterFriendId?: string })[];
-};
-
-/** Whether `room` (restored) still names accounts by friend code: then the Room upgrades it (upgradeRoomAccounts). */
-export function needsAccountUpgrade(room: Room): boolean {
-  const r = room as LegacyRoom;
-  return "ownerFriendId" in r || "bannedFriends" in r || Object.values(r.players).some((p) => p.accountId === undefined) || r.invites.some((i) => i.accountId === undefined);
-}
-
-/** The friend codes a room saved before M2 names, for the Room's one lookup of their account ids. */
-export function legacyFriendCodes(room: Room): string[] {
-  const r = room as LegacyRoom;
-  const codes = [
-    ...Object.values(r.players).filter((p) => p.accountId === undefined).map((p) => p.friendId),
-    ...r.invites.flatMap((i) => (i.accountId === undefined ? [i.friendId, i.inviterFriendId] : [])),
-    r.ownerFriendId,
-    ...(r.bannedFriends ?? []),
-  ];
-  return [...new Set(codes.filter((c): c is string => typeof c === "string" && c !== ""))];
-}
-
-/**
- * A room saved before M2, with every account named by its account id (`accounts`: friend code → account id). A code
- * with no account any more (a deleted guest) leaves a guest seat, and an invite no seat can match.
- */
-export function upgradeRoomAccounts(room: Room, accounts: Map<string, string>): Room {
-  const { ownerFriendId, bannedFriends, ...rest } = room as LegacyRoom;
-  const of = (code: string | null | undefined) => (code ? (accounts.get(code) ?? null) : null);
-  const players = Object.fromEntries(
-    Object.entries(rest.players).map(([id, p]) => {
-      if (p.accountId !== undefined) return [id, p];
-      const accountId = of(p.friendId);
-      return [id, { ...p, accountId, friendId: accountId ? p.friendId : null }];
-    }),
-  );
-  const invites = rest.invites.map(({ inviterFriendId, ...i }) => ({
-    ...i,
-    accountId: i.accountId ?? of(i.friendId) ?? "",
-    inviterAccountId: i.inviterAccountId ?? of(inviterFriendId) ?? "",
-  }));
-  return {
-    ...rest,
-    players,
-    invites,
-    ownerAccountId: rest.ownerAccountId ?? of(ownerFriendId),
-    bannedAccounts: [...(rest.bannedAccounts ?? []), ...(bannedFriends ?? []).map(of).filter((a): a is string => a !== null)],
-  };
+/** Whether every seat and invite of a saved room names its account by account id (null for a guest seat). */
+function namesAccounts(saved: Room): boolean {
+  if ("ownerFriendId" in saved || "bannedFriends" in saved) return false;
+  return Object.values(saved.players ?? {}).every((p) => p.accountId !== undefined) && (saved.invites ?? []).every((i) => i.accountId !== undefined);
 }

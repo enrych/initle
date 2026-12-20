@@ -72,11 +72,9 @@ describe("Daily archive day (a page left open past midnight)", () => {
     expect((await archiveGuess(day - 1, `daily:${day - 1}:${other.player.friend_code}`, token)).res).toMatchObject({ stage: 1, locked: [] });
   });
 
-  it("accepts a token named by friend code (made before M2) for yesterday only, then never", async () => {
+  it("restarts from a token named by the player's own friend code (the format before #94)", async () => {
     const { player, token } = await makePlayer();
-    const yesterday = await archiveGuess(day - 1, `daily:${day - 1}:${player.friend_code}`, token);
-    expect(yesterday.res).toMatchObject({ stage: 2, locked: [yesterday.word] });
-    expect((await archiveGuess(day - 2, `daily:${day - 2}:${player.friend_code}`, token)).res).toMatchObject({ stage: 1, locked: [] });
+    expect((await archiveGuess(day - 1, `daily:${day - 1}:${player.friend_code}`, token)).res).toMatchObject({ stage: 1, locked: [] });
   });
 });
 
