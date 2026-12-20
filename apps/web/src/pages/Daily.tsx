@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Board } from "../components/Board";
 import { toast } from "../components/Toasts";
-import { Button, Card, Logo, Spinner } from "../components/ui";
+import { About, Button, Card, Logo, Spinner } from "../components/ui";
 import { StagePips } from "../screens/Play";
 import { api, type DailyPuzzle, type DailyStats } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -30,6 +30,8 @@ type DayState = {
   done: boolean;
   solved: boolean;
   answer: string | null;
+  /** "About this" (#92), once done. Missing in games saved before it existed. */
+  about?: string | null;
   stats: DailyStats | null;
   /** The server's signed copy of stage + locked. Missing in games saved before it existed: those restart at stage 0. */
   progress?: string | null;
@@ -58,6 +60,7 @@ function startState(p: DailyPuzzle, saved: DayState | null): DayState {
     done: g.done,
     solved: g.solved,
     answer: g.answer ?? null,
+    about: g.about ?? null,
     stats: g.stats ?? null,
     progress: saved?.progress ?? null,
   };
@@ -139,6 +142,7 @@ export function DailyPage() {
         done: res.done,
         solved: res.solved,
         answer: res.answer ?? null,
+        about: res.about ?? null,
         stats: res.stats ?? null,
         progress: res.progress ?? null,
       };
@@ -318,6 +322,7 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
         <p className="mt-1 text-lg">
           The answer: <b>{st.answer}</b>
         </p>
+        <About text={st.about} className="mt-2" />
       </div>
       <pre className="panel p-4 text-center font-sans text-xl">{dailyShareText(puzzle.day, solvedStage, puzzle.stages, record.lastDay === puzzle.day ? record.streak : 0)}</pre>
       <Button size="lg" variant="crack" className="w-full" onClick={share}>

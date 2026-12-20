@@ -38,7 +38,7 @@ const SOLO_BATCH = 16;
 /** Random (pack, number) probes per Daily pick, looked up in one trip. */
 const DAILY_PROBES = 16;
 
-const COLS = "id, pack_id, answer, hint, aliases, seq";
+const COLS = "id, pack_id, answer, hint, aliases, about, seq";
 const marks = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /** Every catalogue query. Each is an index seek (test/scale.test.ts checks the plans). */
@@ -69,7 +69,7 @@ export const SQL = {
                position = excluded.position, played = excluded.played, updated_at = excluded.updated_at`,
 };
 
-type Row = { id: string; pack_id: string; answer: string; hint: string; aliases: string; seq: number };
+type Row = { id: string; pack_id: string; answer: string; hint: string; aliases: string; about: string | null; seq: number };
 /** A puzzle as read, with why it can't be played (null: it can). */
 export type Read = { item: Item; seq: number; problem: string | null };
 
@@ -79,11 +79,14 @@ function toRead(r: Row): Read {
     aliases = JSON.parse(r.aliases);
   } catch {}
   const ok = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
-  const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: ok ? (aliases as string[]) : [] };
+  const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: ok ? (aliases as string[]) : [], ...(r.about ? { about: r.about } : {}) };
   const problem = ok ? (puzzleProblems([item]).get(item.id) ?? null) : "aliases must be a JSON list of answers";
   remember(item, r.seq, problem);
   return { item, seq: r.seq, problem };
 }
+
+/** What only a finished puzzle shows (Daily, Solo): the answer and its "About this" (#92), if it has one. */
+export const ended = (item: Item) => ({ answer: item.text, ...(item.about ? { about: item.about } : {}) });
 
 /** May a pick use it? One that fails the checks is skipped, logged (an edit in the console broke it). */
 function playable(r: Read): boolean {

@@ -28,6 +28,8 @@ export type DailyGame = {
   hint: string | null;
   board: BoardTile[];
   answer?: string;
+  /** "About this" (#92): only once done, and only if the puzzle has one. */
+  about?: string;
   stats?: DailyStats | null;
 };
 export type DailyPuzzle = {
@@ -51,6 +53,7 @@ export type DailyGuessResult = {
   hint: string | null;
   board: BoardTile[];
   answer?: string;
+  about?: string;
   stats?: DailyStats | null;
   /** Signed progress to send with the next guess (absent once done). */
   progress?: string | null;
@@ -61,7 +64,7 @@ export type DailyGuessResult = {
 };
 
 export type SoloPuzzle = { id: string; pack: string; wordCount: number; stages: number; board: BoardTile[]; remaining: number; cycled: boolean };
-export type SoloGuessResult = { done: boolean; solved: boolean; stage: number; newlyLocked: number; locked: number[]; hint: string | null; board: BoardTile[]; answer?: string; progress?: string | null };
+export type SoloGuessResult = { done: boolean; solved: boolean; stage: number; newlyLocked: number; locked: number[]; hint: string | null; board: BoardTile[]; answer?: string; about?: string; progress?: string | null };
 
 export const api = {
   // With the token: room creation is limited per account (#20), not per network.
@@ -74,7 +77,7 @@ export const api = {
   soloGuess: (body: { id: string; guess: string; progress: string | null; reveal?: boolean }) =>
     call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>
-    call<{ answer: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }), headers: { "x-initle-token": getIdentity().token } }),
+    call<{ answer: string; about?: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }), headers: { "x-initle-token": getIdentity().token } }),
   daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`, { headers: { "x-initle-token": getIdentity().token } }),
   dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) =>
     call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),

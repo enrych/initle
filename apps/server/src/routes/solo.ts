@@ -3,9 +3,8 @@
 // the server until the puzzle is solved or given up.
 import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
-import { getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
-import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
-import { writesPaused } from "../maintenance";
+import { ended, getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
+import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";import { writesPaused } from "../maintenance";
 import { type Player, readToken, sha256 } from "../social";
 import { limit } from "../limits";
 
@@ -61,7 +60,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: 
     locked: nowLocked,
     hint: done || next >= 2 ? item.hint : null,
     board: buildBoard(item.text, next, new Set(nowLocked), done),
-    ...(done ? { answer: item.text } : { progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }) }),
+    ...(done ? ended(item) : { progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }) }),
   });
 }
 
@@ -74,7 +73,7 @@ async function soloGiveUp(env: Env, req: Request, ctx: ExecutionContext): Promis
   if (!item) return error(404, "Puzzle not found.");
   // The answer is out anyway; the token only decides which words show as found.
   const { locked } = await readProgress(secret, `solo:${item.id}`, parsed.data.progress, wordTokens(item.text).length);
-  return json({ answer: item.text, hint: item.hint, board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(locked), true) });
+  return json({ ...ended(item), hint: item.hint, board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(locked), true) });
 }
 
 export const solo = new Hono<AppEnv>()

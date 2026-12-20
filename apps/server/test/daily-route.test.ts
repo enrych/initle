@@ -1,7 +1,7 @@
 import { CONFIG, dayDate, fromB64url, ownerTag, signProgress, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import { dailyPuzzle } from "../src/content";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { dailyPuzzle, testHooks } from "../src/content";
 import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/db";
 import { today } from "../src/http";
 import { daily } from "../src/routes/daily";
@@ -103,6 +103,44 @@ describe("GET /api/daily", () => {
     expect(body.game).toBeUndefined();
     expect(text).not.toContain(item.text);
     expect(text).not.toContain(JSON.stringify(item.hint));
+  });
+});
+
+describe("About this (#92)", () => {
+  const about = "A blurb only for after the game";
+  const setAbout = async (value: string | null) => {
+    await db.prepare("UPDATE puzzles SET about = ? WHERE id = ?").bind(value, item.id).run();
+    testHooks.forget();
+  };
+  /** Today's Daily played to the end with wrong guesses, by an account and by a guest; every reply before the end. */
+  async function playOut() {
+    const { token } = await makePlayer();
+    const before: string[] = [(await call("/api/daily", { token })).text, (await call("/api/daily")).text];
+    let account: Record<string, any> = {};
+    let guest: Record<string, any> = {};
+    for (let i = 0; i < CONFIG.STAGES; i++) {
+      account = (await guess({ guess: `qqq zzz ${i}`, made: i }, token)).body;
+      guest = (await guess({ guess: `qqq zzz ${i}`, progress: guest.progress })).body;
+      if (!account.done) before.push(JSON.stringify(account), JSON.stringify(guest), (await call("/api/daily", { token })).text);
+    }
+    return { before: before.join("\n"), account, guest, reopened: (await call("/api/daily", { token })).body.game };
+  }
+
+  it("is sent only once the game is done, for an account and a guest", async () => {
+    await setAbout(about);
+    onTestFinished(() => setAbout(null));
+    const { before, account, guest, reopened } = await playOut();
+    expect(before).not.toContain("blurb");
+    expect(before).not.toMatch(/"about"/);
+    for (const done of [account, guest, reopened]) expect(done).toMatchObject({ done: true, answer: item.text, about });
+  });
+
+  it("is left out when the puzzle has none", async () => {
+    const { account, guest, reopened } = await playOut();
+    for (const done of [account, guest, reopened]) {
+      expect(done.done).toBe(true);
+      expect("about" in done).toBe(false);
+    }
   });
 });
 

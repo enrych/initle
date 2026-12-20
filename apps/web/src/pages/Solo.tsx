@@ -7,7 +7,7 @@ import { usePacks } from "../components/GameSettings";
 import { PackPicker } from "../components/PackPicker";
 import { AccountButton } from "../components/Account";
 import { toast } from "../components/Toasts";
-import { Button, Card, Logo, Spinner, Stamp } from "../components/ui";
+import { About, Button, Card, Logo, Spinner, Stamp } from "../components/ui";
 import { initAds, interstitial } from "../lib/ads";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -28,6 +28,8 @@ type Puzzle = {
   done: boolean;
   solved: boolean;
   answer: string | null;
+  /** "About this" (#92), once done. */
+  about?: string | null;
   points: number;
   /** The server's signed copy of stage + locked. Missing in puzzles saved before it existed: those restart at stage 0. */
   progress?: string | null;
@@ -127,6 +129,7 @@ export function SoloPage() {
         locked: res.locked,
         hint: res.hint ?? p.hint,
         answer: res.answer ?? null,
+        about: res.about ?? null,
         progress: res.progress ?? null,
         attempts: [...p.attempts, { text: reveal ? "(asked for a hint)" : t, result, good: res.solved || res.newlyLocked > 0 }],
       };
@@ -163,7 +166,7 @@ export function SoloPage() {
     setBusy(true);
     try {
       const res = await api.soloGiveUp(p.id, p.progress ?? null);
-      setSt(finishPuzzle(st, { ...p, board: res.board, hint: res.hint, answer: res.answer }, false));
+      setSt(finishPuzzle(st, { ...p, board: res.board, hint: res.hint, answer: res.answer, about: res.about ?? null }, false));
     } catch (err) {
       toast((err as Error).message, "bad");
     } finally {
@@ -270,6 +273,7 @@ export function SoloPage() {
               <p className="font-bold">
                 The answer: <span className="font-extrabold">{p.answer}</span>
               </p>
+              <About text={p.about} />
               {!p.solved && run.bestStreak > 1 && <p className="text-sm font-bold text-muted">Streak reset. Best this run: {run.bestStreak} in a row.</p>}
               <Button size="lg" className="w-full" onClick={async () => {
                   setBusy(true);

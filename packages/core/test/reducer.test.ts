@@ -416,6 +416,28 @@ describe("view privacy", () => {
     expect(v.round!.board.map((t) => (t.kind === "word" ? t.initial : t.text)).join(" ")).toBe("P O C");
   });
 
+  it("'About this' (#92) only from the reveal on, never in play; null when the puzzle has none", () => {
+    const about = "Blurb only shown after the round";
+    for (const type of ["crack", "fake"] as const) {
+      const sim = lobby({ crack: type === "crack", fake: type === "fake" });
+      sim.act({ type: "start", playerId: "p1", items: [{ ...items[0]!, about }], seed: 1 });
+      const seen: string[] = [];
+      while (sim.s.phase !== "reveal") {
+        seen.push(JSON.stringify(toView(sim.s, "p2", sim.t)), JSON.stringify(toView(sim.s, "", sim.t)));
+        if (sim.s.phase === "write") for (const id of ["p1", "p2", "p3"]) sim.act({ type: "fake", playerId: id, text: `p${id}x o${id}y c${id}z` });
+        else sim.next();
+      }
+      expect(seen.join("")).not.toContain("Blurb");
+      expect(toView(sim.s, "p2", sim.t).reveal!.about).toBe(about);
+      expect(toView(sim.s, "", sim.t).reveal!.about).toBe(about);
+    }
+    const none = lobby({ fake: false });
+    none.act({ type: "start", playerId: "p1", items: items.slice(0, 1), seed: 1 });
+    none.next();
+    none.act({ type: "skip", playerId: "p1" });
+    expect(toView(none.s, "", none.t).reveal!.about).toBeNull();
+  });
+
   it("shows my locked words fully, others only see my progress count", () => {
     const sim = lobby({ fake: false });
     sim.act({ type: "start", playerId: "p1", items: items.slice(0, 1), seed: 1 });

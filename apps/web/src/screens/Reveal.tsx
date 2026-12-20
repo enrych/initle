@@ -2,7 +2,7 @@ import type { View } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Avatar } from "../components/Players";
-import { ROUND_META } from "../components/ui";
+import { About, ROUND_META } from "../components/ui";
 import { cn } from "../lib/cn";
 import { useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
@@ -55,6 +55,7 @@ export function RevealBody({ view, big }: { view: View; big?: boolean }) {
           <TypeOut text={rev.answer} />
         </motion.h1>
         <p className={cn("mt-3 font-bold text-muted", big && "text-2xl")}>{rev.hint}</p>
+        <About text={rev.about} big={big} className={big ? "mt-4" : "mt-2"} />
       </div>
 
       {ordered && !rev.skipped ? (

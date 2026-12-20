@@ -57,6 +57,17 @@ function maintenanceSeed() {
   );
 }
 
+/**
+ * "About this" blurbs (#92; the seed has none): every puzzle gets one, long enough to fold ("More") in Movies, except
+ * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is a Daily of yesterday, today or
+ * tomorrow (UTC): every Daily has one.
+ */
+const ABOUT_SEED =
+  "UPDATE puzzles SET about = CASE pack_id " +
+  "WHEN 'movies' THEN 'Test blurb for ' || id || '. Written in our own words, it tells you a little more about the film once the round is over, folded to two lines on a phone until you tap More.' " +
+  "ELSE 'Test blurb for ' || id || '. Shown under the answer once the puzzle ends.' END " +
+  "WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('now', '-1 day') AND date('now', '+1 day');";
+
 /** Each Worker's settings file and local state: the schema as the deploy creates it, migrated once and copied. */
 async function prepare(env: Record<WorkerName, Record<string, string>>) {
   const names = Object.keys(env) as WorkerName[];
@@ -66,6 +77,7 @@ async function prepare(env: Record<WorkerName, Record<string, string>>) {
   }
   const persist = (name: WorkerName) => ["--local", "--persist-to", `../../${dir(name)}/state`];
   await sh("apps/server", "npx", ["wrangler", "d1", "migrations", "apply", "DB", ...persist("default")]);
+  await sh("apps/server", "npx", ["wrangler", "d1", "execute", "DB", ...persist("default"), "--command", ABOUT_SEED]);
   for (const name of names) if (name !== "default") cpSync(`${dir("default")}/state`, `${dir(name)}/state`, { recursive: true });
   await sh("apps/server", "npx", ["wrangler", "d1", "execute", "DB", ...persist("maintenance"), "--command", maintenanceSeed()]);
 }

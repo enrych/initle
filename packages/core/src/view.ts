@@ -143,6 +143,7 @@ export function toView(s: Room, me: string, now: number): View {
       ? {
           answer: r.item.text,
           hint: r.item.hint,
+          about: r.item.about ?? null,
           skipped: r.skipped,
           results: s.order.map((id) => ({
             id,
