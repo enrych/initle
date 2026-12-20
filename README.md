@@ -113,13 +113,14 @@ Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher 
 
 ## Content
 
-Packs and puzzles live in D1 (`packs`, `puzzles`; schema in `apps/server/migrations/0008_puzzles.sql`). Edit them in the Cloudflare dashboard's D1 console; no deploy needed. Workers pick up a change within 30 s.
+Packs and puzzles live in D1 (`packs`, `puzzles`; schema in `apps/server/migrations/0008_puzzles.sql` and `0014_catalogue_at_scale.sql`). Edit them in the Cloudflare dashboard's D1 console; no deploy needed. Workers read puzzles on demand by indexed queries and cache only the packs list, the Daily and single puzzles, for 5 minutes: a change shows within that (`apps/server/src/content.ts`).
 
-- New puzzle: `INSERT INTO puzzles (id, pack_id, answer, hint, aliases) VALUES ('idioms-241', 'idioms', 'Piece of cake', 'Very easy', '[]')`. The id is `<pack>-<next number>`; `aliases` is a JSON list of other accepted answers.
+- New puzzle: `INSERT INTO puzzles (id, pack_id, answer, hint, aliases) VALUES ('idioms-241', 'idioms', 'Piece of cake', 'Very easy', '[]')`. The id is `<pack>-<next number>`; `aliases` is a JSON list of other accepted answers. Leave out `seq` (the puzzle's number in its pack, given on insert) and `packs.puzzle_count` (kept by triggers).
 - The database refuses: changing an id or pack; changing the answer or date of a Daily of today, tomorrow (UTC) or before, or deleting it, or changing its aliases (found words are replayed from the guesses; its hint and `about` stay editable); a `daily_date` in the past or already taken; an answer of one word; `INSERT OR REPLACE` / `REPLACE` (edit rows with `UPDATE`).
 - Later Dailies (2+ days out) can still be swapped: set their `daily_date` to NULL, or edit or delete them.
 - Deleting a puzzle that was never a Daily frees its id, and nothing stops a later insert from reusing it; a Solo game in progress on the old puzzle would then continue on the new one. Give new puzzles the next unused number.
-- Each Worker checks puzzles as it loads them: one whose hint gives an answer word away, or that repeats another in its pack, is left out of Solo, rooms and new Dailies, with a warning in the logs. A Daily already scheduled is always served.
+- Puzzles are checked when written (the database's checks; the import pipeline, #104, also checks that a hint doesn't give an answer word away and that no answer repeats in its pack). A puzzle that still fails the checks when read (say, a console edit gave a word away) is skipped by Solo, rooms and new Dailies, with an error in the logs. A Daily already scheduled is always served.
+- Solo keeps each player's place per pack on the server (`solo_progress`): a shuffled order per player, no repeats until the chosen packs are played through, new puzzles join the end of the current round.
 - The Daily: a scheduled job (daily at 18:00 UTC) gives today and the next 2 dates a random unused puzzle (`daily_date`). To choose one yourself, set `daily_date` on it for a future date before the job does. Fewer than 60 unused puzzles left: the job warns in the logs. None left: an error is logged and each new date repeats the Daily of a year before.
 
 ## License

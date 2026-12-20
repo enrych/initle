@@ -4,7 +4,8 @@ import {
   idleTtlMs,
   initialRoom,
   parseClientMessage,
-  pickItems,
+  RACE,
+  containsBlocked,
   racePool,
   reduce,
   restoreRoom,
@@ -21,14 +22,14 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
-import { getContent, packItems, packName } from "./content";
+import { getPuzzles, randomPuzzles } from "./content";
 import { newAccountGate } from "./limits";
 import { ensurePlayer, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
 const STORAGE_KEY = "room";
-/** Puzzles drawn per game: enough for the maximum round count plus headroom for mid-game changes. */
+/** Puzzles drawn per Classic game: enough for the maximum round count plus headroom for mid-game changes. */
 const POOL_SIZE = CONFIG.ROUNDS_MAX * 2;
 /**
  * Messages per socket per window (#20): 3 a second, bursts included. Play needs far less (guesses are held to
@@ -56,9 +57,26 @@ export class Room extends Server<Env> {
       await this.ctx.storage.deleteAlarm();
     }
     this.state = room ?? initialRoom(this.name);
-    // A race saved before its pool was frozen in the room (#31) draws from its packs' puzzles, as it did then.
+    await this.fillRaceItems();
+  }
+
+  /**
+   * A race saved before it kept its puzzles (#103) looked each one up in the catalogue: fetch its pool's puzzles
+   * once, by id. (Saved before its pool was frozen, #31: a fresh draw from its packs.) D1 trouble: logged, and tried
+   * again on the next action, so the room stays up.
+   */
+  private async fillRaceItems() {
     const race = this.state.race;
-    if (race && !race.pool) race.pool = racePool(packItems(await getContent(this.env.DB), race.packs) ?? [], this.state.settings.family);
+    if (!race || race.items) return;
+    try {
+      const items = race.pool
+        ? await getPuzzles(this.env.DB, race.pool)
+        : ((await randomPuzzles(this.env.DB, race.packs, RACE.POOL_SIZE))?.items ?? []);
+      race.pool ??= racePool(items, this.state.settings.family);
+      race.items = items;
+    } catch (e) {
+      console.error("Loading an older race's puzzles failed", e);
+    }
   }
 
   /**
@@ -186,23 +204,24 @@ export class Room extends Server<Env> {
         let packNames: Record<string, string> | undefined;
         let pool: Item[] | undefined;
         if (msg.packs) {
-          const resolved = await this.resolvePacks(msg.packs);
+          // Mid-game pack changes need fresh puzzles, minus the one being played; in the lobby, only the names.
+          const inGame = this.state.phase !== "lobby";
+          const family = msg.family ?? this.state.settings.family;
+          const resolved = await this.drawPuzzles(msg.packs, inGame ? POOL_SIZE : 0, family, new Set(this.state.round ? [this.state.round.item.id] : []));
+          if (resolved === "failed") return this.tryAgain(conn);
           if (!resolved) return this.sendTo(conn, { type: "error", code: "UNKNOWN_PACK", message: "One of those packs doesn't exist." });
           packNames = resolved.names;
-          // Mid-game pack changes need fresh puzzles, minus ones already played this game.
-          if (this.state.phase !== "lobby") {
-            const played = new Set([...(this.state.round ? [this.state.round.item.id] : [])]);
-            pool = pickItems(resolved.items.filter((i) => !played.has(i.id)), POOL_SIZE);
-          }
+          if (inGame) pool = resolved.items;
         }
         return void (await this.apply({ ...msg, playerId, packNames, pool }, conn));
       }
       case "start": {
         if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
-        const resolved = await this.resolvePacks(this.state.settings.packs);
-        // A race gets all of the packs' puzzles: it freezes their ids as its pool (core racePool). Classic, a sample.
+        // A random draw from the packs (a race keeps its draw whole and freezes the ids as its pool, core racePool).
         const race = this.state.settings.mode === "race";
-        const items = race ? (resolved?.items ?? []) : pickItems(resolved?.items ?? [], POOL_SIZE);
+        const resolved = await this.drawPuzzles(this.state.settings.packs, race ? RACE.POOL_SIZE : POOL_SIZE, this.state.settings.family);
+        if (resolved === "failed") return this.tryAgain(conn);
+        const items = resolved?.items ?? [];
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
         return void (await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn));
       }
@@ -258,15 +277,12 @@ export class Room extends Server<Env> {
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
-    // A race looks up each next puzzle of its frozen pool in the current content (an edited hint shows; a deleted
-    // puzzle is skipped). Nothing else needs content here: Classic's puzzles are in the state.
-    const content = this.state.race ? await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) }) : null;
+    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue,
+    // but for an older race whose puzzles couldn't be loaded when the room woke up.
+    await this.fillRaceItems();
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
-    const result: ReduceResult = reduce(before, action, Date.now(), {
-      timeScale: Number(this.env.TEST_TIME_SCALE) || 1,
-      puzzle: (id) => content?.byId.get(id),
-    });
+    const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
     if (result.error) {
       if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
       return result.error;
@@ -343,10 +359,27 @@ export class Room extends Server<Env> {
     await this.ctx.storage.setAlarm(at);
   }
 
-  /** Validate pack ids and collect their playable puzzles (null: a pack doesn't exist). */
-  private async resolvePacks(ids: string[]): Promise<{ names: Record<string, string>; items: Item[] } | null> {
-    const content = await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) });
-    const items = packItems(content, ids);
-    return items && { names: Object.fromEntries(ids.map((id) => [id, packName(content, id)])), items };
+  /**
+   * `n` random puzzles of these packs (family-safe ones only in a family game, so it still gets `n`), drawn from D1 by
+   * index when the game starts (content.ts randomPuzzles), with the pack names; null if a pack doesn't exist,
+   * "failed" if D1 couldn't answer (logged). The game keeps them: the room never reads the catalogue during play.
+   */
+  private async drawPuzzles(
+    ids: string[],
+    n: number,
+    family: boolean,
+    exclude?: ReadonlySet<string>,
+  ): Promise<{ names: Record<string, string>; items: Item[] } | null | "failed"> {
+    try {
+      return await randomPuzzles(this.env.DB, ids, n, { exclude, accept: family ? (i) => !containsBlocked(i.text) : undefined });
+    } catch (e) {
+      console.error("Drawing puzzles failed", e);
+      return "failed";
+    }
+  }
+
+  /** Puzzles couldn't be loaded: nothing changed, the room carries on. */
+  private tryAgain(conn: Connection<ConnState>) {
+    this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: "Couldn't load puzzles, try again." });
   }
 }

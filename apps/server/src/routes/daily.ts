@@ -12,7 +12,7 @@ import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 // token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
 
 /** A day's puzzle: the Daily of its calendar date (puzzles.daily_date). */
-const dailyMeta = (env: Env, day: number, ctx: ExecutionContext) => dailyPuzzle(env.DB, dayDate(day), (p) => ctx.waitUntil(p));
+const dailyMeta = (env: Env, day: number) => dailyPuzzle(env.DB, dayDate(day));
 
 /**
  * What a progress token is for. Today's tokens also name whose game they are (an account's opaque owner tag, core
@@ -52,7 +52,7 @@ const withToday = createMiddleware<DailyEnv>(async (c, next) => {
   // A GET for an archive day needs no player.
   if (token && c.var.player === undefined && (c.req.method !== "GET" || requestedDay(new URL(c.req.url)) === day)) {
     try {
-      const { item } = await dailyMeta(c.env, day, ctxOf(c));
+      const { item } = await dailyMeta(c.env, day);
       const found = await findPlayerGame(c.env.DB, token, item);
       if (found) {
         c.set("player", found.player);
@@ -89,7 +89,7 @@ const gameOf = (env: Env, player: Player, day: number, item: Item, read?: DailyE
 
 async function getDaily(env: Env, req: Request, ctx: ExecutionContext, url: URL, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
   const day = requestedDay(url);
-  const { item, packName } = await dailyMeta(env, day, ctx);
+  const { item, packName } = await dailyMeta(env, day);
   const puzzle = {
     day,
     date: dayDate(day),
@@ -158,7 +158,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
   if (!parsed.success) return error(400, "Bad guess.");
   const { day, guess } = parsed.data;
   if (day > today()) return error(400, "That puzzle isn't out yet.");
-  const { item } = await dailyMeta(env, day, ctx);
+  const { item } = await dailyMeta(env, day);
 
   // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
   const player = await dailyPlayer(env, req, day, known);

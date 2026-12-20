@@ -33,11 +33,11 @@ type Puzzle = {
   progress?: string | null;
 };
 type Run = { score: number; solved: number; played: number; streak: number; bestStreak: number };
-type SoloState = { packs: string[]; seen: string[]; run: Run | null; current: Puzzle | null; best: { score: number; streak: number; solved: number } };
+type SoloState = { packs: string[]; run: Run | null; current: Puzzle | null; best: { score: number; streak: number; solved: number } };
 
 const KEY = "initle:solo";
 const emptyRun = (): Run => ({ score: 0, solved: 0, played: 0, streak: 0, bestStreak: 0 });
-const initial = (): SoloState => ({ packs: ["idioms", "movies"], seen: [], run: null, current: null, best: { score: 0, streak: 0, solved: 0 } });
+const initial = (): SoloState => ({ packs: ["idioms", "movies"], run: null, current: null, best: { score: 0, streak: 0, solved: 0 } });
 
 /** Points for a solve: the same stage scale as Classic, plus a bonus for consecutive solves (capped). */
 function pointsFor(stage: number, streak: number): number {
@@ -46,7 +46,8 @@ function pointsFor(stage: number, streak: number): number {
 
 export function SoloPage() {
   const [st, setSt] = useState<SoloState>(() => {
-    const saved = { ...initial(), ...store.get<Partial<SoloState>>(KEY, {}) };
+    // Older saves also hold `seen` (the puzzles had): dropped, the server keeps that now (#103).
+    const { seen: _seen, ...saved } = { ...initial(), ...store.get<Partial<SoloState> & { seen?: unknown }>(KEY, {}) };
     // Custom packs ("c_…") were removed: keep only built-in packs from older saves.
     const packs = saved.packs.filter((id) => !id.startsWith("c_"));
     return { ...saved, packs: packs.length ? packs : initial().packs };
@@ -67,11 +68,10 @@ export function SoloPage() {
   const fetchNext = async (base: SoloState) => {
     setBusy(true);
     try {
-      const p = await api.soloNext(base.packs, base.seen.slice(-250));
+      const p = await api.soloNext(base.packs);
       if (p.cycled) toast("You've seen every puzzle in these packs. Starting a fresh cycle!", "info", 4000);
       setSt({
         ...base,
-        seen: [...base.seen, p.id].slice(-300),
         current: { id: p.id, pack: p.pack, wordCount: p.wordCount, board: p.board, stage: 0, locked: [], hint: null, attempts: [], done: false, solved: false, answer: null, points: 0 },
       });
       setText("");

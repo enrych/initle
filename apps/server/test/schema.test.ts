@@ -1,4 +1,4 @@
-// The schema after #94 (migrations/0011) and #95 (0013, games dropped): the tables of #82 and the content version.
+// The schema after #94 (migrations/0011), #95 (0013, games dropped) and #103 (0014: solo_progress; content_version unused, dropped later).
 import { describe, expect, it } from "vitest";
 import { count, dailyItem, db, makePlayer } from "./helpers";
 
@@ -9,7 +9,7 @@ describe("schema (#94)", () => {
   it("has the target tables, every one STRICT, and none of the dropped ones", async () => {
     const tables = await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
-      "content_version",
+      "content_version", // unused since #103; dropped by a later migration (expand/contract)
       "daily_results",
       "devices",
       "friends",
@@ -19,6 +19,7 @@ describe("schema (#94)", () => {
       "push_subscriptions",
       "puzzles",
       "room_invites",
+      "solo_progress",
     ]);
     for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
   });
@@ -36,6 +37,7 @@ describe("schema (#94)", () => {
       "push_subscriptions.player_id CASCADE",
       "room_invites.invitee_id CASCADE",
       "room_invites.inviter_id CASCADE",
+      "solo_progress.player_id CASCADE",
     ]);
   });
 

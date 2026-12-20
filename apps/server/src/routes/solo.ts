@@ -1,38 +1,39 @@
-// Solo (endless): stateless like an archive Daily. The client keeps its own (signed) progress; the answer never
-// leaves the server until the puzzle is solved or given up.
+// Solo (endless). Which puzzle comes next is kept by the server per player and pack (content.ts soloNext, #103);
+// a puzzle's own progress is stateless like an archive Daily: the client keeps it (signed). The answer never leaves
+// the server until the puzzle is solved or given up.
 import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
-import { getContent, packName, packSummaries } from "../content";
+import { getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
 import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
-import type { Player } from "../social";
+import { writesPaused } from "../maintenance";
+import { type Player, readToken, sha256 } from "../social";
 import { limit } from "../limits";
 
 /** A puzzle by id (Solo progress names it), playable or not: one taken out of play mid-puzzle still finishes. */
-async function findItem(env: Env, ctx: ExecutionContext, id: string): Promise<Item | null> {
-  return (await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) })).byId.get(id) ?? null;
-}
+const findItem = (env: Env, id: string): Promise<Item | null> => getPuzzle(env.DB, id);
 
 async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
-  const { packs, exclude } = parsed.data;
-  const content = await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) });
-  const pool = packs.flatMap((p) => content.playable.get(p) ?? []);
-  if (pool.length === 0) return error(400, "Those packs have no puzzles.");
-  const seen = new Set(exclude);
-  const fresh = pool.filter((i) => !seen.has(i.id));
-  // Everything seen? Start the cycle again rather than running dry.
-  const from = fresh.length > 0 ? fresh : pool;
-  const item = from[crypto.getRandomValues(new Uint32Array(1))[0]! % from.length]!;
+  // The player's place is kept on the server; with writes paused (maintenance.ts) Solo plays on without keeping it.
+  // `known`: the player `limit` looked up (null: none); undefined when it knew the token's account from its cache.
+  // Without PROGRESS_SECRET (which keys the shuffles) the same: a random puzzle (guessing fails closed anyway).
+  const token = readToken(req);
+  const secret = env.PROGRESS_SECRET;
+  const who =
+    !secret || writesPaused(env) || known === null ? null : known ? { playerId: known.id, secret } : token ? { tokenHash: await sha256(token), secret } : null;
+  const pick = await nextPuzzle(env.DB, who, parsed.data.packs);
+  if (!pick) return error(400, "Those packs have no puzzles.");
+  const { item, remaining, cycled } = pick;
   visit(env, ctx, req, [], known);
   return json({
     id: item.id,
-    pack: packName(content, item.pack),
+    pack: packName(await getPacks(env.DB), item.pack),
     wordCount: wordTokens(item.text).length,
     stages: CONFIG.STAGES,
     board: buildBoard(item.text, 0, new Set(), false),
-    remaining: fresh.length - 1,
-    cycled: fresh.length === 0,
+    remaining,
+    cycled,
   });
 }
 
@@ -43,7 +44,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: 
   if (!parsed.success) return error(400, "Bad guess.");
   const { id, guess, reveal } = parsed.data;
   if (!reveal && !guess) return error(400, "Type a guess.");
-  const item = await findItem(env, ctx, id);
+  const item = await findItem(env, id);
   if (!item) return error(404, "Puzzle not found.");
   const puzzle = `solo:${id}`;
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
@@ -69,7 +70,7 @@ async function soloGiveUp(env: Env, req: Request, ctx: ExecutionContext): Promis
   if (secret instanceof Response) return secret;
   const parsed = SoloGiveUpBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad request.");
-  const item = await findItem(env, ctx, parsed.data.id);
+  const item = await findItem(env, parsed.data.id);
   if (!item) return error(404, "Puzzle not found.");
   // The answer is out anyway; the token only decides which words show as found.
   const { locked } = await readProgress(secret, `solo:${item.id}`, parsed.data.progress, wordTokens(item.text).length);
@@ -77,7 +78,7 @@ async function soloGiveUp(env: Env, req: Request, ctx: ExecutionContext): Promis
 }
 
 export const solo = new Hono<AppEnv>()
-  .get("/api/packs", async (c) => json({ packs: packSummaries(await getContent(c.env.DB, { waitUntil: (p) => ctxOf(c).waitUntil(p) })) }))
+  .get("/api/packs", async (c) => json({ packs: packSummaries(await getPacks(c.env.DB)) }))
   .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c), c.var.player))
   .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c), c.var.player))
   .post("/api/solo/giveup", limit("solo"), (c) => soloGiveUp(c.env, c.req.raw, ctxOf(c)));

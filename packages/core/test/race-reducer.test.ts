@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, RACE, type Item, raceItem, toView } from "../src";
+import { CONFIG, RACE, type Item, raceItem, reduce, toView } from "../src";
 import { PUZZLES, lobby, packItems } from "./harness";
 
 const PACKS = ["idioms", "movies"];
@@ -132,14 +132,32 @@ describe("race mode", () => {
     expect(JSON.stringify(view(sim, ""))).not.toContain(item(sim, 1).text);
   });
 
-  it("race state stays small with every pack: the pool is ids only", () => {
-    // As many puzzles as every pack held at the switch to D1 (2,110).
-    const many: Item[] = Array.from({ length: 2110 }, (_, i) => ({ id: `hindisongs-${i + 1}`, pack: "hindisongs", text: "Long answer text here", hint: "x", aliases: [] }));
+  it("race state stays small: the server's sample of the packs, kept whole", () => {
+    const many: Item[] = Array.from({ length: RACE.POOL_SIZE }, (_, i) => ({
+      id: `hindisongs-${i + 1}`,
+      pack: "hindisongs",
+      text: "A fairly long answer text here, as long as most",
+      hint: "A hint of about this length, as most hints are",
+      aliases: ["One alias of a similar length here too"],
+    }));
     const sim = lobby({ mode: "race", packs: ["hindisongs"] });
     sim.content = new Map(many.map((i) => [i.id, i]));
     sim.act({ type: "start", playerId: "p1", items: many, seed: 42 });
     sim.next();
     expect(JSON.stringify(sim.s).length).toBeLessThan(40_000);
+  });
+
+  it("without a lookup, a race plays the puzzles it was started with (the Room never reads the catalogue)", () => {
+    const sim = lobby({ mode: "race", packs: PACKS });
+    const items = packItems(PACKS).slice(0, 5);
+    const s0 = reduce(sim.s, { type: "start", playerId: "p1", items, seed: 7 }, sim.t).state;
+    expect(s0.race!.items!.map((i) => i.id).sort()).toEqual(s0.race!.pool);
+    const s1 = reduce(s0, { type: "tick" }, s0.deadline!).state;
+    expect(s1.phase).toBe("race");
+    const first = s1.race!.runs.p1!;
+    expect(first.item.text).toBe(items.find((i) => i.id === raceItem(s1.race!.pool, 7, 0))!.text);
+    const s2 = reduce(s1, { type: "race", playerId: "p1", index: 0, skip: true }, s1.deadline! - 1000).state;
+    expect(s2.race!.runs.p1!.item.text).toBe(items.find((i) => i.id === raceItem(s1.race!.pool, 7, 1))!.text);
   });
 
   it("the pool is frozen at the start: puzzles added or edited mid-race don't change it", () => {

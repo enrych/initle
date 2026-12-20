@@ -53,7 +53,7 @@ const answer = res.answer;
 const firstWord = answer.split(/\s+/)[0];
 
 // 3. A token for another puzzle (a Solo one) doesn't carry over.
-const solo = await post("/api/solo/next", { packs: ["idioms"], exclude: [] });
+const solo = await post("/api/solo/next", { packs: ["idioms"] });
 const soloMiss = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz" });
 const foreign = await daily({ guess: "qqq zzz", progress: soloMiss.progress });
 assert(foreign.stage === 1 && sameBoard(foreign, honest), "a Solo token moved to the Daily");

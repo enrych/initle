@@ -68,8 +68,9 @@ export const api = {
   createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST", headers: { "x-initle-token": getIdentity().token } }),
   roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
   packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
-  soloNext: (packs: string[], exclude: string[]) =>
-    call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs, exclude }), headers: { "x-initle-token": getIdentity().token } }),
+  // The server keeps which puzzles this player has had, per pack (#103).
+  soloNext: (packs: string[]) =>
+    call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs }), headers: { "x-initle-token": getIdentity().token } }),
   soloGuess: (body: { id: string; guess: string; progress: string | null; reveal?: boolean }) =>
     call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>

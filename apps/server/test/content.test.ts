@@ -1,10 +1,11 @@
 import { dayDate, dayNumber } from "@initle/core";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { type Content, LOW_UNUSED, dailyPuzzle, getContent, packSummaries, pickAhead, pickDaily, REPEAT_DAYS, testHooks } from "../src/content";
-import { db } from "./helpers";
+import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, getPacks, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
+import { count, db, explain, makePlayer } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
-const version = async () => (await db.prepare("SELECT version FROM content_version").first<{ version: number }>())!.version;
+/** The server secret that keys Solo shuffles (PROGRESS_SECRET). */
+const SECRET = "test-progress-secret";
 const dailyOf = async (date: string) => (await db.prepare("SELECT id FROM puzzles WHERE daily_date = ?").bind(date).all<{ id: string }>()).results.map((r) => r.id);
 const today = dayDate(dayNumber(Date.now()));
 /** An unused puzzle (no daily_date) the test can change freely. */
@@ -45,7 +46,6 @@ describe("puzzle guards (triggers and checks)", () => {
     const todays = (await dailyOf(today))[0]!;
     const tomorrow = dayDate(dayNumber(Date.now()) + 1);
     const tomorrows = (await dailyOf(tomorrow))[0]!;
-    const before = await version();
     await refused(`INSERT OR REPLACE INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, 'Rewritten answer here', 'A clue')`, todays, todays.split("-")[0]);
     await refused("INSERT OR REPLACE INTO puzzles (id, pack_id, answer, hint, daily_date) VALUES ('idioms-9003', 'idioms', 'Two words', 'A clue', ?)", tomorrow);
     await refused("REPLACE INTO packs (id, name, category, description, sort_order) VALUES ('idioms', 'Idioms', 'general', 'x', 1)");
@@ -54,7 +54,6 @@ describe("puzzle guards (triggers and checks)", () => {
     await refused("UPDATE OR REPLACE puzzles SET daily_date = ? WHERE id = ?", tomorrow, await unused());
     expect(await dailyOf(today)).toEqual([todays]);
     expect(await dailyOf(tomorrow)).toEqual([tomorrows]);
-    expect(await version()).toBe(before);
   });
 
   it("today's and tomorrow's Dailies are frozen; later picks can be swapped in the console", async () => {
@@ -98,67 +97,247 @@ describe("puzzle guards (triggers and checks)", () => {
     await run("DELETE FROM puzzles WHERE id = 'idioms-9002'");
   });
 
-  it("every change bumps the content version", async () => {
-    const before = await version();
-    await run("UPDATE puzzles SET hint = hint || '.' WHERE id = ?", await unused());
-    expect(await version()).toBe(before + 1);
+  it("numbers each pack's puzzles on insert (permanent, never given), and keeps the pack's count", async () => {
+    const before = (await db.prepare("SELECT puzzle_count AS n, next_seq AS next FROM packs WHERE id = 'idioms'").first<{ n: number; next: number }>())!;
+    expect(before.n).toBe(await count("puzzles", "pack_id = 'idioms'"));
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES ('idioms-9101', 'idioms', 'Brand new idiom', 'A clue')");
+    const seq = async (id: string) => (await db.prepare("SELECT seq FROM puzzles WHERE id = ?").bind(id).first<{ seq: number }>())!.seq;
+    expect(await seq("idioms-9101")).toBe(before.next);
+    expect(await count("packs", "id = 'idioms' AND puzzle_count = ?", before.n + 1)).toBe(1);
+    await refused("UPDATE puzzles SET seq = 1 WHERE id = 'idioms-9101'");
+    await refused("INSERT INTO puzzles (id, pack_id, answer, hint, seq) VALUES ('idioms-9102', 'idioms', 'Another new one', 'A clue', 5000)");
+    await run("DELETE FROM puzzles WHERE id = 'idioms-9101'");
+    expect(await count("packs", "id = 'idioms' AND puzzle_count = ?", before.n)).toBe(1);
+    // The highest one deleted: its number is never given again (a Solo cycle may already have passed it).
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES ('idioms-9103', 'idioms', 'Yet another idiom', 'A clue')");
+    expect(await seq("idioms-9103")).toBe(before.next + 1);
+    await run("DELETE FROM puzzles WHERE id = 'idioms-9103'");
+    await refused("UPDATE packs SET next_seq = 1 WHERE id = 'idioms'");
+    // Every puzzle has its number, unique in its pack.
+    expect(await count("puzzles", "seq IS NULL")).toBe(0);
   });
 });
 
-describe("content in memory", () => {
-  it("loads packs in order with playable counts, and reloads when the version moves", async () => {
-    const c = await getContent(db);
-    expect(c.packs.map((p) => p.id)).toEqual(["idioms", "movies", "tv", "songs", "books", "bollywood", "quotes", "places", "hindisongs"]);
-    expect(packSummaries(c)[1]).toEqual({ id: "movies", name: "Hollywood Movies", region: "hollywood", description: "Hollywood classics and hits", count: c.playable.get("movies")!.length });
-    expect(await getContent(db)).toBe(c);
-    const id = await unused(1);
-    await run("UPDATE puzzles SET hint = 'Freshly edited clue' WHERE id = ?", id);
-    expect(await getContent(db)).toBe(c); // within CHECK_MS: the copy in memory
-    const fresh = await getContent(db, { fresh: true });
-    expect(fresh).not.toBe(c);
-    expect(fresh.byId.get(id)!.hint).toBe("Freshly edited clue");
-  });
+const WORDS = ["Amber", "Brisk", "Cedar", "Dune", "Ember", "Fable", "Grove", "Harbor", "Ivory", "Juniper", "Kestrel", "Lantern", "Meadow", "Nectar", "Orchid", "Pebble"];
+const addPuzzle = (pack: string, k: number) =>
+  run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, ?, ?)", `${pack}-${k}`, pack, `${WORDS[k % 16]} ${WORDS[(k * 7 + 3) % 16]} ${k}`, `Clue number ${k}`);
+let packs = 0;
+/** A new pack of `size` puzzles ('<pack>-1' …), after the real ones in the picker. */
+async function makePack(size: number): Promise<string> {
+  const id = `tiny${"abcdefghijklmnopqrstuvwxyz"[packs++]}`;
+  await run("INSERT INTO packs (id, name, category, description, sort_order) VALUES (?, ?, 'general', 'A test pack', ?)", id, `Pack ${id}`, 900 + packs);
+  for (let k = 1; k <= size; k++) await addPuzzle(id, k);
+  testHooks.forget();
+  return id;
+}
+const ids = (pack: string, ks: number[]) => ks.map((k) => `${pack}-${k}`);
+/** Break a puzzle: its hint gives its first word away. */
+const breakHint = (id: string) => run("UPDATE puzzles SET hint = 'It is ' || substr(answer, 1, instr(answer, ' ') - 1) WHERE id = ?", id);
 
-  it("a stale copy is checked in the background: the request gets the copy in memory at once", async () => {
-    const c = await getContent(db);
-    const id = await unused(3);
-    await run("UPDATE puzzles SET hint = 'Edited in the console' WHERE id = ?", id);
-    vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ["Date"] });
-    const pending: Promise<unknown>[] = [];
-    expect(await getContent(db, { waitUntil: (p) => pending.push(p) })).toBe(c);
+describe("caches", () => {
+  it("the packs list: in picker order with counts, read again after CACHE_MS", async () => {
+    const list = await getPacks(db);
+    expect(list.slice(0, 9).map((p) => p.id)).toEqual(["idioms", "movies", "tv", "songs", "books", "bollywood", "quotes", "places", "hindisongs"]);
+    expect(packSummaries(list)[1]).toEqual({ id: "movies", name: "Hollywood Movies", region: "hollywood", description: "Hollywood classics and hits", count: await count("puzzles", "pack_id = 'movies'") });
+    await run("UPDATE packs SET name = 'Movies!' WHERE id = 'movies'");
+    onTestFinished(() => run("UPDATE packs SET name = 'Hollywood Movies' WHERE id = 'movies'").then(() => {}));
+    expect((await getPacks(db))[1]!.name).toBe("Hollywood Movies");
+    vi.useFakeTimers({ now: Date.now() + CACHE_MS + 1, toFake: ["Date"] });
+    expect((await getPacks(db))[1]!.name).toBe("Movies!");
     vi.useRealTimers();
-    expect(pending.length).toBe(1);
-    await Promise.all(pending);
-    expect((await getContent(db)).byId.get(id)!.hint).toBe("Edited in the console");
   });
 
-  it("a bad puzzle is logged and left out of play, but still found by id", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const id = await unused(2);
-    const { answer } = (await db.prepare("SELECT answer FROM puzzles WHERE id = ?").bind(id).first<{ answer: string }>())!;
-    // The hint gives the answer's longest word away.
-    const word = answer.split(/\s+/).sort((a, b) => b.length - a.length)[0]!;
-    await run("UPDATE puzzles SET hint = ? WHERE id = ?", `It's ${word}`, id);
-    const c = await getContent(db, { fresh: true });
-    const pack = id.slice(0, id.lastIndexOf("-"));
-    expect(c.playable.get(pack)!.some((i) => i.id === id)).toBe(false);
-    expect(c.byId.get(id)?.text).toBe(answer);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Puzzle ${id} left out of play: hint gives away`));
+  it("a puzzle by id: read once, then cached for CACHE_MS", async () => {
+    const id = await unused(1);
+    const first = (await getPuzzle(db, id))!;
+    await run("UPDATE puzzles SET hint = 'Freshly edited clue' WHERE id = ?", id);
+    expect((await getPuzzle(db, id))!.hint).toBe(first.hint);
+    vi.useFakeTimers({ now: Date.now() + CACHE_MS + 1, toFake: ["Date"] });
+    expect((await getPuzzle(db, id))!.hint).toBe("Freshly edited clue");
+    vi.useRealTimers();
+    expect(await getPuzzle(db, "idioms-99999")).toBeNull();
+    expect(PUZZLE_CACHE_SIZE).toBe(2000);
   });
 
-  it("a scheduled Daily is served even if it fails the checks", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("the Daily of a date: read by daily_date, cached; a hint edit shows after CACHE_MS", async () => {
+    const { item } = await dailyPuzzle(db, "2026-11-01");
+    expect(item.id).toBe("books-1");
+    await run("UPDATE puzzles SET hint = 'A Harper Lee novel' WHERE id = 'books-1'");
+    expect((await dailyPuzzle(db, "2026-11-01")).item.hint).toBe(item.hint);
+    vi.useFakeTimers({ now: Date.now() + CACHE_MS + 1, toFake: ["Date"] });
+    expect((await dailyPuzzle(db, "2026-11-01")).item.hint).toBe("A Harper Lee novel");
+    vi.useRealTimers();
+  });
+
+  it("a scheduled Daily is served even if it fails the checks, with an error logged", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await run("UPDATE puzzles SET hint = 'Kill a Mockingbird' WHERE daily_date = '2026-11-01'");
     const { item } = await dailyPuzzle(db, "2026-11-01");
     expect(item.text).toBe("To Kill a Mockingbird");
-    expect((await getContent(db)).playable.get("books")!.some((i) => i.id === item.id)).toBe(false);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("The Daily of 2026-11-01 (books-1) fails the checks, served anyway"));
+  });
+});
+
+describe("Solo progress (per player and pack, on the server)", () => {
+  /** Picks until the packs cycle (or `max` picks), returning the ids before that and the pick that cycled. */
+  async function walk(who: Parameters<typeof soloNext>[1], packIds: string[], max = 50) {
+    const seen: string[] = [];
+    for (let k = 0; k < max; k++) {
+      const pick = (await soloNext(db, who, packIds))!;
+      if (pick.cycled) return { seen, next: pick };
+      seen.push(pick.item.id);
+    }
+    return { seen, next: null };
+  }
+
+  it("walks a pack in a shuffled order without repeats, then starts a new cycle in a new order", async () => {
+    const pack = await makePack(7);
+    const { player } = await makePlayer();
+    const who = { playerId: player.id, secret: SECRET };
+    const remaining: number[] = [];
+    const first: string[] = [];
+    for (let k = 0; k < 7; k++) {
+      const pick = (await soloNext(db, who, [pack]))!;
+      expect(pick.cycled).toBe(false);
+      first.push(pick.item.id);
+      remaining.push(pick.remaining);
+    }
+    expect([...first].sort()).toEqual(ids(pack, [1, 2, 3, 4, 5, 6, 7]).sort());
+    expect(first).not.toEqual(ids(pack, [1, 2, 3, 4, 5, 6, 7]));
+    expect(remaining).toEqual([6, 5, 4, 3, 2, 1, 0]);
+    const { seen, next } = await walk(who, [pack]);
+    expect(seen).toEqual([]);
+    const second = [next!.item.id, ...(await walk(who, [pack])).seen];
+    expect([...second].sort()).toEqual([...first].sort());
+    expect(second).not.toEqual(first);
+    expect(await count("solo_progress", "player_id = ? AND pack_id = ? AND cycle = 2 AND position = 0", player.id, pack)).toBe(0);
+    expect(await count("solo_progress", "player_id = ? AND pack_id = ? AND cycle = 2 AND position = 1", player.id, pack)).toBe(1);
+  });
+
+  it("the order is keyed by the server secret: another secret, another order", async () => {
+    expect(await soloKey(SECRET, 1, "idioms", 0)).toBe(await soloKey(SECRET, 1, "idioms", 0));
+    expect(await soloKey(SECRET, 1, "idioms", 0)).not.toBe(await soloKey("another-secret", 1, "idioms", 0));
+    expect(await soloKey(SECRET, 1, "idioms", 0)).not.toBe(await soloKey(SECRET, 1, "idioms", 1));
+  });
+
+  it("remaining counts the puzzles left, not the gaps", async () => {
+    const pack = await makePack(6);
+    await run("DELETE FROM puzzles WHERE id IN (?, ?)", `${pack}-2`, `${pack}-5`);
+    testHooks.forget();
+    const who = { playerId: (await makePlayer()).player.id, secret: SECRET };
+    const remaining: number[] = [];
+    for (let k = 0; k < 4; k++) remaining.push((await soloNext(db, who, [pack]))!.remaining);
+    expect(remaining).toEqual([3, 2, 1, 0]);
+  });
+
+  it("each player has their own order", async () => {
+    const pack = await makePack(8);
+    const a = (await walk({ playerId: (await makePlayer()).player.id, secret: SECRET }, [pack])).seen;
+    const b = (await walk({ playerId: (await makePlayer()).player.id, secret: SECRET }, [pack])).seen;
+    expect([...a].sort()).toEqual([...b].sort());
+    expect(a).not.toEqual(b);
+  });
+
+  it("puzzles added mid-cycle join its end; deleted ones are skipped", async () => {
+    const pack = await makePack(5);
+    const who = { playerId: (await makePlayer()).player.id, secret: SECRET };
+    const played: string[] = [];
+    for (let k = 0; k < 2; k++) played.push((await soloNext(db, who, [pack]))!.item.id);
+    const unplayed = ids(pack, [1, 2, 3, 4, 5]).filter((id) => !played.includes(id));
+    await run("DELETE FROM puzzles WHERE id = ?", unplayed[0]!);
+    await addPuzzle(pack, 6);
+    await addPuzzle(pack, 7);
+    testHooks.forget(); // the packs list is cached for CACHE_MS: new puzzles join within that
+    const { seen } = await walk(who, [pack]);
+    expect([...seen].sort()).toEqual([...unplayed.slice(1), `${pack}-6`, `${pack}-7`].sort());
+    expect(seen.slice(-2)).toEqual([`${pack}-6`, `${pack}-7`]);
+  });
+
+  it("several packs: no repeats until every one is played through", async () => {
+    const [a, b] = [await makePack(3), await makePack(4)];
+    const { seen, next } = await walk({ playerId: (await makePlayer()).player.id, secret: SECRET }, [a!, b!]);
+    expect([...seen].sort()).toEqual([...ids(a!, [1, 2, 3]), ...ids(b!, [1, 2, 3, 4])].sort());
+    expect(next!.cycled).toBe(true);
+  });
+
+  it("skips a puzzle that fails the checks, with an error logged", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const pack = await makePack(4);
+    await breakHint(`${pack}-2`);
+    const { seen } = await walk({ playerId: (await makePlayer()).player.id, secret: SECRET }, [pack]);
+    expect([...seen].sort()).toEqual(ids(pack, [1, 3, 4]));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`Puzzle ${pack}-2 skipped: hint gives away`));
+  });
+
+  it("finds the player by device token in the same trip; without a player, a random puzzle and nothing kept", async () => {
+    const pack = await makePack(3);
+    const { player, hash } = await makePlayer();
+    expect((await soloNext(db, { tokenHash: hash, secret: SECRET }, [pack]))!.item.pack).toBe(pack);
+    expect(await count("solo_progress", "player_id = ? AND position = 1", player.id)).toBe(1);
+    const before = await count("solo_progress");
+    expect((await soloNext(db, null, [pack]))!.item.pack).toBe(pack);
+    expect((await soloNext(db, { tokenHash: "f".repeat(64), secret: SECRET }, [pack]))!.item.pack).toBe(pack);
+    expect(await count("solo_progress")).toBe(before);
+    expect(await soloNext(db, null, ["nosuchpack"])).toBeNull();
+  });
+
+  it("a player's progress goes with the player", async () => {
+    const pack = await makePack(2);
+    const { player } = await makePlayer();
+    await soloNext(db, { playerId: player.id, secret: SECRET }, [pack]);
+    expect(await count("solo_progress", "player_id = ?", player.id)).toBe(1);
+    await run("DELETE FROM players WHERE id = ?", player.id);
+    expect(await count("solo_progress", "player_id = ?", player.id)).toBe(0);
+  });
+});
+
+describe("random draws for rooms", () => {
+  it("draws n different puzzles of the chosen packs, leaving out exclusions", async () => {
+    const skip = "idioms-1";
+    const drawn = (await randomPuzzles(db, ["idioms", "movies"], 40, { exclude: new Set([skip]) }))!;
+    expect(drawn.names).toEqual({ idioms: "Idioms & Sayings", movies: "Hollywood Movies" });
+    expect(drawn.items.length).toBe(40);
+    expect(new Set(drawn.items.map((i) => i.id)).size).toBe(40);
+    expect(drawn.items.every((i) => (i.pack === "idioms" || i.pack === "movies") && i.id !== skip)).toBe(true);
+  });
+
+  it("a small pack gives what it has, minus puzzles that fail the checks", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const pack = await makePack(5);
+    await breakHint(`${pack}-5`);
+    const drawn = (await randomPuzzles(db, [pack], 40))!;
+    expect(drawn.items.map((i) => i.id).sort()).toEqual(ids(pack, [1, 2, 3, 4]));
+  });
+
+  it("a family game's filter is applied in the draw, so it still gets n", async () => {
+    const pack = await makePack(6);
+    await run("UPDATE puzzles SET answer = 'What the fuck' WHERE id = ?", `${pack}-1`);
+    const drawn = (await randomPuzzles(db, [pack], 5, { accept: (i) => !i.text.includes("fuck") }))!;
+    expect(drawn.items.map((i) => i.id).sort()).toEqual(ids(pack, [2, 3, 4, 5, 6]));
+  });
+
+  it("an unknown pack: null", async () => {
+    expect(await randomPuzzles(db, ["idioms", "nosuchpack"], 5)).toBeNull();
   });
 });
 
 describe("picking the Daily", () => {
+  it("draws every unused puzzle about equally often, and never a used one", async () => {
+    const pack = await makePack(10);
+    const used = ids(pack, [1, 3, 5, 7, 9]);
+    for (const [k, id] of used.entries()) await run("UPDATE puzzles SET daily_date = ? WHERE id = ?", `2150-01-0${k + 1}`, id);
+    const packList = (await getPacks(db)).filter((p) => p.id === pack);
+    const hits = new Map<string, number>();
+    for (let k = 0; k < 1000; k++) {
+      const id = (await drawUnused(db, packList))!.item.id;
+      hits.set(id, (hits.get(id) ?? 0) + 1);
+    }
+    expect([...hits.keys()].sort()).toEqual(ids(pack, [10, 2, 4, 6, 8]));
+    for (const n of hits.values()) expect(n).toBeGreaterThan(130); // 200 expected each
+  });
+
   it("two pickers at once: one winner, both get its puzzle", async () => {
-    const c = await getContent(db);
-    const [a, b] = await Promise.all([pickDaily(db, "2099-03-01", c), pickDaily(db, "2099-03-01", await getContent(db, { fresh: true }))]);
+    const [a, b] = await Promise.all([pickDaily(db, "2099-03-01"), pickDaily(db, "2099-03-01")]);
     expect(a).toBe(b);
     expect(await dailyOf("2099-03-01")).toEqual([a]);
   });
@@ -168,7 +347,7 @@ describe("picking the Daily", () => {
     await pickAhead(db);
     const dates = [0, 1, 2].map((d) => dayDate(dayNumber(Date.now()) + d));
     const picked = await Promise.all(dates.map(dailyOf));
-    expect(picked.every((ids) => ids.length === 1)).toBe(true);
+    expect(picked.every((list) => list.length === 1)).toBe(true);
     // Today and tomorrow came from the seed (the compiled order).
     expect(picked[0]).toEqual(await dailyOf(today));
     await pickAhead(db);
@@ -181,6 +360,7 @@ describe("picking the Daily", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining("The Daily of 2099-04-01 wasn't picked ahead"));
     expect(await dailyOf("2099-04-01")).toEqual([first.item.id]);
     error.mockClear();
+    testHooks.forget();
     expect((await dailyPuzzle(db, "2099-04-01")).item.id).toBe(first.item.id);
     expect(error).not.toHaveBeenCalled();
   });
@@ -199,15 +379,30 @@ describe("picking the Daily", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining(`No unused puzzle left for the Daily of ${date}`));
   });
 
-  it("picks only unused playable puzzles, and warns when fewer than 60 are left", async () => {
+  it("picks only unused puzzles that pass the checks, and the job warns when fewer than 60 are left", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const real = await getContent(db, { fresh: true });
-    const few = [await unused(10), await unused(11)].map((id) => real.byId.get(id)!);
-    const used = real.byId.get((await dailyOf("2026-11-01"))[0]!)!;
-    const c: Content = { ...real, playable: new Map([["x", [used, ...few]]]), daily: new Map(real.daily) };
-    const id = await pickDaily(db, "2099-05-01", c);
-    expect(few.map((i) => i.id)).toContain(id);
-    expect(warn).toHaveBeenCalledWith(`Only 2 unused puzzles left for the Daily: add more`);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const keep = [await unused(10), await unused(11), await unused(12)];
+    await breakHint(keep[2]!);
+    await run(`UPDATE puzzles SET daily_date = date('now', '+' || (rowid + 3000) || ' days') WHERE daily_date IS NULL AND id NOT IN (?, ?, ?)`, ...keep);
+    onTestFinished(() => run("UPDATE puzzles SET daily_date = NULL WHERE daily_date >= date('now', '+3000 days')").then(() => {}));
+    const picks = [await pickDaily(db, "2099-05-01"), await pickDaily(db, "2099-05-02")];
+    expect([...picks].sort()).toEqual(keep.slice(0, 2).sort());
+    expect(await pickDaily(db, "2099-05-03")).toBeNull();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`Puzzle ${keep[2]} skipped: hint gives away`));
+    await pickAhead(db);
+    expect(warn).toHaveBeenCalledWith("Only 1 unused puzzles left for the Daily: add more");
     expect(LOW_UNUSED).toBe(60);
+  });
+});
+
+describe("queries", () => {
+  it("every catalogue query seeks an index on puzzles (test/scale.test.ts checks them at 500k)", async () => {
+    for (const [name, q] of Object.entries(SQL)) {
+      const sql = typeof q === "function" ? q(3) : q;
+      const plan = (await explain(sql)).join("; ");
+      expect(plan, name).not.toMatch(/SCAN puzzles(?! USING COVERING INDEX puzzles_unused)/);
+    }
   });
 });

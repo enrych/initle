@@ -8,6 +8,8 @@ export const RACE = {
   DEFAULT_MS: 120_000,
   /** Guesses sent this long after time's up still count (network lag). */
   GRACE_MS: 2_000,
+  /** Puzzles the server draws for a race (#103); each pass over them is shuffled anew, so a race never runs dry. */
+  POOL_SIZE: 120,
 } as const;
 
 /** Points for a solve at a stage: earlier is worth more, like Classic. */
