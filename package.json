@@ -9,7 +9,6 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "deploy": "pnpm build && pnpm --filter server deploy",
-    "e2e": "./scripts/e2e.sh",
-    "assets": "node scripts/gen-assets.mjs"
+    "e2e": "./scripts/e2e.sh"
   }
 }
