@@ -130,7 +130,8 @@ export function SoloPage() {
         progress: res.progress ?? null,
         attempts: [...p.attempts, { text: reveal ? "(asked for a hint)" : t, result, good: res.solved || res.newlyLocked > 0 }],
       };
-      setText("");
+      // Clear only what was sent: anything typed while the guess was in flight stays for the next Enter.
+      if (!reveal) setText((x) => (x.trim() === t ? "" : x));
       if (res.done) {
         const after = finishPuzzle(st, next, res.solved);
         setSt(after);
