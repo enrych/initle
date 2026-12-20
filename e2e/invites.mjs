@@ -31,7 +31,10 @@ const server = createServer((req, res) => {
   req.on("end", () => {
     received.push({ path: req.url, headers: req.headers, body: new Uint8Array(Buffer.concat(chunks)) });
     // "/gone" plays an expired subscription.
-    res.writeHead(req.url === "/gone" ? 410 : 201).end();
+    // Connection: close, so the Worker never reuses an idle socket. Pushes here can be about 5 s apart, which is
+    // Node's keepAliveTimeout: the stub could close the pooled socket just as the Worker sent the next push on it
+    // ("push: send failed [Error: Network connection lost.]", the push never arrives, #84).
+    res.writeHead(req.url === "/gone" ? 410 : 201, { connection: "close" }).end();
   });
 });
 await new Promise((r) => server.listen(PORTS.push, r));
