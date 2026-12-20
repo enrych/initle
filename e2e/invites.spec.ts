@@ -1,65 +1,32 @@
-// HTTP test for room invites and Web Push: subscriptions, invites on room create and from a seat,
-// accept ("X is in" push to an absent inviter), decline, a push service answering 410, at most one
-// invite push per inviter and friend in 10 minutes, and the lobby's "notified" flag for each invite.
-// A local receiver on PORTS.push plays the push service and decrypts what the Worker sends (RFC 8291).
-// The Worker must run with PUSH_ALLOW_HTTP=1 and a VAPID key pair (scripts/e2e.sh makes a fresh one per run).
-// Usage: node e2e/invites.mjs [baseUrl]
-import "./client.mjs";
-import { createServer } from "node:http";
+// Room invites and Web Push over HTTP: subscriptions, invites on room create and from a seat, accept ("X is in"
+// push to an absent inviter), decline, a push service answering 410, at most one invite push per inviter and friend
+// in 10 minutes, and the lobby's "notified" flag for each invite. The `push` stand-in plays the push service; this
+// test decrypts what the Worker sends (RFC 8291). The Worker runs with PUSH_ALLOW_HTTP=1 and a fresh VAPID key pair.
 import { randomBytes, webcrypto } from "node:crypto";
-import { PORTS } from "./ports.mjs";
+import { assert, fetch, sleep, test, WebSocket, type PushHit } from "./fixtures";
 
-const BASE = process.argv[2] ?? "http://localhost:8787";
-const PUSH = `http://localhost:${PORTS.push}`;
 const subtle = webcrypto.subtle;
-const fail = (msg) => {
-  console.error(`INVITES E2E FAILED: ${msg}`);
-  process.exit(1);
-};
-const assert = (cond, msg) => cond || fail(msg);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const b64url = (buf) => Buffer.from(buf).toString("base64url");
-const fromB64url = (s) => new Uint8Array(Buffer.from(s, "base64url"));
+const b64url = (buf: ArrayBuffer | Uint8Array) => Buffer.from(buf as ArrayBuffer).toString("base64url");
+const fromB64url = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
 const enc = new TextEncoder();
 
-// ---------- Fake push service ----------
-
-const received = []; // { path, headers, body }
-const server = createServer((req, res) => {
-  const chunks = [];
-  req.on("data", (c) => chunks.push(c));
-  req.on("end", () => {
-    received.push({ path: req.url, headers: req.headers, body: new Uint8Array(Buffer.concat(chunks)) });
-    // "/gone" plays an expired subscription.
-    // Connection: close, so the Worker never reuses an idle socket. Pushes here can be about 5 s apart, which is
-    // Node's keepAliveTimeout: the stub could close the pooled socket just as the Worker sent the next push on it
-    // ("push: send failed [Error: Network connection lost.]", the push never arrives, #84).
-    res.writeHead(req.url === "/gone" ? 410 : 201, { connection: "close" }).end();
-  });
-});
-await new Promise((r) => server.listen(PORTS.push, r));
-const hits = (path) => received.filter((h) => h.path === path);
-/** The n-th push (0-based) delivered to `path`, waiting up to 8 s. */
-async function nextPush(path, n) {
-  for (let i = 0; i < 160 && !hits(path)[n]; i++) await sleep(50);
-  return hits(path)[n] ?? fail(`no push #${n + 1} to ${path} within 8 s`);
-}
+type Sub = { endpoint: string; keys: { p256dh: string; auth: string }; priv: CryptoKey; pub: Uint8Array; auth: Uint8Array };
 
 // A browser's subscription: P-256 key pair and 16-byte auth secret.
-async function subscription(path) {
-  const keys = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+async function subscription(push: string, path: string): Promise<Sub> {
+  const keys = (await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
   const pub = new Uint8Array(await subtle.exportKey("raw", keys.publicKey));
   const auth = randomBytes(16);
-  return { endpoint: `${PUSH}${path}`, keys: { p256dh: b64url(pub), auth: b64url(auth) }, priv: keys.privateKey, pub, auth };
+  return { endpoint: `${push}${path}`, keys: { p256dh: b64url(pub), auth: b64url(auth) }, priv: keys.privateKey, pub, auth };
 }
 
-async function hkdf(salt, ikm, info, bytes) {
+async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, bytes: number) {
   const key = await subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, bytes * 8));
 }
 
 /** RFC 8291 receiver side: decrypt one aes128gcm message. */
-async function decrypt(sub, body) {
+async function decrypt(sub: Sub, body: Uint8Array) {
   const salt = body.slice(0, 16);
   const idlen = body[20];
   const asPublic = body.slice(21, 21 + idlen);
@@ -79,13 +46,13 @@ async function decrypt(sub, body) {
 }
 
 /** Checks the VAPID header like a push service would, then decrypts the payload. */
-async function openPush(hit, sub, vapidKey, ttl) {
-  const auth = hit.headers.authorization ?? "";
+async function openPush(push: string, hit: PushHit, sub: Sub, vapidKey: string, ttl: number) {
+  const auth = (hit.headers.authorization as string) ?? "";
   const m = auth.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/);
   assert(m, "bad Authorization header: " + auth);
   assert(m[4] === vapidKey, "VAPID k= is not the served public key");
   const claims = JSON.parse(Buffer.from(m[2], "base64url").toString());
-  assert(claims.aud === PUSH && claims.sub && claims.exp > Date.now() / 1000, "bad JWT claims " + JSON.stringify(claims));
+  assert(claims.aud === push && claims.sub && claims.exp > Date.now() / 1000, "bad JWT claims " + JSON.stringify(claims));
   const pub = fromB64url(vapidKey);
   const jwk = { kty: "EC", crv: "P-256", x: b64url(pub.slice(1, 33)), y: b64url(pub.slice(33, 65)) };
   const key = await subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
@@ -97,38 +64,38 @@ async function openPush(hit, sub, vapidKey, ttl) {
   return decrypt(sub, hit.body);
 }
 
-// ---------- Players ----------
-
-function player(name) {
-  const token = randomBytes(16).toString("hex");
-  const call = async (path, method = "GET", body, withToken = true) => {
-    const res = await fetch(`${BASE}${path}`, {
-      method,
-      headers: { "content-type": "application/json", ...(withToken ? { "x-initle-token": token } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    return { status: res.status, body: await res.json().catch(() => ({})) };
+test("invites and Web Push", async ({ baseURL, push }) => {
+  const BASE = baseURL!;
+  const { hits, nextPush } = push;
+  const player = (name: string) => {
+    const token = randomBytes(16).toString("hex");
+    const call = async (path: string, method = "GET", body?: object, withToken = true) => {
+      const res = await fetch(`${BASE}${path}`, {
+        method,
+        headers: { "content-type": "application/json", ...(withToken ? { "x-initle-token": token } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+    };
+    return { name, token, call, id: "" };
   };
-  return { name, token, call };
-}
+  /** `p` takes a seat in `code` and reads the room's view once (then leaves the socket). */
+  async function seatView(p: ReturnType<typeof player>, code: string) {
+    const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
+    let view: any = null;
+    ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "view" && m.view.me) view = m.view;
+    });
+    await new Promise((r, j) => (ws.addEventListener("open", r), ws.addEventListener("error", j)));
+    ws.send(JSON.stringify({ type: "join", token: p.token, name: p.name, avatar: "🦊" }));
+    for (let i = 0; i < 100 && !view; i++) await sleep(50);
+    ws.close();
+    assert(view, `${p.name} got no view of ${code}`);
+    return view;
+  }
+  const notified = (view: any, name: string) => view.invites.find((i: any) => i.name === name)?.notified;
 
-/** `p` takes a seat in `code` and reads the room's view once (then leaves the socket). */
-async function seatView(p, code) {
-  const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
-  let view = null;
-  ws.addEventListener("message", (e) => {
-    const m = JSON.parse(e.data);
-    if (m.type === "view" && m.view.me) view = m.view;
-  });
-  await new Promise((r, j) => (ws.addEventListener("open", r), ws.addEventListener("error", j)));
-  ws.send(JSON.stringify({ type: "join", token: p.token, name: p.name, avatar: "🦊" }));
-  for (let i = 0; i < 100 && !view; i++) await sleep(50);
-  ws.close();
-  return view ?? fail(`${p.name} got no view of ${code}`);
-}
-const notified = (view, name) => view.invites.find((i) => i.name === name)?.notified;
-
-try {
   const [ada, bo, cy, dee] = ["Ada", "Bo", "Cy", "Dee"].map(player);
   for (const p of [ada, bo, cy, dee]) {
     const r = await p.call("/api/me", "POST", { name: p.name, avatar: "🦊" });
@@ -142,10 +109,10 @@ try {
   // Public: the page checks it before a guest has a profile.
   const { status: keyStatus, body: keyRes } = await ada.call("/api/push/key", "GET", undefined, false);
   assert(keyStatus === 200, "push key is public");
-  const vapidKey = keyRes.key;
+  const vapidKey: string = keyRes.key;
   assert(typeof vapidKey === "string" && fromB64url(vapidKey).length === 65, "push key " + JSON.stringify(keyRes));
-  const subs = { bo: await subscription("/bo"), ada: await subscription("/ada"), cy: await subscription("/gone") };
-  const save = (p, s) => p.call("/api/push", "POST", { endpoint: s.endpoint, keys: s.keys });
+  const subs = { bo: await subscription(push.url, "/bo"), ada: await subscription(push.url, "/ada"), cy: await subscription(push.url, "/gone") };
+  const save = (p: ReturnType<typeof player>, s: Sub) => p.call("/api/push", "POST", { endpoint: s.endpoint, keys: s.keys });
   assert((await bo.call("/api/push", "POST", { endpoint: "nope", keys: subs.bo.keys })).status === 400, "bad endpoint accepted");
   assert((await bo.call("/api/push", "POST", { endpoint: subs.bo.endpoint })).status === 400, "subscription without keys accepted");
   // Only real push services (PUSH_ALLOW_HTTP adds just the localhost fake): no POST reflector to any host.
@@ -155,7 +122,7 @@ try {
   assert((await bo.call("/api/push", "DELETE", { endpoint: "https://fcm.googleapis.com/fcm/send/abc" })).status === 200, "drop FCM endpoint");
   // The endpoint moves to whoever saves it last: Dee first, then Bo.
   assert((await save(dee, subs.bo)).status === 200, "Dee saves /bo");
-  for (const [p, s] of [[bo, subs.bo], [ada, subs.ada], [cy, subs.cy]]) assert((await save(p, s)).status === 200, `${p.name} saves push`);
+  for (const [p, s] of [[bo, subs.bo], [ada, subs.ada], [cy, subs.cy]] as const) assert((await save(p, s)).status === 200, `${p.name} saves push`);
 
   // Invites need a player; plain rooms don't.
   assert((await ada.call("/api/rooms", "POST", { invite: [bo.id] }, false)).status === 401, "invite without a player");
@@ -167,14 +134,14 @@ try {
   assert(created.status === 200 && /^[A-Z]{4,5}$/.test(created.body.code), "create with invite " + JSON.stringify(created.body));
   assert(JSON.stringify(created.body.invited) === JSON.stringify([bo.id]), "invited " + JSON.stringify(created.body.invited));
   const code = created.body.code;
-  const invite = await openPush(await nextPush("/bo", 0), subs.bo, vapidKey, 300);
+  const invite = await openPush(push.url, await nextPush("/bo", 0), subs.bo, vapidKey, 300);
   assert(invite.kind === "invite" && invite.room === code && invite.inviteId, "invite payload " + JSON.stringify(invite));
   assert(invite.title === "Ada invited you to play Initle", "title " + invite.title);
   assert(invite.body === "Classic · 8 rounds", "body " + invite.body);
 
   // Bo sees it on Home; others don't.
   const list = await bo.call("/api/invites");
-  const mine = list.body.invites?.find((i) => i.id === invite.inviteId);
+  const mine = list.body.invites?.find((i: any) => i.id === invite.inviteId);
   assert(mine && mine.room === code && mine.from?.id === ada.id && mine.from?.name === "Ada", "Bo's invites " + JSON.stringify(list.body));
   assert((await cy.call("/api/invites")).body.invites?.length === 0, "Cy has no invites");
   assert((await cy.call(`/api/invites/${invite.inviteId}/accept`, "POST")).status === 404, "Cy accepted Bo's invite");
@@ -183,10 +150,10 @@ try {
   // Bo accepts while Ada has no socket in the room: Ada gets "Bo is in".
   const acc = await bo.call(`/api/invites/${invite.inviteId}/accept`, "POST");
   assert(acc.status === 200 && acc.body.room === code, "accept " + JSON.stringify(acc.body));
-  const joined = await openPush(await nextPush("/ada", 0), subs.ada, vapidKey, 120);
+  const joined = await openPush(push.url, await nextPush("/ada", 0), subs.ada, vapidKey, 120);
   assert(joined.kind === "joined" && joined.room === code && joined.inviteId === invite.inviteId, "joined payload " + JSON.stringify(joined));
   assert(joined.title === "Bo is in! Join now", "joined title " + joined.title);
-  assert(!(await bo.call("/api/invites")).body.invites.some((i) => i.id === invite.inviteId), "accepted invite still listed");
+  assert(!(await bo.call("/api/invites")).body.invites.some((i: any) => i.id === invite.inviteId), "accepted invite still listed");
   // Accepting again still answers (the code works anyway) but doesn't buzz Ada twice.
   assert((await bo.call(`/api/invites/${invite.inviteId}/accept`, "POST")).status === 200, "second accept");
   await sleep(800);
@@ -195,7 +162,7 @@ try {
   // A second room from Ada inviting Bo within 10 minutes: the invite is made (Bo sees it), but no second push.
   const spam = await ada.call("/api/rooms", "POST", { invite: [bo.id] });
   assert(spam.status === 200 && JSON.stringify(spam.body.invited) === JSON.stringify([bo.id]), "second room " + JSON.stringify(spam.body));
-  assert((await bo.call("/api/invites")).body.invites?.some((i) => i.room === spam.body.code), "Bo doesn't see the second invite");
+  assert((await bo.call("/api/invites")).body.invites?.some((i: any) => i.room === spam.body.code), "Bo doesn't see the second invite");
   await sleep(1000);
   assert(hits("/bo").length === 1, `Bo got ${hits("/bo").length} invite pushes from Ada within 10 minutes`);
   // The lobby says so: no buzz inside the cap.
@@ -203,7 +170,7 @@ try {
 
   // Ada takes her seat (her account, by token) and invites Cy from inside the room.
   const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/parties/room/${code}`);
-  let view = null;
+  let view: any = null;
   ws.addEventListener("message", (e) => {
     const m = JSON.parse(e.data);
     if (m.type === "view") view = m.view;
@@ -225,7 +192,7 @@ try {
   const r1 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [cy.id] });
   assert(r1.status === 200 && JSON.stringify(r1.body.invited) === JSON.stringify([cy.id]), "invite Cy " + JSON.stringify(r1.body));
   await nextPush("/gone", 0);
-  for (let i = 0; i < 100 && !view.invites.some((x) => x.name === "Cy"); i++) await sleep(50);
+  for (let i = 0; i < 100 && !view.invites.some((x: any) => x.name === "Cy"); i++) await sleep(50);
   // Marked when the push is sent; the push service failing afterwards doesn't change it (best effort).
   assert(notified(view, "Cy") === true, "Cy's invite isn't marked notified " + JSON.stringify(view.invites));
   const cyInvites = (await cy.call("/api/invites")).body.invites;
@@ -236,14 +203,14 @@ try {
 
   // Cy declines: the lobby shows it, and it leaves Cy's list.
   assert((await cy.call(`/api/invites/${cyInvites[0].id}/decline`, "POST")).status === 200, "decline");
-  for (let i = 0; i < 100 && !view?.invites?.some((x) => x.name === "Cy" && x.status === "declined"); i++) await sleep(50);
-  assert(view.invites.some((x) => x.name === "Cy" && x.status === "declined"), "lobby didn't show the decline " + JSON.stringify(view.invites));
+  for (let i = 0; i < 100 && !view?.invites?.some((x: any) => x.name === "Cy" && x.status === "declined"); i++) await sleep(50);
+  assert(view.invites.some((x: any) => x.name === "Cy" && x.status === "declined"), "lobby didn't show the decline " + JSON.stringify(view.invites));
   assert((await cy.call("/api/invites")).body.invites.length === 0, "declined invite still listed");
 
   // Re-inviting Cy is recorded (Ada's push to Cy is capped for 10 minutes anyway).
   const r2 = await ada.call(`/api/rooms/${code}/invites`, "POST", { friends: [cy.id] });
   assert(r2.status === 200 && r2.body.invited.length === 1, "re-invite Cy " + JSON.stringify(r2.body));
-  for (let i = 0; i < 100 && view.invites.find((x) => x.name === "Cy")?.status !== "open"; i++) await sleep(50);
+  for (let i = 0; i < 100 && view.invites.find((x: any) => x.name === "Cy")?.status !== "open"; i++) await sleep(50);
   assert(notified(view, "Cy") === false, "re-invite inside the cap shows as notified");
   // Dee (not capped) invites Cy and Bo after Bo unsubscribes: the 410'd and the deleted subscriptions get nothing.
   for (const f of [bo, cy]) assert((await dee.call("/api/friends", "POST", { code: f.id })).status === 200, `Dee couldn't add ${f.name}`);
@@ -258,10 +225,4 @@ try {
   assert(notified(deeView, "Bo") === false && notified(deeView, "Cy") === false, "friends without a subscription show as notified " + JSON.stringify(deeView.invites));
 
   ws.close();
-  console.log("INVITES E2E OK");
-} catch (e) {
-  fail(e.message);
-} finally {
-  server.close();
-}
-process.exit(0);
+});
