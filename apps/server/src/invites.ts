@@ -100,7 +100,7 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
   // The room and invites exist by now: a failed status read only loses the game details.
   let body = "Tap to join the game.";
   try {
-    body = gameLine(await (await getServerByName(env.Room, room)).status(), await getContent(env.DB));
+    body = gameLine(await (await getServerByName(env.Room, room)).status(), await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) }));
   } catch (e) {
     console.error("invite status", e);
   }

@@ -1,6 +1,6 @@
 import { dayDate, dayNumber } from "@initle/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Content, LOW_UNUSED, dailyPuzzle, forgetContent, getContent, packSummaries, pickAhead, pickDaily } from "../src/content";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { type Content, LOW_UNUSED, dailyPuzzle, getContent, packSummaries, pickAhead, pickDaily, REPEAT_DAYS, testHooks } from "../src/content";
 import { db } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
@@ -11,7 +11,7 @@ const today = dayDate(dayNumber(Date.now()));
 const unused = async (offset = 0) => (await db.prepare("SELECT id FROM puzzles WHERE daily_date IS NULL ORDER BY id LIMIT 1 OFFSET ?").bind(offset).first<{ id: string }>())!.id;
 
 afterEach(() => {
-  forgetContent();
+  testHooks.forget();
   vi.restoreAllMocks();
 });
 
@@ -32,6 +32,39 @@ describe("puzzle guards (triggers and checks)", () => {
     await refused("DELETE FROM puzzles WHERE daily_date = '2026-11-01'");
     await run(`UPDATE puzzles SET hint = 'A Harper Lee novel', aliases = '["Mockingbird"]', about = 'Published 1960.' WHERE daily_date = '2026-11-01'`);
     expect(await dailyOf("2026-11-01")).toEqual(["books-1"]);
+  });
+
+  it("no REPLACE: it can't rewrite a Daily, take a Daily's date, or replace a pack", async () => {
+    const todays = (await dailyOf(today))[0]!;
+    const tomorrow = dayDate(dayNumber(Date.now()) + 1);
+    const tomorrows = (await dailyOf(tomorrow))[0]!;
+    const before = await version();
+    await refused(`INSERT OR REPLACE INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, 'Rewritten answer here', 'A clue')`, todays, todays.split("-")[0]);
+    await refused("INSERT OR REPLACE INTO puzzles (id, pack_id, answer, hint, daily_date) VALUES ('idioms-9003', 'idioms', 'Two words', 'A clue', ?)", tomorrow);
+    await refused("REPLACE INTO packs (id, name, category, description, sort_order) VALUES ('idioms', 'Idioms', 'general', 'x', 1)");
+    await refused("INSERT OR REPLACE INTO packs (id, name, category, description, sort_order) VALUES ('newpack', 'New', 'general', 'x', 1)");
+    // UPDATE OR REPLACE onto a taken date would delete the other row too.
+    await refused("UPDATE OR REPLACE puzzles SET daily_date = ? WHERE id = ?", tomorrow, await unused());
+    expect(await dailyOf(today)).toEqual([todays]);
+    expect(await dailyOf(tomorrow)).toEqual([tomorrows]);
+    expect(await version()).toBe(before);
+  });
+
+  it("today's and tomorrow's Dailies are frozen; later picks can be swapped in the console", async () => {
+    const day = dayNumber(Date.now());
+    const tomorrow = dayDate(day + 1);
+    const later = dayDate(day + 2);
+    await refused("UPDATE puzzles SET daily_date = NULL WHERE daily_date = ?", tomorrow);
+    await refused("UPDATE puzzles SET answer = 'Something else entirely' WHERE daily_date = ?", tomorrow);
+    await refused("DELETE FROM puzzles WHERE daily_date = ?", tomorrow);
+    const [a, b] = [await unused(20), await unused(21)];
+    await run("UPDATE puzzles SET daily_date = ? WHERE id = ?", later, a);
+    await run("UPDATE puzzles SET answer = 'A swapped answer' WHERE id = ?", a);
+    await run("UPDATE puzzles SET daily_date = NULL WHERE id = ?", a);
+    await run("UPDATE puzzles SET daily_date = ? WHERE id = ?", later, b);
+    expect(await dailyOf(later)).toEqual([b]);
+    await run("DELETE FROM puzzles WHERE id = ?", b);
+    expect(await dailyOf(later)).toEqual([]);
   });
 
   it("no backfill: a Daily can't be scheduled in the past", async () => {
@@ -77,6 +110,19 @@ describe("content in memory", () => {
     const fresh = await getContent(db, { fresh: true });
     expect(fresh).not.toBe(c);
     expect(fresh.byId.get(id)!.hint).toBe("Freshly edited clue");
+  });
+
+  it("a stale copy is checked in the background: the request gets the copy in memory at once", async () => {
+    const c = await getContent(db);
+    const id = await unused(3);
+    await run("UPDATE puzzles SET hint = 'Edited in the console' WHERE id = ?", id);
+    vi.useFakeTimers({ now: Date.now() + 31_000, toFake: ["Date"] });
+    const pending: Promise<unknown>[] = [];
+    expect(await getContent(db, { waitUntil: (p) => pending.push(p) })).toBe(c);
+    vi.useRealTimers();
+    expect(pending.length).toBe(1);
+    await Promise.all(pending);
+    expect((await getContent(db)).byId.get(id)!.hint).toBe("Edited in the console");
   });
 
   it("a bad puzzle is logged and left out of play, but still found by id", async () => {
@@ -130,6 +176,20 @@ describe("picking the Daily", () => {
     error.mockClear();
     expect((await dailyPuzzle(db, "2099-04-01")).item.id).toBe(first.item.id);
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it("out of unused puzzles: the Daily repeats the one of a year before, with an error logged", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const date = dayDate(dayNumber(Date.UTC(2026, 10, 1)) + REPEAT_DAYS); // a year after day 1
+    // Every puzzle scheduled years ahead: nothing unused to pick.
+    await run("UPDATE puzzles SET daily_date = date('now', '+' || (rowid + 3000) || ' days') WHERE daily_date IS NULL");
+    // Storage is shared by this file's tests: unschedule them again (far-off picks are editable).
+    onTestFinished(() => run("UPDATE puzzles SET daily_date = NULL WHERE daily_date >= date('now', '+3000 days')").then(() => {}));
+    const { item } = await dailyPuzzle(db, date);
+    expect(item.id).toBe((await dailyOf("2026-11-01"))[0]);
+    expect(await dailyOf(date)).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`No unused puzzle left for the Daily of ${date}`));
   });
 
   it("picks only unused playable puzzles, and warns when fewer than 60 are left", async () => {

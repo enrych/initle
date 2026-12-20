@@ -28,10 +28,12 @@ const AHEAD_DAYS = 2;
 let current: { content: Content; checkedAt: number } | null = null;
 let inFlight: Promise<Content> | null = null;
 
-/** Tests only: forget the copy in memory. */
-export function forgetContent() {
-  current = null;
-}
+/** Tests only: forget the copy in memory, so each test loads the content it set up (test storage can be reset under it). */
+export const testHooks = {
+  forget() {
+    current = null;
+  },
+};
 
 type PuzzleRow = { id: string; pack_id: string; answer: string; hint: string; aliases: string; daily_date: string | null };
 
@@ -91,11 +93,21 @@ async function refresh(db: D1Database, now: number): Promise<Content> {
   }
 }
 
-/** The current content. `fresh`: check the version now, not within CHECK_MS. */
-export function getContent(db: D1Database, opts: { fresh?: boolean } = {}): Promise<Content> {
+/** Keeps a background check alive after the response (ExecutionContext / DurableObjectState waitUntil). */
+export type WaitUntil = (p: Promise<unknown>) => void;
+
+/**
+ * The current content. Once the copy is older than CHECK_MS, the version check runs in the background
+ * (`waitUntil`), so no request waits for it; without `waitUntil`, or with `fresh` (check now), the caller waits.
+ */
+export function getContent(db: D1Database, opts: { fresh?: boolean; waitUntil?: WaitUntil } = {}): Promise<Content> {
   const now = Date.now();
   if (current && !opts.fresh && now - current.checkedAt < CHECK_MS) return Promise.resolve(current.content);
   inFlight ??= refresh(db, now).finally(() => (inFlight = null));
+  if (current && !opts.fresh && opts.waitUntil) {
+    opts.waitUntil(inFlight);
+    return Promise.resolve(current.content);
+  }
   return inFlight;
 }
 
@@ -123,10 +135,11 @@ function unusedPuzzles(c: Content): Item[] {
 /**
  * Schedule a random unused puzzle as the Daily of `date`, unless one already is. UNIQUE daily_date and the guarded
  * UPDATE make it one winner: a second picker (another isolate, the job and a request) gets the first one's puzzle.
+ * Null: no unused puzzle is left.
  */
-export async function pickDaily(db: D1Database, date: string, c: Content): Promise<string> {
+export async function pickDaily(db: D1Database, date: string, c: Content): Promise<string | null> {
   const unused = unusedPuzzles(c);
-  for (let tries = 0; tries < 5 && unused.length > 0; tries++) {
+  while (unused.length > 0) {
     const [pick] = unused.splice(crypto.getRandomValues(new Uint32Array(1))[0]! % unused.length, 1);
     try {
       const res = await db
@@ -138,7 +151,7 @@ export async function pickDaily(db: D1Database, date: string, c: Content): Promi
         return pick!.id;
       }
     } catch (e) {
-      if (!String(e).includes("UNIQUE")) throw e;
+      if (!/UNIQUE|daily_date is taken/.test(String(e))) throw e;
     }
     // Lost: either the date has its puzzle now (take it), or this puzzle was used meanwhile (try another).
     const winner = await db.prepare("SELECT id FROM puzzles WHERE daily_date = ?").bind(date).first<{ id: string }>();
@@ -147,15 +160,28 @@ export async function pickDaily(db: D1Database, date: string, c: Content): Promi
       return winner.id;
     }
   }
-  throw new Error(`No unused puzzle could be scheduled for the Daily of ${date}`);
+  console.error(`No unused puzzle left for the Daily of ${date}: add puzzles. Repeating the Daily of a year before`);
+  return null;
+}
+
+/** Days between a Daily and its repeat when no unused puzzle is left: nothing repeats within a year. */
+export const REPEAT_DAYS = 365;
+
+/** Out of unused puzzles: the Daily `date` repeats is the one of REPEAT_DAYS before (itself perhaps a repeat). */
+function repeatOf(c: Content, date: string): string | undefined {
+  for (let day = dayNumber(Date.parse(date)) - REPEAT_DAYS; day >= 1; day -= REPEAT_DAYS) {
+    const id = c.daily.get(dayDate(day));
+    if (id) return id;
+  }
 }
 
 /**
  * The Daily of a calendar date (for now the UTC date; #91 passes the player's local one). Requests only read: the
  * scheduled job picks ahead. Not picked (the job failed): picked now, with an error logged so the alert fires.
+ * No unused puzzle left: the Daily of a year before, served again (not stored), so the Daily never goes down.
  */
-export async function dailyPuzzle(db: D1Database, date: string): Promise<{ item: Item; packName: string }> {
-  let c = await getContent(db);
+export async function dailyPuzzle(db: D1Database, date: string, waitUntil?: WaitUntil): Promise<{ item: Item; packName: string }> {
+  let c = await getContent(db, { waitUntil });
   let id = c.daily.get(date);
   if (!id) {
     c = await getContent(db, { fresh: true });
@@ -163,7 +189,8 @@ export async function dailyPuzzle(db: D1Database, date: string): Promise<{ item:
   }
   if (!id) {
     console.error(`The Daily of ${date} wasn't picked ahead (did the scheduled job fail?): picking it now`);
-    id = await pickDaily(db, date, c);
+    id = (await pickDaily(db, date, c)) ?? repeatOf(c, date);
+    if (!id) throw new Error(`No puzzle for the Daily of ${date}`);
   }
   const item = c.byId.get(id);
   if (!item) throw new Error(`The Daily of ${date} names puzzle ${id}, which isn't loaded`);
@@ -176,7 +203,7 @@ export async function pickAhead(db: D1Database, now = Date.now()): Promise<void>
   const today = dayNumber(now);
   for (let day = today; day <= today + AHEAD_DAYS; day++) {
     const date = dayDate(day);
-    if (!c.daily.has(date)) console.log(`Daily of ${date}: ${await pickDaily(db, date, c)}`);
+    if (!c.daily.has(date)) console.log(`Daily of ${date}: ${(await pickDaily(db, date, c)) ?? "none left, repeats a year-old one"}`);
   }
   unusedPuzzles(c);
 }

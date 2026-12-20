@@ -8,15 +8,15 @@ import type { Player } from "../social";
 import { limit } from "../limits";
 
 /** A puzzle by id (Solo progress names it), playable or not: one taken out of play mid-puzzle still finishes. */
-async function findItem(env: Env, id: string): Promise<Item | null> {
-  return (await getContent(env.DB)).byId.get(id) ?? null;
+async function findItem(env: Env, ctx: ExecutionContext, id: string): Promise<Item | null> {
+  return (await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) })).byId.get(id) ?? null;
 }
 
 async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null): Promise<Response> {
   const parsed = SoloNextBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Pick at least one pack.");
   const { packs, exclude } = parsed.data;
-  const content = await getContent(env.DB);
+  const content = await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) });
   const pool = packs.flatMap((p) => content.playable.get(p) ?? []);
   if (pool.length === 0) return error(400, "Those packs have no puzzles.");
   const seen = new Set(exclude);
@@ -43,7 +43,7 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: 
   if (!parsed.success) return error(400, "Bad guess.");
   const { id, guess, reveal } = parsed.data;
   if (!reveal && !guess) return error(400, "Type a guess.");
-  const item = await findItem(env, id);
+  const item = await findItem(env, ctx, id);
   if (!item) return error(404, "Puzzle not found.");
   const puzzle = `solo:${id}`;
   const { stage, locked } = await readProgress(secret, puzzle, parsed.data.progress, wordTokens(item.text).length);
@@ -64,12 +64,12 @@ async function soloGuess(env: Env, req: Request, ctx: ExecutionContext, known?: 
   });
 }
 
-async function soloGiveUp(env: Env, req: Request): Promise<Response> {
+async function soloGiveUp(env: Env, req: Request, ctx: ExecutionContext): Promise<Response> {
   const secret = progressSecret(env, "Solo");
   if (secret instanceof Response) return secret;
   const parsed = SoloGiveUpBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad request.");
-  const item = await findItem(env, parsed.data.id);
+  const item = await findItem(env, ctx, parsed.data.id);
   if (!item) return error(404, "Puzzle not found.");
   // The answer is out anyway; the token only decides which words show as found.
   const { locked } = await readProgress(secret, `solo:${item.id}`, parsed.data.progress, wordTokens(item.text).length);
@@ -77,7 +77,7 @@ async function soloGiveUp(env: Env, req: Request): Promise<Response> {
 }
 
 export const solo = new Hono<AppEnv>()
-  .get("/api/packs", async (c) => json({ packs: packSummaries(await getContent(c.env.DB)) }))
+  .get("/api/packs", async (c) => json({ packs: packSummaries(await getContent(c.env.DB, { waitUntil: (p) => ctxOf(c).waitUntil(p) })) }))
   .post("/api/solo/next", limit("solo"), (c) => soloNext(c.env, c.req.raw, ctxOf(c), c.var.player))
   .post("/api/solo/guess", limit("solo"), (c) => soloGuess(c.env, c.req.raw, ctxOf(c), c.var.player))
-  .post("/api/solo/giveup", limit("solo"), (c) => soloGiveUp(c.env, c.req.raw));
+  .post("/api/solo/giveup", limit("solo"), (c) => soloGiveUp(c.env, c.req.raw, ctxOf(c)));

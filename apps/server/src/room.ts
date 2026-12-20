@@ -267,7 +267,7 @@ export class Room extends Server<Env> {
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
     // A race looks up each next puzzle of its frozen pool in the current content (an edited hint shows; a deleted
     // puzzle is skipped). Nothing else needs content here: Classic's puzzles are in the state.
-    const content = this.state.race ? await getContent(this.env.DB) : null;
+    const content = this.state.race ? await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) }) : null;
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
     const result: ReduceResult = reduce(before, action, Date.now(), {
@@ -368,7 +368,7 @@ export class Room extends Server<Env> {
 
   /** Validate pack ids and collect their playable puzzles (null: a pack doesn't exist). */
   private async resolvePacks(ids: string[]): Promise<{ names: Record<string, string>; items: Item[] } | null> {
-    const content = await getContent(this.env.DB);
+    const content = await getContent(this.env.DB, { waitUntil: (p) => this.ctx.waitUntil(p) });
     const items = packItems(content, ids);
     return items && { names: Object.fromEntries(ids.map((id) => [id, packName(content, id)])), items };
   }

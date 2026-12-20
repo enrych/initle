@@ -65,7 +65,7 @@ export function PackPicker({
                 const on = selected.includes(p.id);
                 return (
                   <button key={p.id} type="button" onClick={() => toggle(p.id)} aria-pressed={on} title={p.description} className={chip(on)}>
-                    {p.label ?? p.name}
+                    {p.name}
                     {p.count > 0 && <span className="ml-1 opacity-60">{p.count}</span>}
                   </button>
                 );
