@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { type AppEnv, CODE_RE, d1Session, error, errorText, json, notFound, today } from "./http";
+import { compactDailyResults, compactAfterDays } from "./compact";
 import { pickAhead } from "./content";
 import { InviteError } from "./invites";
 import { maintenance, writesPaused } from "./maintenance";
@@ -55,10 +56,10 @@ export default {
   },
 
   // The hourly Cron Trigger (wrangler.jsonc): keep the next Dailies picked, so requests only read; then queue the
-  // streak reminders of the zones where it's evening now (src/reminders.ts).
+  // streak reminders of the zones where it's evening now (src/reminders.ts); then compact old games (src/compact.ts).
   async scheduled(controller, env) {
     // Writes paused (the database is being copied): skip; 2 dates are kept ahead, so the next run catches up.
-    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies or reminding this run");
+    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies, reminding or compacting this run");
     let failed: unknown = null;
     try {
       await pickAhead(env.DB);
@@ -70,6 +71,12 @@ export default {
       await queueReminders(env, controller.scheduledTime);
     } catch (e) {
       console.error("Queueing streak reminders failed:", errorText(e));
+      failed ??= e;
+    }
+    try {
+      await compactDailyResults(env.DB, controller.scheduledTime, compactAfterDays(env));
+    } catch (e) {
+      console.error("Compacting old Daily games failed:", errorText(e));
       failed ??= e;
     }
     if (failed) throw failed;
