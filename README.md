@@ -15,7 +15,13 @@
 
 ## Why Initle exists
 
-Game nights kept losing half the evening to getting everyone to install the same app. Initle is the fix: a party game that runs in any phone browser, with nothing to install and no account to make. It's part of [Enrych](https://enry.ch/about): small tools that are free, respect your privacy, and do one thing well.
+<img src=".github/assets/origin-notification.png" alt="Lock-screen notification: A thrilling weekend plan for you, Catch IKWYDLS on Stream" width="220" align="right">
+
+On the evening of 30 August 2025, a BookMyShow notification suggested a weekend plan: "Catch IKWYDLS on Stream". That's *I Know What You Did Last Summer*, written as just its first letters. Working out a film from its initials was fun on its own, and the first commit of this repo landed the next day under the tagline "Every letter counts!".
+
+It grew into a party game because game nights kept losing half the evening to getting everyone to install the same app. Initle runs in any phone browser, with nothing to install and no account to make. It's part of [Enrych](https://enry.ch/about): small tools that are free, respect your privacy, and do one thing well.
+
+<br clear="right">
 
 ## How it plays
 
