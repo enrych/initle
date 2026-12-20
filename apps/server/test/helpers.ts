@@ -1,4 +1,6 @@
+import { type Item, dayDate } from "@initle/core";
 import { env } from "cloudflare:workers";
+import { getContent, testHooks } from "../src/content";
 import { type Player, sha256, upsertPlayer } from "../src/social";
 
 export const db = env.DB;
@@ -15,16 +17,33 @@ export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {
   return { player: res.player, token, hash: await sha256(token) };
 }
 
-/** A finished (or in-progress) Daily row, with a time taken of `ms`. */
-export async function putResult(playerId: string, day: number, r: { guesses: number; solved: boolean; done?: boolean; ms?: number }) {
+/**
+ * The puzzle that is the Daily of `day`. Past days and tomorrow have theirs from the seed; a later day is given an
+ * unused puzzle here (results are keyed by puzzle, #94).
+ */
+export async function dailyItem(day: number): Promise<Item> {
+  const date = dayDate(day);
+  let row = await db.prepare("SELECT id FROM puzzles WHERE daily_date = ?").bind(date).first<{ id: string }>();
+  if (!row) {
+    row = await db.prepare("SELECT id FROM puzzles WHERE daily_date IS NULL ORDER BY id LIMIT 1").first<{ id: string }>();
+    await db.prepare("UPDATE puzzles SET daily_date = ? WHERE id = ?").bind(date, row!.id).run();
+    testHooks.forget();
+  }
+  return (await getContent(db)).byId.get(row!.id)!;
+}
+
+/** A finished (or in-progress) Daily row of `guesses` blank attempts, with a time taken of `ms`. */
+export async function putResult(playerId: number, day: number, r: { guesses: number; solved: boolean; done?: boolean; ms?: number }) {
+  const attempts = JSON.stringify(Array.from({ length: r.guesses }, () => ({ guess: "", newlyLocked: 0 })));
+  const at = (r.done ?? true) ? 1000 + (r.ms ?? 5000) : null;
   await db
-    .prepare("INSERT INTO daily_results (player_id, day, guesses, solved, done, started_at, finished_at) VALUES (?, ?, ?, ?, ?, 1000, ?)")
-    .bind(playerId, day, r.guesses, r.solved ? 1 : 0, (r.done ?? true) ? 1 : 0, 1000 + (r.ms ?? 5000))
+    .prepare("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, ?, 1000, ?, ?)")
+    .bind(playerId, (await dailyItem(day)).id, attempts, r.solved ? at : null, r.solved ? null : at)
     .run();
 }
 
-export async function setStreak(playerId: string, cur: number, best: number, lastDay: number) {
-  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_solved_day = ? WHERE id = ?").bind(cur, best, lastDay, playerId).run();
+export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
+  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_solved_puzzle_id = ? WHERE id = ?").bind(cur, best, (await dailyItem(lastDay)).id, playerId).run();
 }
 
 export const count = async (table: string, where = "1=1", ...binds: unknown[]) =>
@@ -48,6 +67,8 @@ export function countingDb(real: D1Database) {
   const db = {
     prepare: (q: string) => wrap(real.prepare(q)),
     batch: (stmts: D1PreparedStatement[]) => (trips.n++, real.batch(stmts.map((s) => realOf.get(s) ?? s))),
+    withSession: () => db,
+    getBookmark: () => null,
   } as unknown as D1Database;
   return { db, trips };
 }

@@ -23,7 +23,7 @@ async function call(path: string, init: { method?: string; token?: string; body?
   await waitOnExecutionContext(ctx);
   return { status: res.status, retry: res.headers.get("retry-after"), body: (await res.json()) as any };
 }
-const hasPlayer = async (token: string) => (await count("player_tokens", "token_hash = ?", await sha256(token))) === 1;
+const hasPlayer = async (token: string) => (await count("devices", "token_hash = ?", await sha256(token))) === 1;
 
 describe("MAINTENANCE=writes", () => {
   it("answers every write but Solo with 503 'back in a minute'", async () => {
@@ -44,7 +44,7 @@ describe("MAINTENANCE=writes", () => {
 
   it("keeps reads and Solo working, and makes no new players", async () => {
     const { token, player } = await makePlayer("Known");
-    expect((await call("/api/me", { token })).body).toMatchObject({ id: player.id, name: "Known" });
+    expect((await call("/api/me", { token })).body).toMatchObject({ id: player.friend_code, name: "Known" });
     expect((await call("/api/daily", { token })).status).toBe(200);
     expect((await call("/api/leaderboard", { token })).status).toBe(200);
 
@@ -62,9 +62,9 @@ describe("MAINTENANCE=writes", () => {
 
   it("doesn't touch last seen on GET /api/me", async () => {
     const { token, player } = await makePlayer();
-    await db.prepare("UPDATE players SET last_seen = 1 WHERE id = ?").bind(player.id).run();
+    await db.prepare("UPDATE players SET last_seen_at = 1 WHERE id = ?").bind(player.id).run();
     await call("/api/me", { token });
-    expect(await count("players", "id = ? AND last_seen = 1", player.id)).toBe(1);
+    expect(await count("players", "id = ? AND last_seen_at = 1", player.id)).toBe(1);
   });
 
   it("lets a room seat existing players but makes no player for a new visitor (the Room's gate)", async () => {

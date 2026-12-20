@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { b64url, fromB64url, readProgress, signProgress } from "../src";
+import { b64url, fromB64url, ownerTag, readProgress, signProgress } from "../src";
 
 const SECRET = "test-secret";
 const fresh = { stage: 0, locked: [] };
@@ -36,5 +36,16 @@ describe("signed progress", () => {
   it("rejects signed values out of range", async () => {
     expect(await readProgress(SECRET, "p", await signProgress(SECRET, "p", { stage: 9, locked: [] }), 4)).toEqual(fresh);
     expect(await readProgress(SECRET, "p", await signProgress(SECRET, "p", { stage: 1, locked: [7] }), 4)).toEqual(fresh);
+  });
+});
+
+describe("ownerTag (#94)", () => {
+  it("is the same for an account, differs between accounts and secrets, and shows nothing of the id", async () => {
+    const a = "01890000-0000-7000-8000-00000000000a";
+    const tag = await ownerTag(SECRET, a);
+    expect(tag).toMatch(/^[\w-]{16}$/);
+    expect(await ownerTag(SECRET, a)).toBe(tag);
+    expect(await ownerTag(SECRET, "01890000-0000-7000-8000-00000000000b")).not.toBe(tag);
+    expect(await ownerTag("other-secret", a)).not.toBe(tag);
   });
 });

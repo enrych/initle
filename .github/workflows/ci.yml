@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review: a draft PR marked ready runs again, with the D1 guard below.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
   # Fast feedback: typecheck and unit tests, no browser. Runs alongside e2e, not before it.
@@ -11,6 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The D1 binding must name a real database on main and on a PR into main. Only a draft is exempt: M2's PR (#94)
+      # carries a placeholder until scripts/m2-release.sh fills the id in, then marks it ready right before merging.
+      # (A deploy with the placeholder fails anyway: its `d1 migrations apply DB --remote` finds no such database.)
+      - name: D1 binding names a real database
+        if: github.event_name == 'push' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+        run: |
+          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' apps/server/wrangler.jsonc; then
+            echo "::error file=apps/server/wrangler.jsonc::database_id is still the placeholder: run scripts/m2-release.sh prepare"
+            exit 1
+          fi
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

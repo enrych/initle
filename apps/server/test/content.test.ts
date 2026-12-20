@@ -25,13 +25,20 @@ describe("puzzle guards (triggers and checks)", () => {
     await refused("UPDATE packs SET id = 'sayings' WHERE id = 'idioms'");
   });
 
-  it("a Daily keeps its date and answer, and can't be deleted; its hint, aliases and about stay editable", async () => {
+  it("a Daily keeps its date, answer and aliases, and can't be deleted; its hint and about stay editable", async () => {
     await refused("UPDATE puzzles SET answer = 'Something else entirely' WHERE daily_date = '2026-11-01'");
     await refused("UPDATE puzzles SET daily_date = NULL WHERE daily_date = '2026-11-01'");
     await refused("UPDATE puzzles SET daily_date = '2099-01-01' WHERE daily_date = '2026-11-01'");
     await refused("DELETE FROM puzzles WHERE daily_date = '2026-11-01'");
-    await run(`UPDATE puzzles SET hint = 'A Harper Lee novel', aliases = '["Mockingbird"]', about = 'Published 1960.' WHERE daily_date = '2026-11-01'`);
+    // Found words are replayed from the guesses against the aliases (#94): a played Daily's can't change.
+    await refused(`UPDATE puzzles SET aliases = '["Mockingbird"]' WHERE daily_date = '2026-11-01'`);
+    await refused(`UPDATE puzzles SET aliases = '["Mockingbird"]' WHERE daily_date = date('now', '+1 day')`);
+    await run(`UPDATE puzzles SET hint = 'A Harper Lee novel', about = 'Published 1960.' WHERE daily_date = '2026-11-01'`);
     expect(await dailyOf("2026-11-01")).toEqual(["books-1"]);
+    // A later pick can still be edited.
+    const later = await unused();
+    await run("UPDATE puzzles SET daily_date = '2099-02-01' WHERE id = ?", later);
+    await run(`UPDATE puzzles SET aliases = '["Another way"]' WHERE id = ?`, later);
   });
 
   it("no REPLACE: it can't rewrite a Daily, take a Daily's date, or replace a pack", async () => {

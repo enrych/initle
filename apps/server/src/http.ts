@@ -1,5 +1,6 @@
 // Shared by the route files (src/routes/*): responses, body parsing, rate limits, players, analytics visits.
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import { ROOM_CODE_RE, dayNumber } from "@initle/core";
 import { track } from "./analytics";
 import { newAccountGate } from "./limits";
@@ -7,6 +8,36 @@ import { type Player, TOO_MANY, accountIdFor, ensurePlayer, readToken, requestIp
 
 /** Hono's environment: the Worker's bindings. `player`: set by the `player` middleware, or by `limit` when it looked the token up (null: no player). */
 export type AppEnv = { Bindings: Env; Variables: { player?: Player | null } };
+
+/** Carries a D1 bookmark both ways: the page sends the last one it got, so its reads see its own writes. */
+export const BOOKMARK_HEADER = "x-d1-bookmark";
+const BOOKMARK_RE = /^[0-9a-f-]{1,128}$/i;
+
+/**
+ * Every /api request runs in one D1 session (read replication, #94). A GET may read from the nearest replica, but
+ * never one older than the bookmark the page sent (its own last write, read-your-writes); any other method starts on
+ * the primary. A write inside a GET's session still goes to the primary. The response carries the session's bookmark.
+ * The Room and the scheduled job use the primary directly.
+ */
+export const d1Session = createMiddleware<AppEnv>(async (c, next) => {
+  const sent = c.req.header(BOOKMARK_HEADER);
+  // Sign-in: the Google callback is a GET that writes and arrives without a bookmark (a page load), and the page reads
+  // /api/account right after it with none either: both on the primary.
+  const read = (c.req.method === "GET" || c.req.method === "HEAD") && !/^\/api\/(auth\/|account$)/.test(c.req.path);
+  const session = c.env.DB.withSession(read ? (sent && BOOKMARK_RE.test(sent) ? sent : "first-unconstrained") : "first-primary");
+  // Only prepare and batch are used on c.env.DB, and a session has both.
+  c.env = { ...c.env, DB: session as unknown as D1Database };
+  await next();
+  const bookmark = session.getBookmark();
+  if (!bookmark) return;
+  try {
+    c.res.headers.set(BOOKMARK_HEADER, bookmark);
+  } catch {
+    // An immutable response (a redirect made elsewhere): copy it to add the header.
+    c.res = new Response(c.res.body, c.res);
+    c.res.headers.set(BOOKMARK_HEADER, bookmark);
+  }
+});
 
 /** The Worker's ExecutionContext (Hono types its own, narrower one). */
 export const ctxOf = (c: Pick<Context, "executionCtx">) => c.executionCtx as ExecutionContext;

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
-import { type AppEnv, CODE_RE, error, errorText, json, notFound, today } from "./http";
+import { type AppEnv, CODE_RE, d1Session, error, errorText, json, notFound, today } from "./http";
 import { pickAhead } from "./content";
 import { InviteError } from "./invites";
 import { maintenance, writesPaused } from "./maintenance";
@@ -16,6 +16,7 @@ export { Room } from "./room";
 
 const api = new Hono<AppEnv>()
   .use(maintenance)
+  .use(d1Session)
   .route("/", rooms)
   .route("/", daily)
   .route("/", solo)

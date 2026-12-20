@@ -70,11 +70,11 @@ One-time setup in the Cloudflare dashboard:
    | Project name | `initle` (must match `name` in `apps/server/wrangler.jsonc`) |
    | Production branch | `main` |
    | Build command | `pnpm build` |
-   | Deploy command | `cd apps/server && npx wrangler d1 migrations apply initle --remote && npx wrangler deploy` |
+   | Deploy command | `cd apps/server && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy` |
    | Root directory | `/` |
 
 3. **Add the secret `PROGRESS_SECRET`** (Settings → Variables and Secrets; any long random string, e.g. `openssl rand -hex 32`). It signs Daily/Solo progress; without it Daily and Solo guesses fail with "unavailable right now" (503) and the Worker logs why. Locally, put it in `apps/server/.dev.vars`; `scripts/e2e.sh` makes a throwaway one.
-4. **Save and Deploy.** The first deploy creates the D1 database automatically (Wrangler automatic provisioning), so on a brand-new setup run the first deploy with just `cd apps/server && npx wrangler deploy`, then set the deploy command above. The live `*.workers.dev` URL appears on the Worker's page.
+4. **Create the database and Deploy.** `npx wrangler d1 create <name> --location apac`, put its name and id in `apps/server/wrangler.jsonc` (`d1_databases`), then Save and Deploy. Turn on read replication in the dashboard (D1 → the database → Settings). The live `*.workers.dev` URL appears on the Worker's page.
 
 Every later push to `main` redeploys.
 
@@ -84,7 +84,7 @@ Write endpoints are rate-limited per account by the Workers Rate Limiting bindin
 
 ## Friends and leaderboards
 
-- Players are identified by the random device token already kept in local storage (sent as `x-initle-token`, stored hashed in `player_tokens`). Others see a public 6-character friend code (`players.id`).
+- Players are identified by the random device token already kept in local storage (sent as `x-initle-token`, stored hashed in `devices`). Others see a public 6-character friend code (`players.friend_code`). Inside the database a player is `players.id` (an integer every table links to with a cascading foreign key); `players.account_id` (a UUIDv7) is the private id for rooms, analytics and rate limits. Neither leaves the server.
 - `/friends`: today's Daily with friends, friend code and invite link, add by code; Global tab with today's ranking, longest streaks and a "show me on global boards" toggle.
 - `/f/:code`: invite link. Opening it adds both players as friends and drops you into the Daily. The Daily share link is your invite link.
 - Scores are counted by the server (`daily_results`), one result per player per day, today's puzzle only. Ranking: solved, then fewest guesses, then fastest.
@@ -116,7 +116,7 @@ Ads use Google's H5 Games Ads (Ad Placement API) and are **on**, with publisher 
 Packs and puzzles live in D1 (`packs`, `puzzles`; schema in `apps/server/migrations/0008_puzzles.sql`). Edit them in the Cloudflare dashboard's D1 console; no deploy needed. Workers pick up a change within 30 s.
 
 - New puzzle: `INSERT INTO puzzles (id, pack_id, answer, hint, aliases) VALUES ('idioms-241', 'idioms', 'Piece of cake', 'Very easy', '[]')`. The id is `<pack>-<next number>`; `aliases` is a JSON list of other accepted answers.
-- The database refuses: changing an id or pack; changing the answer or date of a Daily of today, tomorrow (UTC) or before, or deleting it (its hint, aliases and `about` stay editable); a `daily_date` in the past or already taken; an answer of one word; `INSERT OR REPLACE` / `REPLACE` (edit rows with `UPDATE`).
+- The database refuses: changing an id or pack; changing the answer or date of a Daily of today, tomorrow (UTC) or before, or deleting it, or changing its aliases (found words are replayed from the guesses; its hint and `about` stay editable); a `daily_date` in the past or already taken; an answer of one word; `INSERT OR REPLACE` / `REPLACE` (edit rows with `UPDATE`).
 - Later Dailies (2+ days out) can still be swapped: set their `daily_date` to NULL, or edit or delete them.
 - Deleting a puzzle that was never a Daily frees its id, and nothing stops a later insert from reusing it; a Solo game in progress on the old puzzle would then continue on the new one. Give new puzzles the next unused number.
 - Each Worker checks puzzles as it loads them: one whose hint gives an answer word away, or that repeats another in its pack, is left out of Solo, rooms and new Dailies, with a warning in the logs. A Daily already scheduled is always served.

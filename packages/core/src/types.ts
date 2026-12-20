@@ -28,7 +28,12 @@ export type Player = {
   token: string;
   name: string;
   avatar: string;
-  /** The account's friend code; null for guests. One seat per account. Missing on rooms saved before accounts. */
+  /**
+   * The account's private id (players.account_id): one seat per account. Null for guests. Server-only: never in a
+   * view. Missing on rooms saved before M2 (#94): the Room upgrades them when it starts (upgradeRoomAccounts).
+   */
+  accountId?: string | null;
+  /** The account's friend code as it joined (shown, and for the invite picker); null for guests. */
   friendId: string | null;
   score: number;
   connected: boolean;
@@ -96,21 +101,26 @@ export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: R
 
 export type InviteStatus = "open" | "accepted" | "declined";
 
+/** The account behind a seat, as the server looked it up from the device token: private id and friend code. */
+export type SeatAccount = { accountId: string; friendId: string };
+
 /** A friend invited into this room (the Worker keeps the D1 row; this copy is for the lobby). */
 export type RoomInvite = {
   id: string;
+  /** The invitee's account (private) and friend code (shown, and for the picker). */
+  accountId: string;
   friendId: string;
   name: string;
   avatar: string;
   at: number;
   status: InviteStatus;
-  inviterFriendId: string;
+  inviterAccountId: string;
   /** The Worker sent (or is sending) a push to at least one of the friend's browsers. Missing in older rooms. */
   notified?: boolean;
 };
 
 /** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */
-export type InviteTarget = { id: string; friendId: string; name: string; avatar: string; notified?: boolean };
+export type InviteTarget = { id: string; accountId: string; friendId: string; name: string; avatar: string; notified?: boolean };
 
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
@@ -136,25 +146,25 @@ export type Room = {
   gamesPlayed: number;
   /** Rejoin tokens of kicked players. */
   banned: string[];
-  /** Friend codes of kicked accounts, so they can't rejoin from another device. */
-  bannedFriends: string[];
+  /** Kicked accounts, so they can't rejoin from another device. */
+  bannedAccounts: string[];
   /** First player to join; gets host back if they return while in the lobby. */
   ownerId: string | null;
   /** Account that created the room: its seat becomes owner (and lobby host) whenever it joins. */
-  ownerFriendId: string | null;
+  ownerAccountId: string | null;
   invites: RoomInvite[];
   paused: Paused | null;
   race: RaceState | null;
 };
 
 export type Action =
-  | { type: "create"; code: string; ownerFriendId?: string; invites?: InviteTarget[] }
-  | { type: "join"; playerId: string; token: string; name: string; avatar: string; friendId?: string | null }
+  | { type: "create"; code: string; ownerAccountId?: string; invites?: InviteTarget[] }
+  | { type: "join"; playerId: string; token: string; name: string; avatar: string; account?: SeatAccount | null }
   /**
-   * Server-only (Worker RPC): inviterToken must hold a seat in this room. inviterFriendId is the account the
-   * Worker verified for that token: it refreshes a seat taken before the profile existed.
+   * Server-only (Worker RPC): inviterToken must hold a seat in this room. `inviter` is the account the Worker
+   * verified for that token: it refreshes a seat taken before the profile existed.
    */
-  | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviterFriendId?: string }
+  | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviter?: SeatAccount }
   | { type: "invite-status"; inviteId: string; status: "accepted" | "declined" }
   | { type: "leave"; playerId: string }
   | {

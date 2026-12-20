@@ -1,0 +1,59 @@
+// The schema after M2 (#94, migrations/0011): 9 tables of #82 plus games (dropped in M3) and the content version.
+import { describe, expect, it } from "vitest";
+import { count, dailyItem, db, makePlayer } from "./helpers";
+
+const all = async <T>(sql: string) => (await db.prepare(sql).all<T>()).results;
+const refused = async (sql: string, ...binds: unknown[]) => expect(db.prepare(sql).bind(...binds).run()).rejects.toThrow();
+
+describe("schema (#94)", () => {
+  it("has the target tables, every one STRICT, and none of the dropped ones", async () => {
+    const tables = await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name");
+    expect(tables.map((t) => t.name)).toEqual([
+      "content_version",
+      "daily_results",
+      "devices",
+      "friends",
+      "games",
+      "identities",
+      "packs",
+      "players",
+      "push_subscriptions",
+      "puzzles",
+      "room_invites",
+    ]);
+    for (const t of tables.filter((t) => t.name !== "games")) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
+  });
+
+  it("links every player column with a cascading foreign key", async () => {
+    const links = await all<{ t: string; from: string; table: string; on_delete: string }>(
+      `SELECT m.name AS t, f."from", f."table", f.on_delete FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'players' ORDER BY 1, 2`,
+    );
+    expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
+      "daily_results.player_id CASCADE",
+      "devices.player_id CASCADE",
+      "friends.friend_id CASCADE",
+      "friends.player_id CASCADE",
+      "identities.player_id CASCADE",
+      "push_subscriptions.player_id CASCADE",
+      "room_invites.invitee_id CASCADE",
+      "room_invites.inviter_id CASCADE",
+    ]);
+  });
+
+  it("refuses what the checks forbid", async () => {
+    const { player } = await makePlayer();
+    const other = (await makePlayer()).player;
+    const item = await dailyItem(30);
+    await refused("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = ?", player.id);
+    await refused("UPDATE players SET show_on_leaderboard = 2 WHERE id = ?", player.id);
+    await refused("UPDATE players SET cur_streak = 'many' WHERE id = ?", player.id); // STRICT: text isn't a number
+    await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, ?, 1)", player.id, player.id);
+    await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, 999999999, 1)", player.id);
+    await refused("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('email', 'x', ?, 1)", player.id);
+    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, '[]', 1, 2, 2)", player.id, item.id);
+    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, ?, '[1,2,3,4,5,6]', 1)", player.id, item.id);
+    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, 'nope-1', '[]', 1)", player.id);
+    await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
+    expect(await count("daily_results", "player_id = ?", player.id)).toBe(0);
+  });
+});

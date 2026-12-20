@@ -2,6 +2,7 @@
 // Providers: Google today. Adding one = a server module + an entry in PROVIDERS below.
 import { useEffect, useState } from "react";
 import { ApiError } from "./api";
+import { apiFetch } from "./bookmark";
 import { resetIdentity, saveIdentity } from "./identity";
 import { pushEndpoint, syncPush } from "./push";
 import { authHeaders, ensureProfile, type Me } from "./social";
@@ -22,7 +23,7 @@ const changed = () => listeners.forEach((fn) => fn());
 async function post<T>(path: string, body: unknown = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-initle-host": location.host, "x-initle-proto": location.protocol, ...authHeaders() }, body: JSON.stringify(body) });
+    res = await apiFetch(path, { method: "POST", headers: { "content-type": "application/json", "x-initle-host": location.host, "x-initle-proto": location.protocol, ...authHeaders() }, body: JSON.stringify(body) });
   } catch {
     throw new ApiError("You seem to be offline.");
   }
@@ -36,7 +37,7 @@ export const cachedAccount = () => store.get<AccountStatus | null>(ACCOUNT_KEY, 
 
 export async function accountStatus(): Promise<AccountStatus> {
   await ensureProfile();
-  const res = await fetch("/api/account", { headers: authHeaders() }).catch(() => null);
+  const res = await apiFetch("/api/account", { headers: authHeaders() }).catch(() => null);
   if (!res?.ok) throw new ApiError("Couldn't load your account.");
   const status = (await res.json()) as AccountStatus;
   store.set(ACCOUNT_KEY, status);
@@ -112,7 +113,7 @@ export async function finishGoogle(): Promise<{ ok: true; me: Me; returnTo: stri
   }
   // The server has already switched this device. Until we have the new player, nothing may send this
   // device's old name, so on failure keep `?google=ok` and stop: "Try again" (a reload) retries.
-  const res = await fetch("/api/me", { headers: authHeaders() }).catch(() => null);
+  const res = await apiFetch("/api/me", { headers: authHeaders() }).catch(() => null);
   if (!res?.ok) throw new ApiError("Signed in with Google, but couldn't load your profile. Check your connection and try again.");
   const me = adopt((await res.json()) as Me);
   strip();

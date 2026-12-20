@@ -1,6 +1,7 @@
 // Friends and leaderboards. The player is identified by the device token in lib/identity
 // (sent as a header, never shown); friends see the public 6-character friend code.
 import { ApiError } from "./api";
+import { apiFetch } from "./bookmark";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "./storage";
 
@@ -23,7 +24,7 @@ export const authHeaders = (): Record<string, string> => ({ "x-initle-token": ge
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) } });
+    res = await apiFetch(path, { ...init, headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) } });
   } catch {
     throw new ApiError("You seem to be offline.");
   }

@@ -29,7 +29,7 @@ export const rooms = new Hono<AppEnv>()
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = randomCode();
       const stub = await getServerByName(env.Room, code);
-      if (!(await stub.create(code, owner?.me.id, owner?.targets))) continue;
+      if (!(await stub.create(code, owner?.me.account_id, owner?.targets))) continue;
       if (!owner) return json({ code });
       // A fresh room takes every invite (at most 9, deduplicated).
       await recordInvites(env, ctxOf(c), owner.me, code, owner.targets);

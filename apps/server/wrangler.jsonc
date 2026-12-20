@@ -40,16 +40,20 @@
     "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
     "VAPID_SUBJECT": "https://initle.enry.ch",
     // PostHog region for analytics (src/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
-    "POSTHOG_HOST": "https://eu.i.posthog.com",
-    // Maintenance switch (src/maintenance.ts): "writes" pauses every database write (503 "back in a minute"); "" = off.
-    "MAINTENANCE": ""
+    "POSTHOG_HOST": "https://eu.i.posthog.com"
   },
+  // The maintenance switch MAINTENANCE (src/maintenance.ts: "writes" pauses every database write) is set in the
+  // dashboard only (Settings → Variables and Secrets), never here: keep_vars stops a deploy from resetting it, so it
+  // stays on while a release that needs it deploys (#94). Every other var is set here.
+  "keep_vars": true,
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "initle",
-      // No database_id: Wrangler creates the database on first deploy (automatic provisioning)
-      // and keeps it linked afterwards. Tables: migrations/, applied by the deploy command (README).
+      // The Asia-Pacific database (#94; created with --location apac, read replication on). The US one it was copied
+      // from ("initle", 794f8f1d-…) is kept untouched as the rollback until M3. Tables: migrations/, applied by the
+      // deploy command (README).
+      "database_name": "initle-apac",
+      "database_id": "f23542bc-38cf-47f9-807a-2b758c5aa0d7",
       "migrations_dir": "migrations"
     }
   ]

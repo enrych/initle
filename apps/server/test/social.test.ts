@@ -1,20 +1,24 @@
-import { UUID_V7_RE } from "@initle/core";
+import { UUID_V7_RE, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { TOO_MANY, addFriend, findPlayer, forgetBoards, friendsBoard, globalBoard, liveStreak, removeFriend, upsertPlayer } from "../src/social";
-import { count, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
+import type { Player } from "../src/social";
+import { count, dailyItem, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
+
+const boardOf = async (day: number, today: number, me: Player | null) => globalBoard(db, day, (await dailyItem(day)).id, today, me);
 
 describe("liveStreak", () => {
   it("survives until the day after the last solve ends", () => {
-    expect(liveStreak({ cur_streak: 4, last_solved_day: 10 }, 10)).toBe(4); // solved today
-    expect(liveStreak({ cur_streak: 4, last_solved_day: 10 }, 11)).toBe(4); // solved yesterday: still alive
-    expect(liveStreak({ cur_streak: 4, last_solved_day: 10 }, 12)).toBe(0); // missed a day
+    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 10)).toBe(4); // solved today
+    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 11)).toBe(4); // solved yesterday: still alive
+    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 12)).toBe(0); // missed a day
   });
 });
 
 describe("players", () => {
   it("creates a player with a friend code and a private UUIDv7 account id", async () => {
     const { player } = await makePlayer("Ann");
-    expect(player.id).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(player.friend_code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(player.id).toBeTypeOf("number");
     expect(player.account_id).toMatch(UUID_V7_RE);
     expect(player.cur_streak).toBe(0);
   });
@@ -23,9 +27,9 @@ describe("players", () => {
     const { player, token } = await makePlayer("Ann");
     expect((await findPlayer(db, token))?.id).toBe(player.id);
     const res = await upsertPlayer(db, token, { name: "Annie", avatar: "cat", hidden: true }, async () => true);
-    expect(res).toMatchObject({ player: { id: player.id, account_id: player.account_id, name: "Annie", avatar: "cat", hidden: 1 } });
+    expect(res).toMatchObject({ player: { id: player.id, account_id: player.account_id, name: "Annie", avatar: "cat", show_on_leaderboard: 0 } });
     expect((await findPlayer(db, token))?.name).toBe("Annie");
-    expect(await count("player_tokens", "player_id = ?", player.id)).toBe(1);
+    expect(await count("devices", "player_id = ?", player.id)).toBe(1);
   });
 
   it("refuses new players over the limit, but still lets existing ones update", async () => {
@@ -47,16 +51,16 @@ describe("friends", () => {
   it("adds in both directions, idempotently, and removes both", async () => {
     const a = (await makePlayer("A")).player;
     const b = (await makePlayer("B")).player;
-    expect(await addFriend(db, a, b.id)).toMatchObject({ ok: true, friend: { id: b.id, name: "B" } });
-    await addFriend(db, a, b.id);
+    expect(await addFriend(db, a, b.friend_code)).toMatchObject({ ok: true, friend: { id: b.friend_code, name: "B" } });
+    await addFriend(db, a, b.friend_code);
     expect(await count("friends", "player_id IN (?, ?)", a.id, b.id)).toBe(2);
-    await removeFriend(db, b, a.id);
+    await removeFriend(db, b, a.friend_code);
     expect(await count("friends", "player_id IN (?, ?)", a.id, b.id)).toBe(0);
   });
 
   it("rejects your own code and unknown codes", async () => {
     const a = (await makePlayer("A")).player;
-    expect(await addFriend(db, a, a.id)).toHaveProperty("error");
+    expect(await addFriend(db, a, a.friend_code)).toHaveProperty("error");
     expect(await addFriend(db, a, "ZZZZZZ")).toEqual({ error: "No player with that code." });
   });
 });
@@ -66,17 +70,17 @@ describe("friendsBoard", () => {
     const me = (await makePlayer("Me")).player;
     const pal = (await makePlayer("Pal")).player;
     const stranger = (await makePlayer("Stranger")).player;
-    await addFriend(db, me, pal.id);
+    await addFriend(db, me, pal.friend_code);
     await setStreak(pal.id, 3, 5, 99); // solved yesterday (today = 100): alive
     await setStreak(me.id, 2, 2, 90); // lapsed
     await putResult(pal.id, 100, { guesses: 2, solved: true, ms: 7000 });
     await putResult(stranger.id, 100, { guesses: 1, solved: true });
 
-    const board = await friendsBoard(db, me, 100, 100);
-    expect(board.map((r) => r.id).sort()).toEqual([me.id, pal.id].sort());
-    const mine = board.find((r) => r.me)!;
-    const theirs = board.find((r) => r.id === pal.id)!;
-    expect(mine).toMatchObject({ id: me.id, streak: 0, best: 2, today: null });
+    const friends = await friendsBoard(db, me, (await dailyItem(100)).id, 100);
+    expect(friends.map((r) => r.id).sort()).toEqual([me.friend_code, pal.friend_code].sort());
+    const mine = friends.find((r) => r.me)!;
+    const theirs = friends.find((r) => r.id === pal.friend_code)!;
+    expect(mine).toMatchObject({ id: me.friend_code, streak: 0, best: 2, today: null });
     expect(theirs).toMatchObject({ me: false, streak: 3, best: 5, today: { guesses: 2, solved: true, done: true, ms: 7000 } });
   });
 });
@@ -98,7 +102,7 @@ describe("globalBoard", () => {
     await putResult(hidden.id, DAY, { guesses: 1, solved: true, ms: 1 });
     await putResult(playing.id, DAY, { guesses: 1, solved: true, done: false, ms: 1 });
 
-    const board = await globalBoard(db, DAY, DAY, null);
+    const board = await boardOf(DAY, DAY, null);
     expect(board.top.map((r) => r.name)).toEqual(["one", "fastTwo", "slowTwo", "failed"]);
     expect(board.top.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
     expect(board.total).toBe(4);
@@ -114,7 +118,7 @@ describe("globalBoard", () => {
     await putResult(hidden.id, day, { guesses: 1, solved: true, ms: 1 });
     await putResult(me.id, day, { guesses: 3, solved: true, ms: 1000 });
 
-    const board = await globalBoard(db, day, day, me);
+    const board = await boardOf(day, day, me);
     expect(board.me).toMatchObject({ rank: 2, today: { guesses: 3, solved: true, done: true } });
     expect(board.top.find((r) => r.me)?.rank).toBe(2);
   });
@@ -123,7 +127,7 @@ describe("globalBoard", () => {
     const day = DAY + 2;
     const me = (await makePlayer("me")).player;
     await putResult(me.id, day, { guesses: 1, solved: false, done: false });
-    expect((await globalBoard(db, day, day, me)).me).toBeNull();
+    expect((await boardOf(day, day, me)).me).toBeNull();
   });
 
   it("lists live streaks longest first, ties by most recent solve, without hidden or lapsed", async () => {
@@ -139,7 +143,7 @@ describe("globalBoard", () => {
     await setStreak(lapsed.id, 20, 20, today - 2);
     await setStreak(hid.id, 30, 30, today);
 
-    const names = (await globalBoard(db, DAY + 3, today, null)).streaks.map((r) => r.name);
+    const names = (await boardOf(DAY + 3, today, null)).streaks.map((r) => r.name);
     expect(names).toEqual(["long", "tieNew", "tieOld"]);
   });
 
@@ -148,15 +152,15 @@ describe("globalBoard", () => {
     const a = (await makePlayer("a")).player;
     const me = (await makePlayer("me")).player;
     await putResult(a.id, day, { guesses: 2, solved: true });
-    expect((await globalBoard(db, day, day, null)).top.map((r) => r.name)).toEqual(["a"]);
+    expect((await boardOf(day, day, null)).top.map((r) => r.name)).toEqual(["a"]);
     await putResult(me.id, day, { guesses: 1, solved: true });
-    const cached = await globalBoard(db, day, day, me);
+    const cached = await boardOf(day, day, me);
     expect(cached.top.map((r) => r.name)).toEqual(["a"]);
     expect(cached.total).toBe(1);
     expect(cached.me).toMatchObject({ rank: 1, today: { guesses: 1, solved: true } });
     // A finish or a hide in this isolate drops its copy (saveGuess, upsertPlayer).
     forgetBoards();
-    const fresh = await globalBoard(db, day, day, me);
+    const fresh = await boardOf(day, day, me);
     expect(fresh.top.map((r) => [r.name, r.me])).toEqual([["me", true], ["a", false]]);
   });
 
@@ -164,8 +168,8 @@ describe("globalBoard", () => {
     const day = DAY + 5;
     const { player: shy, token } = await makePlayer("shy");
     await putResult(shy.id, day, { guesses: 1, solved: true });
-    expect((await globalBoard(db, day, day, null)).top.map((r) => r.name)).toEqual(["shy"]);
+    expect((await boardOf(day, day, null)).top.map((r) => r.name)).toEqual(["shy"]);
     await upsertPlayer(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
-    expect((await globalBoard(db, day, day, null)).top).toEqual([]);
+    expect((await boardOf(day, day, null)).top).toEqual([]);
   });
 });

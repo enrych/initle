@@ -49,9 +49,9 @@ export function initialRoom(code = ""): Room {
     prevScores: {},
     gamesPlayed: 0,
     banned: [],
-    bannedFriends: [],
+    bannedAccounts: [],
     ownerId: null,
-    ownerFriendId: null,
+    ownerAccountId: null,
     invites: [],
     paused: null,
     race: null,
@@ -100,8 +100,8 @@ function removePlayer(s: Room, id: string) {
 }
 
 /** The seat held by this account, if any. */
-function seatOf(s: Room, friendId: string): Player | undefined {
-  return s.order.map((id) => s.players[id]!).find((p) => p.friendId === friendId);
+function seatOf(s: Room, accountId: string): Player | undefined {
+  return s.order.map((id) => s.players[id]!).find((p) => p.accountId === accountId);
 }
 
 const inviteOpen = (i: Room["invites"][number], now: number) => i.status === "open" && now - i.at <= INVITE_TTL_MS;
@@ -110,14 +110,24 @@ const inviteOpen = (i: Room["invites"][number], now: number) => i.status === "op
  * Record invites, skipping friends already seated or holding an open invite. Seats plus open invites
  * never pass MAX_PLAYERS. Returns how many were added.
  */
-function addInvites(s: Room, inviterFriendId: string, list: InviteTarget[], now: number): number {
+function addInvites(s: Room, inviterAccountId: string, list: InviteTarget[], now: number): number {
   let added = 0;
   for (const t of list) {
     if (s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS) break;
-    if (seatOf(s, t.friendId) || s.invites.some((i) => i.friendId === t.friendId && inviteOpen(i, now))) continue;
+    if (seatOf(s, t.accountId) || s.invites.some((i) => i.accountId === t.accountId && inviteOpen(i, now))) continue;
     // A re-invite replaces the friend's expired or answered one.
-    s.invites = s.invites.filter((i) => i.friendId !== t.friendId);
-    s.invites.push({ id: t.id, friendId: t.friendId, name: t.name, avatar: t.avatar, at: now, status: "open", inviterFriendId, notified: t.notified === true });
+    s.invites = s.invites.filter((i) => i.accountId !== t.accountId);
+    s.invites.push({
+      id: t.id,
+      accountId: t.accountId,
+      friendId: t.friendId,
+      name: t.name,
+      avatar: t.avatar,
+      at: now,
+      status: "open",
+      inviterAccountId,
+      notified: t.notified === true,
+    });
     added++;
   }
   return added;
@@ -416,26 +426,30 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (s.created) return { state: prev, events };
       const fresh = initialRoom(action.code);
       fresh.created = true;
-      fresh.ownerFriendId = action.ownerFriendId ?? null;
+      fresh.ownerAccountId = action.ownerAccountId ?? null;
       // "Start room": friends are invited before the creator has a seat, so no seat check here.
-      if (action.invites) addInvites(fresh, fresh.ownerFriendId ?? "", action.invites, now);
+      if (action.invites) addInvites(fresh, fresh.ownerAccountId ?? "", action.invites, now);
       return { state: fresh, events };
     }
 
     case "join": {
       if (!s.created) return fail(prev, action.playerId, "ROOM_NOT_FOUND", "That room doesn't exist.");
-      if (s.banned.includes(action.token) || (action.friendId && s.bannedFriends.includes(action.friendId)))
+      const accountId = action.account?.accountId ?? null;
+      if (s.banned.includes(action.token) || (accountId && s.bannedAccounts.includes(accountId)))
         return fail(prev, action.playerId, "BANNED", "The host removed you from this room.");
       const name = checkName(action.name);
       if (!name.ok) return fail(prev, action.playerId, "BAD_NAME", name.message);
-      const friendId = action.friendId ?? null;
+      const friendId = action.account?.friendId ?? null;
       // One seat per account: a second device takes over the seat (the Room closes the older socket).
-      const account = friendId ? seatOf(s, friendId) : undefined;
+      const account = accountId ? seatOf(s, accountId) : undefined;
       const existing = account ?? s.players[action.playerId];
       if (existing) {
         if (!account && existing.token !== action.token) return fail(prev, action.playerId, "UNKNOWN_PLAYER", "Session mismatch. Reload to rejoin.");
         existing.token = action.token;
-        if (friendId) existing.friendId = friendId;
+        if (accountId) {
+          existing.accountId = accountId;
+          existing.friendId = friendId;
+        }
         existing.connected = true;
         existing.name = name.text;
         existing.avatar = action.avatar;
@@ -446,6 +460,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
           token: action.token,
           name: name.text,
           avatar: action.avatar,
+          accountId,
           friendId,
           score: 0,
           connected: true,
@@ -456,10 +471,10 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
         };
         s.order.push(action.playerId);
         // A room created for an account waits for that account's seat to own it.
-        if (!s.ownerFriendId) s.ownerId ??= action.playerId;
+        if (!s.ownerAccountId) s.ownerId ??= action.playerId;
       }
       const seat = existing?.id ?? action.playerId;
-      if (friendId && friendId === s.ownerFriendId) s.ownerId = seat;
+      if (accountId && accountId === s.ownerAccountId) s.ownerId = seat;
       if (s.phase === "lobby" && seat === s.ownerId) s.hostId = seat;
       ensureHost(s);
       if (s.paused?.auto) resumeGame(s, now, scale);
@@ -558,7 +573,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (!target || !target.connected || target.id === action.playerId) return { state: prev, events };
       s.hostId = target.id;
       s.ownerId = target.id;
-      s.ownerFriendId = target.friendId ?? null;
+      s.ownerAccountId = target.accountId ?? null;
       return done();
     }
 
@@ -708,9 +723,12 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       const inviter = s.order.map((id) => s.players[id]!).find((p) => p.token === action.inviterToken);
       if (!inviter) return fail(prev, "", "UNKNOWN_PLAYER", "Join the room first.");
       // A seat taken as a guest has no account; the Worker's verified one lets "X is in" reach the inviter.
-      const verified = action.inviterFriendId;
-      if (verified && inviter.friendId !== verified && !seatOf(s, verified)) inviter.friendId = verified;
-      const added = addInvites(s, inviter.friendId ?? "", action.list, now);
+      const verified = action.inviter;
+      if (verified && inviter.accountId !== verified.accountId && !seatOf(s, verified.accountId)) {
+        inviter.accountId = verified.accountId;
+        inviter.friendId = verified.friendId;
+      }
+      const added = addInvites(s, inviter.accountId ?? "", action.list, now);
       if (added === 0 && s.order.length + s.invites.filter((i) => inviteOpen(i, now)).length >= CONFIG.MAX_PLAYERS)
         return fail(prev, inviter.id, "ROOM_FULL", "This room is full.");
       return done();
@@ -764,7 +782,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (action.target === action.playerId || !s.players[action.target]) return { state: prev, events };
       const kicked = s.players[action.target]!;
       s.banned.push(kicked.token);
-      if (kicked.friendId) s.bannedFriends.push(kicked.friendId);
+      if (kicked.accountId) s.bannedAccounts.push(kicked.accountId);
       removePlayer(s, action.target);
       if (s.round) {
         delete s.round.fakes[action.target];
