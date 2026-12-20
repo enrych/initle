@@ -58,6 +58,9 @@ describe("MAINTENANCE=writes", () => {
     expect(next.status).toBe(200);
     expect((await call("/api/solo/guess", { method: "POST", token: fresh, body: { id: next.body.id, guess: "qqq zzz" } })).status).toBe(200);
     expect(await hasPlayer(fresh)).toBe(false);
+    // A known player plays Solo on too, without its place being kept (#103).
+    expect((await call("/api/solo/next", { method: "POST", token, body: { packs: ["idioms"] } })).status).toBe(200);
+    expect(await count("solo_progress", "player_id = ?", player.id)).toBe(0);
   });
 
   it("doesn't touch last seen on GET /api/me", async () => {

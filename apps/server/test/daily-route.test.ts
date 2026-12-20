@@ -140,6 +140,8 @@ describe("Daily stats", () => {
 
 describe("D1 trips (#93)", () => {
   async function counted(app: { request: typeof daily.request }, path: string, init: { body?: unknown; token?: string }) {
+    // The Daily of the day is cached per isolate (content.ts): warm, as on all but an isolate's first request.
+    await dailyPuzzle(db, dayDate(day));
     const { db: cdb, trips } = countingDb(db);
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (init.token) headers[TOKEN_HEADER] = init.token;

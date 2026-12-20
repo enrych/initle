@@ -14,7 +14,7 @@ const dayParam = (url: URL) => {
 };
 
 /** The Daily of `day` (puzzles.daily_date): its results are keyed by the puzzle (#94). */
-const puzzleOfDay = async (env: Env, day: number, ctx: ExecutionContext) => (await dailyPuzzle(env.DB, dayDate(day), (p) => ctx.waitUntil(p))).item.id;
+const puzzleOfDay = async (env: Env, day: number) => (await dailyPuzzle(env.DB, dayDate(day))).item.id;
 
 const meJson = (p: Player) => ({ id: p.friend_code, name: p.name, avatar: p.avatar, hidden: !p.show_on_leaderboard, streak: liveStreak(p, today()), best: p.best_streak });
 
@@ -46,7 +46,7 @@ export const social = new Hono<AppEnv>()
   })
   .get("/api/friends", player, async (c) => {
     const day = dayParam(new URL(c.req.url));
-    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day, ctxOf(c)), today());
+    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day), today());
     return json({ day, players });
   })
   .post("/api/friends", player, limit("friend"), async (c) => {
@@ -64,5 +64,5 @@ export const social = new Hono<AppEnv>()
     const token = readToken(c.req.raw);
     const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
     const day = dayParam(new URL(c.req.url));
-    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day, ctxOf(c)), today(), me));
+    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day), today(), me));
   });

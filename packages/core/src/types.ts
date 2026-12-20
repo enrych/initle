@@ -96,8 +96,10 @@ export type RaceRun = {
 /**
  * `pool`: ids of the puzzles this race draws from, frozen at the start (race-pool.ts), so a content edit mid-race
  * can't change the sequence. Each player's puzzle at an index comes from it by seed (raceItem).
+ * `items`: those puzzles whole, as the server drew them from its packs at the start (#103): the race looks its
+ * puzzles up here, never in the catalogue. Missing in races saved before; the Room fills it in on load.
  */
-export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[] };
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items?: Item[] };
 
 export type InviteStatus = "open" | "accepted" | "declined";
 

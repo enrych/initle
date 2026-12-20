@@ -1,6 +1,6 @@
 import { type Item, dayDate } from "@initle/core";
 import { env } from "cloudflare:workers";
-import { getContent, testHooks } from "../src/content";
+import { getPuzzle, testHooks } from "../src/content";
 import { type Player, sha256, upsertPlayer } from "../src/social";
 
 export const db = env.DB;
@@ -29,7 +29,7 @@ export async function dailyItem(day: number): Promise<Item> {
     await db.prepare("UPDATE puzzles SET daily_date = ? WHERE id = ?").bind(date, row!.id).run();
     testHooks.forget();
   }
-  return (await getContent(db)).byId.get(row!.id)!;
+  return (await getPuzzle(db, row!.id))!;
 }
 
 /** A finished (or in-progress) Daily row of `guesses` blank attempts, with a time taken of `ms`. */
@@ -44,6 +44,14 @@ export async function putResult(playerId: number, day: number, r: { guesses: num
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
   await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_solved_puzzle_id = ? WHERE id = ?").bind(cur, best, (await dailyItem(lastDay)).id, playerId).run();
+}
+
+/** The query plan of `sql` (one line per step), its parameters bound to nulls. */
+export async function explain(sql: string, on: D1Database = db): Promise<string[]> {
+  const numbered = [...sql.matchAll(/\?(\d+)/g)].map((m) => Number(m[1]));
+  const params = numbered.length ? Math.max(...numbered) : (sql.match(/\?/g) ?? []).length;
+  const plan = await on.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...Array.from({ length: params }, () => null)).all<{ detail: string }>();
+  return plan.results.map((r) => r.detail);
 }
 
 export const count = async (table: string, where = "1=1", ...binds: unknown[]) =>

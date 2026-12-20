@@ -1,4 +1,4 @@
-// Puzzles live in D1 (packs, puzzles: #31); the server loads them (apps/server/src/content.ts). This file holds the
+// Puzzles live in D1 (packs, puzzles: #31); the server reads them on demand (apps/server/src/content.ts). This file holds the
 // rules they're checked against, and the Daily's calendar.
 import { shuffle } from "./random";
 import { initials, phraseKey, wordKey, wordTokens } from "./text";

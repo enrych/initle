@@ -353,7 +353,7 @@ function advance(s: Room, now: number, scale: number, look: PuzzleLookup) {
 /** The alarm fires after the grace period, so late guesses still land (view shows endsAt). */
 const raceDeadline = (r: NonNullable<Room["race"]>, scale: number) => r.endsAt + scaled(RACE.GRACE_MS, scale);
 
-/** A puzzle by id, from the server's current content (reduce's `puzzle` option). */
+/** A puzzle by id (reduce's `puzzle` option; by default the race's own `items`). */
 export type PuzzleLookup = (id: string) => Item | undefined;
 
 /**
@@ -416,8 +416,8 @@ function resetForLobby(s: Room) {
  */
 export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number; puzzle?: PuzzleLookup } = {}): ReduceResult {
   const scale = opts.timeScale !== undefined && Number.isFinite(opts.timeScale) && opts.timeScale >= 1 ? opts.timeScale : 1;
-  const look: PuzzleLookup = opts.puzzle ?? (() => undefined);
   const s = structuredClone(prev);
+  const look: PuzzleLookup = opts.puzzle ?? ((id) => s.race?.items?.find((i) => i.id === id));
   const events: GameEvent[] = [];
   const done = (): ReduceResult => ({ state: s, events });
 
@@ -583,7 +583,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (connectedIds(s).length < CONFIG.MIN_PLAYERS)
         return fail(prev, action.playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
       const race = s.settings.mode === "race";
-      // `items`: a sample of the packs for Classic; all of their puzzles for a race, which freezes them to its pool.
+      // `items`: a sample of the packs' puzzles; a race freezes their ids as its pool and keeps them whole.
       const pool = race ? racePool(action.items, s.settings.family) : [];
       if (race ? pool.length === 0 : action.items.length === 0)
         return fail(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
@@ -606,7 +606,9 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
       if (race) {
         s.pool = [];
         s.plan = [];
-        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs, scale), runs: {}, pool };
+        const ids = new Set(pool);
+        const items = action.items.filter((i) => ids.has(i.id));
+        s.race = { packs: [...s.settings.packs], seed: s.seed, endsAt: now + scaled(CONFIG.INTRO_MS + s.settings.raceMs, scale), runs: {}, pool, items };
         s.phase = "intro";
         s.deadline = now + scaled(CONFIG.INTRO_MS, scale);
       } else beginRounds(s, now, scale);

@@ -2,6 +2,7 @@ export * from "./config";
 export * from "./types";
 export * from "./text";
 export * from "./random";
+export * from "./permute";
 export * from "./moderation";
 export * from "./reducer";
 export * from "./view";

@@ -100,9 +100,9 @@ export type DailyGuessBody = z.infer<typeof DailyGuessBody>;
 
 // ---------- Solo (endless) ----------
 
+/** Older clients also send `exclude` (the ids they'd seen): ignored, the server keeps Solo progress now (#103). */
 export const SoloNextBody = z.object({
   packs: z.array(PackIdSchema).min(1).max(CONFIG.MAX_PACKS),
-  exclude: z.array(z.string().max(40)).max(300).default([]),
 });
 export type SoloNextBody = z.infer<typeof SoloNextBody>;
 

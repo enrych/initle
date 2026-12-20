@@ -1,209 +1,420 @@
-// Puzzle content (#31): packs and puzzles live in D1 (migrations/0008-0010) and are edited in the D1 console. Each
-// isolate (Worker or Room) keeps a copy in memory and reloads it when `content_version` (bumped by triggers on any
-// change) moves: one one-row read every CHECK_MS instead of reading every puzzle. Puzzles are checked on load:
-// a bad one stays out of Solo, rooms and new Dailies (logged), but a scheduled Daily is always served.
-import { type Item, type PackSummary, dayDate, dayNumber, puzzleProblems } from "@initle/core";
+// Puzzle content (#31), at scale (#103, #82 D18): packs and puzzles live in D1 (migrations/0008-0014) and are edited in
+// the D1 console. Nothing loads the catalogue: every read is an indexed query (SQL below; test/scale.test.ts explains
+// each one against 500k puzzles). An isolate caches only small things, for CACHE_MS (a console edit shows within that):
+// the packs list, the Daily of a date and single puzzles by id (a bounded LRU).
+// Puzzles are checked when written (the CHECKs and triggers of the migrations; the import pipeline). One that fails
+// the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
+// (a Solo puzzle being played, a scheduled Daily) is still served.
+import { type Item, type PackSummary, dayDate, dayNumber, hashString, permute, puzzleProblems } from "@initle/core";
 
-export type Pack = { id: string; name: string; category: string; description: string };
-
-export type Content = {
-  version: number;
-  /** In picker order. */
-  packs: Pack[];
-  /** Every puzzle, checked or not: what a saved game, a race pool or a scheduled Daily names. */
-  byId: Map<string, Item>;
-  /** Each pack's puzzles that passed the checks: what Solo, rooms and new Dailies draw from. */
-  playable: Map<string, Item[]>;
-  /** The Daily schedule: UTC date ('YYYY-MM-DD') → puzzle id. */
-  daily: Map<string, string>;
+export type Pack = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  /** Puzzles in the pack (packs.puzzle_count). */
+  count: number;
+  /** Its highest puzzle number (puzzles.seq): numbers run 1..maxSeq, with gaps where puzzles were deleted. */
+  maxSeq: number;
 };
 
-/** How stale an isolate's copy may get: a console edit shows within this long. */
-export const CHECK_MS = 30_000;
-/** Below this many unused playable puzzles, picking a Daily warns: time to add puzzles. */
+/** How long an isolate keeps what it read: a console edit shows within this long. */
+export const CACHE_MS = 5 * 60_000;
+/** Single puzzles kept per isolate (least recently used go first). */
+export const PUZZLE_CACHE_SIZE = 2_000;
+/** Below this many unused puzzles, the scheduled job warns: time to add puzzles. */
 export const LOW_UNUSED = 60;
 /** Dates the scheduled job keeps picked: today (UTC) and the next 2, so even UTC+14 has its tomorrow. */
 const AHEAD_DAYS = 2;
+/** Days between a Daily and its repeat when no unused puzzle is left: nothing repeats within a year. */
+export const REPEAT_DAYS = 365;
+/** Values per IN list: D1 binds at most 100 per statement. */
+const IN_MAX = 90;
+/** Positions a Solo pick looks up per trip: the next one, plus room for gaps left by deleted puzzles. */
+const SOLO_BATCH = 16;
 
-let current: { content: Content; checkedAt: number } | null = null;
-let inFlight: Promise<Content> | null = null;
+const COLS = "id, pack_id, answer, hint, aliases, seq";
+const marks = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-/** Tests only: forget the copy in memory, so each test loads the content it set up (test storage can be reset under it). */
+/** Every catalogue query. Each is an index seek (test/scale.test.ts checks the plans). */
+export const SQL = {
+  /** The packs in picker order, with their counts and highest numbers (one index seek per pack). */
+  packs: `SELECT id, name, category, description, puzzle_count AS count,
+            COALESCE((SELECT MAX(seq) FROM puzzles WHERE pack_id = packs.id), 0) AS max_seq
+            FROM packs ORDER BY sort_order`,
+  byId: `SELECT ${COLS} FROM puzzles WHERE id = ?`,
+  byIds: (n: number) => `SELECT ${COLS} FROM puzzles WHERE id IN (${marks(n)})`,
+  bySeqs: (n: number) => `SELECT ${COLS} FROM puzzles WHERE pack_id = ? AND seq IN (${marks(n)})`,
+  byDate: `SELECT ${COLS} FROM puzzles WHERE daily_date = ?`,
+  byDates: (n: number) => `SELECT ${COLS}, daily_date FROM puzzles WHERE daily_date IN (${marks(n)})`,
+  /** The first unused puzzle of a pack from a number on, and (wrapping round) the first one before it. */
+  unusedFrom: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq >= ?2 ORDER BY seq LIMIT 1`,
+  unusedBefore: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq < ?2 ORDER BY seq LIMIT 1`,
+  /** UNIQUE daily_date and this guard make one winner per date. */
+  setDaily: "UPDATE puzzles SET daily_date = ?1 WHERE id = ?2 AND daily_date IS NULL AND NOT EXISTS (SELECT 1 FROM puzzles WHERE daily_date = ?1)",
+  /** Unused puzzles, counted up to LOW_UNUSED only. */
+  unusedLeft: `SELECT COUNT(*) AS n FROM (SELECT 1 FROM puzzles WHERE daily_date IS NULL LIMIT ${LOW_UNUSED})`,
+  /** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
+  soloPlaces: (n: number) => `SELECT p.id AS player_id, s.pack_id, s.cycle, s.cycle_size, s.position
+    FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${marks(n)}) WHERE p.id = ?`,
+  soloPlacesByToken: (n: number) => `SELECT d.player_id, s.pack_id, s.cycle, s.cycle_size, s.position
+    FROM devices d LEFT JOIN solo_progress s ON s.player_id = d.player_id AND s.pack_id IN (${marks(n)}) WHERE d.token_hash = ?`,
+  soloSave: `INSERT INTO solo_progress (player_id, pack_id, cycle, cycle_size, position, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (player_id, pack_id) DO UPDATE SET
+               cycle = excluded.cycle, cycle_size = excluded.cycle_size, position = excluded.position, updated_at = excluded.updated_at`,
+};
+
+type Row = { id: string; pack_id: string; answer: string; hint: string; aliases: string; seq: number };
+/** A puzzle as read, with why it can't be played (null: it can). */
+type Read = { item: Item; seq: number; problem: string | null };
+
+function toRead(r: Row): Read {
+  let aliases: unknown = null;
+  try {
+    aliases = JSON.parse(r.aliases);
+  } catch {}
+  const ok = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
+  const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: ok ? (aliases as string[]) : [] };
+  const problem = ok ? (puzzleProblems([item]).get(item.id) ?? null) : "aliases must be a JSON list of answers";
+  remember(item, r.seq, problem);
+  return { item, seq: r.seq, problem };
+}
+
+/** May a pick use it? One that fails the checks is skipped, logged (an edit in the console broke it). */
+function playable(r: Read): boolean {
+  if (r.problem) console.error(`Puzzle ${r.item.id} skipped: ${r.problem}`);
+  return !r.problem;
+}
+
+/** A uniform random number in [0, 1). */
+const random = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+
+/** One of `list`, with chances by `weight`; null if every weight is 0. */
+function weighted<T>(list: readonly T[], weight: (t: T) => number): T | null {
+  const total = list.reduce((sum, t) => sum + weight(t), 0);
+  if (total <= 0) return null;
+  let at = random() * total;
+  for (const t of list) if ((at -= weight(t)) < 0 && weight(t) > 0) return t;
+  return list.findLast((t) => weight(t) > 0) ?? null;
+}
+
+// ---------- caches ----------
+
+let packsCache: { packs: Pack[]; at: number } | null = null;
+let packsLoading: Promise<Pack[]> | null = null;
+const puzzleCache = new Map<string, { read: Read; at: number }>();
+const dailyCache = new Map<string, { item: Item; packName: string; at: number }>();
+
+/** Tests only: forget what this isolate cached, so each test reads what it set up. */
 export const testHooks = {
   forget() {
-    current = null;
+    packsCache = null;
+    puzzleCache.clear();
+    dailyCache.clear();
   },
 };
 
-type PuzzleRow = { id: string; pack_id: string; answer: string; hint: string; aliases: string; daily_date: string | null };
-
-async function load(db: D1Database): Promise<Content> {
-  // One batch is one transaction: the version matches the rows.
-  const [version, packs, puzzles] = await db.batch<Record<string, unknown>>([
-    db.prepare("SELECT version FROM content_version"),
-    db.prepare("SELECT id, name, category, description FROM packs ORDER BY sort_order"),
-    db.prepare(
-      `SELECT p.id, p.pack_id, p.answer, p.hint, p.aliases, p.daily_date FROM puzzles p JOIN packs k ON k.id = p.pack_id
-       ORDER BY k.sort_order, CAST(substr(p.id, length(p.pack_id) + 2) AS INTEGER)`,
-    ),
-  ]);
-  const rows = puzzles!.results as PuzzleRow[];
-  const badAliases = new Set<string>();
-  const items = rows.map((r): Item => {
-    let aliases: unknown = null;
-    try {
-      aliases = JSON.parse(r.aliases);
-    } catch {}
-    const ok = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
-    if (!ok) badAliases.add(r.id);
-    return { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: ok ? (aliases as string[]) : [] };
-  });
-  const problems = puzzleProblems(items);
-  for (const id of badAliases) if (!problems.has(id)) problems.set(id, "aliases must be a JSON list of answers");
-  for (const [id, problem] of problems) console.warn(`Puzzle ${id} left out of play: ${problem}`);
-
-  const playable = new Map<string, Item[]>();
-  for (const item of items) if (!problems.has(item.id)) playable.set(item.pack, [...(playable.get(item.pack) ?? []), item]);
-  return {
-    version: (version!.results[0] as { version: number }).version,
-    packs: packs!.results as Pack[],
-    byId: new Map(items.map((i) => [i.id, i])),
-    playable,
-    daily: new Map(rows.filter((r) => r.daily_date).map((r) => [r.daily_date!, r.id])),
-  };
+function remember(item: Item, seq: number, problem: string | null) {
+  puzzleCache.delete(item.id);
+  puzzleCache.set(item.id, { read: { item, seq, problem }, at: Date.now() });
+  if (puzzleCache.size > PUZZLE_CACHE_SIZE) puzzleCache.delete(puzzleCache.keys().next().value!);
 }
 
-async function refresh(db: D1Database, now: number): Promise<Content> {
-  try {
-    if (current) {
-      const row = await db.prepare("SELECT version FROM content_version").first<{ version: number }>();
-      if (row?.version === current.content.version) {
-        current.checkedAt = now;
-        return current.content;
+/** The packs in picker order. `fresh`: read now (the scheduled job). D1 down: the copy in memory, if any. */
+export function getPacks(db: D1Database, { fresh = false } = {}): Promise<Pack[]> {
+  if (packsCache && !fresh && Date.now() - packsCache.at < CACHE_MS) return Promise.resolve(packsCache.packs);
+  packsLoading ??= (async () => {
+    try {
+      const rows = (await db.prepare(SQL.packs).all<Omit<Pack, "maxSeq"> & { max_seq: number }>()).results;
+      const packs = rows.map(({ max_seq, ...p }) => ({ ...p, maxSeq: max_seq }));
+      packsCache = { packs, at: Date.now() };
+      return packs;
+    } catch (e) {
+      if (!packsCache) throw e;
+      console.error("Reading the packs failed; serving the copy in memory", e);
+      return packsCache.packs;
+    }
+  })().finally(() => (packsLoading = null));
+  return packsLoading;
+}
+
+export const packName = (packs: Pack[], id: string) => packs.find((p) => p.id === id)?.name ?? id;
+
+/** /api/packs: the packs with their puzzle counts (`region` is the category; the wire name stays). */
+export function packSummaries(packs: Pack[]): PackSummary[] {
+  return packs.map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: p.count }));
+}
+
+/** A puzzle by id (Solo progress names it), checked or not: one already in play still finishes. Null: no such puzzle. */
+export async function getPuzzle(db: D1Database, id: string): Promise<Item | null> {
+  const hit = puzzleCache.get(id);
+  if (hit && Date.now() - hit.at < CACHE_MS) {
+    puzzleCache.delete(id);
+    puzzleCache.set(id, hit);
+    return hit.read.item;
+  }
+  const row = await db.prepare(SQL.byId).bind(id).first<Row>();
+  if (!row) return null;
+  return toRead(row).item;
+}
+
+/** These puzzles by id (missing ones left out), checked or not. */
+export async function getPuzzles(db: D1Database, ids: readonly string[]): Promise<Item[]> {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += IN_MAX) {
+    const part = ids.slice(i, i + IN_MAX);
+    stmts.push(db.prepare(SQL.byIds(part.length)).bind(...part));
+  }
+  if (stmts.length === 0) return [];
+  return (await db.batch<Row>(stmts)).flatMap((r) => r.results.map((row) => toRead(row).item));
+}
+
+/** The puzzles at these numbers of each pack (gaps left out), in one trip. */
+async function bySeqs(db: D1Database, probes: Map<string, number[]>): Promise<Read[]> {
+  const stmts: D1PreparedStatement[] = [];
+  for (const [pack, seqs] of probes) {
+    for (let i = 0; i < seqs.length; i += IN_MAX) {
+      const part = seqs.slice(i, i + IN_MAX);
+      stmts.push(db.prepare(SQL.bySeqs(part.length)).bind(pack, ...part));
+    }
+  }
+  if (stmts.length === 0) return [];
+  return (await db.batch<Row>(stmts)).flatMap((r) => r.results.map(toRead));
+}
+
+// ---------- rooms ----------
+
+/** A number in 1..max not in `tried` (which gets it), or null when all are. */
+function drawSeq(max: number, tried: Set<number>): number | null {
+  if (tried.size >= max) return null;
+  let seq: number;
+  if (tried.size * 2 < max) {
+    do seq = 1 + Math.floor(random() * max);
+    while (tried.has(seq));
+  } else {
+    const left: number[] = [];
+    for (let s = 1; s <= max; s++) if (!tried.has(s)) left.push(s);
+    seq = left[Math.floor(random() * left.length)]!;
+  }
+  tried.add(seq);
+  return seq;
+}
+
+/**
+ * Up to `n` random puzzles of these packs, each at most once, leaving out `exclude` and any that fail the checks:
+ * random numbers drawn per pack (packs weighed by numbers not yet tried), looked up by (pack, seq) in one trip per
+ * round. Null: a pack doesn't exist. With the pack names, for the room.
+ */
+export async function randomPuzzles(
+  db: D1Database,
+  packIds: readonly string[],
+  n: number,
+  exclude: ReadonlySet<string> = new Set(),
+): Promise<{ names: Record<string, string>; items: Item[] } | null> {
+  const all = await getPacks(db);
+  const packs = [...new Set(packIds)].map((id) => all.find((p) => p.id === id));
+  if (packs.some((p) => !p)) return null;
+  const chosen = packs as Pack[];
+  const names = Object.fromEntries(chosen.map((p) => [p.id, p.name]));
+  const tried = new Map(chosen.map((p) => [p.id, new Set<number>()]));
+  const left = (p: Pack) => p.maxSeq - tried.get(p.id)!.size;
+  const got = new Map<string, Item>();
+  for (let round = 0; round < 8 && got.size < n; round++) {
+    const probes = new Map<string, number[]>();
+    // A few more than needed: some numbers are gaps, excluded or fail the checks.
+    for (let k = Math.ceil((n - got.size) * 1.25) + 2; k > 0; k--) {
+      const pack = weighted(chosen, left);
+      if (!pack) break;
+      probes.set(pack.id, [...(probes.get(pack.id) ?? []), drawSeq(pack.maxSeq, tried.get(pack.id)!)!]);
+    }
+    if (probes.size === 0) break;
+    for (const r of await bySeqs(db, probes)) if (!exclude.has(r.item.id) && playable(r)) got.set(r.item.id, r.item);
+  }
+  const items = [...got.values()];
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [items[i], items[j]] = [items[j]!, items[i]!];
+  }
+  return { names, items: items.slice(0, n) };
+}
+
+// ---------- Solo ----------
+
+/** A player's place in one pack's Solo shuffle (a solo_progress row). */
+type Place = { cycle: number; size: number; position: number };
+
+/**
+ * The puzzle number at `position` of a cycle: first the numbers 1..size in an order shuffled by (player, pack,
+ * cycle), then the numbers added since the cycle began, in order. Every number once per cycle.
+ */
+export function soloSeq(playerId: number, pack: string, place: Place, position: number): number {
+  if (position >= place.size) return position + 1;
+  return 1 + permute(position, place.size, hashString(`${playerId}:${pack}:${place.cycle}`));
+}
+
+/** Where a cycle ends: after every number it shuffled and every one added since. */
+const soloEnd = (place: Place, pack: Pack) => Math.max(place.size, pack.maxSeq);
+
+export type SoloPick = { item: Item; remaining: number; cycled: boolean };
+/** Whose Solo: a player, or the hash of a device token (its player found in the same trip as the places). */
+export type SoloPlayer = { playerId: number } | { tokenHash: string };
+
+/**
+ * The player's next Solo puzzle from these packs (#103). Each (player, pack) walks its own shuffle of the pack, kept
+ * as a position (solo_progress): no repeats until every chosen pack is played through, then each starts a new cycle
+ * (a new order). Puzzles added meanwhile join the end of the current cycle; deleted ones are skipped. The pack is
+ * drawn weighed by what it has left. Three trips: the places, the next puzzle (one indexed lookup), the new place.
+ * Without a player (none, or writes paused): a random puzzle, nothing kept. Null: these packs have no puzzles.
+ */
+export async function soloNext(db: D1Database, who: SoloPlayer | null, packIds: readonly string[]): Promise<SoloPick | null> {
+  const packs = (await getPacks(db)).filter((p) => packIds.includes(p.id) && p.count > 0);
+  if (packs.length === 0) return null;
+  const ids = packs.map((p) => p.id);
+  const rows = who
+    ? (
+        await db
+          .prepare("playerId" in who ? SQL.soloPlaces(ids.length) : SQL.soloPlacesByToken(ids.length))
+          .bind(...ids, "playerId" in who ? who.playerId : who.tokenHash)
+          .all<{ player_id: number; pack_id: string | null; cycle: number; cycle_size: number; position: number }>()
+      ).results
+    : [];
+  const playerId = rows[0]?.player_id;
+  if (playerId === undefined) {
+    const item = (await randomPuzzles(db, ids, 1))?.items[0];
+    return item ? { item, remaining: packs.reduce((n, p) => n + p.count, 0) - 1, cycled: false } : null;
+  }
+  const places = new Map<string, Place>(
+    packs.map((p) => {
+      const r = rows.find((row) => row.pack_id === p.id);
+      return [p.id, r ? { cycle: r.cycle, size: r.cycle_size, position: r.position } : { cycle: 0, size: p.maxSeq, position: 0 }];
+    }),
+  );
+  const changed = new Set<string>();
+  const left = (p: Pack) => Math.max(0, soloEnd(places.get(p.id)!, p) - places.get(p.id)!.position);
+  let cycled = false;
+  const newCycle = () => {
+    for (const p of packs) {
+      places.set(p.id, { cycle: places.get(p.id)!.cycle + 1, size: p.maxSeq, position: 0 });
+      changed.add(p.id);
+    }
+    cycled = true;
+  };
+  const save = () =>
+    db.batch(
+      [...changed].map((id) => {
+        const { cycle, size, position } = places.get(id)!;
+        return db.prepare(SQL.soloSave).bind(playerId, id, cycle, size, position, Date.now());
+      }),
+    );
+
+  for (let tries = 0; tries < 8; tries++) {
+    const pack = weighted(packs, left);
+    if (!pack) {
+      // Every chosen pack played through: all start again. (Twice in one request: nothing playable is left.)
+      if (cycled) break;
+      newCycle();
+      continue;
+    }
+    const place = places.get(pack.id)!;
+    const positions: number[] = [];
+    for (let at = place.position; at < Math.min(place.position + SOLO_BATCH, soloEnd(place, pack)); at++) positions.push(at);
+    const seqs = positions.map((at) => soloSeq(playerId, pack.id, place, at));
+    const found = new Map((await bySeqs(db, new Map([[pack.id, seqs]]))).map((r) => [r.seq, r]));
+    changed.add(pack.id);
+    for (const [k, at] of positions.entries()) {
+      place.position = at + 1;
+      const r = found.get(seqs[k]!);
+      if (r && playable(r)) {
+        await save();
+        return { item: r.item, remaining: packs.reduce((n, p) => n + left(p), 0), cycled };
       }
     }
-    current = { content: await load(db), checkedAt: now };
-    return current.content;
-  } catch (e) {
-    // D1 trouble: keep playing on the copy in memory, and try again after CHECK_MS.
-    if (!current) throw e;
-    console.error("Content refresh failed; serving the copy in memory", e);
-    current.checkedAt = now;
-    return current.content;
   }
+  if (changed.size > 0) await save();
+  return null;
 }
 
-/** Keeps a background check alive after the response (ExecutionContext / DurableObjectState waitUntil). */
-export type WaitUntil = (p: Promise<unknown>) => void;
+// ---------- Daily ----------
 
-/**
- * The current content. Once the copy is older than CHECK_MS, the version check runs in the background
- * (`waitUntil`), so no request waits for it; without `waitUntil`, or with `fresh` (check now), the caller waits.
- */
-export function getContent(db: D1Database, opts: { fresh?: boolean; waitUntil?: WaitUntil } = {}): Promise<Content> {
-  const now = Date.now();
-  if (current && !opts.fresh && now - current.checkedAt < CHECK_MS) return Promise.resolve(current.content);
-  inFlight ??= refresh(db, now).finally(() => (inFlight = null));
-  if (current && !opts.fresh && opts.waitUntil) {
-    opts.waitUntil(inFlight);
-    return Promise.resolve(current.content);
-  }
-  return inFlight;
-}
-
-export const packName = (c: Content, id: string) => c.packs.find((p) => p.id === id)?.name ?? id;
-
-/** /api/packs: built-in packs with their playable puzzle counts (`region` is the category; the wire name stays). */
-export function packSummaries(c: Content): PackSummary[] {
-  return c.packs.map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: c.playable.get(p.id)?.length ?? 0 }));
-}
-
-/** Playable puzzles of these packs, or null if one of them doesn't exist. */
-export function packItems(c: Content, ids: string[]): Item[] | null {
-  if (!ids.every((id) => c.packs.some((p) => p.id === id))) return null;
-  return ids.flatMap((id) => c.playable.get(id) ?? []);
-}
-
-/** Unused playable puzzles, warned about when few are left. */
-function unusedPuzzles(c: Content): Item[] {
-  const used = new Set(c.daily.values());
-  const unused = [...c.playable.values()].flat().filter((i) => !used.has(i.id));
-  if (unused.length < LOW_UNUSED) console.warn(`Only ${unused.length} unused puzzles left for the Daily: add more`);
-  return unused;
+async function dateRows(db: D1Database, dates: string[]): Promise<(Row & { daily_date: string })[]> {
+  return (await db.prepare(SQL.byDates(dates.length)).bind(...dates).all<Row & { daily_date: string }>()).results;
 }
 
 /**
- * Schedule a random unused puzzle as the Daily of `date`, unless one already is. UNIQUE daily_date and the guarded
- * UPDATE make it one winner: a second picker (another isolate, the job and a request) gets the first one's puzzle.
- * Null: no unused puzzle is left.
+ * Schedule a random unused puzzle as the Daily of `date`, unless one already is: a random pack (weighed by its
+ * puzzles), a random number in it, and the first unused puzzle from there on (wrapping round), by index. UNIQUE
+ * daily_date and the guarded UPDATE make it one winner: a second picker (the job and a request) gets the first one's
+ * puzzle. Null: no unused puzzle is left.
  */
-export async function pickDaily(db: D1Database, date: string, c: Content): Promise<string | null> {
-  const unused = unusedPuzzles(c);
-  while (unused.length > 0) {
-    const [pick] = unused.splice(crypto.getRandomValues(new Uint32Array(1))[0]! % unused.length, 1);
+export async function pickDaily(db: D1Database, date: string): Promise<string | null> {
+  const open = (await getPacks(db)).filter((p) => p.maxSeq > 0);
+  for (let tries = 0; tries < 50 && open.length > 0; tries++) {
+    const pack = weighted(open, (p) => p.count)!;
+    const at = 1 + Math.floor(random() * pack.maxSeq);
+    const [from, before] = await db.batch<Row>([db.prepare(SQL.unusedFrom).bind(pack.id, at), db.prepare(SQL.unusedBefore).bind(pack.id, at)]);
+    const row = from!.results[0] ?? before!.results[0];
+    if (!row) {
+      open.splice(open.indexOf(pack), 1); // every puzzle of this pack has been a Daily
+      continue;
+    }
+    const pick = toRead(row);
+    if (!playable(pick)) continue;
     try {
-      const res = await db
-        .prepare("UPDATE puzzles SET daily_date = ?1 WHERE id = ?2 AND daily_date IS NULL AND NOT EXISTS (SELECT 1 FROM puzzles WHERE daily_date = ?1)")
-        .bind(date, pick!.id)
-        .run();
-      if (res.meta.changes === 1) {
-        c.daily.set(date, pick!.id);
-        return pick!.id;
-      }
+      if ((await db.prepare(SQL.setDaily).bind(date, pick.item.id).run()).meta.changes === 1) return pick.item.id;
     } catch (e) {
       if (!/UNIQUE|daily_date is taken/.test(String(e))) throw e;
     }
     // Lost: either the date has its puzzle now (take it), or this puzzle was used meanwhile (try another).
     const winner = await db.prepare("SELECT id FROM puzzles WHERE daily_date = ?").bind(date).first<{ id: string }>();
-    if (winner) {
-      c.daily.set(date, winner.id);
-      return winner.id;
-    }
+    if (winner) return winner.id;
   }
   console.error(`No unused puzzle left for the Daily of ${date}: add puzzles. Repeating the Daily of a year before`);
   return null;
 }
 
-/** Days between a Daily and its repeat when no unused puzzle is left: nothing repeats within a year. */
-export const REPEAT_DAYS = 365;
-
-/** Out of unused puzzles: the Daily `date` repeats is the one of REPEAT_DAYS before (itself perhaps a repeat). */
-function repeatOf(c: Content, date: string): string | undefined {
-  for (let day = dayNumber(Date.parse(date)) - REPEAT_DAYS; day >= 1; day -= REPEAT_DAYS) {
-    const id = c.daily.get(dayDate(day));
-    if (id) return id;
-  }
+/** Out of unused puzzles: the Daily `date` repeats is the latest one of REPEAT_DAYS, 2×, … before. */
+async function repeatOf(db: D1Database, date: string): Promise<string | undefined> {
+  const dates: string[] = [];
+  for (let day = dayNumber(Date.parse(date)) - REPEAT_DAYS; day >= 1 && dates.length < IN_MAX; day -= REPEAT_DAYS) dates.push(dayDate(day));
+  if (dates.length === 0) return undefined;
+  const rows = await dateRows(db, dates);
+  return dates.map((d) => rows.find((r) => r.daily_date === d)?.id).find((id) => id);
 }
 
 /**
- * The Daily of a calendar date (for now the UTC date; #91 passes the player's local one). Requests only read: the
- * scheduled job picks ahead. Not picked (the job failed): picked now, with an error logged so the alert fires.
- * No unused puzzle left: the Daily of a year before, served again (not stored), so the Daily never goes down.
+ * The Daily of a calendar date (for now the UTC date; #91 passes the player's local one), by daily_date, cached per
+ * date. Requests only read: the scheduled job picks ahead. Not picked (the job failed): picked now, with an error
+ * logged so the alert fires. No unused puzzle left: the Daily of a year before, served again (not stored), so the
+ * Daily never goes down. A scheduled Daily is served even if it fails the checks (it's locked): logged.
  */
-export async function dailyPuzzle(db: D1Database, date: string, waitUntil?: WaitUntil): Promise<{ item: Item; packName: string }> {
-  let c = await getContent(db, { waitUntil });
-  let id = c.daily.get(date);
-  if (!id) {
-    c = await getContent(db, { fresh: true });
-    id = c.daily.get(date);
-  }
-  if (!id) {
+export async function dailyPuzzle(db: D1Database, date: string): Promise<{ item: Item; packName: string }> {
+  const hit = dailyCache.get(date);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit;
+  let row = await db.prepare(SQL.byDate).bind(date).first<Row>();
+  if (!row) {
     console.error(`The Daily of ${date} wasn't picked ahead (did the scheduled job fail?): picking it now`);
-    id = (await pickDaily(db, date, c)) ?? repeatOf(c, date);
+    const id = (await pickDaily(db, date)) ?? (await repeatOf(db, date));
     if (!id) throw new Error(`No puzzle for the Daily of ${date}`);
+    row = await db.prepare(SQL.byId).bind(id).first<Row>();
+    if (!row) throw new Error(`The Daily of ${date} names puzzle ${id}, which doesn't exist`);
   }
-  const item = c.byId.get(id);
-  if (!item) throw new Error(`The Daily of ${date} names puzzle ${id}, which isn't loaded`);
-  return { item, packName: packName(c, item.pack) };
+  const { item, problem } = toRead(row);
+  if (problem) console.error(`The Daily of ${date} (${item.id}) fails the checks, served anyway: ${problem}`);
+  const daily = { item, packName: packName(await getPacks(db), item.pack), at: Date.now() };
+  dailyCache.set(date, daily);
+  // A handful of dates are asked for at a time (±1 day of UTC, archive pages): keep the latest few.
+  if (dailyCache.size > 16) dailyCache.delete(dailyCache.keys().next().value!);
+  return daily;
 }
 
 /** The scheduled job (wrangler.jsonc triggers): keep today's Daily and the next AHEAD_DAYS dates picked. */
 export async function pickAhead(db: D1Database, now = Date.now()): Promise<void> {
-  const c = await getContent(db, { fresh: true });
-  const today = dayNumber(now);
-  for (let day = today; day <= today + AHEAD_DAYS; day++) {
-    const date = dayDate(day);
-    if (!c.daily.has(date)) console.log(`Daily of ${date}: ${(await pickDaily(db, date, c)) ?? "none left, repeats a year-old one"}`);
+  await getPacks(db, { fresh: true });
+  const dates = Array.from({ length: AHEAD_DAYS + 1 }, (_, k) => dayDate(dayNumber(now) + k));
+  const picked = new Set((await dateRows(db, dates)).map((r) => r.daily_date));
+  for (const date of dates) {
+    if (!picked.has(date)) console.log(`Daily of ${date}: ${(await pickDaily(db, date)) ?? "none left, repeats a year-old one"}`);
   }
-  unusedPuzzles(c);
+  const left = (await db.prepare(SQL.unusedLeft).first<{ n: number }>())!.n;
+  if (left < LOW_UNUSED) console.warn(`Only ${left} unused puzzles left for the Daily: add more`);
 }

@@ -2,7 +2,7 @@
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
 import { INVITE_TTL_MS, type InviteTarget } from "@initle/core";
 import { getServerByName } from "partyserver";
-import { type Content, getContent, packName } from "./content";
+import { type Pack, getPacks, packName } from "./content";
 import { sendPush, validEndpoint } from "./push";
 import { FRIEND_CODE_RE, type Player } from "./social";
 
@@ -76,9 +76,9 @@ async function willPush(env: Env, me: Player, friendIds: number[]): Promise<Set<
 }
 
 /** "Race · 2 min · Idioms" or "Classic · 8 rounds". */
-function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: string[] }, content: Content): string {
+function gameLine(s: { mode?: string; raceMs?: number; rounds?: number; packs?: string[] }, all: Pack[]): string {
   if (s.mode === "race") {
-    const packs = (s.packs ?? []).map((id) => packName(content, id)).join(", ");
+    const packs = (s.packs ?? []).map((id) => packName(all, id)).join(", ");
     return `Race · ${Math.round((s.raceMs ?? 120_000) / 60_000)} min${packs ? ` · ${packs}` : ""}`;
   }
   return `Classic · ${s.rounds ?? 8} rounds`;
@@ -101,7 +101,7 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
   // The room and invites exist by now: a failed status read only loses the game details.
   let body = "Tap to join the game.";
   try {
-    body = gameLine(await (await getServerByName(env.Room, room)).status(), await getContent(env.DB, { waitUntil: (p) => ctx.waitUntil(p) }));
+    body = gameLine(await (await getServerByName(env.Room, room)).status(), await getPacks(env.DB));
   } catch (e) {
     console.error("invite status", e);
   }
