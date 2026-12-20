@@ -8,6 +8,7 @@
 // - the `newContext` fixture: every browser context is a device on its own IP (or `clientIp`).
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 
 /** Stand-in ports of the project's Worker (playwright.config.ts). */
@@ -114,7 +115,8 @@ export type PushStub = {
 type Fixtures = {
   /** A new browser context: a device on its own client IP (`clientIp` to pick it). Closed after the test. */
   newContext: (options?: BrowserContextOptions & { clientIp?: string }) => Promise<BrowserContext>;
-  /** With SHOTS=1, a screenshot for review, attached to the report (after `settle` ms of animations). */
+  /** With SHOTS=1, a screenshot for review, attached to the report (after `settle` ms of animations); with
+   * SHOTS_DIR=<dir>, also saved there as <name>.png. */
   shot: (page: Page, name: string, settle?: number) => Promise<void>;
   /** PostHog stand-in (POSTHOG_HOST): records every event it is sent; malformed captures become BAD_REQUEST. */
   posthog: PostHogStub;
@@ -144,9 +146,12 @@ export const test = base.extend<TestOptions & Fixtures>({
 
   shot: async ({}, use, testInfo) => {
     await use(async (page, name, settle = 0) => {
-      if (!process.env.SHOTS) return;
+      const dir = process.env.SHOTS_DIR;
+      if (!process.env.SHOTS && !dir) return;
       if (settle) await page.waitForTimeout(settle);
-      await testInfo.attach(name, { body: await page.screenshot(), contentType: "image/png" });
+      const body = await page.screenshot();
+      if (dir) writeFileSync(`${dir}/${name}.png`, body);
+      if (process.env.SHOTS) await testInfo.attach(name, { body, contentType: "image/png" });
     });
   },
 

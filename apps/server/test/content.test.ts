@@ -42,6 +42,14 @@ describe("puzzle guards (triggers and checks)", () => {
     await run(`UPDATE puzzles SET aliases = '["Another way"]' WHERE id = ?`, later);
   });
 
+  it("about (#92): at most 200 characters, on insert and update", async () => {
+    const id = await unused();
+    await run("UPDATE puzzles SET about = ? WHERE id = ?", "x".repeat(200), id);
+    await refused("UPDATE puzzles SET about = ? WHERE id = ?", "x".repeat(201), id);
+    await refused("INSERT INTO puzzles (id, pack_id, answer, hint, about) VALUES ('idioms-9010', 'idioms', 'Two words', 'A clue', ?)", "x".repeat(201));
+    await run("UPDATE puzzles SET about = NULL WHERE id = ?", id);
+  });
+
   it("no REPLACE: it can't rewrite a Daily, take a Daily's date, or replace a pack", async () => {
     const todays = (await dailyOf(today))[0]!;
     const tomorrow = dayDate(dayNumber(Date.now()) + 1);

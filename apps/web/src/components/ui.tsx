@@ -1,6 +1,6 @@
 import type { RoundType } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | RoundType;
@@ -188,6 +188,31 @@ export function Logo({ size = "md", still }: { size?: "sm" | "md" | "lg"; still?
           </span>
         </motion.span>
       ))}
+    </div>
+  );
+}
+
+/** Blurbs longer than this start folded to two lines, with "More". */
+const ABOUT_FOLD = 140;
+
+/**
+ * "About this" (#92): a puzzle's short blurb, under its answer, only once the puzzle has ended (the server sends it
+ * no sooner). Nothing when the puzzle has none. `big`: the stage screen, nothing to tap, so never folded.
+ */
+export function About({ text, big, className }: { text?: string | null; big?: boolean; className?: string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [text]);
+  if (!text) return null;
+  const folded = !big && !open && text.length > ABOUT_FOLD;
+  return (
+    <div data-testid="about" className={cn("mx-auto text-center", big ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
+      <p className={cn("font-display tracking-wide text-ink", big ? "text-xl" : "text-xs")}>About this</p>
+      <p className={cn("font-semibold text-muted", folded && "line-clamp-2")}>{text}</p>
+      {folded && (
+        <button type="button" onClick={() => setOpen(true)} className="mt-0.5 font-bold text-ink underline underline-offset-2">
+          More
+        </button>
+      )}
     </div>
   );
 }

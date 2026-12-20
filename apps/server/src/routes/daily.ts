@@ -1,7 +1,7 @@
 import { CONFIG, DailyGuessBody, type Item, buildBoard, cleanText, dayDate, evaluateGuess, ownerTag, readProgress, signProgress, wordTokens } from "@initle/core";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
-import { dailyPuzzle } from "../content";
+import { dailyPuzzle, ended } from "../content";
 import { type DailyGame, findPlayerGame, readGame, saveGuess } from "../daily";
 import { getDailyStats } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, progressSecret, readJson, rememberZone, requestZone, today, visit } from "../http";
@@ -34,10 +34,9 @@ function gameView(item: Item, g: DailyGame) {
     attempts: g.attempts,
     hint: g.done || stage >= 2 ? item.hint : null,
     board: buildBoard(item.text, g.done ? CONFIG.STAGES - 1 : stage, new Set(g.locked), g.done),
-    ...(g.done ? { answer: item.text } : {}),
+    ...(g.done ? ended(item) : {}),
   };
 }
-
 /**
  * `day`: the player's today (#91: their local date, within a day of UTC's), set by withToday for every request.
  * `today`: the player's game of that day, read with the player. Absent: not read.
@@ -214,7 +213,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, todayNu
       stage: solvedStage ?? stage,
       newlyLocked: result.newlyLocked.length,
       locked: nowLocked,
-      answer: item.text,
+      ...ended(item),
       hint: item.hint,
       board: buildBoard(item.text, CONFIG.STAGES - 1, new Set(nowLocked), true),
       stats,

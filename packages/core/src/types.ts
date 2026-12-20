@@ -9,6 +9,8 @@ export type Item = {
   text: string;
   hint: string;
   aliases: string[];
+  /** "About this" (#92): a short blurb in our own words, shown only once the puzzle has ended. Absent: none. */
+  about?: string;
 };
 
 export type Phase =
@@ -301,6 +303,8 @@ export type View = {
   reveal: null | {
     answer: string;
     hint: string;
+    /** "About this" (#92), or null when the puzzle has none. */
+    about: string | null;
     skipped: boolean;
     results: { id: string; points: number; stage: number | null; locked: number }[];
     options: { id: string; text: string; real: boolean; hidden: boolean; authors: string[]; voters: string[] }[] | null;

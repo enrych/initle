@@ -9,7 +9,7 @@
 // Worker a fresh local D1 and its settings. Each project's webServer then starts its Worker; its log is
 // e2e/.workers/<name>/worker.log. Any 5xx in the default or analytics Worker's log fails the run (global teardown).
 // Env: E2E_PORT_BASE (default 8800; every port derives from it), CHROME_PATH (Google Chrome: also runs the push
-// subscribe test), SHOTS=1 (attach review screenshots to the report).
+// subscribe test), SHOTS=1 (attach review screenshots to the report), SHOTS_DIR=<dir> (save them there too).
 import { defineConfig } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import type { TestOptions } from "./e2e/fixtures";
