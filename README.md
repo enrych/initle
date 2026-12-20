@@ -15,9 +15,9 @@
 
 ## Why Initle exists
 
-On the evening of 30 August 2025, a BookMyShow notification suggested a weekend plan: "Catch IKWYDLS on Stream". That's *I Know What You Did Last Summer*, written as just its first letters. Working out a film from its initials was fun on its own, and the first commit of this repo landed the next day under the tagline "Every letter counts!".
+It started on the evening of 30 August 2025 with a BookMyShow notification: "Catch IKWYDLS on Stream". Decoding it (*I Know What You Did Last Summer*) was fun, and that felt like a game. Building began the next day, with the tagline "Every letter counts!".
 
-It grew into a party game because game nights kept losing half the evening to getting everyone to install the same app. Initle runs in any phone browser, with nothing to install and no account to make. It's part of [Enrych](https://enry.ch/about): small tools that are free, respect your privacy, and do one thing well.
+From there it grew into a party game for game nights, where half the evening used to go into getting everyone to install the same app. Initle runs in any phone browser, with nothing to install and no account to make. It's part of [Enrych](https://enry.ch/about): small tools that are free, respect your privacy, and do one thing well.
 
 ## How it plays
 
