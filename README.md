@@ -100,6 +100,8 @@ apps/
     test/         Worker tests (Vitest in workerd)
 packages/
   core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol
+tools/
+  import/     Wikidata → puzzles import pipeline: fetch, build, review, publish (usage: src/cli.ts)
 e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts
 ```
 
