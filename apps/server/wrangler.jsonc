@@ -53,7 +53,7 @@
       // from ("initle", 794f8f1d-…) is kept untouched as the rollback until M3. Tables: migrations/, applied by the
       // deploy command (README).
       "database_name": "initle-apac",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f23542bc-38cf-47f9-807a-2b758c5aa0d7",
       "migrations_dir": "migrations"
     }
   ]

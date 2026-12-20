@@ -56,7 +56,7 @@ use_db() {
 EOF
 }
 
-db_id() { wr d1 info "$1" --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).uuid??"")}catch{console.log("")}})'; }
+db_id() { { wr d1 info "$1" --json 2>/dev/null || true; } | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).uuid??"")}catch{console.log("")}})'; }
 
 # SQL on database $1 (remote), JSON rows out.
 # A failed API call (it happens) is tried again, up to 3 times; then the error stops the script.
