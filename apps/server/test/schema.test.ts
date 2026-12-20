@@ -1,5 +1,5 @@
 // The schema after #94 (migrations/0011), #95 (0013, games dropped), #103 (0014: solo_progress; 0015: content_version
-// dropped) and #104 (0018: puzzles.source).
+// dropped), #104 (0018: puzzles.source) and #107 (0019: job_cursors).
 import { describe, expect, it } from "vitest";
 import { count, dailyItem, db, makePlayer } from "./helpers";
 
@@ -14,6 +14,7 @@ describe("schema (#94)", () => {
       "devices",
       "friends",
       "identities",
+      "job_cursors",
       "packs",
       "players",
       "push_subscriptions",
