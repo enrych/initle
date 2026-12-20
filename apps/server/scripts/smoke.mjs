@@ -108,6 +108,8 @@ while (host.view.phase !== "final") {
   }
   if (phase === "vote") {
     for (const b of bots) {
+      // The host's view says vote; this bot's own view may not have arrived yet (each socket gets its own broadcast).
+      await until(() => b.view.phase === "vote" && b.view.round?.index === r.index && b.view.round.options, 5000, "vote view " + b.name);
       const opt = b.view.round.options.find((o) => !o.mine);
       b.send({ type: "vote", option: opt.id });
     }
