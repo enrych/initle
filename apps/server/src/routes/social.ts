@@ -2,31 +2,42 @@
 import { dayDate } from "@initle/core";
 import { Hono } from "hono";
 import { dailyPuzzle } from "../content";
-import { type AppEnv, ctxOf, error, json, mayCreate, readJson, today } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, readJson, requestZone } from "../http";
 import { limit } from "../limits";
 import { writesPaused } from "../maintenance";
 import { player } from "../middleware";
 import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, deleteAccount, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
 
-const dayParam = (url: URL) => {
-  const d = Number(url.searchParams.get("day") ?? today());
-  return Number.isInteger(d) && d >= 1 && d <= today() ? d : today();
+/** The `day` asked for, up to the player's today (#91: their local date). */
+const dayParam = (url: URL, today: number) => {
+  const d = Number(url.searchParams.get("day") ?? today);
+  return Number.isInteger(d) && d >= 1 && d <= today ? d : today;
 };
 
 /** The Daily of `day` (puzzles.daily_date): its results are keyed by the puzzle (#94). */
 const puzzleOfDay = async (env: Env, day: number) => (await dailyPuzzle(env.DB, dayDate(day))).item.id;
 
-const meJson = (p: Player) => ({ id: p.friend_code, name: p.name, avatar: p.avatar, hidden: !p.show_on_leaderboard, streak: liveStreak(p, today()), best: p.best_streak });
+const meJson = (p: Player, today: number) => ({
+  id: p.friend_code,
+  name: p.name,
+  avatar: p.avatar,
+  hidden: !p.show_on_leaderboard,
+  reminders: p.streak_reminders === 1,
+  streak: liveStreak(p, today),
+  best: p.best_streak,
+});
 
 export const social = new Hono<AppEnv>()
   // create: false: a player is made only once the name checks out (upsertPlayer).
   .post("/api/me", limit("profile", { create: false }), async (c) => {
     const token = readToken(c.req.raw);
     if (!token) return error(401, "Missing player token.");
-    const body = (await readJson(c.req.raw)) as { name?: unknown; avatar?: unknown; hidden?: unknown } | null;
+    const body = (await readJson(c.req.raw)) as { name?: unknown; avatar?: unknown; hidden?: unknown; reminders?: unknown } | null;
     if (!body || typeof body.name !== "string" || typeof body.avatar !== "string") return error(400, "Pick a name.");
-    const res = await upsertPlayer(c.env.DB, token, { name: body.name, avatar: body.avatar, hidden: typeof body.hidden === "boolean" ? body.hidden : undefined }, mayCreate(c.env, c.req.raw), c.var.player);
-    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player));
+    const flag = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+    const input = { name: body.name, avatar: body.avatar, hidden: flag(body.hidden), reminders: flag(body.reminders) };
+    const res = await upsertPlayer(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
+    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player, playerToday(c.req.raw, res.player)));
   })
   // Delete my account and everything kept for it (#105). create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -42,19 +53,29 @@ export const social = new Hono<AppEnv>()
     // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
     const me = await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
     if (!me) return json(null);
-    // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute.
+    // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute, or
+    // when the browser's time zone changed (#91: it decides the player's today and when reminders go out).
     const now = Date.now();
-    if (!writesPaused(c.env)) ctxOf(c).waitUntil(c.env.DB.prepare("UPDATE players SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?").bind(now, me.id, now - 60_000).run().catch(() => {}));
-    return json(meJson(me));
+    const zone = requestZone(c.req.raw);
+    if (!writesPaused(c.env)) {
+      ctxOf(c).waitUntil(
+        c.env.DB.prepare("UPDATE players SET last_seen_at = ?1, time_zone = COALESCE(?4, time_zone) WHERE id = ?2 AND (last_seen_at < ?3 OR time_zone IS NOT COALESCE(?4, time_zone))")
+          .bind(now, me.id, now - 60_000, zone)
+          .run()
+          .catch(() => {}),
+      );
+    }
+    return json(meJson(me, playerToday(c.req.raw, me)));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
     const code = c.req.param("code");
-    const p = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code, today()) : null;
+    const p = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code, playerToday(c.req.raw)) : null;
     return p ? json(p) : error(404, "No player with that code.");
   })
   .get("/api/friends", player, async (c) => {
-    const day = dayParam(new URL(c.req.url));
-    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day), today());
+    const today = playerToday(c.req.raw, c.var.player);
+    const day = dayParam(new URL(c.req.url), today);
+    const players = await friendsBoard(c.env.DB, c.var.player, await puzzleOfDay(c.env, day), today);
     return json({ day, players });
   })
   .post("/api/friends", player, limit("friend"), async (c) => {
@@ -71,6 +92,7 @@ export const social = new Hono<AppEnv>()
   .get("/api/leaderboard", async (c) => {
     const token = readToken(c.req.raw);
     const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
-    const day = dayParam(new URL(c.req.url));
-    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day), today(), me));
+    const today = playerToday(c.req.raw, me);
+    const day = dayParam(new URL(c.req.url), today);
+    return json(await globalBoard(c.env.DB, day, await puzzleOfDay(c.env, day), today, me));
   });

@@ -85,7 +85,7 @@ async function noVapidChecks() {
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("dialog").waitFor({ timeout: 10000 });
     await page.waitForTimeout(1000);
-    if (await page.getByRole("dialog").getByText("Invite notifications").count()) fail("the notifications row shows without a VAPID key");
+    if (await page.getByRole("dialog").getByText("Notifications", { exact: true }).count()) fail("the notifications row shows without a VAPID key");
     console.log("ok: no VAPID key, nothing offers notifications");
   } finally {
     await close();
@@ -119,7 +119,7 @@ async function iphoneChecks() {
         await page.getByRole("button", { name: "Sign in" }).click();
         await page.getByRole("dialog").waitFor({ timeout: 10000 });
         await page.waitForTimeout(500);
-        if (await page.getByRole("dialog").getByText("Invite notifications").count()) fail("the notifications row shows without a VAPID key");
+        if (await page.getByRole("dialog").getByText("Notifications", { exact: true }).count()) fail("the notifications row shows without a VAPID key");
       } else {
         await steps.waitFor({ timeout: 15000 });
       }
@@ -151,7 +151,7 @@ async function pushChecks() {
 
     // Turn invite notifications on from the account sheet.
     await page.getByRole("button", { name: "Sign in" }).click();
-    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Invite notifications" });
+    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true });
     await toggle.waitFor();
     if ((await toggle.getAttribute("aria-checked")) !== "false") fail("notifications start on");
     const errors = [];
@@ -161,7 +161,7 @@ async function pushChecks() {
     const res = await saved.catch(() => fail(`no subscription was saved${errors.length ? `: ${errors.join("; ")}` : " (is the browser's push service reachable?)"}`));
     if (res.status() !== 200) fail(`POST /api/push answered ${res.status()}: ${await res.text()}`);
     const endpoint = JSON.parse(res.request().postData()).endpoint;
-    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Invite notifications"]')?.getAttribute("aria-checked") === "true");
+    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Notifications"]')?.getAttribute("aria-checked") === "true");
 
     // Still on after a reload, without saving again (same player, same endpoint).
     let posts = 0;
@@ -169,8 +169,19 @@ async function pushChecks() {
     await page.reload();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Invite notifications"]')?.getAttribute("aria-checked") === "true", null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Notifications"]')?.getAttribute("aria-checked") === "true", null, { timeout: 10000 });
     if (posts) fail("a reload saved the subscription again");
+
+    // With notifications on, the streak reminder (#91) can be turned off for the player, and stays off.
+    const remind = page.getByRole("dialog").getByRole("switch", { name: "Streak reminders" });
+    if ((await remind.getAttribute("aria-checked")) !== "true") fail("streak reminders start off");
+    const profile = page.waitForResponse((r) => r.url().endsWith("/api/me") && r.request().method() === "POST");
+    await remind.click();
+    if (JSON.parse((await profile).request().postData()).reminders !== false) fail("turning streak reminders off didn't save it");
+    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Streak reminders"]')?.getAttribute("aria-checked") === "false");
+    const meNow = await page.evaluate(async () => (await fetch("/api/me", { headers: { "x-initle-token": JSON.parse(localStorage.getItem("initle:identity")).token } })).json());
+    if (meNow.reminders !== false) fail("the server still has streak reminders on " + JSON.stringify(meNow));
+    await page.keyboard.press("Escape");
 
     // A push reaching the service worker is passed on to the visible page.
     const cdp = await ctx.newCDPSession(page);
@@ -200,10 +211,10 @@ async function pushChecks() {
     // Turn it off: the subscription is removed on the server and in the browser.
     const removed = page.waitForResponse((r) => r.url().endsWith("/api/push") && r.request().method() === "DELETE");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await page.getByRole("dialog").getByRole("switch", { name: "Invite notifications" }).click();
+    await page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true }).click();
     const del = await removed;
     if (del.status() !== 200 || JSON.parse(del.request().postData()).endpoint !== endpoint) fail("turning off didn't delete the subscription");
-    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Invite notifications"]')?.getAttribute("aria-checked") === "false");
+    await page.waitForFunction(() => document.querySelector('[role=switch][aria-label="Notifications"]')?.getAttribute("aria-checked") === "false");
     if (await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()))) fail("the browser is still subscribed");
     console.log("ok: push subscribe, reload, in-page push, unsubscribe");
   } finally {

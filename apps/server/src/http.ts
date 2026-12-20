@@ -1,10 +1,12 @@
 // Shared by the route files (src/routes/*): responses, body parsing, rate limits, players, analytics visits.
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
-import { ROOM_CODE_RE, dayNumber } from "@initle/core";
+import { ROOM_CODE_RE, localDay } from "@initle/core";
 import { track } from "./analytics";
 import { newAccountGate } from "./limits";
+import { writesPaused } from "./maintenance";
 import { type Player, TOO_MANY, accountIdFor, ensurePlayer, readToken, requestIp } from "./social";
+import { validZone } from "./zones";
 
 /** Hono's environment: the Worker's bindings. `player`: set by the `player` middleware, or by `limit` when it looked the token up (null: no player). */
 export type AppEnv = { Bindings: Env; Variables: { player?: Player | null } };
@@ -59,8 +61,33 @@ export function errorText(e: unknown): string {
   return e.cause === undefined ? own : `${own}\nCaused by: ${errorText(e.cause)}`;
 }
 
-export function today(): number {
-  return dayNumber(Date.now());
+/** The browser's IANA time zone (Intl's resolvedOptions().timeZone), sent with every /api request (#91). */
+export const ZONE_HEADER = "x-time-zone";
+
+/** This request's time zone (validated), or null. */
+export const requestZone = (req: Request) => validZone(req.headers.get(ZONE_HEADER));
+
+/**
+ * Today's Daily number for a player in `zone` (#91, #82 D16): their local date, within a day of UTC's. No zone: UTC.
+ * Computed per request, never stored.
+ */
+export function today(zone?: string | null): number {
+  return localDay(zone, Date.now());
+}
+
+/** The player's today: the zone this request names, else the one stored for them, else UTC. */
+export const playerToday = (req: Request, player?: Player | null) => today(requestZone(req) ?? player?.time_zone);
+
+/** Store the zone this request names as the player's, in the background, when it changed (first visit, travel). */
+export function rememberZone(env: Env, ctx: ExecutionContext, req: Request, player: Player | null | undefined) {
+  const zone = requestZone(req);
+  if (!player || !zone || zone === player.time_zone || writesPaused(env)) return;
+  ctx.waitUntil(
+    env.DB.prepare("UPDATE players SET time_zone = ? WHERE id = ?")
+      .bind(zone, player.id)
+      .run()
+      .catch((e) => console.error("rememberZone", e)),
+  );
 }
 
 export async function readJson(req: Request): Promise<unknown> {

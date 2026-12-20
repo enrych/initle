@@ -1,4 +1,4 @@
-import { AVATARS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH } from "@initle/core/client";
+import { AVATARS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -14,6 +14,7 @@ import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { store } from "../lib/storage";
 import { streakStatus } from "../lib/streak";
+import { useMidnight } from "../lib/midnight";
 
 export function NameAvatarPicker({
   name,
@@ -127,6 +128,8 @@ export function Home() {
   const [howTo, setHowTo] = useState(false);
   const install = useInstall();
   const [installHelp, setInstallHelp] = useState(false);
+  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight (#91).
+  const midnight = useMidnight(30_000);
   const streak = streakStatus();
   const [lastRoom, setLastRoom] = useState<string | null>(null);
   const [invites, setInvites] = useState<MyInvite[]>([]);
@@ -252,7 +255,10 @@ export function Home() {
               {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
             </div>
             <span className="text-sm font-bold text-white/90">
-              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `Keep your ${streak.streak}-day streak alive!` : "One puzzle a day. Start a streak!"}
+              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "One puzzle a day. Start a streak!"}
+            </span>
+            <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
+              {resetText(midnight)}
             </span>
           </motion.div>
         </Link>

@@ -4,7 +4,7 @@ import { createMiddleware } from "hono/factory";
 import { dailyPuzzle } from "../content";
 import { type DailyGame, findPlayerGame, readGame, saveGuess } from "../daily";
 import { getDailyStats } from "../db";
-import { type AppEnv, ctxOf, error, json, mayCreate, progressSecret, readJson, today, visit } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, progressSecret, readJson, rememberZone, requestZone, today, visit } from "../http";
 import { limit } from "../limits";
 import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
@@ -38,8 +38,11 @@ function gameView(item: Item, g: DailyGame) {
   };
 }
 
-/** `today`: the player's game of that day, read with the player (withToday). Absent: not read. */
-type DailyEnv = AppEnv & { Variables: { today?: { day: number; game: DailyGame | null } } };
+/**
+ * `day`: the player's today (#91: their local date, within a day of UTC's), set by withToday for every request.
+ * `today`: the player's game of that day, read with the player. Absent: not read.
+ */
+type DailyEnv = AppEnv & { Variables: { day: number; today?: { day: number; game: DailyGame | null } } };
 
 /**
  * The token's player and today's game in one trip to D1 (#93). After the rate limit: an over-limit request costs no
@@ -48,15 +51,22 @@ type DailyEnv = AppEnv & { Variables: { today?: { day: number; game: DailyGame |
  */
 const withToday = createMiddleware<DailyEnv>(async (c, next) => {
   const token = readToken(c.req.raw);
-  const day = today();
+  // The zone the page sends; without one (an old page, a script), the player's stored one once they're known.
+  let day = c.var.player ? playerToday(c.req.raw, c.var.player) : today(requestZone(c.req.raw));
+  c.set("day", day);
   // A GET for an archive day needs no player.
-  if (token && c.var.player === undefined && (c.req.method !== "GET" || requestedDay(new URL(c.req.url)) === day)) {
+  if (token && c.var.player === undefined && (c.req.method !== "GET" || requestedDay(new URL(c.req.url), day) === day)) {
     try {
       const { item } = await dailyMeta(c.env, day);
       const found = await findPlayerGame(c.env.DB, token, item);
       if (found) {
         c.set("player", found.player);
-        c.set("today", { day, game: found.game });
+        const stored = playerToday(c.req.raw, found.player);
+        if (stored !== day) {
+          day = stored;
+          c.set("day", day);
+          c.set("today", { day, game: await readGame(c.env.DB, found.player.id, (await dailyMeta(c.env, day)).item) });
+        } else c.set("today", { day, game: found.game });
       } else {
         // New: make it (a parallel request may have made it first, and played: its game is read).
         const made = await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
@@ -71,29 +81,30 @@ const withToday = createMiddleware<DailyEnv>(async (c, next) => {
 });
 
 /** Today's player for a Daily request, or null (no token, over the new-player limit, or D1 trouble): a guest. `known`: already looked up (c.var.player). */
-async function dailyPlayer(env: Env, req: Request, day: number, known?: Player | null): Promise<Player | null> {
+async function dailyPlayer(env: Env, req: Request, day: number, todayNum: number, known?: Player | null): Promise<Player | null> {
   const token = readToken(req);
-  if (!token || day !== today()) return null;
+  if (!token || day !== todayNum) return null;
   if (known !== undefined) return known;
   return ensurePlayer(env.DB, token, mayCreate(env, req)).catch((e) => (console.error("ensurePlayer", e), null));
 }
 
-function requestedDay(url: URL): number {
-  const requested = Number(url.searchParams.get("day") ?? today());
-  return Number.isInteger(requested) && requested >= 1 && requested <= today() ? requested : today();
+/** The day asked for, up to the player's today `todayNum`. */
+function requestedDay(url: URL, todayNum: number): number {
+  const requested = Number(url.searchParams.get("day") ?? todayNum);
+  return Number.isInteger(requested) && requested >= 1 && requested <= todayNum ? requested : todayNum;
 }
 
 /** The game read with the player (withToday) if it's for `day`, else from D1. */
 const gameOf = (env: Env, player: Player, day: number, item: Item, read?: DailyEnv["Variables"]["today"]) =>
   read?.day === day ? Promise.resolve(read.game) : readGame(env.DB, player.id, item);
 
-async function getDaily(env: Env, req: Request, ctx: ExecutionContext, url: URL, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
-  const day = requestedDay(url);
+async function getDaily(env: Env, req: Request, ctx: ExecutionContext, url: URL, todayNum: number, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
+  const day = requestedDay(url, todayNum);
   const { item, packName } = await dailyMeta(env, day);
   const puzzle = {
     day,
     date: dayDate(day),
-    today: today(),
+    today: todayNum,
     pack: packName,
     stages: CONFIG.STAGES,
     wordCount: wordTokens(item.text).length,
@@ -101,7 +112,8 @@ async function getDaily(env: Env, req: Request, ctx: ExecutionContext, url: URL,
   };
   // Today's game of this account, whichever device played it: null before its first guess. Absent for a guest
   // (no account) and on archive days: the page then keeps its own progress.
-  const player = await dailyPlayer(env, req, day, known);
+  const player = await dailyPlayer(env, req, day, todayNum, known);
+  rememberZone(env, ctx, req, player);
   if (!player) return json(puzzle);
   const game = await gameOf(env, player, day, item, read).catch((e) => (console.error("readGame", e), undefined));
   if (game === undefined) return json(puzzle);
@@ -151,17 +163,19 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
   return reply(to, result.newlyLocked.length, true);
 }
 
-async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
+async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, todayNum: number, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
   const secret = progressSecret(env, "Daily");
   if (secret instanceof Response) return secret;
   const parsed = DailyGuessBody.safeParse(await readJson(req));
   if (!parsed.success) return error(400, "Bad guess.");
   const { day, guess } = parsed.data;
-  if (day > today()) return error(400, "That puzzle isn't out yet.");
+  // The player's today is their local date, never more than a day from UTC's (#82 D16).
+  if (day > todayNum) return error(400, "That puzzle isn't out yet.");
   const { item } = await dailyMeta(env, day);
 
   // Today's puzzle with an account (every visitor has one, #44; a new visitor's first guess makes it): server state.
-  const player = await dailyPlayer(env, req, day, known);
+  const player = await dailyPlayer(env, req, day, todayNum, known);
+  rememberZone(env, ctx, req, player);
   if (player) {
     try {
       return await accountGuess(env, req, ctx, player, parsed.data, item, secret, read);
@@ -173,10 +187,10 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
 
   // Archive days (practice), and today's for a guest: no token (sent without one, as a script might) or over the
   // new-player limit. Stateless, on signed progress.
-  const puzzle = puzzleOf(day, day === today() ? "guest" : undefined);
+  const puzzle = puzzleOf(day, day === todayNum ? "guest" : undefined);
   const words = wordTokens(item.text).length;
   let progress = await readProgress(secret, puzzle, parsed.data.progress, words);
-  if (day !== today() && progress.stage === 0) {
+  if (day !== todayNum && progress.stage === 0) {
     // A page left open past midnight holds the token it got while this was today's, named for its player (or
     // "guest"): carry that on, but never another player's.
     const token = readToken(req);
@@ -192,7 +206,7 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
     // game (accountGuess), not a guest's, which could be replayed from its last token or played again (#62).
     // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
     const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
-    visit(env, ctx, req, day === today() ? [finished] : [], known);
+    visit(env, ctx, req, day === todayNum ? [finished] : [], known);
     const stats = await getDailyStats(env.DB, item.id).catch(() => null);
     return json({
       done: true,
@@ -224,5 +238,5 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
 }
 
 export const daily = new Hono<DailyEnv>()
-  .get("/api/daily", withToday, (c) => getDaily(c.env, c.req.raw, ctxOf(c), new URL(c.req.url), c.var.player, c.var.today))
-  .post("/api/daily/guess", limit("daily"), withToday, (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.player, c.var.today));
+  .get("/api/daily", withToday, (c) => getDaily(c.env, c.req.raw, ctxOf(c), new URL(c.req.url), c.var.day, c.var.player, c.var.today))
+  .post("/api/daily/guess", limit("daily"), withToday, (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.day, c.var.player, c.var.today));

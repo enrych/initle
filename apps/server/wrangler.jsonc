@@ -5,9 +5,16 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
-  // Daily at 18:00 UTC: keep today's Daily and the next 2 dates picked (src/content.ts pickAhead), before any
-  // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before).
-  "triggers": { "crons": ["0 18 * * *"] },
+  // Hourly: keep yesterday's (UTC) Daily, today's and the next 2 dates picked (src/content.ts pickAhead), before any
+  // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before), and queue the streak reminders of the
+  // zones where it's 20:00 now (src/reminders.ts).
+  "triggers": { "crons": ["0 * * * *"] },
+  // Streak reminders (#91): the hourly job queues due players, the consumer (this Worker's queue handler) sends the
+  // pushes, one batch per invocation. Create the queue once per account: `wrangler queues create initle-reminders`.
+  "queues": {
+    "producers": [{ "binding": "REMINDERS", "queue": "initle-reminders" }],
+    "consumers": [{ "queue": "initle-reminders", "max_batch_size": 4, "max_batch_timeout": 5, "max_retries": 2 }]
+  },
   // Public address. The workers.dev URL keeps working as a fallback.
   "routes": [{ "pattern": "initle.enry.ch", "custom_domain": true }],
   "assets": {

@@ -72,7 +72,12 @@ try {
   if (btn.y < nameField.y + nameField.height) fail("sign-in button is not under the name field");
   await a.getByText("Guest · your scores stay on this device").waitFor();
   if ((await a.getByText("How it works").count()) + (await a.getByRole("list", { name: "How it works" }).count()) > 0) fail("home still shows the how-it-works tiles");
+  // When the Daily resets, in the player's own time (#91), on Home and on the Daily before playing.
+  const resetLine = /^New puzzle at midnight · in (\d+ h )?\d+ m$|under a minute$/;
+  if (!resetLine.test((await a.getByTestId("daily-reset").textContent()) ?? "")) fail("home doesn't say when the Daily resets");
   await a.goto(`${BASE}/daily`);
+  await a.getByTestId("daily-clock").waitFor();
+  if (!resetLine.test((await a.getByTestId("daily-clock").locator("p").last().textContent()) ?? "")) fail("the Daily doesn't say when it resets");
   await a.getByRole("button", { name: "Sign in" }).click();
   await a.getByRole("dialog", { name: "Save your progress" }).waitFor();
   await shot(a, "1-sheet");

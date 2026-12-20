@@ -83,15 +83,16 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     (async () => {
-      if (!msg?.room) return self.registration.showNotification("Initle", { body: "Open Initle to see what's new.", icon: "/icon-192.png" });
+      if (!msg?.room && msg?.kind !== "streak") return self.registration.showNotification("Initle", { body: "Open Initle to see what's new.", icon: "/icon-192.png" });
       await self.registration.showNotification(msg.title || "Initle", {
         body: msg.body,
-        tag: msg.inviteId, // a repeat replaces the old one
+        tag: msg.tag || msg.inviteId, // a repeat replaces the old one
         icon: "/icon-192.png",
         data: msg,
         actions: msg.kind === "invite" ? [{ action: "play", title: "Play" }, { action: "decline", title: "Decline" }] : [],
       });
-      // The open app shows its own pop-up too.
+      // The open app shows its own pop-up too (room messages only).
+      if (!msg.room) return;
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const c of wins) if (c.visibilityState === "visible") c.postMessage({ type: "push", msg });
     })(),
@@ -110,10 +111,10 @@ self.addEventListener("notificationclick", (event) => {
     );
     return;
   }
-  // Play, or a tap on the notification. "X is in" goes to the inviter, who just opens the room;
-  // the generic notification (a push we couldn't read) opens Home.
+  // Play, or a tap on the notification. "X is in" goes to the inviter, who just opens the room; a streak reminder
+  // opens the Daily; the generic notification (a push we couldn't read) opens Home.
   const room = msg?.room ? `/r/${encodeURIComponent(msg.room)}` : null;
-  const url = !room ? "/" : msg.kind === "invite" ? `${room}?invite=${encodeURIComponent(msg.inviteId)}` : room;
+  const url = msg?.kind === "streak" ? "/daily" : !room ? "/" : msg.kind === "invite" ? `${room}?invite=${encodeURIComponent(msg.inviteId)}` : room;
   event.waitUntil(
     (async () => {
       const [win] = await self.clients.matchAll({ type: "window" });

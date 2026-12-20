@@ -30,11 +30,15 @@ export type Player = {
   last_solved_puzzle_id: string | null;
   /** The daily_date of last_solved_puzzle_id (read with the player): the streak lives while it's yesterday or later. */
   last_solved_date: string | null;
+  /** IANA zone (#91): decides the player's today when a request doesn't name one, and when reminders go out. */
+  time_zone: string | null;
+  /** 1: send a reminder before the streak breaks (#91). The settings opt-out sets 0. */
+  streak_reminders: number;
 };
 
 /** A Player as every query reads it: `p` is players, `z` the puzzle last solved (LAST_SOLVED). */
 export const PLAYER_COLUMNS =
-  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date";
+  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date, p.time_zone, p.streak_reminders";
 export const LAST_SOLVED = "LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_id";
 
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
@@ -97,7 +101,7 @@ export const requestIp = (req: Request): string => req.headers.get("cf-connectin
 export async function upsertPlayer(
   db: D1Database,
   token: string,
-  input: { name: string; avatar: string; hidden?: boolean },
+  input: { name: string; avatar: string; hidden?: boolean; reminders?: boolean },
   mayCreate: MayCreate,
   known?: Player | null,
 ): Promise<{ player: Player } | { error: string }> {
@@ -108,12 +112,21 @@ export async function upsertPlayer(
   const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) {
     const show = input.hidden === undefined ? existing.show_on_leaderboard : input.hidden ? 0 : 1;
-    await db.prepare("UPDATE players SET name = ?, avatar = ?, show_on_leaderboard = ?, last_seen_at = ? WHERE id = ?").bind(name.text, avatar, show, now, existing.id).run();
+    const remind = input.reminders === undefined ? existing.streak_reminders : input.reminders ? 1 : 0;
+    await db
+      .prepare("UPDATE players SET name = ?, avatar = ?, show_on_leaderboard = ?, streak_reminders = ?, last_seen_at = ? WHERE id = ?")
+      .bind(name.text, avatar, show, remind, now, existing.id)
+      .run();
     if (show !== existing.show_on_leaderboard || name.text !== existing.name || avatar !== existing.avatar) forgetBoards();
-    return { player: { ...existing, name: name.text, avatar, show_on_leaderboard: show } };
+    return { player: { ...existing, name: name.text, avatar, show_on_leaderboard: show, streak_reminders: remind } };
   }
   if (!(await mayCreate())) return { error: TOO_MANY };
-  return { player: await createPlayer(db, token, name.text, avatar, input.hidden ? 0 : 1) };
+  const made = await createPlayer(db, token, name.text, avatar, input.hidden ? 0 : 1);
+  if (input.reminders === false) {
+    await db.prepare("UPDATE players SET streak_reminders = 0 WHERE id = ?").bind(made.id).run();
+    made.streak_reminders = 0;
+  }
+  return { player: made };
 }
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
@@ -138,7 +151,7 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
         db.prepare("INSERT INTO devices (token_hash, player_id, created_at) SELECT ?, id, ? FROM players WHERE account_id = ?").bind(hash, now, accountId),
       ]);
       const id = made!.results[0]!.id;
-      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null };
+      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null, time_zone: null, streak_reminders: 1 };
     } catch (e) {
       // A collision on the friend code: try another. Anything else (e.g. the token was registered
       // by a parallel request) falls through to a lookup.

@@ -1,12 +1,15 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
 import { encryptPushPayload, fromB64url, vapidHeaders } from "@initle/core";
 
-export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
+export type PushMessage =
+  | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
+  /** The streak reminder (#91): `tag` replaces an older one, `url` is where a tap goes. */
+  | { kind: "streak"; tag: string; url: string; title: string; body: string };
 
 /** Enough for a phone, a laptop and a few old browsers; older subscriptions go first. */
 const MAX_SUBSCRIPTIONS = 10;
 
-type Subscription = { endpoint: string; p256dh: string; auth: string };
+export type Subscription = { endpoint: string; p256dh: string; auth: string };
 
 /** A subscription as the browser's PushSubscription.toJSON() gives it, or null. */
 export function parseSubscription(env: Env, body: unknown): Subscription | null {
@@ -69,44 +72,49 @@ export async function deleteSubscription(db: D1Database, playerId: number, endpo
  * A push service answering 404/410 means the subscription is dead, so it's deleted.
  */
 export async function sendPush(env: Env, accountId: string, msg: PushMessage, ttlSec: number): Promise<void> {
+  try {
+    const { results } = await env.DB.prepare("SELECT s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN players p ON p.id = s.player_id WHERE p.account_id = ?").bind(accountId).all<Subscription>();
+    await sendTo(env, results ?? [], msg, ttlSec, "high");
+  } catch (e) {
+    console.error("push: loading subscriptions failed", e);
+  }
+}
+
+/** Send `msg` to these subscriptions. Never throws; dead subscriptions (404/410) are deleted. */
+export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, ttlSec: number, urgency: "high" | "normal"): Promise<void> {
   if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) {
     console.log("push: VAPID keys not set, skipping");
     return;
   }
   const vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
-  try {
-    const { results } = await env.DB.prepare("SELECT s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN players p ON p.id = s.player_id WHERE p.account_id = ?").bind(accountId).all<Subscription>();
-    const payload = new TextEncoder().encode(JSON.stringify(msg));
-    const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
-    await Promise.all(
-      (results ?? []).map(async (sub) => {
-        try {
-          // Saved under an older rule (or a test setting): never sent to, and dropped.
-          if (!validEndpoint(env, sub.endpoint)) return void (await drop(sub.endpoint));
-          const res = await fetch(sub.endpoint, {
-            method: "POST",
-            headers: {
-              ...(await vapidHeaders(sub.endpoint, vapid, Date.now())),
-              "content-encoding": "aes128gcm",
-              "content-type": "application/octet-stream",
-              ttl: String(ttlSec),
-              urgency: "high",
-            },
-            body: await encryptPushPayload(payload, sub),
-            // A push service doesn't redirect: treat one as a failed send rather than POST somewhere else.
-            redirect: "manual",
-          });
-          if (res.status === 404 || res.status === 410) {
-            await drop(sub.endpoint);
-          } else if (!res.ok) {
-            console.error("push: service answered", res.status, new URL(sub.endpoint).host);
-          }
-        } catch (e) {
-          console.error("push: send failed", e);
+  const payload = new TextEncoder().encode(JSON.stringify(msg));
+  const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
+  await Promise.all(
+    subs.map(async (sub) => {
+      try {
+        // Saved under an older rule (or a test setting): never sent to, and dropped.
+        if (!validEndpoint(env, sub.endpoint)) return void (await drop(sub.endpoint));
+        const res = await fetch(sub.endpoint, {
+          method: "POST",
+          headers: {
+            ...(await vapidHeaders(sub.endpoint, vapid, Date.now())),
+            "content-encoding": "aes128gcm",
+            "content-type": "application/octet-stream",
+            ttl: String(Math.max(0, Math.floor(ttlSec))),
+            urgency,
+          },
+          body: await encryptPushPayload(payload, sub),
+          // A push service doesn't redirect: treat one as a failed send rather than POST somewhere else.
+          redirect: "manual",
+        });
+        if (res.status === 404 || res.status === 410) {
+          await drop(sub.endpoint);
+        } else if (!res.ok) {
+          console.error("push: service answered", res.status, new URL(sub.endpoint).host);
         }
-      }),
-    );
-  } catch (e) {
-    console.error("push: loading subscriptions failed", e);
-  }
+      } catch (e) {
+        console.error("push: send failed", e);
+      }
+    }),
+  );
 }

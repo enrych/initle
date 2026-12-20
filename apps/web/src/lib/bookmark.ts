@@ -11,10 +11,24 @@ try {
   // Storage blocked: in memory only.
 }
 
-/** `fetch` for /api: sends the bookmark and keeps the newest one the response brings (bookmarks sort by position). */
+/** This browser's IANA time zone: the server's "today" for this player is their local date (#91). */
+function timeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `fetch` for /api: sends the bookmark and keeps the newest one the response brings (bookmarks sort by position).
+ * Also sends the time zone, so the Daily is the one of the player's local date.
+ */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (bookmark) headers.set(HEADER, bookmark);
+  const zone = timeZone();
+  if (zone) headers.set("x-time-zone", zone);
   const res = await fetch(path, { ...init, headers });
   const next = res.headers.get(HEADER);
   if (next && (!bookmark || next > bookmark)) {

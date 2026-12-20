@@ -24,7 +24,10 @@ export const CACHE_MS = 5 * 60_000;
 export const PUZZLE_CACHE_SIZE = 2_000;
 /** Below this many unused puzzles, the scheduled job warns: time to add puzzles. */
 export const LOW_UNUSED = 60;
-/** Dates the scheduled job keeps picked: today (UTC) and the next 2, so even UTC+14 has its tomorrow. */
+/**
+ * Dates the scheduled job keeps picked: yesterday (UTC; UTC-12 is still on it), today and the next 2, so even UTC+14
+ * (a day ahead of UTC from 10:00 UTC) has its today and tomorrow picked before it gets there (#91, #82 D16).
+ */
 const AHEAD_DAYS = 2;
 /** Days between a Daily and its repeat when no unused puzzle is left: nothing repeats within a year. */
 export const REPEAT_DAYS = 365;
@@ -428,7 +431,7 @@ async function repeatOf(db: D1Database, date: string): Promise<string | undefine
 }
 
 /**
- * The Daily of a calendar date (for now the UTC date; #91 passes the player's local one), by daily_date, cached per
+ * The Daily of a calendar date (the player's local one, #91), by daily_date, cached per
  * date. Requests only read: the scheduled job picks ahead. Not picked (the job failed): picked now, with an error
  * logged so the alert fires. No unused puzzle left: the Daily of a year before, served again (not stored), so the
  * Daily never goes down. A scheduled Daily is served even if it fails the checks (it's locked): logged.
@@ -453,10 +456,10 @@ export async function dailyPuzzle(db: D1Database, date: string): Promise<{ item:
   return daily;
 }
 
-/** The scheduled job (wrangler.jsonc triggers): keep today's Daily and the next AHEAD_DAYS dates picked. */
+/** The scheduled job (wrangler.jsonc triggers): keep yesterday's (UTC) Daily, today's and the next AHEAD_DAYS dates picked. */
 export async function pickAhead(db: D1Database, now = Date.now()): Promise<void> {
   await getPacks(db, { fresh: true });
-  const dates = Array.from({ length: AHEAD_DAYS + 1 }, (_, k) => dayDate(dayNumber(now) + k));
+  const dates = Array.from({ length: AHEAD_DAYS + 2 }, (_, k) => dayDate(dayNumber(now) - 1 + k));
   const picked = new Set((await dateRows(db, dates)).map((r) => r.daily_date));
   for (const date of dates) {
     if (!picked.has(date)) console.log(`Daily of ${date}: ${(await pickDaily(db, date)) ?? "none left, repeats a year-old one"}`);
