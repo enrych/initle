@@ -1,6 +1,6 @@
 import { UUID_V7_RE } from "@initle/core";
 import { describe, expect, it } from "vitest";
-import { TOO_MANY, addFriend, findPlayer, friendsBoard, globalBoard, liveStreak, removeFriend, upsertPlayer } from "../src/social";
+import { TOO_MANY, addFriend, findPlayer, forgetBoards, friendsBoard, globalBoard, liveStreak, removeFriend, upsertPlayer } from "../src/social";
 import { count, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
 
 describe("liveStreak", () => {
@@ -141,5 +141,31 @@ describe("globalBoard", () => {
 
     const names = (await globalBoard(db, DAY + 3, today, null)).streaks.map((r) => r.name);
     expect(names).toEqual(["long", "tieNew", "tieOld"]);
+  });
+
+  it("keeps the boards 30 s for every viewer (#93), but my rank is always fresh", async () => {
+    const day = DAY + 4;
+    const a = (await makePlayer("a")).player;
+    const me = (await makePlayer("me")).player;
+    await putResult(a.id, day, { guesses: 2, solved: true });
+    expect((await globalBoard(db, day, day, null)).top.map((r) => r.name)).toEqual(["a"]);
+    await putResult(me.id, day, { guesses: 1, solved: true });
+    const cached = await globalBoard(db, day, day, me);
+    expect(cached.top.map((r) => r.name)).toEqual(["a"]);
+    expect(cached.total).toBe(1);
+    expect(cached.me).toMatchObject({ rank: 1, today: { guesses: 1, solved: true } });
+    // A finish or a hide in this isolate drops its copy (saveGuess, upsertPlayer).
+    forgetBoards();
+    const fresh = await globalBoard(db, day, day, me);
+    expect(fresh.top.map((r) => [r.name, r.me])).toEqual([["me", true], ["a", false]]);
+  });
+
+  it("drops this isolate's boards when a player hides", async () => {
+    const day = DAY + 5;
+    const { player: shy, token } = await makePlayer("shy");
+    await putResult(shy.id, day, { guesses: 1, solved: true });
+    expect((await globalBoard(db, day, day, null)).top.map((r) => r.name)).toEqual(["shy"]);
+    await upsertPlayer(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
+    expect((await globalBoard(db, day, day, null)).top).toEqual([]);
   });
 });

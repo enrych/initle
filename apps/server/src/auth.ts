@@ -9,12 +9,6 @@ export type Merge = { from: string; into: string };
 
 export type Provider = "google";
 
-const CHALLENGE_TTL = 5 * 60 * 1000;
-
-function randomId(): string {
-  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 const DEV_HOST = /^(initle\.[a-z0-9-]+\.workers\.dev|localhost|127\.0\.0\.1)$/;
 
 /**
@@ -35,25 +29,6 @@ export function pageOrigin(req: Request, productionHost: string): string {
   }
   if (url.hostname !== productionHost && !DEV_HOST.test(url.hostname)) url = new URL(`https://${productionHost}`);
   return url.origin;
-}
-
-/** A one-time value (5 minutes), e.g. the state of a sign-in that left for another site. */
-export async function saveChallenge(db: D1Database, challenge: string, playerId: string | null) {
-  const id = randomId();
-  const now = Date.now();
-  await db.batch([
-    db.prepare("DELETE FROM auth_challenges WHERE expires_at < ?").bind(now),
-    db.prepare("INSERT INTO auth_challenges (id, challenge, player_id, expires_at) VALUES (?, ?, ?, ?)").bind(id, challenge, playerId, now + CHALLENGE_TTL),
-  ]);
-  return id;
-}
-
-/** Each challenge works once. */
-export async function takeChallenge(db: D1Database, id: string) {
-  return db
-    .prepare("DELETE FROM auth_challenges WHERE id = ? AND expires_at >= ? RETURNING challenge, player_id")
-    .bind(id, Date.now())
-    .first<{ challenge: string; player_id: string | null }>();
 }
 
 /**

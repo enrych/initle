@@ -2,11 +2,11 @@ import { CONFIG, dailyItem, signProgress, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { readGame } from "../src/daily";
-import { getDailyStats } from "../src/db";
+import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/db";
 import { today } from "../src/http";
 import { daily } from "../src/routes/daily";
 import { TOKEN_HEADER } from "../src/social";
-import { db, makePlayer } from "./helpers";
+import { count, db, makePlayer, putResult } from "./helpers";
 
 const SECRET = "test-progress-secret";
 const testEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -129,19 +129,91 @@ describe("GET /api/daily", () => {
   });
 });
 
+/** The day's stats straight from D1 (getDailyStats keeps a copy for 60 s). */
+const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, d).all<{ solved: number; guesses: number; n: number }>()).results);
+
 describe("Daily stats", () => {
   it("count an account's game, not a play sent without a token", async () => {
-    const before = await getDailyStats(db, day);
+    const before = await freshStats();
     let res = (await guess({ guess: "qqq zzz" })).body;
     let last: unknown;
     while (!res.done) res = (await guess({ guess: "qqq zzz", progress: (last = res.progress) })).body;
     expect(res).toMatchObject({ done: true, solved: false, answer: item.text });
     // Replaying the last token finishes again: still nothing counted.
     expect((await guess({ guess: "qqq zzz", progress: last })).body.done).toBe(true);
-    expect(await getDailyStats(db, day)).toEqual(before);
+    expect(await freshStats()).toEqual(before);
 
     const { token } = await makePlayer();
-    for (let made = 0; made < CONFIG.STAGES; made++) await guess({ guess: "qqq zzz", made }, token);
-    expect((await getDailyStats(db, day)).failed).toBe(before.failed + 1);
+    let fin: Record<string, any> = {};
+    for (let made = 0; made < CONFIG.STAGES; made++) fin = (await guess({ guess: "qqq zzz", made }, token)).body;
+    expect((await freshStats()).failed).toBe(before.failed + 1);
+    // The finishing guess shows the stats with this game in them, as the counter did.
+    expect(fin.stats).toEqual(await freshStats());
+  });
+
+  it("are counted from the day's finished games as the old counter did: solved after n guesses in s<n-1>, unsolved in failed", async () => {
+    const d = 900;
+    for (const [guesses, solved] of [[1, true], [2, true], [2, true], [5, true], [5, false], [3, false]] as const) await putResult((await makePlayer()).player.id, d, { guesses, solved });
+    await putResult((await makePlayer()).player.id, d, { guesses: 2, solved: false, done: false }); // still playing
+    await putResult((await makePlayer("hid", { hidden: true })).player.id, d, { guesses: 4, solved: true }); // hidden players count too
+    expect(await freshStats(d)).toEqual({ s0: 1, s1: 2, s2: 0, s3: 1, s4: 1, failed: 2 });
+    expect(await getDailyStats(db, d)).toEqual(await freshStats(d));
+  });
+
+  it("are no longer written to daily_stats", async () => {
+    const before = await count("daily_stats");
+    const { token } = await makePlayer();
+    await guess({ guess: item.text, made: 0 }, token);
+    expect(await count("daily_stats")).toBe(before);
+  });
+});
+
+/** D1 trips: every statement run on its own, and every batch, counts one. */
+function countingDb(real: D1Database) {
+  const trips = { n: 0 };
+  const realOf = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
+    const w = {
+      bind: (...a: unknown[]) => wrap(s.bind(...a)),
+      first: (...a: [string?]) => (trips.n++, s.first(...(a as []))),
+      all: () => (trips.n++, s.all()),
+      run: () => (trips.n++, s.run()),
+      raw: (...a: unknown[]) => (trips.n++, (s.raw as (...x: unknown[]) => unknown)(...a)),
+    } as unknown as D1PreparedStatement;
+    realOf.set(w, s);
+    return w;
+  };
+  const db = {
+    prepare: (q: string) => wrap(real.prepare(q)),
+    batch: (stmts: D1PreparedStatement[]) => (trips.n++, real.batch(stmts.map((s) => realOf.get(s) ?? s))),
+  } as unknown as D1Database;
+  return { db, trips };
+}
+
+describe("D1 trips (#93)", () => {
+  async function counted(path: string, init: { body?: unknown; token?: string }) {
+    const { db: cdb, trips } = countingDb(db);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (init.token) headers[TOKEN_HEADER] = init.token;
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+    const res = await daily.request(path, init.body ? { method: "POST", headers, body: JSON.stringify(init.body) } : { headers }, { ...testEnv, DB: cdb }, ctx);
+    return { trips: trips.n, body: (await res.json()) as Record<string, any> };
+  }
+
+  it("a guess takes 2: player and today's game in one, then the save (with the stats when it finishes)", async () => {
+    const { token } = await makePlayer();
+    const first = await counted("/api/daily/guess", { body: { day, guess: "qqq zzz", made: 0 }, token });
+    expect(first).toMatchObject({ trips: 2, body: { counted: true, stage: 1 } });
+    const second = await counted("/api/daily/guess", { body: { day, guess: "qqq zzz", made: 1 }, token });
+    expect(second).toMatchObject({ trips: 2, body: { counted: true, stage: 2 } });
+    const win = await counted("/api/daily/guess", { body: { day, guess: item.text, made: 2 }, token });
+    expect(win).toMatchObject({ trips: 2, body: { done: true, solved: true, counted: true } });
+    expect(win.body.stats).toEqual(await freshStats());
+  });
+
+  it("opening today's Daily takes 1", async () => {
+    const { token } = await makePlayer();
+    await guess({ guess: "qqq zzz", made: 0 }, token);
+    expect(await counted("/api/daily", { token })).toMatchObject({ trips: 1, body: { game: { stage: 1, done: false } } });
   });
 });

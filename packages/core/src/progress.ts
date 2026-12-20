@@ -19,27 +19,36 @@ const hmacKey = (secret: string) => {
   return key;
 };
 
-/** `puzzle` names what the progress is for ("daily:123", "solo:idioms-7"), so a token can't move to another puzzle. */
-export async function signProgress(secret: string, puzzle: string, p: Progress): Promise<string> {
-  const body = enc.encode(JSON.stringify({ v: 1, p: puzzle, s: p.stage, l: p.locked }));
+/** `data` as JSON, HMAC-signed with `secret`: `<body>.<mac>`, both base64url. Readers must check what it is for. */
+export async function signJson(secret: string, data: unknown): Promise<string> {
+  const body = enc.encode(JSON.stringify(data));
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), body));
   return `${b64url(body)}.${b64url(mac)}`;
 }
 
-/** The progress in `token` if it's genuine and for `puzzle`; otherwise a fresh start. No secret: always fresh. */
-export async function readProgress(secret: string | undefined, puzzle: string, token: unknown, words: number): Promise<Progress> {
-  if (!secret || typeof token !== "string") return freshProgress();
+/** What signJson signed into `token` with `secret`, or undefined if it's missing, malformed or forged. */
+export async function readSignedJson(secret: string | undefined, token: unknown): Promise<unknown> {
+  if (!secret || typeof token !== "string") return undefined;
   try {
     const [body, mac, extra] = token.split(".");
-    if (!body || !mac || extra !== undefined) return freshProgress();
+    if (!body || !mac || extra !== undefined) return undefined;
     const bytes = fromB64url(body);
-    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(mac), bytes))) return freshProgress();
-    const d = JSON.parse(new TextDecoder().decode(bytes)) as { v?: unknown; p?: unknown; s?: unknown; l?: unknown };
-    const stage = d.s;
-    if (d.v !== 1 || d.p !== puzzle || !Number.isInteger(stage) || (stage as number) < 0 || (stage as number) > CONFIG.STAGES - 1) return freshProgress();
-    if (!Array.isArray(d.l) || !d.l.every((i) => Number.isInteger(i) && i >= 0 && i < words)) return freshProgress();
-    return { stage: stage as number, locked: [...new Set(d.l as number[])] };
+    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(mac), bytes))) return undefined;
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    return freshProgress();
+    return undefined;
   }
+}
+
+/** `puzzle` names what the progress is for ("daily:123", "solo:idioms-7"), so a token can't move to another puzzle. */
+export const signProgress = (secret: string, puzzle: string, p: Progress): Promise<string> => signJson(secret, { v: 1, p: puzzle, s: p.stage, l: p.locked });
+
+/** The progress in `token` if it's genuine and for `puzzle`; otherwise a fresh start. No secret: always fresh. */
+export async function readProgress(secret: string | undefined, puzzle: string, token: unknown, words: number): Promise<Progress> {
+  const d = (await readSignedJson(secret, token)) as { v?: unknown; p?: unknown; s?: unknown; l?: unknown } | null | undefined;
+  if (!d || typeof d !== "object") return freshProgress();
+  const stage = d.s;
+  if (d.v !== 1 || d.p !== puzzle || !Number.isInteger(stage) || (stage as number) < 0 || (stage as number) > CONFIG.STAGES - 1) return freshProgress();
+  if (!Array.isArray(d.l) || !d.l.every((i) => Number.isInteger(i) && i >= 0 && i < words)) return freshProgress();
+  return { stage: stage as number, locked: [...new Set(d.l as number[])] };
 }

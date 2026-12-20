@@ -1,13 +1,26 @@
 // Sign in with Google: the first sign-in provider (see auth.ts for what every provider shares).
 // We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
+import { readSignedJson, signJson } from "@initle/core";
 import { alias } from "./analytics";
-import { type Merge, pageOrigin, saveChallenge, signInWith, takeChallenge } from "./auth";
+import { type Merge, pageOrigin, signInWith } from "./auth";
+import { writesPaused } from "./maintenance";
 import { sha256 } from "./social";
 
-type GoogleEnv = Pick<Env, "DB" | "PRODUCTION_HOST" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST">;
+type GoogleEnv = Pick<
+  Env,
+  "DB" | "PRODUCTION_HOST" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST" | "PROGRESS_SECRET" | "MAINTENANCE"
+>;
 /** What the app is told when the browser comes back (`/friends?google=...`). */
 type Result = "ok" | "denied" | "expired" | "failed";
-type State = { h: string; n: string; o: string };
+/**
+ * A sign-in in flight, kept in the browser as a signed cookie (#93; it was the auth_challenges table): `g` marks it
+ * as this kind of signed value, `h` the device token's hash, `n` the one-time state sent to Google, `o` the page's
+ * origin, `e` when it expires. Signed with PROGRESS_SECRET, so it can't be forged or edited.
+ */
+type State = { g: 1; h: string; n: string; o: string; e: number };
+
+const STATE_TTL_MS = 5 * 60 * 1000;
+const HEX32 = /^[0-9a-f]{32}$/;
 
 const ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
@@ -47,18 +60,41 @@ const cookie = (value: string, origin: string, maxAge: number) =>
 const redirectUri = (origin: string) => `${origin}/api/auth/google/callback`;
 
 /**
- * Begin a sign-in for this device. The one-time state remembers which device asked (by token hash)
- * and is tied to this browser by a cookie, so a link started on one browser can't be finished on another.
+ * Begin a sign-in for this device. The signed state cookie remembers which device asked (by token hash) and lives
+ * only in this browser, so a link started on one browser can't be finished on another. Google gets only its nonce.
  */
-export async function googleStart(env: GoogleEnv, req: Request, token: string): Promise<{ url: string; cookie: string }> {
+export async function googleStart(env: GoogleEnv, req: Request, token: string, secret: string): Promise<{ url: string; cookie: string }> {
   const cfg = config(env)!;
   const origin = siteOrigin(pageOrigin(req, env.PRODUCTION_HOST), cfg.production);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const state: State = { h: await sha256(token), n: await sha256(nonce), o: origin };
-  const id = await saveChallenge(env.DB, JSON.stringify(state), null);
+  const state: State = { g: 1, h: await sha256(token), n: nonce, o: origin, e: Date.now() + STATE_TTL_MS };
   const url = new URL(cfg.authUrl);
-  url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid", state: id, prompt: "select_account" }).toString();
-  return { url: url.toString(), cookie: cookie(nonce, origin, 300) };
+  url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid", state: nonce, prompt: "select_account" }).toString();
+  return { url: url.toString(), cookie: cookie(await signJson(secret, state), origin, STATE_TTL_MS / 1000) };
+}
+
+/**
+ * States this isolate has seen come back, until they expire. With no table, single use rests on: the callback
+ * clearing the cookie, Google's code working once, and this list (per isolate, so it also burns a state that
+ * came back without its cookie, as the table did).
+ */
+const usedStates = new Map<string, number>();
+
+function burn(nonce: string): boolean {
+  const now = Date.now();
+  if (usedStates.size > 10_000) for (const [n, until] of usedStates) if (until < now || usedStates.size > 10_000) usedStates.delete(n);
+  if ((usedStates.get(nonce) ?? 0) >= now) return false;
+  usedStates.set(nonce, now + STATE_TTL_MS);
+  return true;
+}
+
+/** The sign-in this browser started, if its signed cookie is genuine, unexpired, for `nonce`, and unused. */
+async function readState(env: GoogleEnv, req: Request, nonce: string): Promise<State | null> {
+  if (!HEX32.test(nonce) || !burn(nonce)) return null;
+  const raw = req.headers.get("cookie")?.match(/(?:^|;\s*)(?:__Host-)?initle_g=([\w.-]+)/)?.[1];
+  const s = (await readSignedJson(env.PROGRESS_SECRET, raw)) as Partial<State> | undefined;
+  if (!s || typeof s !== "object" || s.g !== 1 || s.n !== nonce || typeof s.h !== "string" || typeof s.o !== "string") return null;
+  return typeof s.e === "number" && s.e >= Date.now() ? (s as State) : null;
 }
 
 /** Swap the code for an ID token (straight from Google over TLS, so its signature needn't be checked) and read the user id. */
@@ -83,14 +119,13 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
   }
 }
 
-async function finish(env: GoogleEnv, req: Request, url: URL, state: State | null): Promise<Result | { result: Result; merge?: Merge | null }> {
+async function finish(env: GoogleEnv, url: URL, state: State | null): Promise<Result | { result: Result; merge?: Merge | null }> {
   const cfg = config(env)!;
   if (!state) return "expired";
-  const nonce = req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${cookieName(state.o)}=([0-9a-f]{32})`))?.[1];
-  if (!nonce || (await sha256(nonce)) !== state.n) return "expired";
   if (url.searchParams.get("error")) return "denied";
   const code = url.searchParams.get("code");
-  if (!code) return "failed";
+  // Writes paused (maintenance.ts): signing in would save to the database.
+  if (!code || writesPaused(env)) return "failed";
   const sub = await googleUserId(cfg, code, state.o);
   if (!sub) return "failed";
 
@@ -99,21 +134,11 @@ async function finish(env: GoogleEnv, req: Request, url: URL, state: State | nul
 
 /** Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. */
 export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
-  const id = url.searchParams.get("state") ?? "";
-  let state: State | null = null;
-  if (/^[0-9a-f]{32}$/.test(id)) {
-    const row = await takeChallenge(env.DB, id);
-    try {
-      const parsed = row ? (JSON.parse(row.challenge) as Partial<State>) : null;
-      if (parsed && typeof parsed.h === "string" && typeof parsed.n === "string" && typeof parsed.o === "string") state = parsed as State;
-    } catch {
-      // A WebAuthn challenge id, not one of ours.
-    }
-  }
+  const state = await readState(env, req, url.searchParams.get("state") ?? "");
   const origin = siteOrigin(state?.o ?? pageOrigin(req, env.PRODUCTION_HOST), config(env)!.production);
   let result: Result;
   try {
-    const done = await finish(env, req, url, state);
+    const done = await finish(env, url, state);
     result = typeof done === "string" ? done : done.result;
     // A guest joined an existing account: analytics merges the guest's history into it.
     if (typeof done !== "string" && done.merge) ctx.waitUntil(alias(env, done.merge));
