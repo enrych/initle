@@ -23,6 +23,7 @@ import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { track } from "./analytics";
 import { recordGame } from "./db";
 import { newAccountGate } from "./limits";
+import { writesPaused } from "./maintenance";
 import { ensurePlayer, requestIp, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
@@ -352,7 +353,8 @@ export class Room extends Server<Env> {
       packs: s.settings.packs.join(","),
       durationMs: this.gameStartedAt ? Date.now() - this.gameStartedAt : 0,
     };
-    this.ctx.waitUntil(recordGame(this.env.DB, row).catch((e) => console.error("recordGame failed", e)));
+    // Writes paused (maintenance.ts): the game just isn't recorded.
+    if (!writesPaused(this.env)) this.ctx.waitUntil(recordGame(this.env.DB, row).catch((e) => console.error("recordGame failed", e)));
   }
 
   /** Validate pack ids and collect their items. Only built-in packs exist. */

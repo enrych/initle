@@ -65,7 +65,8 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_day">, to
   return p.last_solved_day >= today - 1 ? p.cur_streak : 0;
 }
 
-export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
+/** `mayRepair`: asked before the one write below (ensurePlayer passes its new-player gate, which says no while writes are paused). */
+export async function findPlayer(db: D1Database, token: string, mayRepair?: MayCreate): Promise<Player | null> {
   const find = async () =>
     db
       .prepare(
@@ -75,6 +76,7 @@ export async function findPlayer(db: D1Database, token: string): Promise<Player 
       .first<Player>();
   const p = await find();
   if (!p || p.account_id) return p;
+  if (mayRepair && !(await mayRepair())) return null;
   // Made by the previous Worker version while this one was deploying (after the backfill): give it one now.
   await db.prepare("UPDATE players SET account_id = ? WHERE id = ? AND account_id IS NULL").bind(uuidv7(), p.id).run();
   return find();
@@ -148,7 +150,7 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
  * Null only when `mayCreate` refuses (too many new players from one IP): the request then goes on as a guest.
  */
 export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate, seed?: { name: string; avatar: string }): Promise<Player | null> {
-  const found = await findPlayer(db, token);
+  const found = await findPlayer(db, token, mayCreate);
   if (found) return found;
   if (!(await mayCreate())) return null;
   const name = seed ? checkName(seed.name) : null;
@@ -245,10 +247,11 @@ export async function friendsBoard(db: D1Database, me: Player, day: number, toda
 type Boards = { top: BoardRow[]; total: number; streaks: BoardRow[] };
 
 /**
- * The global boards are the same for every viewer, so each isolate keeps them 30 s per day (#93): views cost
- * no D1 reads in between. This isolate drops them when one of its requests changes them (forgetBoards).
+ * The global boards are the same for every viewer, so each isolate keeps them 10 s per day (#93): views cost
+ * no D1 reads in between. Short on purpose: a player who hides leaves every isolate's boards within 10 s.
+ * This isolate drops them at once when one of its requests changes them (forgetBoards).
  */
-const BOARDS_TTL_MS = 30_000;
+const BOARDS_TTL_MS = 10_000;
 const boardsCache = new Map<string, { at: number; boards: Boards }>();
 
 /** A Daily finished or a player hid or showed themself here: the next view reads the boards again. */

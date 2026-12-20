@@ -43,7 +43,8 @@ function gameView(item: Item, g: DailyGame) {
 type DailyEnv = AppEnv & { Variables: { today?: { day: number; game: StoredGame | null } } };
 
 /**
- * The token's player and today's game in one trip to D1 (#93), before the rate limit, which then reuses the player.
+ * The token's player and today's game in one trip to D1 (#93). After the rate limit: an over-limit request costs no
+ * read, and a player the limit looked up (cold token cache) is reused, then only its game is read (by the handler).
  * A new visitor's player is made here (within the per-IP limit). D1 trouble leaves both unset: the handler decides.
  */
 const withToday = createMiddleware<DailyEnv>(async (c, next) => {
@@ -230,4 +231,4 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, known?:
 
 export const daily = new Hono<DailyEnv>()
   .get("/api/daily", withToday, (c) => getDaily(c.env, c.req.raw, new URL(c.req.url), c.var.player, c.var.today))
-  .post("/api/daily/guess", withToday, limit("daily"), (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.player, c.var.today));
+  .post("/api/daily/guess", limit("daily"), withToday, (c) => dailyGuess(c.env, c.req.raw, ctxOf(c), c.var.player, c.var.today));

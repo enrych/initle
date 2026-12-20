@@ -19,21 +19,27 @@ const hmacKey = (secret: string) => {
   return key;
 };
 
-/** `data` as JSON, HMAC-signed with `secret`: `<body>.<mac>`, both base64url. Readers must check what it is for. */
-export async function signJson(secret: string, data: unknown): Promise<string> {
+/**
+ * What the MAC covers: the body alone (progress tokens, unchanged so tokens in flight keep working), or, for any
+ * other use, `<purpose>\0<body>`, so one kind of signed value can never pass as another.
+ */
+const macInput = (body: Uint8Array, purpose?: string) => new Uint8Array(purpose === undefined ? body : [...enc.encode(`${purpose}\0`), ...body]);
+
+/** `data` as JSON, HMAC-signed with `secret` (for `purpose`, see macInput): `<body>.<mac>`, both base64url. */
+export async function signJson(secret: string, data: unknown, purpose?: string): Promise<string> {
   const body = enc.encode(JSON.stringify(data));
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), body));
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), macInput(body, purpose)));
   return `${b64url(body)}.${b64url(mac)}`;
 }
 
-/** What signJson signed into `token` with `secret`, or undefined if it's missing, malformed or forged. */
-export async function readSignedJson(secret: string | undefined, token: unknown): Promise<unknown> {
+/** What signJson signed into `token` with `secret` for `purpose`, or undefined if it's missing, malformed, forged or for another purpose. */
+export async function readSignedJson(secret: string | undefined, token: unknown, purpose?: string): Promise<unknown> {
   if (!secret || typeof token !== "string") return undefined;
   try {
     const [body, mac, extra] = token.split(".");
     if (!body || !mac || extra !== undefined) return undefined;
     const bytes = fromB64url(body);
-    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(mac), bytes))) return undefined;
+    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(mac), macInput(bytes, purpose)))) return undefined;
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return undefined;

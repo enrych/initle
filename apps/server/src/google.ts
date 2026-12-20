@@ -20,6 +20,8 @@ type Result = "ok" | "denied" | "expired" | "failed";
 type State = { g: 1; h: string; n: string; o: string; e: number };
 
 const STATE_TTL_MS = 5 * 60 * 1000;
+/** Signed for this purpose only (core macInput), so it can never pass as a progress token or the other way round. */
+const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
 
 const ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
@@ -70,13 +72,13 @@ export async function googleStart(env: GoogleEnv, req: Request, token: string, s
   const state: State = { g: 1, h: await sha256(token), n: nonce, o: origin, e: Date.now() + STATE_TTL_MS };
   const url = new URL(cfg.authUrl);
   url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid", state: nonce, prompt: "select_account" }).toString();
-  return { url: url.toString(), cookie: cookie(await signJson(secret, state), origin, STATE_TTL_MS / 1000) };
+  return { url: url.toString(), cookie: cookie(await signJson(secret, state, STATE_PURPOSE), origin, STATE_TTL_MS / 1000) };
 }
 
 /**
- * States this isolate has seen come back, until they expire. With no table, single use rests on: the callback
- * clearing the cookie, Google's code working once, and this list (per isolate, so it also burns a state that
- * came back without its cookie, as the table did).
+ * States this isolate has seen finish, until they expire. With no table, single use rests on: the callback
+ * clearing the cookie, Google's code working once, and this list (per isolate). Only a state that passed every
+ * check is burned, so a return without the cookie (another browser) can't spoil the real one.
  */
 const usedStates = new Map<string, number>();
 
@@ -88,13 +90,28 @@ function burn(nonce: string): boolean {
   return true;
 }
 
-/** The sign-in this browser started, if its signed cookie is genuine, unexpired, for `nonce`, and unused. */
+/** Equal strings, in time that doesn't depend on where they differ. */
+function sameString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * The sign-in this browser started, if its signed cookie is genuine, under the name its origin uses (over https only
+ * `__Host-initle_g`), for `nonce`, unexpired and unused.
+ */
 async function readState(env: GoogleEnv, req: Request, nonce: string): Promise<State | null> {
-  if (!HEX32.test(nonce) || !burn(nonce)) return null;
-  const raw = req.headers.get("cookie")?.match(/(?:^|;\s*)(?:__Host-)?initle_g=([\w.-]+)/)?.[1];
-  const s = (await readSignedJson(env.PROGRESS_SECRET, raw)) as Partial<State> | undefined;
-  if (!s || typeof s !== "object" || s.g !== 1 || s.n !== nonce || typeof s.h !== "string" || typeof s.o !== "string") return null;
-  return typeof s.e === "number" && s.e >= Date.now() ? (s as State) : null;
+  if (!HEX32.test(nonce)) return null;
+  for (const [, name, raw] of req.headers.get("cookie")?.matchAll(/(?:^|;\s*)((?:__Host-)?initle_g)=([\w.-]+)/g) ?? []) {
+    const s = (await readSignedJson(env.PROGRESS_SECRET, raw, STATE_PURPOSE)) as Partial<State> | undefined;
+    if (!s || typeof s !== "object" || s.g !== 1 || typeof s.n !== "string" || typeof s.h !== "string" || typeof s.o !== "string") continue;
+    if (name !== cookieName(s.o) || !sameString(s.n, nonce)) continue;
+    if (typeof s.e !== "number" || s.e < Date.now()) return null;
+    return burn(nonce) ? (s as State) : null;
+  }
+  return null;
 }
 
 /** Swap the code for an ID token (straight from Google over TLS, so its signature needn't be checked) and read the user id. */

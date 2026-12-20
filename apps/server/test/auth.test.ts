@@ -105,16 +105,26 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     expect(await back({ state: s.state, error: "access_denied" }, s.cookie)).toEqual({ result: "denied", setCookie: expect.stringMatching(/^initle_g=; .*Max-Age=0/) });
   });
 
-  it("works once, and a return without the cookie (another browser) burns it", async () => {
+  it("works once; a return without the cookie (another browser) gets nothing and can't spoil it", async () => {
     const s = await started();
     expect((await back({ state: s.state, error: "access_denied" }, s.cookie)).result).toBe("denied");
     expect((await back({ state: s.state, error: "access_denied" }, s.cookie)).result).toBe("expired");
     const t = await started();
     expect((await back({ state: t.state, error: "access_denied" }, null)).result).toBe("expired");
-    expect((await back({ state: t.state, error: "access_denied" }, t.cookie)).result).toBe("expired");
+    expect((await back({ state: t.state, error: "access_denied" }, t.cookie)).result).toBe("denied");
   });
 
-  it("is refused when forged, edited, for another state, signed with another secret, or expired", async () => {
+  it("over https is only the __Host- cookie, Secure, HttpOnly and SameSite=Lax", async () => {
+    const https = new Request("https://initle.enry.ch/api/auth/google/start", { method: "POST", headers: { origin: "https://initle.enry.ch" } });
+    const { url, cookie } = await googleStart(genv, https, newToken(), SECRET);
+    expect(cookie).toMatch(/^__Host-initle_g=[\w-]+\.[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+    const state = new URL(url).searchParams.get("state")!;
+    const value = cookie.split(";")[0]!.slice("__Host-initle_g=".length);
+    expect((await back({ state, error: "x" }, `initle_g=${value}`)).result).toBe("expired");
+    expect((await back({ state, error: "x" }, `__Host-initle_g=${value}`)).result).toBe("denied");
+  });
+
+  it("is refused when forged, edited, for another state, signed with another secret or for another purpose, or expired", async () => {
     const s = await started();
     const [body, mac] = s.cookie.slice("initle_g=".length).split(".");
     const edited = JSON.parse(new TextDecoder().decode(fromB64url(body!)));
@@ -126,8 +136,12 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     const foreign = await signJson("another-secret", { ...edited, n: third.state });
     expect((await back({ state: third.state, error: "x" }, `initle_g=${foreign}`)).result).toBe("expired");
     const fourth = await started();
-    const old = await signJson(SECRET, { ...edited, n: fourth.state, e: Date.now() - 1 });
+    const old = await signJson(SECRET, { ...edited, n: fourth.state, e: Date.now() - 1 }, "google-state");
     expect((await back({ state: fourth.state, error: "x" }, `initle_g=${old}`)).result).toBe("expired");
+    // Signed as a progress token is (no purpose): never a sign-in state.
+    const fifth = await started();
+    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state });
+    expect((await back({ state: fifth.state, error: "x" }, `initle_g=${progressStyle}`)).result).toBe("expired");
   });
 
   it("signs nobody in while writes are paused", async () => {
