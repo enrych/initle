@@ -21,7 +21,9 @@ const BOOKMARK_RE = /^[0-9a-f-]{1,128}$/i;
  */
 export const d1Session = createMiddleware<AppEnv>(async (c, next) => {
   const sent = c.req.header(BOOKMARK_HEADER);
-  const read = c.req.method === "GET" || c.req.method === "HEAD";
+  // Sign-in: the Google callback is a GET that writes and arrives without a bookmark (a page load), and the page reads
+  // /api/account right after it with none either: both on the primary.
+  const read = (c.req.method === "GET" || c.req.method === "HEAD") && !/^\/api\/(auth\/|account$)/.test(c.req.path);
   const session = c.env.DB.withSession(read ? (sent && BOOKMARK_RE.test(sent) ? sent : "first-unconstrained") : "first-primary");
   // Only prepare and batch are used on c.env.DB, and a session has both.
   c.env = { ...c.env, DB: session as unknown as D1Database };

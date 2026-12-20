@@ -7,6 +7,8 @@
 #   scripts/m2-release.sh release               the release itself, step by step, each one confirmed (runbook: PR #94)
 #   scripts/m2-release.sh rehearse              copy the live database into a throwaway APAC one, prove a failed
 #                                               assert rolls the whole migration back, migrate, verify; keeps it
+#   scripts/m2-release.sh reset-apac            drop every table in the APAC database (keeps it and its id), so a
+#                                               failed import or migration can be retried during the freeze
 #   scripts/m2-release.sh rehearse-delete       delete the throwaway database
 #
 # Needs: wrangler logged in (npx wrangler login), sqlite3 >= 3.37 (STRICT, JSON), node, curl; gh for `release`.
@@ -17,7 +19,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 SERVER=$ROOT/apps/server
 LIVE_DB=initle
-APAC_DB=initle-apac
+APAC_DB=${APAC_DB:-initle-apac}
 REHEARSAL_DB=initle-m2-rehearsal
 SITE=${SITE:-https://initle.enry.ch}
 PLACEHOLDER=00000000-0000-0000-0000-000000000000
@@ -28,7 +30,9 @@ trap cleanup EXIT
 
 wr() { (cd "$SERVER" && npx wrangler "$@"); }
 say() { printf '\n== %s\n' "$*"; }
-die() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
+# During the release, a failed copy is retried on the same database (reset-apac): no new id, commit or CI.
+RETRY=""
+die() { printf '\nSTOP: %s\n%s' "$*" "$RETRY" >&2; exit 1; }
 confirm() {
   local answer
   read -r -p "$1 Type yes to go on: " answer
@@ -55,7 +59,15 @@ EOF
 db_id() { wr d1 info "$1" --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).uuid??"")}catch{console.log("")}})'; }
 
 # SQL on database $1 (remote), JSON rows out.
-remote_json() { wr d1 execute DB --remote -c "$CONFIG" --json --command "$1" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s)[0].results)))'; }
+# A failed API call (it happens) is tried again, up to 3 times; then the error stops the script.
+remote_json() {
+  local out try
+  for try in 1 2 3; do
+    out=$(wr d1 execute DB --remote -c "$CONFIG" --json --command "$1" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s)[0].results;if(!Array.isArray(r))throw 0;console.log(JSON.stringify(r))}catch{process.exit(1)}})') && { echo "$out"; return 0; }
+    sleep 2
+  done
+  die "query failed 3 times: $1"
+}
 # One row's values joined by |.
 remote_row() { remote_json "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0]??{};console.log(Object.values(r).join("|"))})'; }
 
@@ -179,14 +191,20 @@ case "${1:-}" in
     took
     wr d1 time-travel info "$LIVE_DB" | sed 's/^/   /' || true
 
+    RETRY="Writes stay paused and $LIVE_DB is untouched. Retry on the same database: $0 reset-apac, then $0 release
+(the 503 check passes at once). Or give up: set MAINTENANCE back to \"\" in the dashboard (nothing else changed).
+"
     export_live
     import_into "$APAC_DB" "$id"
     migrate "$APAC_DB"
     verify "$APAC_DB"
+    RETRY=""
 
     say "6. Switch the Worker: merge PR #$PR (Workers Builds deploys with the APAC binding)."
     echo "   Manual alternative: git checkout <merge commit> && pnpm install && pnpm build && cd apps/server && npx wrangler deploy"
     confirm "   Merge now?"
+    # The PR stays a draft until this moment, so nothing merges it early (CI's D1 guard also runs once it's ready).
+    gh pr ready "$PR"
     gh pr merge "$PR" --squash
     start "   Waiting for the new Worker (its responses carry x-d1-bookmark)"
     until curl -s -D - -o /dev/null -H "x-initle-token: $(openssl rand -hex 16)" "$SITE/api/daily" | grep -qi '^x-d1-bookmark:'; do sleep 10; done
@@ -205,11 +223,20 @@ case "${1:-}" in
     echo "   Writes are back. Freeze lasted $((SECONDS - FREEZE))s. Play today's Daily once on the site to check a write."
 
     start "9. Turn on read replication for $APAC_DB"
-    account=$(wr whoami --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).accounts?.[0]?.id??""))')
-    [ -n "$account" ] || die "couldn't read the account id: enable it in the dashboard (D1 → $APAC_DB → Settings → Read replication)"
-    curl -sf -X PUT "https://api.cloudflare.com/client/v4/accounts/$account/d1/database/$id" \
-      -H "Authorization: Bearer $(wr auth token 2>/dev/null | tail -n 1)" -H "content-type: application/json" \
-      -d '{"read_replication":{"mode":"auto"}}' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log("   read_replication:",JSON.parse(s).result?.read_replication?.mode))'
+    # Best effort: the release is done either way (the Sessions API works without replicas); on any failure, say how.
+    account=$(wr whoami --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).accounts?.[0]?.id??"")}catch{console.log("")}})' || true)
+    mode=""
+    if [ -n "$account" ]; then
+      mode=$(curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/$account/d1/database/$id" \
+        -H "Authorization: Bearer $(wr auth token 2>/dev/null | tail -n 1)" -H "content-type: application/json" \
+        -d '{"read_replication":{"mode":"auto"}}' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result?.read_replication?.mode??"")}catch{console.log("")}})' || true)
+    fi
+    if [ "$mode" = auto ]; then
+      echo "   read_replication: auto"
+    else
+      echo "   Couldn't turn it on from here. In the dashboard: Storage & Databases → D1 → $APAC_DB → Settings →"
+      echo "   Read replication → Enable. Then check: npx wrangler d1 info $APAC_DB (read_replication.mode is \"auto\")."
+    fi
     took
     say "Released in $((SECONDS - T0))s. Keep $LIVE_DB untouched until M3 (#95): it is the rollback."
     ;;
@@ -246,6 +273,36 @@ EOF
     say "Rehearsal OK in $((SECONDS - T0))s. $REHEARSAL_DB ($id) is kept for e2e; delete it with: $0 rehearse-delete"
     ;;
 
+  reset-apac)
+    id=$(db_id "$APAC_DB")
+    [ -n "$id" ] || die "$APAC_DB doesn't exist"
+    use_db "$APAC_DB" "$id"
+    tables=$(remote_json "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'sqlite_%'" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).map(r=>r.name).join(" ")))')
+    [ -n "$tables" ] || { echo "$APAC_DB ($id) is already empty"; exit 0; }
+    # Only ever the APAC copy: the Worker isn't bound to it until the PR merges.
+    [ "$APAC_DB" != "$LIVE_DB" ] || die "refusing to reset the live database"
+    echo "$APAC_DB ($id) holds: $tables"
+    confirm "Drop every table in $APAC_DB (it keeps its id; $LIVE_DB is not touched)?"
+    start "Reset $APAC_DB"
+    # Children before parents (a dropped table's foreign keys still name its parent), in one batch.
+    order=$(remote_json "SELECT m.name AS t, f.\"table\" AS p FROM sqlite_master m LEFT JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE '_cf_%' AND m.name NOT LIKE 'sqlite_%'" | node -e '
+let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+  const rows=JSON.parse(s), left=new Set(rows.map(r=>r.t)), out=[];
+  while(left.size){
+    const free=[...left].filter(t=>!rows.some(r=>r.p===t&&r.t!==t&&left.has(r.t)));
+    if(!free.length){out.push(...left);break}
+    for(const t of free){out.push(t);left.delete(t)}
+  }
+  console.log(out.join(" "));
+})')
+    sql="PRAGMA defer_foreign_keys = true;"
+    for t in $order; do sql="$sql DROP TABLE IF EXISTS \"$t\";"; done
+    wr d1 execute DB --remote -c "$CONFIG" --command "$sql" >"$WORK/reset.log" 2>&1 || { cat "$WORK/reset.log" >&2; die "reset failed"; }
+    [ "$(remote_row "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'sqlite_%'")" = 0 ] || die "$APAC_DB still has tables"
+    echo "   $APAC_DB is empty: run $0 release again"
+    took
+    ;;
+
   rehearse-delete)
     [ -n "$(db_id "$REHEARSAL_DB")" ] || { echo "$REHEARSAL_DB doesn't exist"; exit 0; }
     start "Delete $REHEARSAL_DB"
@@ -254,7 +311,7 @@ EOF
     ;;
 
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

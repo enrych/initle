@@ -37,6 +37,13 @@ describe("D1 sessions", () => {
     expect(opened).toEqual(["first-unconstrained", "0000000a-00000001-00004f8a-1b2c", "first-unconstrained", "first-primary"]);
   });
 
+  it("sign-in GETs (the Google callback writes; /api/account follows it) start on the primary", async () => {
+    const { e, opened } = spied();
+    await call(e, "/api/auth/google/callback?state=x");
+    await call(e, "/api/account");
+    expect(opened).toEqual(["first-primary", "first-primary"]);
+  });
+
   it("answers with the session's bookmark when there is one", async () => {
     const bookmark = (await call(env, "/api/me")).headers.get(BOOKMARK_HEADER);
     // Local D1 may not issue bookmarks; when it does, the page gets it.
