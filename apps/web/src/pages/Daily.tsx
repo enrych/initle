@@ -115,16 +115,18 @@ export function DailyPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!st || !puzzle || busy || !text.trim()) return;
+    const sent = text.trim();
     setBusy(true);
     try {
       // Register this player first so the server counts the guess for leaderboards. Never blocks play.
       if (puzzle.day === puzzle.today) await ensureProfile().catch(() => null);
-      const res = await api.dailyGuess({ day: st.day, guess: text.trim(), progress: st.progress ?? null, made: st.stage });
+      const res = await api.dailyGuess({ day: st.day, guess: sent, progress: st.progress ?? null, made: st.stage });
       const counted = res.counted !== false;
-      const attempt = { guess: text.trim(), newlyLocked: res.newlyLocked };
+      const attempt = { guess: sent, newlyLocked: res.newlyLocked };
       // The server's list once it keeps the game; this device's own for a guest (or a game begun before it did).
       const attempts = res.attempts && res.attempts.length >= st.attempts.length ? res.attempts : counted ? [...st.attempts, attempt] : st.attempts;
-      setText("");
+      // Clear only what was sent: anything typed while the guess was in flight stays for the next Enter.
+      setText((t) => (t.trim() === sent ? "" : t));
       if (!counted) toast("You played on another device. Here's where your game stands.", "good", 3500);
       else if (res.solved) {
         sfx.solve();

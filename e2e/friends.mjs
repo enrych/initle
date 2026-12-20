@@ -56,11 +56,27 @@ try {
   // Bob misses once, then solves.
   const answer = await todaysAnswer();
   const guess = bob.getByPlaceholder("Your guess");
+  // Hold the first guess's reply: text typed while it is in flight must survive the reply and be submittable.
+  let release;
+  const held = new Promise((r) => (release = r));
+  let inFlight;
+  let sawFirst = false;
+  const sawRequest = new Promise((r) => (inFlight = r));
+  await bob.route("**/api/daily/guess", async (route) => {
+    if (!sawFirst) {
+      sawFirst = true;
+      inFlight();
+      await held;
+    }
+    await route.continue();
+  });
   await guess.fill("nothing like it");
   await guess.press("Enter");
-  // Wait for the miss to land: while a guess is in flight the page ignores Enter, and its reply clears the field.
-  await bob.getByRole("list", { name: "Your guesses" }).getByText("nothing like it").waitFor({ timeout: 15000 });
+  await sawRequest;
   await guess.fill(answer);
+  release();
+  await bob.getByRole("list", { name: "Your guesses" }).getByText("nothing like it").waitFor({ timeout: 15000 });
+  if ((await guess.inputValue()) !== answer) fail("text typed while a guess was in flight was lost");
   await guess.press("Enter");
   await bob.getByText("Friends today").waitFor({ timeout: 15000 });
   const bobRow = await bob.locator("li", { hasText: "(you)" }).first().innerText();
