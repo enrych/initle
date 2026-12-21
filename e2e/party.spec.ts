@@ -192,9 +192,9 @@ test("Daily and Solo through the UI; custom packs are gone", async ({ baseURL, n
 
   // Solo: start, a wrong guess, give up, next puzzle
   await solo.goto(`${BASE}/solo`);
-  const world = solo.getByRole("group", { name: "World" });
-  await world.getByRole("button", { name: "World Cinema" }).waitFor();
-  await world.getByRole("button", { name: "World TV" }).waitFor();
+  // World Cinema and World TV have no titles until their import: a pack with none is never offered.
+  await solo.getByRole("group", { name: "India" }).waitFor();
+  await expect(solo.getByRole("group", { name: "World" })).toHaveCount(0);
   await solo.getByRole("button", { name: "Start playing" }).click();
   const soloInput = solo.getByRole("textbox", { name: "Your guess" });
   await soloInput.waitFor();

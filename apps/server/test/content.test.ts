@@ -155,6 +155,15 @@ describe("caches", () => {
     vi.useRealTimers();
   });
 
+  it("the packs a picker offers: only those with playable titles", async () => {
+    const empty = await makePack(0);
+    const one = await makePack(1);
+    const offered = packSummaries(await getPacks(db, { fresh: true })).map((p) => p.id);
+    expect(offered).toContain(one);
+    expect(offered).toContain("movies");
+    for (const id of [empty, "worldmovies", "worldtv"]) expect(offered).not.toContain(id);
+  });
+
   it("a puzzle by id: read once, then cached for CACHE_MS", async () => {
     const id = await unused(1);
     const first = (await getPuzzle(db, id))!;

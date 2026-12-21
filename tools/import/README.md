@@ -11,9 +11,9 @@ holds every title above a low bar, but Solo, rooms and the Daily play only a pac
 (`packs.min_popularity`); the rest are Daily 2.0's accepted answers (#135). The same run refreshes the popularity of
 the puzzles D1 has, matched by source, else (written by hand) by answer; one with no match keeps what it has.
 
-Every film is in exactly one of movies (American, in English), bollywood (Indian, in Hindi, not in English) and
-worldmovies (every other film); every TV series in exactly one of tv (in English, from the US, UK, Canada, Australia,
-New Zealand or Ireland) and worldtv (every other series). A source is unique across all packs: build and review check
+Every film is in exactly one of movies (American, in English or with no original language on Wikidata), bollywood (Indian, in Hindi, not in English) and
+worldmovies (every other film); every TV series in exactly one of tv (in English or with no original language, from the
+US, UK, Canada, Australia, New Zealand or Ireland) and worldtv (every other series). A source is unique across all packs: build and review check
 it against every pack in D1 and the batch.
 
 **When:** once a year, to add what became popular since the last run.

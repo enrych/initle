@@ -64,11 +64,13 @@ const wd = (...ids: string[]) => ids.map((id) => `wd:${id}`).join(" ");
 
 // Which films and series the packs for one kind of title split between them. Each world pack takes what its kind's other
 // packs leave, so every film and series is in exactly one pack.
-const HOLLYWOOD = `?item wdt:${COUNTRY_OF_ORIGIN} ${wd(USA)}; wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}.`;
+// A title with no original language on Wikidata (many silent films, some streaming series) goes by its country alone.
+const IN_ENGLISH_OR_UNKNOWN = `FILTER(EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} } || NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} [] })`;
+const HOLLYWOOD = `?item wdt:${COUNTRY_OF_ORIGIN} ${wd(USA)}. ${IN_ENGLISH_OR_UNKNOWN}`;
 // Not also English: that brings in foreign films shot partly in Hindi ("Slumdog Millionaire").
 const HINDI_CINEMA = `?item wdt:${ORIGINAL_LANGUAGE} ${wd(HINDI)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(INDIA)}. FILTER NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} }`;
 // Only from English-speaking countries: English alone also brings in dubbed or partly English shows ("The Heirs").
-const ENGLISH_TV = `VALUES ?country { ${wd(USA, UK, CANADA, AUSTRALIA, NEW_ZEALAND, IRELAND)} } ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}; wdt:${COUNTRY_OF_ORIGIN} ?country.`;
+const ENGLISH_TV = `VALUES ?country { ${wd(USA, UK, CANADA, AUSTRALIA, NEW_ZEALAND, IRELAND)} } ?item wdt:${COUNTRY_OF_ORIGIN} ?country. ${IN_ENGLISH_OR_UNKNOWN}`;
 const IS_FILM = `?item wdt:${INSTANCE_OF} ${wd(FILM)}.`;
 const IS_TV_SERIES = `?item wdt:${INSTANCE_OF} ${wd(TV_SERIES)}.`;
 const FILM_HINT: Pack["hint"] = { noun: () => "film", dates: [PUBLICATION_DATE], by: DIRECTOR };

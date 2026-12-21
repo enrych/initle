@@ -165,9 +165,12 @@ export function getPacks(db: D1Database, { fresh = false } = {}): Promise<Pack[]
 
 export const packName = (packs: Pack[], id: string) => packs.find((p) => p.id === id)?.name ?? id;
 
-/** /api/packs: the packs with their puzzle counts (`region` is the category; the wire name stays). */
+/**
+ * /api/packs, what every picker offers: the packs with playable titles, with their counts (`region` is the category;
+ * the wire name stays). A pack with none (new, before its import) is left out.
+ */
 export function packSummaries(packs: Pack[]): PackSummary[] {
-  return packs.map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: p.count }));
+  return packs.filter((p) => p.count > 0).map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: p.count }));
 }
 
 /** A puzzle by id (Solo progress names it), checked or not: one already in play still finishes. Null: no such puzzle. */
