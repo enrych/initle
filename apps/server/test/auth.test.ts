@@ -1,4 +1,4 @@
-import { b64url, fromB64url, signJson } from "@initle/core";
+import { b64url, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { googleCallback, googleStart } from "../src/auth/google";
@@ -98,7 +98,7 @@ describe("signOut", () => {
 describe("Google sign-in state (signed cookie, #93)", () => {
   const SECRET = "test-progress-secret";
   const genv = { ...env, PROGRESS_SECRET: SECRET, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "s", GOOGLE_TOKEN_URL: "http://127.0.0.1:9/never" } as Env;
-  const page = () => new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { "x-initle-host": "localhost:8787", "x-initle-proto": "http:" } });
+  const page = () => new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { [PAGE_HOST_HEADER]: "localhost:8787", [PAGE_PROTO_HEADER]: "http:" } });
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
   /** The browser coming back from Google: the outcome the app is shown, and the cookie it's told to set. */
   async function back(params: Record<string, string>, cookie: string | null, e: Env = genv) {
@@ -170,7 +170,7 @@ describe("pageOrigin", () => {
   const HOST = "initle.enry.ch";
   const req = (headers: Record<string, string>) => new Request("https://evil.example/x", { headers });
   it("trusts only known hosts", () => {
-    expect(pageOrigin(req({ "x-initle-host": "localhost:5173", "x-initle-proto": "http:" }), HOST)).toBe("http://localhost:5173");
+    expect(pageOrigin(req({ [PAGE_HOST_HEADER]: "localhost:5173", [PAGE_PROTO_HEADER]: "http:" }), HOST)).toBe("http://localhost:5173");
     expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), HOST)).toBe("https://initle.enry.ch");
     expect(pageOrigin(req({ origin: "https://evil.example" }), HOST)).toBe("https://initle.enry.ch");
     expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), "staging.example")).toBe("https://staging.example");

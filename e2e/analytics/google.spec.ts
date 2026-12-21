@@ -1,5 +1,6 @@
 // Google sign-in over plain HTTP (no browser, no real Google), against the `google` stand-in. Runs on the analytics
 // Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias.
+import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { randomBytes } from "node:crypto";
 import { AVATAR, apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
@@ -20,7 +21,7 @@ const newGoogleUser = (name: string) => `${name}-${randomBytes(4).toString("hex"
 
 /** A device with a new player, as the app sends its requests: with the page's host and protocol. */
 async function newDevice(baseURL: string, name: string, headers: Record<string, string> = {}): Promise<Device> {
-  const api = apiClient(baseURL, { token: newToken(), headers: { "x-initle-host": new URL(baseURL).host, "x-initle-proto": "http:", ...headers } });
+  const api = apiClient(baseURL, { token: newToken(), headers: { [PAGE_HOST_HEADER]: new URL(baseURL).host, [PAGE_PROTO_HEADER]: "http:", ...headers } });
   const me = okBody(await api.post("/api/me", { name, avatar: AVATAR }), `create ${name}`);
   return { api, id: me.id };
 }
@@ -84,7 +85,7 @@ test("start: Google's auth URL for this app, its callback on this host", async (
 
 test("a page claiming another host never gets the browser sent there", async ({ baseURL, google: _google }) => {
   // Anyone can register initle.<name>.workers.dev.
-  const device = await newDevice(baseURL!, "Tester A", { "x-initle-host": "initle.evil.workers.dev", "x-initle-proto": "https:" });
+  const device = await newDevice(baseURL!, "Tester A", { [PAGE_HOST_HEADER]: "initle.evil.workers.dev", [PAGE_PROTO_HEADER]: "https:" });
   const res = await device.api.post("/api/auth/google/start", {});
   const url = new URL(okBody(res, "start").url);
   expect(url.searchParams.get("redirect_uri")).toBe(`${PRODUCTION_ORIGIN}/api/auth/google/callback`);

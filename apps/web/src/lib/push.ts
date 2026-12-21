@@ -1,7 +1,7 @@
 // Invite notifications (Web Push). The service worker (public/sw.js) shows them; this module turns them on and off,
 // keeps this browser's subscription saved for whoever plays here now, and passes pushes that arrive while the app is
 // open to the page.
-import { fromB64url } from "@initle/core/client";
+import { fromB64url, type PushMessage } from "@initle/core/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createExternalStore } from "./external-store";
 import { isReturningFromGoogle } from "./google-return";
@@ -13,7 +13,8 @@ import { isIos, isStandalone } from "./pwa";
 import { store } from "./storage";
 
 /** What the server sends about rooms (apps/server/src/push.ts). Streak reminders only show as notifications. */
-export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
+/** A push about a room (an invite, or "X is in"): the open app shows it too. */
+export type RoomPushMessage = Extract<PushMessage, { kind: "invite" | "joined" }>;
 export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocked";
 
 /** "<player id> <endpoint>" last saved to the server, so a page load only saves again when either changes. */
@@ -22,7 +23,7 @@ const PUSH_PATH = "/api/push";
 
 /** `serverKey`: the server's VAPID public key; undefined until fetched, null when it has none (no pushes can be sent). */
 const push = createExternalStore<{ serverKey: string | null | undefined; subscribed: boolean }>({ serverKey: undefined, subscribed: false });
-const inviteListeners = new Set<(m: PushMessage) => void>();
+const inviteListeners = new Set<(m: RoomPushMessage) => void>();
 
 const isSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
@@ -90,7 +91,7 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 }
 
 /** Pushes that arrive while the app is open and visible (the system notification shows too). */
-export function onInviteMessage(listener: (m: PushMessage) => void): () => void {
+export function onInviteMessage(listener: (m: RoomPushMessage) => void): () => void {
   inviteListeners.add(listener);
   return () => void inviteListeners.delete(listener);
 }
@@ -117,7 +118,7 @@ function loadServerKey(): Promise<void> {
 function forwardInviteMessage(data: unknown) {
   const posted = data as { type?: string; msg?: PushMessage } | null;
   const message = posted?.type === "push" ? posted.msg : null;
-  if (message?.room) inviteListeners.forEach((listener) => listener(message));
+  if (message && message.kind !== "streak") inviteListeners.forEach((listener) => listener(message));
 }
 
 async function restoreSubscription(keyLoaded: Promise<void>) {

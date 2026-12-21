@@ -1,16 +1,10 @@
 // The one way this app talks to its API: every request carries the D1 bookmark, the time zone and the platform;
 // calls made as the player also carry the device token.
-import { BOOKMARK_HEADER, currentBookmark, rememberBookmark } from "./bookmark";
+import { BOOKMARK_HEADER, PLATFORM_HEADER, TOKEN_HEADER, ZONE_HEADER, type ApiErrorBody, type ApiErrorCode } from "@initle/core/client";
+import { currentBookmark, rememberBookmark } from "./bookmark";
 import { getIdentity } from "./identity";
 import { platform } from "./pwa";
 import { browserTimeZone } from "./time";
-
-// Header names the server reads (apps/server/src: social.ts, http.ts, analytics.ts, auth.ts).
-export const TOKEN_HEADER = "x-initle-token";
-const ZONE_HEADER = "x-time-zone";
-const PLATFORM_HEADER = "x-initle-platform";
-export const PAGE_HOST_HEADER = "x-initle-host";
-export const PAGE_PROTO_HEADER = "x-initle-proto";
 
 const OFFLINE_MESSAGE = "You seem to be offline.";
 const TIMEOUT_MESSAGE = "The server is taking too long. Try again.";
@@ -22,6 +16,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
+    readonly code: ApiErrorCode | null = null,
   ) {
     super(message);
   }
@@ -58,8 +53,8 @@ function buildHeaders(given: HeadersInit | undefined): Headers {
 /** A JSON request to the API. Throws an ApiError when offline or on an error status (with the server's message). */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await send(path, init);
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status);
+  const body = (await res.json().catch(() => ({}))) as T & Partial<ApiErrorBody>;
+  if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.code ?? null);
   return body;
 }
 

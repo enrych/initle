@@ -1,4 +1,4 @@
-import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
+import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText, type MyInvite } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -10,7 +10,7 @@ import { HowToPlay } from "../components/HowToPlay";
 import { toast } from "../components/Toasts";
 import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
-import { declineInvite, myInvites, timeLeft, type MyInvite } from "../lib/invites";
+import { declineInvite, myInvites, timeLeft } from "../lib/invites";
 import { onInviteMessage } from "../lib/push";
 import { cachedMe, ensureProfile } from "../lib/player";
 import { useInstall } from "../lib/pwa";

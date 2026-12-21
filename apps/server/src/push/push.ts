@@ -1,11 +1,7 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
-import { encryptPushPayload, fromB64url, utf8, vapidHeaders } from "@initle/core";
+import { encryptPushPayload, fromB64url, utf8, vapidHeaders, type PushMessage } from "@initle/core";
 import type { SubscribeRequest } from "./requests";
 
-export type PushMessage =
-  | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
-  /** The streak reminder: `tag` replaces an older one, `url` is where a tap goes. */
-  | { kind: "streak"; tag: string; url: string; title: string; body: string };
 
 /** Enough for a phone, a laptop and a few old browsers; older subscriptions go first. */
 const MAX_SUBSCRIPTIONS = 10;

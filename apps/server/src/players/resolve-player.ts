@@ -7,7 +7,7 @@ import { requestIp } from "../platform/request";
 import { error } from "../platform/responses";
 import { cachedAccountId, rememberAccount } from "./accounts";
 import { type Player, readToken } from "./player";
-import { TOO_MANY, ensurePlayer } from "./players";
+import { ensurePlayer, tooManyPlayersError } from "./players";
 
 /** `player`: set by the `player` middleware, or by `limit` when it looked the token up (null: no player). */
 export type PlayerEnv = { Bindings: Env; Variables: { player?: Player | null } };
@@ -35,15 +35,15 @@ export async function resolvePlayer(env: Env, req: Request, known?: Player | nul
   return token ? ensurePlayer(env.DB, token, mayCreate(env, req)) : null;
 }
 
-/** The player for this request's token (see resolvePlayer), or a 401. */
+/** The player for this request's token (see resolvePlayer): a 401 without a token, a 429 over the new-player backstop. */
 export async function requirePlayer(env: Env, req: Request, known?: Player | null): Promise<Player> {
   requireToken(req);
   const player = await resolvePlayer(env, req, known);
-  if (!player) throw new HttpError(401, TOO_MANY);
+  if (!player) throw tooManyPlayersError();
   return player;
 }
 
-/** Needs a player token: sets `player` on the context, or answers 401 (no token, or over the new-account backstop). */
+/** Needs a player token: sets `player` on the context, or answers 401 (no token) or 429 (over the new-player backstop). */
 export const player = createMiddleware<PlayerEnv & { Variables: { player: Player } }>(async (c, next) => {
   c.set("player", await requirePlayer(c.env, c.req.raw, c.var.player));
   await next();

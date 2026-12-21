@@ -1,5 +1,5 @@
 // Calls to other services give up: a hung Google or push service never holds a request or the reminder queue.
-import { b64url, fromB64url } from "@initle/core";
+import { b64url, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { googleCallback, googleStart } from "../src/auth/google";
@@ -22,7 +22,7 @@ describe("timeouts", () => {
   it("the Google token exchange carries a timeout", async () => {
     const SECRET = "test-progress-secret";
     const genv = { ...env, PROGRESS_SECRET: SECRET, GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s" } as Env;
-    const page = new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { "x-initle-host": "localhost:8787", "x-initle-proto": "http:" } });
+    const page = new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { [PAGE_HOST_HEADER]: "localhost:8787", [PAGE_PROTO_HEADER]: "http:" } });
     const { url, cookie } = await googleStart(genv, page, newToken(), SECRET);
     const signals = hungFetch();
     const back = new URL(`http://localhost:8787/api/auth/google/callback?state=${new URL(url).searchParams.get("state")}&code=x`);

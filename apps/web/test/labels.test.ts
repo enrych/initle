@@ -1,6 +1,7 @@
+import { type FriendRow } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
 import { timeLeft } from "../src/lib/invites";
-import { type FriendRow, lastSeenLabel, rankFriends, resultLabel } from "../src/lib/social";
+import { lastSeenLabel, rankFriends, resultLabel } from "../src/lib/social";
 
 const MIN = 60_000;
 

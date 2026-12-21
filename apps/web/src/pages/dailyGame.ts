@@ -1,5 +1,4 @@
-import type { BoardTile } from "@initle/core/client";
-import type { DailyAttempt, DailyGuessResult, DailyPuzzle, DailyStats } from "../lib/api";
+import type { BoardTile, DailyAttempt, DailyGuessResult, DailyPuzzle, DailyStats } from "@initle/core/client";
 import { store } from "../lib/storage";
 
 export type DayState = {

@@ -2,9 +2,9 @@
 // the Worker sends PostHog events server-side keyed by that account id. One event, game_opened, every time the app
 // calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
 // events: not the Daily, Solo, profile or room actions. Runs on the analytics Worker, one test at a time.
-import { CONFIG, FRIEND_CODE_RE } from "@initle/core";
+import { CONFIG, FRIEND_CODE_RE, PLATFORM_HEADER, Platform } from "@initle/core";
 import { execFileSync } from "node:child_process";
-import { AVATAR, newToken, okBody, PLATFORM_HEADER, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
+import { AVATAR, newToken, okBody, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
@@ -49,7 +49,7 @@ const seen: string[] = [];
 
 function newPlayer(baseURL: string, name: string, device: DeviceName, { installedApp = false } = {}): TestPlayer {
   const token = newToken();
-  const headers = { [PLATFORM_HEADER]: installedApp ? "installed_app" : "web", "user-agent": DEVICES[device].userAgent };
+  const headers = { [PLATFORM_HEADER]: installedApp ? Platform.INSTALLED_APP : Platform.WEB, "user-agent": DEVICES[device].userAgent };
   return { name, token, device, installedApp, api: apiClient(baseURL, { token, headers }), anonymous: apiClient(baseURL, { headers }), friendCode: null, accountId: null };
 }
 

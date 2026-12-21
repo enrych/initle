@@ -1,8 +1,7 @@
 // Room invites: a player invites friends into a live room. D1 keeps the invite (for the invitee's
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
-import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex } from "@initle/core";
+import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex, type Settings, type MyInvite } from "@initle/core";
 import { getServerByName } from "partyserver";
-import type { RoomStatus } from "./room";
 import { type Pack, getPacks, packName } from "../catalogue/puzzles";
 import { HttpError } from "../platform/errors";
 import { placeholders } from "../platform/sql";
@@ -75,7 +74,7 @@ async function willPush(env: Env, me: Player, friendIds: number[]): Promise<Set<
 }
 
 /** "Race · 2 min · Idioms" or "Classic · 8 rounds". */
-function gameLine(s: Pick<RoomStatus, "mode" | "raceMs" | "rounds" | "packs">, all: Pack[]): string {
+function gameLine(s: Pick<Settings, "mode" | "raceMs" | "rounds" | "packs">, all: Pack[]): string {
   if (s.mode === "race") {
     const packs = s.packs.map((id) => packName(all, id)).join(", ");
     return `Race · ${Math.round(s.raceMs / MINUTE_MS)} min${packs ? ` · ${packs}` : ""}`;
@@ -99,7 +98,8 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
   // The room and invites exist by now: a failed status read only loses the game details.
   let body = "Tap to join the game.";
   try {
-    body = gameLine(await (await getServerByName(env.Room, room)).status(), await getPacks(env.DB));
+    const status = await (await getServerByName(env.Room, room)).status();
+    if (status.exists) body = gameLine(status, await getPacks(env.DB));
   } catch (e) {
     console.error("invite status", e);
   }
@@ -125,7 +125,7 @@ export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, 
 }
 
 /** `GET /api/invites`: my open invites into rooms that still exist, newest first. */
-export async function listInvites(env: Env, me: Player) {
+export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
   const { results } = await env.DB.prepare(
     `SELECT i.id, i.room_code AS room, i.created_at, p.friend_code AS from_id, p.name, p.avatar FROM room_invites i JOIN players p ON p.id = i.inviter_id
      WHERE i.invitee_id = ? AND i.status = ? AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT ?`,

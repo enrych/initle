@@ -39,7 +39,7 @@ describe("players", () => {
 
   it("refuses new players over the limit, but still lets existing ones update", async () => {
     const t = newToken();
-    await expect(saveProfile(db, t, { name: "Bob", avatar: "fox" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY });
+    await expect(saveProfile(db, t, { name: "Bob", avatar: "fox" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY, code: "TOO_MANY_PLAYERS" });
     expect(await findPlayer(db, t)).toBeNull();
     const { token } = await makePlayer("Cy");
     expect(await saveProfile(db, token, { name: "Cyrus", avatar: "fox" }, async () => false)).toMatchObject({ name: "Cyrus" });

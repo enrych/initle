@@ -1,4 +1,4 @@
-import { FRIEND_CODE_RE } from "@initle/core";
+import { FRIEND_CODE_RE, type Me } from "@initle/core";
 import { Hono } from "hono";
 import { track } from "../analytics/analytics";
 import { readDailyRecord } from "../daily/record";
@@ -13,7 +13,7 @@ import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest }
 import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
 /** The player as the app keeps it, with their Daily record. */
-const meResponse = async (db: D1Database, p: Player, today: number) => ({
+const meResponse = async (db: D1Database, p: Player, today: number): Promise<Me> => ({
   id: p.friend_code,
   name: p.name,
   avatar: p.avatar,

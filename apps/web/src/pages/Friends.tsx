@@ -1,4 +1,4 @@
-import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH } from "@initle/core/client";
+import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type Profile } from "@initle/core/client";
 import { errorMessage } from "../components/errorMessage";
 import { sortByRecentlySeen } from "../components/FriendPicker";
 import { FriendsToday, LeaderboardRow } from "../components/Leaderboard";
@@ -11,8 +11,8 @@ import { Button, Card, Logo, Segmented, Spinner, Toggle } from "../components/ui
 import { AccountButton } from "../components/Account";
 import { finishGoogle } from "../lib/auth";
 import { copyText, shareOrCopy } from "../lib/share";
-import { ensureProfile, savePlayerSettings, type Me } from "../lib/player";
-import { friendUrl, lastSeenLabel, resultLabel, social, type FriendRow, type Leaderboard, type Profile } from "../lib/social";
+import { ensureProfile, savePlayerSettings } from "../lib/player";
+import { friendUrl, lastSeenLabel, resultLabel, social } from "../lib/social";
 import { getIdentity, saveIdentity } from "../lib/identity";
 
 const NOT_FRIEND_CODE_CHARS = new RegExp(`[^${FRIEND_CODE_ALPHABET}]`, "g");

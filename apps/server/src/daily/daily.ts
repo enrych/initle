@@ -1,7 +1,7 @@
 // Today's Daily is kept by the server per account: one game per account per Daily, on every device. Archive days
 // and guests without an account are stateless: the browser keeps its progress, but only as a token the server signed
 // (core progress.ts).
-import { CONFIG, DailyGuessBody, type Item, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, DailyGuessBody, type Item, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens, type DailyGuessResult, type DailyPuzzle, type DailyRecord } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
 import { parseBody } from "../platform/request";
@@ -12,7 +12,7 @@ import { type Player, readToken } from "../players/player";
 import { type DailyGame, FRESH_GAME, playGuess, stageOf } from "./game";
 import { readGame, saveGuess } from "./results-repo";
 import { dailyPuzzle } from "./schedule";
-import { type DailyRecord, readDailyRecord } from "./record";
+import { readDailyRecord } from "./record";
 import { getDailyStatsOrNull } from "./stats";
 import { type TodaysGame, todaysGameOf, todaysPlayer } from "./todays-player";
 
@@ -38,7 +38,7 @@ const GUEST_OWNER = "guest";
 const progressPuzzle = (day: number, owner?: string) => (owner ? `daily:${day}:${owner}` : `daily:${day}`);
 
 /** GET /api/daily: the Daily of `day`, and the account's game of it when it is today's. */
-export async function openDaily(env: Env, request: DailyRequest, day: number) {
+export async function openDaily(env: Env, request: DailyRequest, day: number): Promise<DailyPuzzle> {
   const { item, packName } = await dailyPuzzle(env.DB, dayDate(day));
   const puzzle = { day, date: dayDate(day), today: request.today, pack: packName, stages: CONFIG.STAGES, wordCount: wordTokens(item.text).length, board: freshBoard(item) };
   // Today's game of this account, whichever device played it: null before its first guess. Absent for a guest
@@ -53,7 +53,7 @@ export async function openDaily(env: Env, request: DailyRequest, day: number) {
 }
 
 /** POST /api/daily/guess: a guess at today's Daily by an account (server state), or on signed progress. */
-export async function guessDaily(env: Env, request: DailyRequest, rawBody: unknown) {
+export async function guessDaily(env: Env, request: DailyRequest, rawBody: unknown): Promise<DailyGuessResult> {
   const secret = requireProgressSecret(env, "Daily");
   const body = parseGuess(rawBody, request.today);
   const { item } = await dailyPuzzle(env.DB, dayDate(body.day));

@@ -1,7 +1,8 @@
+import { type FriendRow } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { cn } from "../lib/cn";
-import { lastSeenLabel, social, type FriendRow } from "../lib/social";
+import { lastSeenLabel, social } from "../lib/social";
 import { errorMessage } from "./errorMessage";
 import { toast } from "./Toasts";
 import { Button, Spinner } from "./ui";

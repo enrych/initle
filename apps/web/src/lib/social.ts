@@ -1,18 +1,7 @@
 // Friends and leaderboards. Friends see each other's public friend code, never the device token.
-import { CONFIG, MINUTE_MS } from "@initle/core/client";
+import { CONFIG, MINUTE_MS, type FriendRow, type Leaderboard, type Profile, type TodayResult } from "@initle/core/client";
 import { call, callWithBody, withQuery } from "./http";
 import { friendInvitePath } from "./routes";
-
-export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
-export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen: number; streak: number; best: number; today: TodayResult | null };
-export type Leaderboard = {
-  day: number;
-  total: number;
-  top: { rank: number; id: string; name: string; avatar: string; me: boolean; today: TodayResult }[];
-  streaks: { rank: number; id: string; name: string; avatar: string; me: boolean; streak: number; best: number }[];
-  me: { rank: number; today: TodayResult } | null;
-};
-export type Profile = { id: string; name: string; avatar: string; streak: number; best: number };
 
 const friendPath = (code: string) => `/api/friends/${encodeURIComponent(code)}`;
 

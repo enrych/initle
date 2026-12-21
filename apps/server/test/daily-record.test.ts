@@ -1,11 +1,10 @@
-import { dayDate } from "@initle/core";
+import { dayDate, TOKEN_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { dailyPuzzle } from "../src/daily/schedule";
 import { today } from "../src/platform/time-zones";
 import { daily } from "../src/daily/routes";
 import { players } from "../src/players/routes";
-import { TOKEN_HEADER } from "../src/players/player";
 import { makePlayer, putResult, setStreak } from "./helpers";
 
 // The streak and the Daily record belong to the account: the server is their only owner, and every device shows its copy.

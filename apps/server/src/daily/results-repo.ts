@@ -1,9 +1,9 @@
 // daily_results: each account's game of each Daily, and the streak a finish moves on.
-import { type Item, dayDate, sha256Hex } from "@initle/core";
+import { type DailyRecord, type Item, dayDate, sha256Hex } from "@initle/core";
 import { PLAYER_COLUMNS, type Player } from "../players/player";
 import { forgetBoards } from "./boards";
 import { type DailyGame, type GameRow, toGame } from "./game";
-import { type DailyRecord, dailyRecordQuery, toDailyRecordFromBatch } from "./record";
+import { dailyRecordQuery, toDailyRecordFromBatch } from "./record";
 import { type DailyStatsRow, dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
 
 /** The account's game of the Daily of `day` (puzzle `item`), or null before its first guess. */

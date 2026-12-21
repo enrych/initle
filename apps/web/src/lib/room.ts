@@ -1,4 +1,4 @@
-import { type ClientMessage, type GameEvent, type ServerMessage, type View, parseJson } from "@initle/core/client";
+import { type ClientMessage, type GameEvent, parseJson, RoomCloseCode, type ServerMessage, type View } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "./identity";
@@ -20,7 +20,7 @@ const PING_INTERVAL_MS = 15_000;
 /** Shown until the player picks a name. */
 const UNNAMED_PLAYER = "Player";
 /** Close codes the room server ends a socket with (apps/server/src/room.ts); the socket then stays closed. */
-const FINAL_CLOSE_STATUS: Record<number, ConnStatus> = { 4004: "not-found", 4003: "kicked", 4001: "replaced" };
+const FINAL_CLOSE_STATUS: Record<number, ConnStatus> = { [RoomCloseCode.NOT_FOUND]: "not-found", [RoomCloseCode.KICKED]: "kicked", [RoomCloseCode.REPLACED]: "replaced" };
 
 function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));

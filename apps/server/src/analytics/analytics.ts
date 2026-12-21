@@ -25,6 +25,7 @@
 // - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (useragent.ts).
 //   The User-Agent itself is never stored or sent.
 // - the privacy settings: no IP and no GeoIP. A person profile holds only these properties (PostHog Persons and cohorts).
+import { Platform } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
 import type { Browser, DeviceType, Os } from "./useragent";
 
@@ -39,9 +40,8 @@ type Events = {
   game_opened: Record<string, never>;
 };
 
-/** The page's installed-app signal: `installed_app` when it runs standalone. Anything else is the browser. */
-export const PLATFORM_HEADER = "x-initle-platform";
-export const isInstalledApp = (value: unknown): boolean => value === "installed_app";
+/** The page's installed-app signal: anything but `installed_app` is the browser. */
+export const isInstalledApp = (value: unknown): boolean => value === Platform.INSTALLED_APP;
 
 /** Who: the account and how they are playing. */
 export type Who = { accountId: string; isSignedIn: boolean; isInstalledApp: boolean; os: Os; browser: Browser; deviceType: DeviceType };

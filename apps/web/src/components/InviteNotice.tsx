@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { declineInvite } from "../lib/invites";
-import { onInviteMessage, usePushState, type PushMessage } from "../lib/push";
+import { onInviteMessage, usePushState, type RoomPushMessage } from "../lib/push";
 import { sfx } from "../lib/sound";
 import { errorMessage } from "./errorMessage";
 import { toast } from "./Toasts";
@@ -15,7 +15,7 @@ import { Button, Modal, Spinner } from "./ui";
  * notification shows too). "Ada invited you" offers Play / Decline; "Bo is in!" offers Join.
  */
 export function InviteNotice() {
-  const [msg, setMsg] = useState<PushMessage | null>(null);
+  const [msg, setMsg] = useState<RoomPushMessage | null>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
 

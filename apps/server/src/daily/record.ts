@@ -1,9 +1,8 @@
 // A player's Daily record: the account owns it, so every device shows the same streak and totals.
-import { CONFIG, dateDay } from "@initle/core";
+import { CONFIG, type DailyRecord, dateDay } from "@initle/core";
 import { liveStreak } from "../players/player";
 import { RANK, finished } from "./ranking";
 
-export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
 
 type DailyRecordRow = { cur_streak: number; best_streak: number; last_solved_date: string | null; played: number; wins: number; last_played_date: string | null } & Record<string, number>;
 

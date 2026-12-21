@@ -2,7 +2,6 @@
 // this page sends the newest one back, so a read never comes from a replica older than its own last write.
 // Kept per tab (sessionStorage), so a reload keeps it.
 
-export const BOOKMARK_HEADER = "x-d1-bookmark";
 const BOOKMARK_KEY = "initle.d1-bookmark";
 
 let bookmark: string | null = readSavedBookmark();

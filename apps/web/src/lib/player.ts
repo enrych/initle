@@ -1,13 +1,12 @@
 // This device's player on the server. The player is identified by the device token in lib/identity (sent as a
 // header, never shown).
+import { type DailyRecord, type Me, ApiErrorCode } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "./external-store";
 import { ApiError, call, callWithBody } from "./http";
 import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "./storage";
-import type { DailyRecord } from "./streak";
 
-export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number; daily: DailyRecord };
 export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
 
 const ME_KEY = "initle:me";
@@ -19,8 +18,6 @@ const READY_MS = 3000;
 // or the startup check didn't answer within READY_MS. Until GUEST_RETRY_MS has passed the app plays on as a guest
 // without a player and doesn't ask again, so nothing fails or hangs in the background.
 const GUEST_RETRY_MS = 60_000;
-// The server's message for its new-player limit (apps/server/src/social.ts TOO_MANY).
-const TOO_MANY_PLAYERS = /Too many new players/;
 const TOO_MANY_PLAYERS_MESSAGE = "Too many new players from your network. Try again in a minute.";
 const UNREACHABLE_MESSAGE = "Can't reach the server right now. Try again in a minute.";
 
@@ -92,7 +89,7 @@ function saveProfile(settings: PlayerSettings): Promise<Me> {
       return me;
     })
     .catch((e: unknown) => {
-      if (e instanceof Error && TOO_MANY_PLAYERS.test(e.message)) enterGuestMode(TOO_MANY_PLAYERS_MESSAGE);
+      if (isTooManyPlayers(e)) enterGuestMode(e.message);
       throw e;
     })
     .finally(() => {
@@ -100,6 +97,9 @@ function saveProfile(settings: PlayerSettings): Promise<Me> {
     });
   return profileSave;
 }
+
+/** The server's new-player backstop refused this device a player. */
+const isTooManyPlayers = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 429 && e.code === ApiErrorCode.TOO_MANY_PLAYERS;
 
 /** Guest mode, while it lasts: a player saved since (cachedMe) ends it too. */
 function activeGuestMode() {

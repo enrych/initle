@@ -1,5 +1,6 @@
+import { PLATFORM_HEADER } from "@initle/core";
 import type { Player } from "../players/player";
-import { type Who, PLATFORM_HEADER, isInstalledApp } from "./analytics";
+import { type Who, isInstalledApp } from "./analytics";
 import { readDevice } from "./useragent";
 
 /** Analytics' `who` for this request's player: their private account, sign-in, installed app or not, and device. */

@@ -1,18 +1,17 @@
 // Signing in keeps an Initle player (name, avatar, friends, streaks, scores) on any device. Google is the only
 // provider today; adding one is a server module plus an entry in PROVIDERS.
+import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type AccountStatus, type SignInProvider, type Me } from "@initle/core/client";
 import { useEffect } from "react";
 import { createExternalStore, useExternalStore } from "./external-store";
 import { GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult } from "./google-return";
-import { ApiError, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, call } from "./http";
+import { ApiError, call } from "./http";
 import { resetIdentity, saveIdentity } from "./identity";
-import { type Me, ensureProfile, forgetPlayer, rememberPlayer } from "./player";
+import { ensureProfile, forgetPlayer, rememberPlayer } from "./player";
 import { currentSubscription, pushEndpoint, syncPush } from "./push";
 import { store } from "./storage";
 
-export type Provider = "google";
-export type AccountStatus = { providers: Provider[]; available: Provider[] };
 
-export const PROVIDERS: Record<Provider, { label: string }> = {
+export const PROVIDERS: Record<SignInProvider, { label: string }> = {
   google: { label: "Google" },
 };
 

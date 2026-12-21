@@ -1,5 +1,5 @@
 // The player use cases: who a token is, their profile, their presence, and deleting them.
-import { AVATARS, MINUTE_MS, checkName, pick, sha256Hex, suggestName } from "@initle/core";
+import { AVATARS, MINUTE_MS, checkName, pick, sha256Hex, suggestName, type Profile, ApiErrorCode } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { writesPaused } from "../platform/maintenance";
 import type { MayCreate } from "../platform/rate-limits";
@@ -11,6 +11,9 @@ import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlay
 import { calendarNow } from "../platform/calendar";
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
+
+/** The new-player backstop refused this device a player: the app plays on as a guest. */
+export const tooManyPlayersError = () => new HttpError(429, TOO_MANY, ApiErrorCode.TOO_MANY_PLAYERS);
 /** Presence ("active 12m ago") is written at most this often per player. */
 const LAST_SEEN_GAP_MS = MINUTE_MS;
 
@@ -39,7 +42,7 @@ export async function saveProfile(db: D1Database, token: string, input: ProfileI
   const { avatar } = input;
   const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) return updateOwnProfile(db, existing, { ...input, name: name.text, avatar });
-  if (!(await mayCreate())) throw new HttpError(429, TOO_MANY);
+  if (!(await mayCreate())) throw tooManyPlayersError();
   return insertPlayer(db, token, { name: name.text, avatar, showOnLeaderboard: input.hidden ? 0 : 1, streakReminders: input.reminders === false ? 0 : 1 });
 }
 
@@ -60,7 +63,7 @@ const isShownDifferently = (before: Player, after: Player) =>
   before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.avatar !== after.avatar;
 
 /** What anyone may see of the player with this friend code, or null. */
-export async function publicProfile(db: D1Database, code: string, now = calendarNow()) {
+export async function publicProfile(db: D1Database, code: string, now = calendarNow()): Promise<Profile | null> {
   const p = await findPlayerByFriendCode(db, code);
   return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
 }

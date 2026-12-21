@@ -1,9 +1,8 @@
 // How everyone did on one Daily, counted from its finished games (one row per account, so it can't drift from them).
-import { CONFIG } from "@initle/core";
+import { CONFIG, type DailyStats } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 import { RANK, finished } from "./ranking";
 
-export type DailyStats = { s0: number; s1: number; s2: number; s3: number; s4: number; failed: number };
 export type DailyStatsRow = { solved: number; guesses: number; n: number };
 
 /** The same for every player, so 60 s old is fine; this isolate's own finishes refresh it. */

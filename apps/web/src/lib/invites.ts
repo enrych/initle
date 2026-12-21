@@ -1,9 +1,8 @@
 // Live room invites (server: apps/server/src/invites.ts). Pushes bring them in; Home lists open ones too.
-import { SECOND_MS } from "@initle/core/client";
+import { SECOND_MS, type MyInvite } from "@initle/core/client";
 import { postRoom } from "./api";
 import { call, callWithBody } from "./http";
 
-export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: string }; at: number; expiresAt: number };
 type InviteAnswer = { room: string; status: string };
 
 /** Create a room and invite these friends (friend codes) in one go. The caller owns the room. */

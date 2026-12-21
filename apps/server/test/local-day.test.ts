@@ -1,13 +1,12 @@
 // #91 (#82 D16): the Daily resets at the player's local midnight; streaks count consecutive local dates.
-import { CONFIG, dateDay, dayDate, dayNumber, localDay } from "@initle/core";
+import { CONFIG, dateDay, dayDate, dayNumber, localDay, TOKEN_HEADER, ZONE_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
 import { daily } from "../src/daily/routes";
 import { dailyPuzzle } from "../src/daily/schedule";
-import { validZone, ZONE_HEADER } from "../src/platform/time-zones";
+import { validZone } from "../src/platform/time-zones";
 import { addFriend } from "../src/players/friends";
-import { TOKEN_HEADER } from "../src/players/player";
 import { publicProfile } from "../src/players/players";
 import { players } from "../src/players/routes";
 import { dailyItem, db, makePlayer } from "./helpers";

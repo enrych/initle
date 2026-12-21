@@ -1,7 +1,7 @@
+import { BOOKMARK_HEADER } from "@initle/core";
 import { createMiddleware } from "hono/factory";
 
 /** Carries a D1 bookmark both ways: the page sends the last one it got, so its reads see its own writes. */
-export const BOOKMARK_HEADER = "x-d1-bookmark";
 const BOOKMARK_RE = /^[0-9a-f-]{1,128}$/i;
 const READ_METHODS = new Set(["GET", "HEAD"]);
 

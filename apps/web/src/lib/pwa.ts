@@ -1,4 +1,5 @@
 // Initle as an installable app (a PWA): installs from the browser on Android, iPhone, Mac, Windows and Chromebook.
+import { Platform } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "./external-store";
 
 /** Chrome, Edge and Samsung Internet fire this when the site can be installed. */
@@ -8,7 +9,7 @@ const installEvent = createExternalStore<InstallEvent | null>(null);
 
 export const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 /** For the server's analytics (is_installed_app): sent as a header on /api requests. */
-export const platform = (): "web" | "installed_app" => (isStandalone() ? "installed_app" : "web");
+export const platform = (): Platform => (isStandalone() ? Platform.INSTALLED_APP : Platform.WEB);
 // iPadOS reports itself as a Mac; touch points tell them apart.
 export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isMacSafari = () => /Macintosh/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox/.test(navigator.userAgent);

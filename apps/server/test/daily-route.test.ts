@@ -1,11 +1,10 @@
-import { CONFIG, dayDate, fromB64url, ownerTag, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, dayDate, fromB64url, ownerTag, signProgress, TOKEN_HEADER, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { daily } from "../src/daily/routes";
 import { dailyPuzzle } from "../src/daily/schedule";
 import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/daily/stats";
 import { today } from "../src/platform/time-zones";
-import { TOKEN_HEADER } from "../src/players/player";
 import { players } from "../src/players/routes";
 import { countingDb, dailyItem, db, forgetCaches, makePlayer, putResult } from "./helpers";
 

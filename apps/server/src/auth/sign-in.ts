@@ -2,14 +2,13 @@
 // streaks, results) to any device.
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
-import { sha256Hex } from "@initle/core";
+import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, sha256Hex, type SignInProvider } from "@initle/core";
 import { forgetToken } from "../players/accounts";
 import type { Player } from "../players/player";
 
 /** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
 export type Merge = { from: string; into: string };
 
-export type Provider = "google";
 
 const DEV_HOST = /^(initle\.[a-z0-9-]+\.workers\.dev|localhost|127\.0\.0\.1)$/;
 
@@ -20,8 +19,8 @@ const DEV_HOST = /^(initle\.[a-z0-9-]+\.workers\.dev|localhost|127\.0\.0\.1)$/;
  * Any other host becomes the production origin (`productionHost`, the PRODUCTION_HOST var); callers must not run without one.
  */
 export function pageOrigin(req: Request, productionHost: string): string {
-  const host = req.headers.get("x-initle-host");
-  const proto = req.headers.get("x-initle-proto") === "http:" ? "http:" : "https:";
+  const host = req.headers.get(PAGE_HOST_HEADER);
+  const proto = req.headers.get(PAGE_PROTO_HEADER) === "http:" ? "http:" : "https:";
   const raw = host ? `${proto}//${host}` : (req.headers.get("origin") ?? new URL(req.url).origin);
   let url: URL;
   try {
@@ -71,7 +70,7 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: numb
  * The one rule for every provider: an account seen before switches this device to its player;
  * a new account is saved to the player this device has now.
  */
-export async function signInWith(db: D1Database, provider: Provider, subject: string, tokenHash: string): Promise<{ result: "ok" | "failed"; merge?: Merge | null }> {
+export async function signInWith(db: D1Database, provider: SignInProvider, subject: string, tokenHash: string): Promise<{ result: "ok" | "failed"; merge?: Merge | null }> {
   const owner = await db.prepare("SELECT player_id FROM identities WHERE provider = ? AND subject = ?").bind(provider, subject).first<{ player_id: number }>();
   if (owner) return { result: "ok", merge: await linkTokenHash(db, tokenHash, owner.player_id) };
   const mine = await db.prepare("SELECT player_id FROM devices WHERE token_hash = ?").bind(tokenHash).first<{ player_id: number }>();
@@ -99,7 +98,7 @@ export async function signOut(db: D1Database, token: string, push?: { playerId: 
 }
 
 /** Which sign-ins this player has saved. */
-export async function linkedProviders(db: D1Database, me: Player): Promise<Provider[]> {
-  const { results } = await db.prepare("SELECT DISTINCT provider FROM identities WHERE player_id = ? ORDER BY provider").bind(me.id).all<{ provider: Provider }>();
+export async function linkedProviders(db: D1Database, me: Player): Promise<SignInProvider[]> {
+  const { results } = await db.prepare("SELECT DISTINCT provider FROM identities WHERE player_id = ? ORDER BY provider").bind(me.id).all<{ provider: SignInProvider }>();
   return (results ?? []).map((r) => r.provider);
 }

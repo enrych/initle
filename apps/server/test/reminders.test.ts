@@ -1,9 +1,9 @@
 // Streak reminders (#91): who is due, once a day, and what is sent, through the whole chain of queue messages.
-import { dateDay } from "@initle/core";
+import { dateDay, type PushMessage } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { allZones, validZone } from "../src/platform/time-zones";
-import type { PushMessage, Subscription } from "../src/push/push";
+import type { Subscription } from "../src/push/push";
 import { CLAIM, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, ZONES_WITH_STREAKS } from "../src/reminders/reminders";
 import { dailyItem, db, explain, makePlayer } from "./helpers";
 

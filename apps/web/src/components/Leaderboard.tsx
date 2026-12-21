@@ -1,6 +1,6 @@
-import { CONFIG } from "@initle/core/client";
+import { CONFIG, type FriendRow } from "@initle/core/client";
 import { cn } from "../lib/cn";
-import { rankFriends, resultLabel, type FriendRow } from "../lib/social";
+import { rankFriends, resultLabel } from "../lib/social";
 
 export function LeaderboardRow({ rank, avatar, name, me, right, sub }: { rank?: number; avatar: string; name: string; me?: boolean; right: string; sub?: string }) {
   return (

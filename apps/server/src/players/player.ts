@@ -2,10 +2,9 @@
 // to others by a public friend code (`players.friend_code`). Each player also has a private, permanent account id
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
 // leaves the server. No emails.
-import { dayDate, localDay } from "@initle/core";
+import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
 import { requestZone, today } from "../platform/time-zones";
 
-export const TOKEN_HEADER = "x-initle-token";
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
 
 export type Player = {

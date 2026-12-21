@@ -1,10 +1,8 @@
 // IANA time zones: a player's zone decides their "today" and when their streak reminder goes out. Only names from
 // this runtime's own list are stored, so the hourly reminder job (which walks the same list) finds every player.
-import { localDay } from "@initle/core";
+import { localDay, ZONE_HEADER } from "@initle/core";
 import { calendarNow } from "./calendar";
 
-/** The browser's IANA time zone (Intl's resolvedOptions().timeZone), sent with every /api request. */
-export const ZONE_HEADER = "x-time-zone";
 const MAX_ZONE_LENGTH = 64;
 /** Fixed offsets Intl leaves out of its list: Etc/GMT-14 … Etc/GMT+12. */
 const FIXED_OFFSET_HOURS = Array.from({ length: 27 }, (_, i) => i - 14);

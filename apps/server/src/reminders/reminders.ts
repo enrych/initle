@@ -16,9 +16,9 @@
 // 4. "send": reads its players again (skips anyone who solved, failed or opted out since) and pushes to each one's
 //    SUBS_PER_PLAYER newest browsers: ≤ 8 pushes, so ≤ 1 + 8 + 8 (dead-subscription deletes) = 17 subrequests.
 // Claiming before sending makes it at most once: a failed send is a missed reminder, never a second one.
-import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock } from "@initle/core";
+import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock, type PushMessage } from "@initle/core";
 import { placeholders } from "../platform/sql";
-import { type PushMessage, type Subscription, sendTo } from "../push/push";
+import { type Subscription, sendTo } from "../push/push";
 import { allZones } from "../platform/time-zones";
 
 /** The local hour reminders go out in. The job runs at :00 UTC, so a zone is due once a day, 3–4 h before midnight. */

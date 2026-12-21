@@ -1,5 +1,5 @@
 // The Daily's boards: me and my friends, the global ranking and the longest streaks.
-import { dayDate, dayNumber } from "@initle/core";
+import { dayDate, dayNumber, type FriendRow, type Leaderboard, type TodayResult } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 import { onShownPlayerChange } from "../players/events";
 import { type Player, streakOnOwnDate } from "../players/player";
@@ -12,7 +12,6 @@ const STREAK_SLACK = 25;
 /** Streak candidates: last solve on or after this many days before UTC's date (alive on some date somewhere). */
 const STREAK_CANDIDATE_DAYS = 2;
 
-export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
 
 type BoardRow = {
   friend_code: string;
@@ -47,7 +46,7 @@ const resultColumns = (t: string) => `${RANK.attempts(t)} AS guesses, ${t}.solve
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses ?? 0, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
 /** Me plus my friends, each with their result of the Daily of `date` (if played) and streaks as of `now`, each on their own date. */
-export async function friendsBoard(db: D1Database, me: Player, date: string, now = calendarNow()) {
+export async function friendsBoard(db: D1Database, me: Player, date: string, now = calendarNow()): Promise<FriendRow[]> {
   const { results } = await db
     .prepare(
       `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
@@ -70,7 +69,7 @@ export async function friendsBoard(db: D1Database, me: Player, date: string, now
 }
 
 /** Global ranking for the Daily of `day`: solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, me: Player | null, now = calendarNow()) {
+export async function globalBoard(db: D1Database, day: number, me: Player | null, now = calendarNow()): Promise<Leaderboard> {
   const date = dayDate(day);
   const [boards, mine] = await Promise.all([readBoards(db, date, now), me ? myRank(db, date, me) : null]);
   const streaks = boards.streaks.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);
@@ -120,7 +119,7 @@ function readBoards(db: D1Database, date: string, now: number): Promise<Boards> 
 }
 
 /** My result and rank for one Daily, always read fresh (one query): null until I finish. Hidden players don't push me down. */
-async function myRank(db: D1Database, date: string, me: Player): Promise<{ rank: number; today: TodayResult } | null> {
+async function myRank(db: D1Database, date: string, me: Player): Promise<Leaderboard["me"]> {
   const r = await db
     .prepare(
       `SELECT ${resultColumns("m")},

@@ -5,6 +5,7 @@
 const CACHE = "initle-__BUILD_ID__";
 const SHELL = "/";
 const NOTIFICATION_ICON = "/icon-192.png";
+// Core's TOKEN_HEADER (packages/core/src/api.ts): this file is served as written, so it can't import it.
 const TOKEN_HEADER = "x-initle-token";
 /** How long declining an invite from a notification may take. */
 const DECLINE_TIMEOUT_MS = 15_000;

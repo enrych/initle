@@ -1,4 +1,5 @@
 // Accounts: Google sign-in, linked providers, sign-out.
+import { type AccountStatus } from "@initle/core";
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
@@ -7,7 +8,7 @@ import { parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
 import { validEndpoint } from "../push/push";
 import { Endpoint } from "../push/requests";
-import { TOO_MANY } from "../players/players";
+import { tooManyPlayersError } from "../players/players";
 import { type PlayerEnv, limit, player, requireToken, resolvePlayer } from "../players/resolve-player";
 import { googleCallback, googleEnabled, googleStart } from "./google";
 import { linkedProviders, signOut } from "./sign-in";
@@ -19,10 +20,10 @@ import { linkedProviders, signOut } from "./sign-in";
  */
 const GOOGLE = "/api/auth/google/:rest{.*}";
 
-/** GETs that write or read right after a write without a bookmark: the Google callback, then /api/account. */
 /** Sign-out names this browser's push subscription, if it has one, so it goes with the player. */
 const SignOutRequest = z.object({ endpoint: Endpoint.optional() }).strict();
 
+/** GETs that write or read right after a write without a bookmark: the Google callback, then /api/account. */
 export const AUTH_PRIMARY_ONLY = /^\/api\/(auth\/|account$)/;
 
 export const auth = new Hono<PlayerEnv>()
@@ -34,7 +35,7 @@ export const auth = new Hono<PlayerEnv>()
     const token = requireToken(c.req.raw);
     // Signing in saves to the player this device has.
     const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
-    if (!me) return error(429, TOO_MANY);
+    if (!me) throw tooManyPlayersError();
     // The sign-in's state cookie is signed with the same secret as progress tokens.
     const secret = requireProgressSecret(c.env, "Sign-in");
     const { url, cookie } = await googleStart(c.env, c.req.raw, token, secret);
@@ -43,7 +44,10 @@ export const auth = new Hono<PlayerEnv>()
   .all(GOOGLE, () => notFound())
   .use("/api/auth/:rest{.*}", player)
   .use("/api/account", player)
-  .get("/api/account", async (c) => json({ providers: await linkedProviders(c.env.DB, c.var.player!), available: googleEnabled(c.env) ? ["google"] : [] }))
+  .get("/api/account", async (c) => {
+    const status: AccountStatus = { providers: await linkedProviders(c.env.DB, c.var.player!), available: googleEnabled(c.env) ? ["google"] : [] };
+    return json(status);
+  })
   .post("/api/auth/signout", limit("auth"), async (c) => {
     const me = c.var.player!;
     // Signing out of a player nothing can sign back into would lose it for good.

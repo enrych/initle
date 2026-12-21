@@ -52,6 +52,10 @@ describe("request", () => {
     const { api } = await load([{ status: 400, body: { error: "Pick a name." } }]);
     await expect(api.request("/api/x")).rejects.toThrow("Pick a name.");
   });
+  it("keeps the error's code, for the errors a client reacts to", async () => {
+    const { api } = await load([{ status: 429, body: { error: "Too many new players.", code: "TOO_MANY_PLAYERS" } }]);
+    await expect(api.request("/api/x")).rejects.toMatchObject({ status: 429, code: "TOO_MANY_PLAYERS", message: "Too many new players." });
+  });
   it("throws a generic message when the error has none", async () => {
     const { api } = await load([{ status: 503, body: {} }]);
     await expect(api.request("/api/x")).rejects.toThrow("Request failed (503)");

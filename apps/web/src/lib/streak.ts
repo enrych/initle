@@ -1,11 +1,10 @@
 // The Daily streak and totals belong to the player, signed in or not: the server keeps them, and this device shows the
 // copy it was last sent (with the player, and with the guess that finishes a Daily).
-import { CONFIG, localDay } from "@initle/core/client";
+import { CONFIG, localDay, type DailyRecord } from "@initle/core/client";
 import { useCachedMe } from "./player";
 import { store } from "./storage";
 import { browserTimeZone } from "./time";
 
-export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
 export type StreakStatus = { streak: number; best: number; playedToday: boolean; atRisk: boolean };
 
 /** Where builds before the server owned the streak kept a device copy of it. */

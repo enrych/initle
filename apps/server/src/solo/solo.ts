@@ -1,7 +1,7 @@
 // Solo (endless). Which puzzle comes next is kept by the server per player and pack (progress.ts); a puzzle's own
 // progress is stateless like an archive Daily: the client keeps it (signed). The answer never leaves the server until
 // the puzzle is solved or given up.
-import { CONFIG, type Item, LAST_STAGE, SoloGiveUpBody, isLastStage, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, type Item, LAST_STAGE, SoloGiveUpBody, isLastStage, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens, type SoloGiveUpResult, type SoloGuessResult, type SoloPuzzle } from "@initle/core";
 import { pickWeighted, randomPuzzles } from "../catalogue/draw";
 import { type Pack, getPacks, getPuzzle, isPlayable, packName, puzzlesAtNumbers } from "../catalogue/puzzles";
 import { HttpError } from "../platform/errors";
@@ -22,7 +22,7 @@ export type SoloPick = { item: Item; remaining: number; cycled: boolean };
 export type SoloPlayer = SoloPlayerRef & { secret: string };
 
 /** POST /api/solo/next: the next puzzle for this player (or a random one for a guest), without its answer. */
-export async function nextSolo(env: Env, req: { token: string | null; known?: Player | null }, rawBody: unknown) {
+export async function nextSolo(env: Env, req: { token: string | null; known?: Player | null }, rawBody: unknown): Promise<SoloPuzzle> {
   const { packs } = parseBody(SoloNextBody, rawBody, { other: "Pick at least one pack." });
   const pick = await soloNext(env.DB, await soloPlayer(env, req.token, req.known), packs);
   if (!pick) throw new HttpError(400, "Those packs have no puzzles.");
@@ -105,7 +105,7 @@ async function nextInPack(db: D1Database, shuffler: Shuffler, pack: Pack, walk: 
 }
 
 /** POST /api/solo/guess: a guess (or a reveal) on signed progress. */
-export async function guessSolo(env: Env, rawBody: unknown) {
+export async function guessSolo(env: Env, rawBody: unknown): Promise<SoloGuessResult> {
   const secret = requireProgressSecret(env, "Solo");
   const body = parseBody(SoloGuessBody, rawBody, { other: "Bad guess." });
   const { id, guess, reveal } = body;
@@ -130,7 +130,7 @@ export async function guessSolo(env: Env, rawBody: unknown) {
 }
 
 /** POST /api/solo/giveup: the answer, with the words found shown as found. */
-export async function giveUpSolo(env: Env, rawBody: unknown) {
+export async function giveUpSolo(env: Env, rawBody: unknown): Promise<SoloGiveUpResult> {
   const secret = requireProgressSecret(env, "Solo");
   const body = parseBody(SoloGiveUpBody, rawBody, { other: "Bad request." });
   const item = await requirePuzzle(env.DB, body.id);

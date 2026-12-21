@@ -4,6 +4,7 @@ import {
   initialRoom,
   parseClientMessage,
   RACE,
+  RoomCloseCode,
   containsBlocked,
   randomUint32,
   reduce,
@@ -16,6 +17,7 @@ import {
   type Item,
   type ReduceError,
   type ReduceResult,
+  type RoomStatus,
   type Room as RoomState,
   type SeatAccount,
   type ServerMessage,
@@ -39,11 +41,7 @@ export const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
-/** WebSocket close codes this room sends. */
-const CLOSE = { REPLACED: 4001, KICKED: 4003, NOT_FOUND: 4004 } as const;
 
-/** The join screen's view of a room, and the invite notification's game line. */
-export type RoomStatus = Awaited<ReturnType<Room["status"]>>;
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type SettingsMessage = Extract<ClientMessage, { type: "settings" }>;
 
@@ -102,9 +100,10 @@ export class Room extends Server<Env> {
   }
 
   /** RPC: lightweight status for the join screen. */
-  async status() {
+  async status(): Promise<RoomStatus> {
+    if (!this.state.created) return { exists: false };
     return {
-      exists: this.state.created,
+      exists: true,
       phase: this.state.phase,
       players: this.state.order.length,
       full: this.state.order.length >= CONFIG.MAX_PLAYERS,
@@ -123,7 +122,7 @@ export class Room extends Server<Env> {
     const role = new URL(ctx.request.url).searchParams.get("role");
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
-      conn.close(CLOSE.NOT_FOUND, "room not found");
+      conn.close(RoomCloseCode.NOT_FOUND, "room not found");
       return;
     }
     if (role === "stage") {
@@ -210,7 +209,7 @@ export class Room extends Server<Env> {
     for (const other of this.getConnections<ConnState>()) {
       if (other.id !== conn.id && other.state?.role === "player" && other.state.playerId === playerId) {
         other.setState({ role: "pending" });
-        other.close(CLOSE.REPLACED, "opened in another tab");
+        other.close(RoomCloseCode.REPLACED, "opened in another tab");
       }
     }
   }
@@ -309,7 +308,7 @@ export class Room extends Server<Env> {
         if (c.state?.role === "player" && c.state.playerId === event.playerId) {
           c.send(msg);
           c.setState({ role: "pending" });
-          c.close(CLOSE.KICKED, "removed by host");
+          c.close(RoomCloseCode.KICKED, "removed by host");
         }
       }
       this.broadcast(msg);
