@@ -48,7 +48,7 @@ function buildViewPlayers(room: Room): View["players"] {
       id,
       name: player.name,
       avatar: player.avatar,
-      friendId: player.friendId ?? null,
+      friendId: player.friendId,
       score: player.score,
       connected: player.connected,
       host: room.hostId === id,
@@ -69,13 +69,12 @@ function hasDoneTask(room: Room, playerId: string): boolean {
 }
 
 /**
- * Invites for the lobby; a friend who holds a seat is in the player list instead (rooms saved before invites have
- * none). Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
+ * Invites for the lobby; a friend who holds a seat is in the player list instead. Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
  */
 function buildViewInvites(room: Room, me: string, now: number): View["invites"] {
   const seated = new Set(room.order.map((id) => room.players[id]!.accountId).filter(Boolean));
   const myAccount = room.players[me]?.accountId;
-  return (room.invites ?? [])
+  return room.invites
     .filter((invite) => !seated.has(invite.accountId))
     .map((invite) => ({
       id: invite.id,
@@ -84,7 +83,7 @@ function buildViewInvites(room: Room, me: string, now: number): View["invites"] 
       avatar: invite.avatar,
       status: invite.status === "open" && now - invite.at > INVITE_TTL_MS ? "expired" : invite.status,
       expiresAt: invite.at + INVITE_TTL_MS,
-      ...(myAccount && myAccount === invite.inviterAccountId ? { notified: invite.notified === true } : {}),
+      ...(myAccount && myAccount === invite.inviterAccountId ? { notified: invite.notified } : {}),
     }));
 }
 

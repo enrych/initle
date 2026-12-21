@@ -167,13 +167,13 @@ test("race: two bots on one clock, the Worker's alone", async ({ baseURL }) => {
     await until(() => b.view?.me, 5000, "race join " + b.name);
   }
   const [ra, rb] = racers;
-  // Only the listed lengths, and a client can't change the server's clock (zod strips unknown fields).
+  // Only the listed lengths, and a client can't change the server's clock: a message with anything else is refused whole.
   ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000, timeScale: 1000 });
+  ra.send({ type: "settings", mode: "race" });
   await until(() => ra.view.settings.mode === "race", 5000, "race mode");
-  assert(ra.view.settings.raceMs !== 7000, "client-sent allowRaceMs was honoured");
-  // Clients from before the rename (#52) send mode "party": the room takes it as Classic.
-  ra.send({ type: "settings", mode: "party" });
-  await until(() => ra.view.settings.mode === "classic", 5000, "old client's party mode as classic");
+  assert(ra.view.settings.raceMs !== 7000, "client-sent raceMs outside the offered lengths was honoured");
+  ra.send({ type: "settings", mode: "classic" });
+  await until(() => ra.view.settings.mode === "classic", 5000, "classic mode");
   assert((await api(`/api/rooms/${raceRoom.code}`)).body.mode === "classic", "room status mode isn't classic");
   ra.send({ type: "settings", mode: "race" });
   await until(() => ra.view.settings.mode === "race", 5000, "back to race mode");

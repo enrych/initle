@@ -25,7 +25,7 @@ export const playRaceTurn: ActionHandler<"race"> = ({ prev, room, action, now, c
   if (!passing && !guess) return rejected(prev, player.id, "BAD_MESSAGE", "Type a guess.");
   if (guess && !countGuess(player, run, now)) return rejected(prev, player.id, "RATE_LIMITED", rateLimitMessage("guesses"));
 
-  const result: GuessResult = guess ? evaluateGuess(run.item.text, run.item.aliases ?? [], guess, run.locked) : { newlyLocked: [], solved: false };
+  const result: GuessResult = guess ? evaluateGuess(run.item.text, run.item.aliases, guess, run.locked) : { newlyLocked: [], solved: false };
   const ended = endedPuzzle(run, result, action.skip === true);
   if (ended) race.runs[player.id] = { ...newRun(race, run.idx + 1, puzzles, ended), solved: run.solved, points: run.points, guesses: run.guesses };
   else showNextStage(run, result);

@@ -60,7 +60,7 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
     action,
     now,
     clock: phaseClock(opts.timeScale),
-    puzzles: opts.puzzle ?? ((id) => room.race?.items?.find((item) => item.id === id)),
+    puzzles: opts.puzzle ?? ((id) => room.race?.items.find((item) => item.id === id)),
   };
   return handler(context);
 }

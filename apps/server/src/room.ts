@@ -5,7 +5,6 @@ import {
   parseClientMessage,
   RACE,
   containsBlocked,
-  racePool,
   randomUint32,
   reduce,
   restoreRoom,
@@ -21,7 +20,7 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { getPuzzles, randomPuzzles } from "./content";
+import { randomPuzzles } from "./content";
 import { findPlayer, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
@@ -48,33 +47,7 @@ export class Room extends Server<Env> {
 
   async onStart() {
     const saved = await this.ctx.storage.get<{ room: RoomState }>(STORAGE_KEY);
-    const room = saved && restoreRoom(saved.room, this.name);
-    if (saved && !room) {
-      // Saved in a format this version no longer reads (restoreRoom): forget it, as an idle room is forgotten.
-      await this.ctx.storage.deleteAll();
-      await this.ctx.storage.deleteAlarm();
-    }
-    this.state = room ?? initialRoom(this.name);
-    await this.fillRaceItems();
-  }
-
-  /**
-   * A race saved before it kept its puzzles (#103) looked each one up in the catalogue: fetch its pool's puzzles
-   * once, by id. (Saved before its pool was frozen, #31: a fresh draw from its packs.) D1 trouble: logged, and tried
-   * again on the next action, so the room stays up.
-   */
-  private async fillRaceItems() {
-    const race = this.state.race;
-    if (!race || race.items) return;
-    try {
-      const items = race.pool
-        ? await getPuzzles(this.env.DB, race.pool)
-        : ((await randomPuzzles(this.env.DB, race.packs, RACE.POOL_SIZE))?.items ?? []);
-      race.pool ??= racePool(items, this.state.settings.family);
-      race.items = items;
-    } catch (e) {
-      console.error("Loading an older race's puzzles failed", e);
-    }
+    this.state = saved ? restoreRoom(saved.room, this.name) : initialRoom(this.name);
   }
 
   /**
@@ -264,9 +237,7 @@ export class Room extends Server<Env> {
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
-    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue,
-    // but for an older race whose puzzles couldn't be loaded when the room woke up.
-    await this.fillRaceItems();
+    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue.
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
     const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });

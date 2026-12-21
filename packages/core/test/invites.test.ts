@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, INVITE_TTL_MS, type Room, restoreRoom, toView } from "../src";
+import { CONFIG, INVITE_TTL_MS, restoreRoom, toView } from "../src";
 import { Sim } from "./harness";
 
 const acct = (x: string | number) => ({ accountId: `acct-${x}`, friendId: `F${x}` });
@@ -37,12 +37,11 @@ describe("account seats", () => {
     expect(sim.s.hostId).toBe("p1");
   });
 
-  it("guests and old saved seats have no account", () => {
+  it("guests have no account", () => {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-guest-xx", name: "Gus", avatar: "🐼" });
-    delete (sim.s.players.p1 as { friendId?: string | null }).friendId;
     const v = toView(sim.s, "p2", sim.t);
-    expect(v.players.map((p) => p.friendId)).toEqual([null, null]);
+    expect(v.players.map((p) => p.friendId)).toEqual(["FA", null]);
   });
 
   it("a kicked account can't rejoin from another device", () => {
@@ -94,7 +93,7 @@ describe("invites", () => {
     expect(sim.s.invites).toEqual([]);
   });
 
-  it("notified comes from the Worker's target, only the inviter sees it; old invites read false", () => {
+  it("notified comes from the Worker's target, only the inviter sees it", () => {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", account: acct("B") });
     sim.act({ type: "join", playerId: "p3", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });
@@ -103,9 +102,6 @@ describe("invites", () => {
     expect(toView(sim.s, "p1", sim.t).invites.map((i) => i.notified)).toEqual([true, false]);
     // Another account and a guest who joined by code: no field at all.
     for (const viewer of ["p2", "p3"]) for (const i of toView(sim.s, viewer, sim.t).invites) expect("notified" in i).toBe(false);
-    // Saved before the field existed.
-    delete sim.s.invites[0]!.notified;
-    expect(toView(sim.s, "p1", sim.t).invites[0]!.notified).toBe(false);
     // "Start room" invites carry it too.
     const fresh = new Sim();
     fresh.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A", invites: [{ ...friend(3), notified: true }] });
@@ -154,27 +150,7 @@ describe("invites", () => {
   });
 });
 
-describe("rooms saved before account ids (accounts named by friend code)", () => {
-  /** A room as the version before account ids saved it: accounts by friend code. */
-  function old(): Room {
-    const sim = room();
-    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", account: acct("B") });
-    sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(1)] });
-    const s = structuredClone(sim.s) as unknown as Record<string, unknown> & Room;
-    for (const p of Object.values(s.players)) delete (p as Partial<typeof p>).accountId;
-    s.invites = s.invites.map(({ accountId: _a, inviterAccountId: _i, ...i }) => ({ ...i, inviterFriendId: "FA" })) as unknown as Room["invites"];
-    const { ownerAccountId: _o, bannedAccounts: _b, ...rest } = s;
-    return { ...rest, ownerFriendId: "FA", bannedFriends: ["FZ"] } as unknown as Room;
-  }
-
-  it("aren't restored: the Room starts them afresh", () => {
-    expect(restoreRoom(old(), "BCDF")).toBeNull();
-    // Any one seat or invite without an account id is enough.
-    const seat = structuredClone(room("acct-A").s);
-    delete (seat.players.p1 as Partial<Room["players"][string]>).accountId;
-    expect(restoreRoom(seat, "BCDF")).toBeNull();
-  });
-
+describe("restoreRoom", () => {
   it("a room saved by this version is restored as it was, guest seats included", () => {
     const sim = room("acct-A");
     sim.act({ type: "join", playerId: "p3", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });

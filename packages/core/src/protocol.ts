@@ -1,14 +1,11 @@
 import { z } from "zod";
-import { CONFIG, REACTIONS, SPEEDS, TIMER_LIMITS, isAvatar } from "./config";
+import { CONFIG, GAME_MODES, REACTIONS, SPEEDS, TIMER_LIMITS, isAvatar } from "./config";
 import { RACE } from "./race/rules";
 import { parseJson } from "./json";
 import type { ErrorCode, GameEvent, View } from "./types";
 
 /** Built-in pack ids only: short lowercase words. */
 export const PackIdSchema = z.string().regex(/^[a-z]{2,16}$/);
-
-/** Classic used to be called "party": old clients and saved rooms may still say so. */
-export const normalizeMode = (mode: string | undefined): "classic" | "race" => (mode === "race" ? "race" : "classic");
 
 /** Seat ids are short random strings the server makes; option ids are "o" and a number. */
 const SEAT_ID_MAX = 64;
@@ -40,11 +37,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
     timers: z
       .strictObject({
         stageMs: timerSchema(TIMER_LIMITS.stageMs),
-        writeMs: timerSchema(TIMER_LIMITS.writeMs),
         voteMs: timerSchema(TIMER_LIMITS.voteMs),
       })
       .optional(),
-    mode: z.enum(["classic", "race", "party"]).transform(normalizeMode).optional(),
+    mode: z.enum(GAME_MODES).optional(),
     raceMs: raceLengthSchema.optional(),
   }),
   z.strictObject({ type: z.literal("pause") }),
@@ -104,9 +100,6 @@ export const DailyGuessBody = z.strictObject({
    * reply is the game as it stands.
    */
   made: z.number().int().min(0).max(CONFIG.STAGES).optional(),
-  /** Sent by clients from before signed progress. Ignored: the server only trusts `progress`. */
-  locked: z.unknown().optional(),
-  stage: z.unknown().optional(),
 });
 export type DailyGuessBody = z.infer<typeof DailyGuessBody>;
 
@@ -121,10 +114,8 @@ export const SoloGuessBody = z.strictObject({
   guess: z.string().trim().max(CONFIG.GUESS_MAX),
   reveal: z.boolean().optional(),
   progress: ProgressToken,
-  locked: z.unknown().optional(),
-  stage: z.unknown().optional(),
 });
 export type SoloGuessBody = z.infer<typeof SoloGuessBody>;
 
-export const SoloGiveUpBody = z.strictObject({ id: z.string().min(1).max(PUZZLE_ID_MAX), progress: ProgressToken, locked: z.unknown().optional() });
+export const SoloGiveUpBody = z.strictObject({ id: z.string().min(1).max(PUZZLE_ID_MAX), progress: ProgressToken });
 

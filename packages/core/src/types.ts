@@ -72,8 +72,7 @@ export type RoundState = {
 };
 
 export type Settings = {
-  /** "classic": shared rounds, each Crack it or Fake it. "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
-  mode: "classic" | "race";
+  mode: import("./config").GameMode;
   raceMs: number;
   packs: PackId[];
   rounds: number;
@@ -94,17 +93,17 @@ export type RaceRun = {
   guesses: number;
   /** The puzzle that just ended for this player. */
   last: { answer: string; solved: boolean; points: number } | null;
-  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. Runs saved before aliases were kept have none. */
-  item: { text: string; hint: string; pack: PackId; aliases?: string[] };
+  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. */
+  item: { text: string; hint: string; pack: PackId; aliases: string[] };
 };
 
 /**
  * `pool`: ids of the puzzles this race draws from, frozen at the start (racePool), so a content edit mid-race
  * can't change the sequence. Each player's puzzle at an index comes from it by seed (raceItem).
  * `items`: those puzzles whole, as the server drew them from its packs at the start: the race looks its
- * puzzles up here, never in the catalogue. Missing in races saved before; the Room fills it in on load.
+ * puzzles up here, never in the catalogue.
  */
-export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items?: Item[] };
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items: Item[] };
 
 export type InviteStatus = "open" | "accepted" | "declined";
 
@@ -122,8 +121,8 @@ export type RoomInvite = {
   at: number;
   status: InviteStatus;
   inviterAccountId: string;
-  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. Missing in older rooms. */
-  notified?: boolean;
+  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. */
+  notified: boolean;
 };
 
 /** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */

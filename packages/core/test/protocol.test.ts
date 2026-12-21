@@ -51,6 +51,8 @@ describe("ClientMessage", () => {
     expect(parse({ type: "settings", timers: { stageMs: TIMER_LIMITS.stageMs[0] - 1 } })).toBeNull();
     expect(parse({ type: "settings", timers: { voteMs: TIMER_LIMITS.voteMs[1] + 1 } })).toBeNull();
     expect(parse({ type: "settings", raceMs: 5_000 })).toBeNull();
+    // Writing fakes is never timed: there is no writing timer to set.
+    expect(parse({ type: "settings", timers: { writeMs: 30_000 } })).toBeNull();
   });
 });
 
@@ -67,5 +69,9 @@ describe("HTTP bodies", () => {
     expect(SoloNextBody.safeParse({ packs: ["idioms"], all: true }).success).toBe(false);
     expect(SoloGuessBody.safeParse({ id: "idioms-1", guess: "cake", progress: null, solved: true }).success).toBe(false);
     expect(SoloGiveUpBody.safeParse({ id: "idioms-1", progress: null, x: 1 }).success).toBe(false);
+    // Sent by clients from before signed progress; the server only ever trusted `progress`.
+    expect(DailyGuessBody.safeParse({ day: 5, guess: "cake", progress: null, locked: [0], stage: 2 }).success).toBe(false);
+    expect(SoloGuessBody.safeParse({ id: "idioms-1", guess: "cake", progress: null, locked: [0] }).success).toBe(false);
+    expect(SoloGiveUpBody.safeParse({ id: "idioms-1", progress: null, locked: [0] }).success).toBe(false);
   });
 });
