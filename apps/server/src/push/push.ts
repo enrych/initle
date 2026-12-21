@@ -18,6 +18,8 @@ const AUTH_BYTES = 16;
 const MAX_ENDPOINT_LENGTH = 1024;
 /** A push service answering one of these means the subscription is dead. */
 const GONE_STATUSES = new Set([404, 410]);
+/** A push service that hasn't answered by now won't: the send counts as failed, and the rest go on. */
+const SEND_TIMEOUT_MS = 5_000;
 
 /** The subscription a browser sent, or null when its push service or keys couldn't be sent to. */
 export function toSubscription(env: Env, request: SubscribeRequest): Subscription | null {
@@ -111,6 +113,7 @@ export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, t
           body: await encryptPushPayload(payload, sub),
           // A push service doesn't redirect: treat one as a failed send rather than POST somewhere else.
           redirect: "manual",
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
         });
         if (GONE_STATUSES.has(res.status)) {
           await drop(sub.endpoint);

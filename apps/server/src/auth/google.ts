@@ -25,6 +25,8 @@ const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
 
 const ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
+/** Google answers in well under a second: past this the sign-in ends "failed" rather than hold the page. */
+const TOKEN_EXCHANGE_TIMEOUT_MS = 5_000;
 
 function config(env: GoogleEnv) {
   // Without PRODUCTION_HOST there is no origin we can trust to send the browser back to, so sign-in is off.
@@ -111,6 +113,7 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
     const res = await fetch(cfg.tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
       body: new URLSearchParams({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: redirectUri(origin), grant_type: "authorization_code" }),
     });
     if (!res.ok) return null;
