@@ -1,0 +1,265 @@
+{
+  "name": "2026-12-22-all",
+  "createdAt": "2026-12-22T09:30:00.000Z",
+  "packs": {
+    "movies": {
+      "threshold": 40,
+      "limit": null,
+      "available": {
+        "30": 5,
+        "40": 4,
+        "60": 3
+      },
+      "fetched": 14,
+      "fetchedAt": "2026-12-01T10:00:00.000Z"
+    },
+    "bollywood": {
+      "threshold": 10,
+      "limit": null,
+      "available": {
+        "8": 2,
+        "10": 1,
+        "15": 1
+      },
+      "fetched": 3,
+      "fetchedAt": "2026-12-01T10:00:00.000Z"
+    },
+    "tv": {
+      "threshold": 30,
+      "limit": null,
+      "available": {
+        "20": 4,
+        "30": 3,
+        "45": 2
+      },
+      "fetched": 5,
+      "fetchedAt": "2026-12-01T10:00:00.000Z"
+    },
+    "songs": {
+      "threshold": 20,
+      "limit": null,
+      "available": {
+        "15": 2,
+        "20": 2,
+        "30": 1
+      },
+      "fetched": 2,
+      "fetchedAt": "2026-12-01T10:00:00.000Z"
+    },
+    "books": {
+      "threshold": 30,
+      "limit": null,
+      "available": {
+        "20": 3,
+        "30": 3,
+        "45": 2
+      },
+      "fetched": 3,
+      "fetchedAt": "2026-12-01T10:00:00.000Z"
+    }
+  },
+  "puzzles": [
+    {
+      "pack": "movies",
+      "answer": "The Glass Harbour",
+      "hint": "2001 film by Ann Marlow",
+      "about": "2001 American heist thriller film directed by Ann Marlow.",
+      "aliases": [],
+      "source": "wikidata:Q9000001",
+      "sitelinks": 95,
+      "year": 2001
+    },
+    {
+      "pack": "movies",
+      "answer": "Night of the Long Rivers",
+      "hint": "1987 film by Joan Okafor",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9000003",
+      "sitelinks": 88,
+      "year": 1987
+    },
+    {
+      "pack": "movies",
+      "answer": "Long Way: Home Again!",
+      "hint": "1994 film by Theo Grant",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9000013",
+      "sitelinks": 61,
+      "year": 1994
+    },
+    {
+      "pack": "movies",
+      "answer": "Hello, Goodbye Friend",
+      "hint": "2016 film by Mara Lind",
+      "about": "British-American musical comedy film, set in Lisbon.",
+      "aliases": [],
+      "source": "wikidata:Q9000015",
+      "sitelinks": 55,
+      "year": 2016
+    },
+    {
+      "pack": "bollywood",
+      "answer": "Dil Se Door Kahin",
+      "hint": "1999 Hindi film by Ravi Mehra",
+      "about": "1999 Indian Hindi-language romantic drama film by Ravi Mehra.",
+      "aliases": [],
+      "source": "wikidata:Q9300001",
+      "sitelinks": 20,
+      "year": 1999
+    },
+    {
+      "pack": "tv",
+      "answer": "Harbour Lights Station",
+      "hint": "2008 TV series on AMC",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9100001",
+      "sitelinks": 80,
+      "year": 2008
+    },
+    {
+      "pack": "tv",
+      "answer": "The Long Shift",
+      "hint": "2015 TV series by Dana Price and Leo Marsh",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9100002",
+      "sitelinks": 50,
+      "year": 2015
+    },
+    {
+      "pack": "tv",
+      "answer": "Breaking Tides Forever",
+      "hint": "2010 TV series by Sam Okoro",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9100005",
+      "sitelinks": 40,
+      "year": 2010
+    },
+    {
+      "pack": "songs",
+      "answer": "Neon Heartbeat Again",
+      "hint": "1984 song by The Velvet Hours",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9400001",
+      "sitelinks": 30,
+      "year": 1984
+    },
+    {
+      "pack": "songs",
+      "answer": "(Don't) Fade Out",
+      "hint": "1990 song by Kim Ray",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9400002",
+      "sitelinks": 22,
+      "year": 1990
+    },
+    {
+      "pack": "books",
+      "answer": "The Salt Orchard",
+      "hint": "1932 novel by Ilse Brandt",
+      "about": "1932 novel by German writer Ilse Brandt.",
+      "aliases": [],
+      "source": "wikidata:Q9200001",
+      "sitelinks": 70,
+      "year": 1932
+    },
+    {
+      "pack": "books",
+      "answer": "A Winter Errand",
+      "hint": "1911 novella by Paul Ashby",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9200002",
+      "sitelinks": 45,
+      "year": 1911
+    },
+    {
+      "pack": "books",
+      "answer": "Letters to Nobody",
+      "hint": "1950 book by Greta Lund",
+      "about": null,
+      "aliases": [],
+      "source": "wikidata:Q9200003",
+      "sitelinks": 31,
+      "year": 1950
+    }
+  ],
+  "rejects": [
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000002",
+      "label": "Harbour",
+      "sitelinks": 90,
+      "reason": "use at least 2 words"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000004",
+      "label": "Тихий Дом Навсегда",
+      "sitelinks": 80,
+      "reason": "not romanised"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000006",
+      "label": "The Quiet Engine",
+      "sitelinks": 70,
+      "reason": "already in the pack (movies-3)"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000007",
+      "label": "Paper Moons Rising",
+      "sitelinks": 65,
+      "reason": "already imported"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000008",
+      "label": "The Glass Harbour",
+      "sitelinks": 50,
+      "reason": "same answer as wikidata:Q9000001 (more popular) in this batch"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000009",
+      "label": "Tomorrow’s Orbit",
+      "sitelinks": 45,
+      "reason": "not out yet"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000010",
+      "label": "Silent Coastline Blues",
+      "sitelinks": 42,
+      "reason": "no creator to name in the hint"
+    },
+    {
+      "pack": "movies",
+      "source": "wikidata:Q9000014",
+      "label": "Left | Right Stars",
+      "sitelinks": 41,
+      "reason": "unsupported characters"
+    },
+    {
+      "pack": "bollywood",
+      "source": "wikidata:Q9300002",
+      "label": "Pyaar Ki Raah",
+      "sitelinks": 12,
+      "reason": "no creator to name in the hint"
+    },
+    {
+      "pack": "tv",
+      "source": "wikidata:Q9100003",
+      "label": "Doctors of Main Street",
+      "sitelinks": 33,
+      "reason": "no creator to name in the hint"
+    }
+  ]
+}

@@ -1,87 +1,43 @@
-// A batch on disk (#104): batch.json (what publish reads), batch.csv (for a spreadsheet) and review.md (what's new per
-// pack as a diff, the counts at each threshold, and every reject with its reason).
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+// Step 3, review: check a batch against D1 again (it may have changed since the build) and rewrite review.md, marking
+// what D1 has now. The owner reads review.md and edits batch.json if needed.
 import { join } from "node:path";
-import type { Puzzle, Reject } from "./pipeline";
+import { phraseKey } from "@initle/core";
+import { readBatch, writeBatch, type Batch, type Puzzle } from "./batch";
+import { answerKeys } from "./build";
+import { announceReads, readExisting, type Database, type Existing } from "./d1";
+import { findPack } from "./packs";
 
-export type PackInfo = {
-  threshold: number;
-  limit: number | null;
-  /** New puzzles available at each reported threshold (no limit). */
-  available: Record<string, number>;
-  /** Items fetched (at the cache floor) and when. */
-  fetched: number;
-  fetchedAt: string;
-};
-
-export type Batch = { name: string; createdAt: string; packs: Record<string, PackInfo>; puzzles: Puzzle[]; rejects: Reject[] };
-
-const csvCell = (v: unknown) => {
-  const s = v === null || v === undefined ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
-const md = (s: string) => s.replaceAll("|", "\\|");
-const link = (source: string) => `[${source.slice(9)}](https://www.wikidata.org/wiki/${source.slice(9)})`;
-
-export function toCsv(puzzles: readonly Puzzle[]): string {
-  const cols = ["pack", "answer", "hint", "about", "source", "sitelinks", "year"] as const;
-  return [cols.join(","), ...puzzles.map((p) => cols.map((c) => csvCell(p[c])).join(","))].join("\n") + "\n";
-}
-
-/** The counts table: pack, then new puzzles at each of its thresholds. */
-export function thresholdsTable(packs: Record<string, PackInfo>): string {
-  const rows = Object.entries(packs).map(([pack, info]) => {
-    const cells = Object.entries(info.available).map(([t, n]) => `≥${t}: **${n}**`);
-    return `| ${pack} | ${info.fetched} (≥ floor) | ${cells.join(" · ")} | ${info.threshold} |`;
-  });
-  return ["| Pack | Items fetched | New puzzles by sitelinks threshold | Batch threshold |", "|---|---|---|---|", ...rows].join("\n");
-}
-
-/** review.md. `nowInD1`: sources found in D1 by a later review (already published since). */
-export function reviewMarkdown(batch: Batch, nowInD1: ReadonlySet<string> = new Set()): string {
-  const out = [
-    `# Import batch ${batch.name}`,
-    "",
-    `Built ${batch.createdAt} from Wikidata (CC0). Nothing here is published: \`publish\` writes the SQL; the owner applies it.`,
-    "",
-    "## Counts",
-    "",
-    "| Pack | New in batch | Rejected (looked at) |",
-    "|---|---|---|",
-    ...Object.keys(batch.packs).map((pack) => `| ${pack} | ${batch.puzzles.filter((p) => p.pack === pack).length} | ${batch.rejects.filter((r) => r.pack === pack).length} |`),
-    "",
-    "## Thresholds",
-    "",
-    thresholdsTable(batch.packs),
-  ];
-  if (nowInD1.size) out.push("", `**${nowInD1.size} puzzles of this batch are in D1 now** (marked \`=\` below): publish refuses the batch until they're removed.`);
+export async function reviewStep(dir: string, db: Database): Promise<void> {
+  const batch = await readBatch(dir);
+  const found = recheck(batch, db);
+  await writeBatch(dir, batch, new Set(found.keys()));
   for (const pack of Object.keys(batch.packs)) {
-    const puzzles = batch.puzzles.filter((p) => p.pack === pack);
-    out.push("", `## ${pack}: what's new (${puzzles.length})`, "", "```diff");
-    for (const p of puzzles) out.push(`${nowInD1.has(p.source) ? "=" : "+"} ${p.answer}  —  ${p.hint}${p.about ? `  ·  ${p.about}` : ""}  [${p.source.slice(9)}, ${p.sitelinks}]`);
-    out.push("```");
-    const rejects = batch.rejects.filter((r) => r.pack === pack);
-    if (rejects.length) {
-      const reasons = new Map<string, number>();
-      for (const r of rejects) {
-        const why = r.reason.replace(/ \(.*\)$/, "");
-        reasons.set(why, (reasons.get(why) ?? 0) + 1);
-      }
-      out.push("", `### ${pack}: rejected (${rejects.length})`, "", [...reasons].map(([why, n]) => `${why}: ${n}`).join(" · "), "");
-      out.push("| Title | Reason | Item | Sitelinks |", "|---|---|---|---|");
-      for (const r of rejects) out.push(`| ${md(r.label)} | ${md(r.reason)} | ${link(r.source)} | ${r.sitelinks} |`);
-    }
+    const puzzles = batch.puzzles.filter((p) => p.pack === pack).length;
+    const rejects = batch.rejects.filter((r) => r.pack === pack).length;
+    console.log(`${pack}: ${puzzles} new, ${rejects} rejected`);
   }
-  return out.join("\n") + "\n";
+  console.log(found.size ? `${found.size} of them are in D1 now: ${describeFound(found)}` : "None of them is in D1 yet.");
+  console.log(`Review: ${join(dir, "review.md")}`);
 }
 
-export async function writeBatch(dir: string, batch: Batch, nowInD1?: ReadonlySet<string>): Promise<void> {
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "batch.json"), JSON.stringify(batch, null, 2) + "\n");
-  await writeFile(join(dir, "batch.csv"), toCsv(batch.puzzles));
-  await writeFile(join(dir, "review.md"), reviewMarkdown(batch, nowInD1));
+/** The batch's puzzles D1 has now: source → the id D1 has it as. */
+export function recheck(batch: Batch, db: Database): Map<string, string> {
+  announceReads(db);
+  const existing = Object.keys(batch.packs).flatMap((pack) => readExisting(findPack(pack).id, db).map((e) => ({ ...e, pack })));
+  return alreadyInD1(batch.puzzles, existing);
 }
 
-export async function readBatch(dir: string): Promise<Batch> {
-  return JSON.parse(await readFile(join(dir, "batch.json"), "utf8")) as Batch;
+/** Puzzles D1 has now: the same source, or the same answer in the pack. */
+export function alreadyInD1(puzzles: readonly Puzzle[], existing: readonly (Existing & { pack: string })[]): Map<string, string> {
+  const idBySource = new Map(existing.filter((e) => e.source).map((e) => [e.source!, e.id]));
+  const idByAnswer = new Map(existing.flatMap((e) => answerKeys(e.answer, e.aliases).map((key) => [`${e.pack}:${key}`, e.id] as const)));
+  const found = new Map<string, string>();
+  for (const p of puzzles) {
+    const id = idBySource.get(p.source) ?? idByAnswer.get(`${p.pack}:${phraseKey(p.answer)}`);
+    if (id) found.set(p.source, id);
+  }
+  return found;
 }
+
+/** "wikidata:Q1 (movies-3), wikidata:Q2 (tv-4)". */
+export const describeFound = (found: Map<string, string>) => [...found].map(([source, id]) => `${source} (${id})`).join(", ");

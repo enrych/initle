@@ -1,0 +1,51 @@
+{
+ "pack": "books",
+ "floor": 15,
+ "fetchedAt": "2026-12-01T10:00:00.000Z",
+ "items": [
+  {
+   "qid": "Q9200001",
+   "label": "The Salt Orchard",
+   "sitelinks": 70,
+   "description": "1932 novel by German writer Ilse Brandt",
+   "year": 1932,
+   "creators": [
+    "Ilse Brandt"
+   ],
+   "fallback": [],
+   "types": [
+    "Q7725634",
+    "Q8261"
+   ]
+  },
+  {
+   "qid": "Q9200002",
+   "label": "A Winter Errand",
+   "sitelinks": 45,
+   "description": null,
+   "year": 1911,
+   "creators": [
+    "Paul Ashby"
+   ],
+   "fallback": [],
+   "types": [
+    "Q149537",
+    "Q7725634"
+   ]
+  },
+  {
+   "qid": "Q9200003",
+   "label": "Letters to Nobody",
+   "sitelinks": 31,
+   "description": null,
+   "year": 1950,
+   "creators": [
+    "Greta Lund"
+   ],
+   "fallback": [],
+   "types": [
+    "Q7725634"
+   ]
+  }
+ ]
+}
