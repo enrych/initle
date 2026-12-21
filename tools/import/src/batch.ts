@@ -3,6 +3,7 @@
 // each threshold, and every reject with its reason).
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { qidOfSource } from "./source";
 
 /** A puzzle ready for review and publishing. */
 export type Puzzle = {
@@ -99,7 +100,7 @@ export function thresholdsTable(packs: Record<string, PackInfo>): string {
 
 function newPuzzlesSection(pack: string, puzzles: Puzzle[], nowInD1: ReadonlySet<string>): string[] {
   const line = (p: Puzzle) =>
-    `${nowInD1.has(p.source) ? "=" : "+"} ${p.answer}  —  ${p.hint}${p.about ? `  ·  ${p.about}` : ""}  [${qid(p.source)}, ${p.sitelinks}]`;
+    `${nowInD1.has(p.source) ? "=" : "+"} ${p.answer}  —  ${p.hint}${p.about ? `  ·  ${p.about}` : ""}  [${qidOfSource(p.source)}, ${p.sitelinks}]`;
   return ["", `## ${pack}: what's new (${puzzles.length})`, "", "```diff", ...puzzles.map(line), "```"];
 }
 
@@ -118,12 +119,10 @@ function rejectsSection(pack: string, rejects: Reject[]): string[] {
     "",
     "| Title | Reason | Item | Sitelinks |",
     "|---|---|---|---|",
-    ...rejects.map((r) => `| ${cell(r.label)} | ${cell(r.reason)} | [${qid(r.source)}](https://www.wikidata.org/wiki/${qid(r.source)}) | ${r.sitelinks} |`),
+    ...rejects.map((r) => `| ${cell(r.label)} | ${cell(r.reason)} | [${qidOfSource(r.source)}](https://www.wikidata.org/wiki/${qidOfSource(r.source)}) | ${r.sitelinks} |`),
   ];
 }
 
 const ofPack = <T extends { pack: string }>(list: readonly T[], pack: string) => list.filter((x) => x.pack === pack);
-/** "wikidata:Q42" → "Q42". */
-const qid = (source: string) => source.slice("wikidata:".length);
 /** A markdown table cell. */
 const cell = (text: string) => text.replaceAll("|", "\\|");

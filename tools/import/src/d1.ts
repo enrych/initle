@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseJson } from "@initle/core";
+import { isPackId } from "./packs";
 
 const SERVER_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server");
 const WRANGLER = join(SERVER_DIR, "node_modules", ".bin", "wrangler");
@@ -21,7 +22,7 @@ export function announceReads(db: Database): void {
 
 /** A pack's puzzles as D1 has them now. Works before migration 0018 (no source column) too. */
 export function readExisting(pack: string, db: Database): Existing[] {
-  if (!/^[a-z]{2,16}$/.test(pack)) throw new Error(`Bad pack id "${pack}".`);
+  if (!isPackId(pack)) throw new Error(`Bad pack id "${pack}".`);
   type Row = { id: string; answer: string; aliases: string; source?: string | null };
   let rows: Row[];
   try {

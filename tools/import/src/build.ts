@@ -7,6 +7,7 @@ import { announceReads, readExisting, readSources, type Database, type Existing 
 import { byPopularity, loadPack, type CachedPack, type RawItem } from "./fetch";
 import { FLOOR, type Pack } from "./packs";
 import { makeAbout, makeHint, normaliseTitle, type Result } from "./puzzle";
+import { sourceOf } from "./source";
 
 type BuildOptions = { threshold?: number; limit?: number };
 type PackInput = { pack: Pack; cached: CachedPack; existing: Existing[] };
@@ -63,13 +64,13 @@ export function popularityRefresh(pack: Pack, items: readonly RawItem[], existin
   const bySource = new Map<string, RawItem>();
   const byAnswer = new Map<string, RawItem>();
   for (const item of [...items].sort(byPopularity)) {
-    bySource.set(sourceOf(item), item);
+    bySource.set(sourceOf(item.qid), item);
     const answer = normaliseTitle(item.label);
     if (answer.ok && !byAnswer.has(phraseKey(answer.value))) byAnswer.set(phraseKey(answer.value), item);
   }
   return existing.flatMap((e) => {
     const item = e.source ? bySource.get(e.source) : answerKeys(e.answer, e.aliases).map((key) => byAnswer.get(key)).find(Boolean);
-    return item ? [{ pack: pack.id, id: e.id, source: sourceOf(item), sitelinks: item.sitelinks }] : [];
+    return item ? [{ pack: pack.id, id: e.id, source: sourceOf(item.qid), sitelinks: item.sitelinks }] : [];
   });
 }
 
@@ -101,7 +102,7 @@ export function buildPack(
     if (puzzles.length >= limit) break;
     const puzzle = makePuzzle(pack, item, taken, thisYear);
     if (!puzzle.ok) {
-      rejects.push({ pack: pack.id, source: sourceOf(item), label: item.label, sitelinks: item.sitelinks, reason: puzzle.reason });
+      rejects.push({ pack: pack.id, source: sourceOf(item.qid), label: item.label, sitelinks: item.sitelinks, reason: puzzle.reason });
       continue;
     }
     taken.answers.set(phraseKey(puzzle.value.answer), `same answer as ${puzzle.value.source} (more popular) in this batch`);
@@ -114,7 +115,7 @@ export function buildPack(
 type Taken = { sources: Map<string, string>; answers: Map<string, string> };
 
 function makePuzzle(pack: Pack, item: RawItem, taken: Taken, thisYear: number): Result<Puzzle> {
-  const source = sourceOf(item);
+  const source = sourceOf(item.qid);
   const sourceTakenBy = taken.sources.get(source);
   if (sourceTakenBy) return { ok: false, reason: sourceTakenBy };
   if (item.year && item.year > thisYear) return { ok: false, reason: "not out yet" };
@@ -127,8 +128,6 @@ function makePuzzle(pack: Pack, item: RawItem, taken: Taken, thisYear: number): 
   const about = makeAbout(item, answer.value, hint.value, pack.id);
   return { ok: true, value: { pack: pack.id, answer: answer.value, hint: hint.value, about, aliases: [], source, sitelinks: item.sitelinks, year: item.year } };
 }
-
-const sourceOf = (item: RawItem) => `wikidata:${item.qid}`;
 
 /** Every key an answer is known by: its own and its aliases'. */
 export const answerKeys = (answer: string, aliases: readonly string[]) => [answer, ...aliases].map(phraseKey);

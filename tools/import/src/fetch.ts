@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chunk } from "@initle/core";
 import { fetchIds } from "./ids";
 import { FLOOR, FORM_OF_WORK, INSTANCE_OF, type Pack } from "./packs";
-import { englishName, qidOf, query as wikidataQuery, type Query, type Row } from "./wikidata";
+import { englishName, itemNumberOf, qidOf, query as wikidataQuery, type Query, type Row } from "./wikidata";
 
 /** One Wikidata item, as fetched. */
 export type RawItem = {
@@ -37,7 +37,7 @@ const DETAILS_PER_QUERY = 250;
 const CACHE_DIR = join(import.meta.dirname, "..", ".cache");
 
 /** Most sitelinks first; ties by item number, so the order is stable. */
-export const byPopularity = (a: RawItem, b: RawItem) => b.sitelinks - a.sitelinks || Number(a.qid.slice(1)) - Number(b.qid.slice(1));
+export const byPopularity = (a: RawItem, b: RawItem) => b.sitelinks - a.sitelinks || itemNumberOf(a.qid) - itemNumberOf(b.qid);
 
 /** `floor`: fetch down to this many sitelinks instead of FLOOR, for a quicker, smaller try. */
 export async function fetchStep(packs: Pack[], { refresh = false, floor = FLOOR }: { refresh?: boolean; floor?: number } = {}): Promise<void> {

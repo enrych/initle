@@ -13,11 +13,11 @@ import { createInterface } from "node:readline/promises";
 import { chunk, initials, phraseKey } from "@initle/core";
 import { readBatch, type Puzzle, type Refresh } from "./batch";
 import { applySql, readBars, type Database } from "./d1";
+import { isPackId } from "./packs";
 import { ABOUT_MAX, hintProblem, normaliseTitle } from "./puzzle";
 import { describeFound, recheck } from "./review";
+import { isSource, sourceItemNumber } from "./source";
 
-const SOURCE = /^wikidata:Q[1-9][0-9]*$/;
-const PACK_ID = /^[a-z]{2,16}$/;
 /** INSERTs per file: a big import goes in several files, applied in order (each re-runnable). */
 export const PART_SIZE = 10_000;
 
@@ -85,7 +85,7 @@ export function publishSql(puzzles: readonly Puzzle[], title: string, refresh: r
 }
 
 /** The puzzle's permanent id: its pack and its Wikidata item number. */
-export const idOf = (p: Puzzle) => `${p.pack}-${p.source.slice("wikidata:Q".length)}`;
+export const idOf = (p: Puzzle) => `${p.pack}-${sourceItemNumber(p.source)}`;
 
 function insert(p: Puzzle): string {
   const values = [idOf(p), p.pack, p.answer, p.hint, JSON.stringify(p.aliases)].map(quote);
@@ -107,8 +107,8 @@ export function batchProblems(puzzles: readonly Puzzle[]): string[] {
   const answers = new Set<string>();
   for (const p of puzzles) {
     const problem = (what: string) => problems.push(`${p.source} "${p.answer}": ${what}`);
-    if (!PACK_ID.test(p.pack)) problem(`bad pack id "${p.pack}"`);
-    if (!SOURCE.test(p.source)) problem("bad source");
+    if (!isPackId(p.pack)) problem(`bad pack id "${p.pack}"`);
+    if (!isSource(p.source)) problem("bad source");
     const answer = normaliseTitle(p.answer);
     if (!answer.ok) problem(answer.reason);
     else if (answer.value !== p.answer) problem("not normalised");

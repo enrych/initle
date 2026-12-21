@@ -67,6 +67,8 @@ const advice = (failure: Failure) => (failure.status === CUT_SHORT ? " Raise the
 /** "http://www.wikidata.org/entity/Q42" → "Q42". */
 export const qidOf = (uri: string) => uri.slice(uri.lastIndexOf("/") + 1);
 
+export const itemNumberOf = (qid: string) => Number(qid.slice(1));
+
 /**
  * SPARQL binding `variable` to `node`'s English name: its English label, else its "mul" label (Wikidata's label
  * for all languages, which replaces the English one when they're the same, e.g. most people's names).
