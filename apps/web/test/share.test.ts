@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { friendUrl } from "../src/lib/social";
-import { dailyShareText, inviteUrl } from "../src/lib/share";
+import { dailyShareText, inviteUrl, shareImage } from "../src/lib/share";
 import { stubBrowser } from "./browser";
 
 describe("dailyShareText", () => {
@@ -17,5 +17,35 @@ describe("links", () => {
   it("builds room and friend links on this origin", () => {
     expect(inviteUrl("BCDF")).toBe("https://initle.test/r/BCDF");
     expect(friendUrl("ABC123")).toBe("https://initle.test/f/ABC123");
+  });
+});
+
+describe("shareImage", () => {
+  const blob = new Blob(["png"], { type: "image/png" });
+  let clicked = 0;
+  beforeEach(() => {
+    stubBrowser();
+    clicked = 0;
+    vi.stubGlobal("document", { createElement: () => ({ click: () => clicked++ }) });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:card", revokeObjectURL: () => {} }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const shareSheet = (share: () => Promise<void>) => vi.stubGlobal("navigator", { canShare: () => true, share });
+
+  it("shares through the share sheet when it takes files", async () => {
+    shareSheet(async () => {});
+    expect(await shareImage(blob, "card.png", "hi")).toBe("shared");
+    expect(clicked).toBe(0);
+  });
+  it("downloads nothing when the player closes the share sheet", async () => {
+    shareSheet(() => Promise.reject(new DOMException("closed", "AbortError")));
+    expect(await shareImage(blob, "card.png", "hi")).toBe("cancelled");
+    expect(clicked).toBe(0);
+  });
+  it("downloads the card when sharing fails", async () => {
+    shareSheet(() => Promise.reject(new DOMException("no", "NotAllowedError")));
+    expect(await shareImage(blob, "card.png", "hi")).toBe("downloaded");
+    expect(clicked).toBe(1);
   });
 });

@@ -11,6 +11,9 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** The player closed the share sheet. */
+const isShareCancelled = (e: unknown) => e instanceof Error && e.name === "AbortError";
+
 /** Native share sheet when available, clipboard otherwise. Returns what happened. */
 export async function shareOrCopy(data: { title?: string; text: string; url?: string }): Promise<"shared" | "copied" | "failed"> {
   if (navigator.share) {
@@ -18,7 +21,7 @@ export async function shareOrCopy(data: { title?: string; text: string; url?: st
       await navigator.share(data);
       return "shared";
     } catch (e) {
-      if ((e as Error).name === "AbortError") return "failed";
+      if (isShareCancelled(e)) return "failed";
       // Any other share failure: copy instead.
     }
   }
@@ -43,14 +46,16 @@ function stageSquare(stage: number, solvedStage: number | null): string {
   return "⬛";
 }
 
-export async function shareImage(blob: Blob, filename: string, text: string): Promise<"shared" | "downloaded"> {
+/** Share sheet when it takes files, a download otherwise. A share sheet the player closed downloads nothing. */
+export async function shareImage(blob: Blob, filename: string, text: string): Promise<"shared" | "cancelled" | "downloaded"> {
   const file = new File([blob], filename, { type: "image/png" });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], text });
       return "shared";
-    } catch {
-      // No share: download it instead.
+    } catch (e) {
+      if (isShareCancelled(e)) return "cancelled";
+      // Any other share failure: download it instead.
     }
   }
   downloadBlob(blob, filename);
