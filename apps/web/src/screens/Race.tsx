@@ -66,31 +66,17 @@ function ScoreChips({ view }: { view: View }) {
   );
 }
 
+type RaceFlash = { key: number; answer: string; solved: boolean; points: number };
+type RaceTurn = { guess?: string; reveal?: boolean; skip?: boolean };
+
 export function RaceScreen() {
   const { view, send } = useRoom();
   const race = view.race!;
   const p = race.puzzle;
   const [text, setText] = useState("");
   const [shake, setShake] = useState(0);
-  const [flash, setFlash] = useState<{ key: number; answer: string; solved: boolean; points: number } | null>(null);
+  const flash = useLastAnswerFlash(view, () => setText(""));
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // A new puzzle index means the last one ended (solved, skipped or out of hints): show its answer.
-  const prevIndex = useRef(p?.index ?? 0);
-  useEffect(() => {
-    if (!p || p.index === prevIndex.current) return;
-    prevIndex.current = p.index;
-    setText("");
-    if (!race.last) return;
-    const f = { key: p.index, ...race.last };
-    setFlash(f);
-    const t = setTimeout(() => setFlash((cur) => (cur?.key === f.key ? null : cur)), ANSWER_FLASH_MS);
-    if (f.solved) {
-      sfx.solve();
-      confetti({ count: 60 });
-    } else sfx.miss();
-    return () => clearTimeout(t);
-  }, [p?.index]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -106,67 +92,117 @@ export function RaceScreen() {
     setText("");
   });
 
-  const turn = (body: { guess?: string; reveal?: boolean; skip?: boolean }) => p && send({ type: "race", index: p.index, ...body });
+  if (race.sittingOut) return <SittingOut view={view} />;
 
-  if (race.sittingOut)
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
-        <div className="text-6xl" aria-hidden>
-          🏁
-        </div>
-        <h1 className="text-4xl text-shadow-hard">Race in progress</h1>
-        <p className="max-w-xs font-bold text-muted">You joined mid-race. Watch the scores: you'll play the next one.</p>
-        <ScoreChips view={view} />
-      </div>
-    );
-
+  const turn = (body: RaceTurn) => p && send({ type: "race", index: p.index, ...body });
   return (
     <div className="flex flex-1 flex-col gap-4">
       {p && (
         <>
-          <Card className="flex flex-col items-center gap-4 py-6">
-            <StagePips stage={p.stage} color={ROUND_META[RACE_ROUND].color} />
-            <Board tiles={p.board} type={RACE_ROUND} />
-            {p.hint && <ClueChip hint={p.hint} />}
-            <p className="text-xs font-bold text-muted">
-              #{p.index + 1} · {p.wordCount} words · {p.pack} · worth {stagePoints(p.stage)}
-            </p>
-          </Card>
+          <RacePuzzleCard puzzle={p} />
           <GuessForm text={text} onTextChange={setText} onSend={() => text.trim() && turn({ guess: text.trim() })} placeholder="Your guess" tone={RACE_ROUND} shake={shake} inputRef={inputRef} />
-          <div className="flex items-center justify-center gap-5">
-            <button onClick={() => turn({ reveal: true })} disabled={isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">
-              Get a hint
-            </button>
-            <button onClick={() => turn({ skip: true })} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
-              Skip ▸
-            </button>
-          </div>
+          <RaceTurnButtons stage={p.stage} onTurn={turn} />
           <p className="text-center text-xs text-muted">A wrong guess gives you a hint too. Solve as many as you can.</p>
         </>
       )}
       <div className="mt-auto">
         <ScoreChips view={view} />
       </div>
-      <AnimatePresence>
-        {flash && (
-          <motion.div
-            key={flash.key}
-            className="pointer-events-none fixed inset-x-0 top-[calc(5rem+env(safe-area-inset-top))] z-50 flex justify-center px-4"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            role="status"
-          >
-            <div className={cn("panel-sm px-4 py-2 text-center", flash.solved ? "bg-good text-outline" : "bg-surface-2")}>
-              <div className="font-display text-2xl">{flash.solved ? `Cracked! +${flash.points}` : "Skipped"}</div>
-              <div className="text-sm font-bold" data-answer>
-                {flash.answer}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AnswerFlash flash={flash} />
     </div>
+  );
+}
+
+/**
+ * A new puzzle index means the last one ended (solved, skipped or out of hints): its answer shows for
+ * ANSWER_FLASH_MS. `onNextPuzzle` runs as the index moves on.
+ */
+function useLastAnswerFlash(view: View, onNextPuzzle: () => void): RaceFlash | null {
+  const race = view.race!;
+  const index = race.puzzle?.index;
+  const [flash, setFlash] = useState<RaceFlash | null>(null);
+  const prevIndex = useRef(index ?? 0);
+  useEffect(() => {
+    if (index === undefined || index === prevIndex.current) return;
+    prevIndex.current = index;
+    onNextPuzzle();
+    if (!race.last) return;
+    const shown = { key: index, ...race.last };
+    setFlash(shown);
+    const timer = setTimeout(() => setFlash((cur) => (cur?.key === shown.key ? null : cur)), ANSWER_FLASH_MS);
+    if (shown.solved) {
+      sfx.solve();
+      confetti({ count: 60 });
+    } else sfx.miss();
+    return () => clearTimeout(timer);
+  }, [index]);
+  return flash;
+}
+
+/** Joined mid-race: watch the scores, play the next one. */
+function SittingOut({ view }: { view: View }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
+      <div className="text-6xl" aria-hidden>
+        🏁
+      </div>
+      <h1 className="text-4xl text-shadow-hard">Race in progress</h1>
+      <p className="max-w-xs font-bold text-muted">You joined mid-race. Watch the scores: you'll play the next one.</p>
+      <ScoreChips view={view} />
+    </div>
+  );
+}
+
+type RacePuzzle = NonNullable<NonNullable<View["race"]>["puzzle"]>;
+
+function RacePuzzleCard({ puzzle }: { puzzle: RacePuzzle }) {
+  return (
+    <Card className="flex flex-col items-center gap-4 py-6">
+      <StagePips stage={puzzle.stage} color={ROUND_META[RACE_ROUND].color} />
+      <Board tiles={puzzle.board} type={RACE_ROUND} />
+      {puzzle.hint && <ClueChip hint={puzzle.hint} />}
+      <p className="text-xs font-bold text-muted">
+        #{puzzle.index + 1} · {puzzle.wordCount} words · {puzzle.pack} · worth {stagePoints(puzzle.stage)}
+      </p>
+    </Card>
+  );
+}
+
+function RaceTurnButtons({ stage, onTurn }: { stage: number; onTurn: (body: RaceTurn) => void }) {
+  return (
+    <div className="flex items-center justify-center gap-5">
+      <button onClick={() => onTurn({ reveal: true })} disabled={isLastStage(stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">
+        Get a hint
+      </button>
+      <button onClick={() => onTurn({ skip: true })} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
+        Skip ▸
+      </button>
+    </div>
+  );
+}
+
+/** The last puzzle's answer, over the screen for a moment. */
+function AnswerFlash({ flash }: { flash: RaceFlash | null }) {
+  return (
+    <AnimatePresence>
+      {flash && (
+        <motion.div
+          key={flash.key}
+          className="pointer-events-none fixed inset-x-0 top-[calc(5rem+env(safe-area-inset-top))] z-50 flex justify-center px-4"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          role="status"
+        >
+          <div className={cn("panel-sm px-4 py-2 text-center", flash.solved ? "bg-good text-outline" : "bg-surface-2")}>
+            <div className="font-display text-2xl">{flash.solved ? `Cracked! +${flash.points}` : "Skipped"}</div>
+            <div className="text-sm font-bold" data-answer>
+              {flash.answer}
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

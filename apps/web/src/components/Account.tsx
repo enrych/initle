@@ -1,3 +1,4 @@
+import type { AccountStatus } from "@initle/core/client";
 import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
@@ -90,81 +91,90 @@ function NotifyRow() {
 /** Sign-in options and, once signed in, who you are and Sign out. */
 export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const account = useAccount();
-  const [busy, setBusy] = useState<string | null>(null);
-  const me = cachedMe();
-  const player = shownPlayer();
   const signedIn = isSignedIn(account);
-
-  const run = async (key: string, fn: () => Promise<void>) => {
-    setBusy(key);
-    try {
-      await fn();
-    } catch (e) {
-      if (!isCancel(e)) toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
     <Modal open={open} onClose={onClose} title={signedIn ? "Your account" : "Save your progress"}>
       <div className="space-y-4 text-center">
-        <div className="flex items-center justify-center gap-3">
-          <span className="text-4xl" aria-hidden>
-            {player.avatar}
-          </span>
-          <div className="text-left">
-            <p className="font-display text-xl">{player.name}</p>
-            {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
-          </div>
-        </div>
-
-        {!account ? (
-          <Spinner />
-        ) : signedIn ? (
-          <>
-            <p className="text-sm font-bold text-muted">
-              ✓ Signed in with {providerNames(account.providers)}. Your scores, streak and friends are saved, and you can sign in on any device.
-            </p>
-            <Button
-              variant="secondary"
-              className="w-full"
-              disabled={busy !== null}
-              onClick={() =>
-                run("signout", async () => {
-                  await signOut();
-                  toast("Signed out", "good");
-                  onClose();
-                  location.reload();
-                })
-              }
-            >
-              {busy === "signout" ? <Spinner /> : "Sign out"}
-            </Button>
-          </>
-        ) : account.available.length === 0 ? (
-          <p className="text-sm text-muted">Signing in isn't available right now.</p>
-        ) : (
-          <>
-            <p className="text-sm text-muted">Keep your scores, streak and friends, and pick up on any phone or computer. Already played somewhere else? Sign in to switch to that player.</p>
-            {account.available.includes("google") && (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => run("google", startGoogle)}
-                className="flex h-12 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-outline bg-white px-4 font-extrabold text-[#1f1f1f] transition hover:-translate-y-0.5 disabled:opacity-60"
-              >
-                {busy === "google" ? <Spinner /> : <GoogleMark />}
-                Continue with Google
-              </button>
-            )}
-            <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Signing in to a player you already have replaces this device's unsaved progress.</p>
-          </>
-        )}
+        <WhoYouAre />
+        {!account ? <Spinner /> : signedIn ? <SignedIn account={account} onClose={onClose} /> : <SignInOptions account={account} />}
         <NotifyRow />
         <DeleteRow signedIn={signedIn} />
       </div>
     </Modal>
+  );
+}
+
+function WhoYouAre() {
+  const me = cachedMe();
+  const player = shownPlayer();
+  return (
+    <div className="flex items-center justify-center gap-3">
+      <span className="text-4xl" aria-hidden>
+        {player.avatar}
+      </span>
+      <div className="text-left">
+        <p className="font-display text-xl">{player.name}</p>
+        {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** `run`'s action is busy until it settles; a failure (but a cancelled sign-in) says why. */
+function useBusyAction() {
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (e) {
+      if (!isCancel(e)) toast(errorMessage(e), "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, run };
+}
+
+function SignedIn({ account, onClose }: { account: AccountStatus; onClose: () => void }) {
+  const { busy, run } = useBusyAction();
+  const signOutAndReload = async () => {
+    await signOut();
+    toast("Signed out", "good");
+    onClose();
+    location.reload();
+  };
+  return (
+    <>
+      <p className="text-sm font-bold text-muted">
+        ✓ Signed in with {providerNames(account.providers)}. Your scores, streak and friends are saved, and you can sign in on any device.
+      </p>
+      <Button variant="secondary" className="w-full" disabled={busy} onClick={() => run(signOutAndReload)}>
+        {busy ? <Spinner /> : "Sign out"}
+      </Button>
+    </>
+  );
+}
+
+function SignInOptions({ account }: { account: AccountStatus }) {
+  const { busy, run } = useBusyAction();
+  if (account.available.length === 0) return <p className="text-sm text-muted">Signing in isn't available right now.</p>;
+  return (
+    <>
+      <p className="text-sm text-muted">Keep your scores, streak and friends, and pick up on any phone or computer. Already played somewhere else? Sign in to switch to that player.</p>
+      {account.available.includes("google") && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(startGoogle)}
+          className="flex h-12 w-full items-center justify-center gap-3 rounded-2xl border-[3px] border-outline bg-white px-4 font-extrabold text-[#1f1f1f] transition hover:-translate-y-0.5 disabled:opacity-60"
+        >
+          {busy ? <Spinner /> : <GoogleMark />}
+          Continue with Google
+        </button>
+      )}
+      <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Signing in to a player you already have replaces this device's unsaved progress.</p>
+    </>
   );
 }
 
