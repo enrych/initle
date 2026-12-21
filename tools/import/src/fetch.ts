@@ -55,7 +55,7 @@ export async function fetchStep(packs: Pack[], { refresh = false, floor = FLOOR 
  */
 export async function loadPack(pack: Pack, query: Query, { floor = FLOOR, refresh = false } = {}): Promise<CachedPack> {
   const definition = definitionOf(pack);
-  const cached = await readCache(pack.id);
+  const cached = await readCache(pack);
   if (cached && !refresh && cached.definition === definition && cached.floor <= floor) return cached;
   const fresh: CachedPack = { pack: pack.id, definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor, query) };
   await mkdir(CACHE_DIR, { recursive: true });
@@ -125,10 +125,12 @@ const sortedList = (joined: string | undefined) => [...new Set((joined ?? "").sp
 
 const cachePath = (pack: string) => join(CACHE_DIR, `${pack}.json`);
 
-async function readCache(pack: string): Promise<CachedPack | null> {
+/** The cached items, or null when there are none to use: no cache yet, or one that can't be read (said why). */
+async function readCache(pack: Pack): Promise<CachedPack | null> {
   try {
-    return JSON.parse(await readFile(cachePath(pack), "utf8")) as CachedPack;
-  } catch {
+    return JSON.parse(await readFile(cachePath(pack.id), "utf8")) as CachedPack;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`${pack.id}: the cache can't be read (${(e as Error).message}); fetching again.`);
     return null;
   }
 }
