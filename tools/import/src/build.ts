@@ -9,6 +9,7 @@ import { answerKeys, indexPuzzlesInD1, type PuzzlesInD1 } from "./in-d1";
 import { FLOOR, type Pack } from "./packs";
 import { makeAbout, makeHint, normaliseTitle, type Result } from "./puzzle";
 import { sourceOf } from "./source";
+import { createWikidataClient } from "./wikidata";
 
 type BuildOptions = { threshold?: number; limit?: number };
 type PackItems = { pack: Pack; cached: CachedPack };
@@ -34,8 +35,9 @@ function defaultBatchDir(packs: readonly Pack[], createdAt: Date): string {
 
 async function loadBuildInput(packs: readonly Pack[], threshold: number | undefined, db: Database): Promise<BuildInput> {
   announceReads(db);
+  const query = createWikidataClient();
   const packItems: PackItems[] = [];
-  for (const pack of packs) packItems.push({ pack, cached: await loadPack(pack, { floor: Math.min(FLOOR, threshold ?? pack.threshold) }) });
+  for (const pack of packs) packItems.push({ pack, cached: await loadPack(pack, query, { floor: Math.min(FLOOR, threshold ?? pack.threshold) }) });
   return { packs: packItems, inD1: indexPuzzlesInD1(await readPuzzles(db)) };
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { query } from "../src/wikidata";
+import { createWikidataClient } from "../src/wikidata";
 
 const answer = (bindings: unknown[]) => new Response(JSON.stringify({ results: { bindings } }));
 
@@ -19,7 +19,7 @@ describe("a Wikidata query", () => {
       .mockResolvedValueOnce(new Response("", { status: 504, statusText: "Gateway Timeout" }))
       .mockResolvedValueOnce(answer([{ item: { value: "http://www.wikidata.org/entity/Q1" } }]));
     vi.stubGlobal("fetch", fetch);
-    const rows = query("SELECT ?item WHERE {}");
+    const rows = createWikidataClient()("SELECT ?item WHERE {}");
     await vi.runAllTimersAsync();
     expect(await rows).toEqual([{ item: { value: "http://www.wikidata.org/entity/Q1" } }]);
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -32,7 +32,7 @@ describe("a Wikidata query", () => {
     vi.useFakeTimers();
     const fetch = vi.fn().mockResolvedValue(new Response("", { status: 400, statusText: "Bad Request" }));
     vi.stubGlobal("fetch", fetch);
-    const rows = expect(query("SELECT nonsense")).rejects.toThrow("Wikidata query failed (400 Bad Request).");
+    const rows = expect(createWikidataClient()("SELECT nonsense")).rejects.toThrow("Wikidata query failed (400 Bad Request).");
     await vi.runAllTimersAsync();
     await rows;
     expect(fetch).toHaveBeenCalledTimes(1);

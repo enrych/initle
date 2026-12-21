@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chunk } from "@initle/core";
 import { fetchIds } from "./ids";
 import { FLOOR, FORM_OF_WORK, INSTANCE_OF, type Pack } from "./packs";
-import { englishName, itemNumberOf, qidOf, query as wikidataQuery, type Query, type Row } from "./wikidata";
+import { createWikidataClient, englishName, itemNumberOf, qidOf, type Query, type Row } from "./wikidata";
 
 /** One Wikidata item, as fetched. */
 export type RawItem = {
@@ -41,8 +41,9 @@ export const byPopularity = (a: RawItem, b: RawItem) => b.sitelinks - a.sitelink
 
 /** `floor`: fetch down to this many sitelinks instead of FLOOR, for a quicker, smaller try. */
 export async function fetchStep(packs: Pack[], { refresh = false, floor = FLOOR }: { refresh?: boolean; floor?: number } = {}): Promise<void> {
+  const query = createWikidataClient();
   for (const pack of packs) {
-    const cached = await loadPack(pack, { floor, refresh });
+    const cached = await loadPack(pack, query, { floor, refresh });
     const counts = pack.thresholds.map((t) => `≥${t}: ${cached.items.filter((i) => i.sitelinks >= t).length}`).join(", ");
     console.log(`${pack.id}: ${cached.items.length} items (≥${cached.floor} sitelinks, fetched ${cached.fetchedAt}); ${counts}`);
   }
@@ -52,11 +53,11 @@ export async function fetchStep(packs: Pack[], { refresh = false, floor = FLOOR 
  * The pack's items from the cache, if it was fetched as the pack is now and reaches down to `floor`; else from
  * Wikidata, cached for next time.
  */
-export async function loadPack(pack: Pack, { floor = FLOOR, refresh = false } = {}): Promise<CachedPack> {
+export async function loadPack(pack: Pack, query: Query, { floor = FLOOR, refresh = false } = {}): Promise<CachedPack> {
   const definition = definitionOf(pack);
   const cached = await readCache(pack.id);
   if (cached && !refresh && cached.definition === definition && cached.floor <= floor) return cached;
-  const fresh: CachedPack = { pack: pack.id, definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor) };
+  const fresh: CachedPack = { pack: pack.id, definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor, query) };
   await mkdir(CACHE_DIR, { recursive: true });
   await writeFile(cachePath(pack.id), JSON.stringify(fresh));
   return fresh;
@@ -68,8 +69,8 @@ export function definitionOf(pack: Pack): string {
   return createHash("sha256").update(JSON.stringify({ items: pack.items, dates, by, fallback })).digest("hex");
 }
 
-/** The pack's items with at least `floor` sitelinks and an English name, most popular first. `query` is for tests. */
-export async function fetchPack(pack: Pack, floor: number, query: Query = wikidataQuery): Promise<RawItem[]> {
+/** The pack's items with at least `floor` sitelinks and an English name, most popular first. */
+export async function fetchPack(pack: Pack, floor: number, query: Query): Promise<RawItem[]> {
   const sitelinks = await fetchIds(pack, floor, query);
   console.error(`  ${pack.id}: ${sitelinks.size} items with ${floor}+ sitelinks; fetching details`);
   const items: RawItem[] = [];

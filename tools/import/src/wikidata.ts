@@ -9,6 +9,7 @@ const TIMEOUT_MS = 120_000;
 // A page of every film can meet three 502s in a row on a busy service (seen December 2026) and pass on the next try.
 const ATTEMPTS = 6;
 const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
+const RETRY_PAUSE_MS = 10_000;
 const CUT_SHORT = "answer cut short (60 s limit?)";
 
 /** One result row: variable name → value. */
@@ -17,21 +18,22 @@ export type Query = (sparql: string) => Promise<Row[]>;
 
 type Failure = { status: string; retryable: boolean; retryAfterMs: number };
 
-let lastRequestAt = 0;
-
-/** Run a SPARQL query, retrying what may pass on a later try. */
-export const query: Query = async (sparql) => {
-  for (let attempt = 1; ; attempt++) {
-    await pause(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
-    lastRequestAt = Date.now();
-    const result = await requestOnce(sparql);
-    if (Array.isArray(result)) return result;
-    if (!result.retryable || attempt >= ATTEMPTS) throw new Error(`Wikidata query failed (${result.status}).${advice(result)}`);
-    const wait = Math.max(result.retryAfterMs, 10_000 * attempt);
-    console.error(`  Wikidata: ${result.status}; retrying in ${Math.round(wait / 1000)} s`);
-    await pause(wait);
-  }
-};
+/** A query function for one run: its queries go one at a time, PAUSE_MS apart, each retried while it may pass. */
+export function createWikidataClient(): Query {
+  let lastRequestAt = 0;
+  return async (sparql) => {
+    for (let attempt = 1; ; attempt++) {
+      await pause(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
+      lastRequestAt = Date.now();
+      const result = await requestOnce(sparql);
+      if (Array.isArray(result)) return result;
+      if (!result.retryable || attempt >= ATTEMPTS) throw new Error(`Wikidata query failed (${result.status}).${advice(result)}`);
+      const wait = Math.max(result.retryAfterMs, RETRY_PAUSE_MS * attempt);
+      console.error(`  Wikidata: ${result.status}; retrying in ${Math.round(wait / 1000)} s`);
+      await pause(wait);
+    }
+  };
+}
 
 async function requestOnce(sparql: string): Promise<Row[] | Failure> {
   let response: Response;
