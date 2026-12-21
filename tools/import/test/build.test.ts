@@ -51,6 +51,8 @@ describe("normaliseTitle", () => {
     expect(normaliseTitle("M*A*S*H Season")).toEqual({ ok: false, reason: "unsupported characters" });
     expect(normaliseTitle("Night at the Museum: Battle of the Smithsonian Again").ok).toBe(false); // 9 words
     expect(normaliseTitle("Fucking Åmål").ok).toBe(false); // blocked word
+    // Two words for the board, but no letter D1's initials check can see (migration 0020): publish would refuse it.
+    expect(normaliseTitle("Éé Óó")).toEqual({ ok: false, reason: "no plain letter or digit (no initials)" });
   });
 });
 

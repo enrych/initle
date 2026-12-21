@@ -14,6 +14,9 @@ export const ABOUT_MAX = 200;
 /** Letters must be Latin (romanised titles only, #82 D19); these are the only other characters allowed. */
 const ALLOWED = /^[\p{Script=Latin}\p{N} '’:,.!?&()\-–—]+$/u;
 
+/** The database's rule for an answer's initials (migration 0020's trigger): a letter, digit or '&' it can see. */
+const HAS_INITIALS = /[A-Za-z0-9&]/;
+
 /** Words of a description that add nothing to a hint. */
 const SAYS_NOTHING = ["a", "an", "the", "of", "by", "and", "directed", "written", "created", "american", "film", "movie", "novel", "song", "single", "series", "television", "tv"];
 
@@ -39,6 +42,7 @@ export function normaliseTitle(title: string): Result<string> {
   // The game's rule for a phrase (2–8 words, 60 characters, no blocked words): a fake must be able to match it.
   const phrase = checkPhrase(answer, true);
   if (!phrase.ok) return { ok: false, reason: phrase.message.replace(/\.$/, "").toLowerCase() };
+  if (!HAS_INITIALS.test(phrase.text)) return { ok: false, reason: "no plain letter or digit (no initials)" };
   return { ok: true, value: phrase.text };
 }
 
@@ -90,8 +94,6 @@ export function findPuzzleProblems(p: Puzzle): string[] {
   const answer = normaliseTitle(p.answer);
   if (!answer.ok) problems.push(answer.reason);
   else if (answer.value !== p.answer) problems.push("not normalised");
-  // The database's rule for an answer's initials (migration 0020): a letter or digit it can see.
-  if (!/[A-Za-z0-9&]/.test(p.answer)) problems.push("no plain letter or digit (no initials)");
   const hint = hintProblem(p.pack, p.answer, p.hint);
   if (hint) problems.push(hint);
   if (!p.hint.trim()) problems.push("empty hint");
