@@ -60,7 +60,7 @@ describe("vapidHeaders", () => {
     expect(k).toBe(publicKey);
 
     const [h, p, s] = jwt!.split(".");
-    // Pinned (#130): the signed part is byte-for-byte what it was (ECDSA signatures differ every time).
+    // Pinned: the signed part is byte-for-byte what it was (ECDSA signatures differ every time).
     expect(`${h}.${p}`).toBe(
       "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTcwMDA0MzIwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9",
     );

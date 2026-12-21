@@ -1,4 +1,4 @@
-// A keyed shuffle of 0..n-1 that needs no stored order (#103): Solo walks a pack in a per-player order by position
+// A keyed shuffle of 0..n-1 that needs no stored order: Solo walks a pack in a per-player order by position
 // alone, so the next puzzle is one lookup however big the pack is.
 
 /** One Feistel round's function: a 32-bit mix (murmur3's finalizer) of the half, the key and the round. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateGuess, initials, osaDistance, phraseKey, wordsMatch } from "../src";
+import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fitsInitials, initials, osaDistance, phraseKey, puzzleProblems, wordsMatch, type Item } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -49,8 +49,6 @@ describe("evaluateGuess", () => {
     expect(evaluateGuess("Don't cry over spilt milk", [], "dont cry over spilt milk!", []).solved).toBe(true);
   });
 });
-
-import { fitsInitials, dayNumber, dayDate, checkPhrase, containsBlocked, puzzleProblems, type Item } from "../src";
 
 describe("fake initials", () => {
   it("accepts matching initials, any case", () => {

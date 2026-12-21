@@ -1,4 +1,4 @@
-// The shared helpers (#130): bytes, crypto, random, json, collections, time. Vectors marked "pinned" were computed
+// The shared helpers: bytes, crypto, random, json, collections, time. Vectors marked "pinned" were computed
 // with the copies these replaced, so tokens, hashes and ids in flight keep their exact format.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -143,7 +143,7 @@ describe("json", () => {
 });
 
 describe("collections", () => {
-  it("chunk", () => {
+  it("chunk splits into slices of the size, the last one shorter, and refuses a size under 1", () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunk([1, 2], 5)).toEqual([[1, 2]]);
     expect(chunk([], 3)).toEqual([]);
@@ -161,7 +161,7 @@ describe("collections", () => {
 });
 
 describe("time", () => {
-  it("durations", () => {
+  it("durations are in milliseconds", () => {
     expect([SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS]).toEqual([1_000, 60_000, 3_600_000, 86_400_000]);
   });
 });

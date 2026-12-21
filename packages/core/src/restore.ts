@@ -4,7 +4,7 @@ import type { Room } from "./types";
 
 /**
  * A room as saved in Durable Object storage, possibly by an older version, upgraded to the current shape. Null for a
- * room that names its accounts by friend code instead of account id (saved before #94): the Room starts it afresh.
+ * room that names its accounts by friend code instead of account id (saved by versions before account ids): the Room starts it afresh.
  */
 export function restoreRoom(saved: Room, code: string): Room | null {
   if (!namesAccounts(saved)) return null;

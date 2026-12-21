@@ -17,7 +17,7 @@ describe("plan", () => {
   });
 });
 
-describe("host controls (v2.1)", () => {
+describe("host controls", () => {
   function playing() {
     const sim = lobby({ fake: false, rounds: 3 });
     sim.act({ type: "start", playerId: "p1", items, seed: 1 });
@@ -396,7 +396,7 @@ describe("fake rounds", () => {
   });
 });
 
-describe("no prep phase", () => {
+describe("start", () => {
   it("starts straight into the first round", () => {
     const sim = lobby({ rounds: 4 });
     sim.act({ type: "start", playerId: "p1", items, seed: 7 });
@@ -416,7 +416,7 @@ describe("view privacy", () => {
     expect(v.round!.board.map((t) => (t.kind === "word" ? t.initial : t.text)).join(" ")).toBe("P O C");
   });
 
-  it("'About this' (#92) only from the reveal on, never in play; null when the puzzle has none", () => {
+  it("'About this' only from the reveal on, never in play; null when the puzzle has none", () => {
     const about = "Blurb only shown after the round";
     for (const type of ["crack", "fake"] as const) {
       const sim = lobby({ crack: type === "crack", fake: type === "fake" });

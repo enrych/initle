@@ -1,11 +1,10 @@
-// Puzzles live in D1 (packs, puzzles: #31); the server reads them on demand (apps/server/src/content.ts). This file holds the
-// rules they're checked against, and the Daily's calendar.
+// Puzzles live in D1 (packs, puzzles); the server reads them on demand (apps/server/src/content.ts). This file holds the
+// rules they're checked against.
 import { shuffle } from "./random";
 import { initials, phraseKey, wordKey, wordTokens } from "./text";
-import { DAY_MS } from "./time";
 import type { Item } from "./types";
 
-/** Shuffle `pool` with an injectable random source. */
+/** `count` puzzles of `pool` in random order, drawn from `random`. */
 export function pickItems(pool: Item[], count: number, random: () => number = Math.random): Item[] {
   return shuffle(pool, random).slice(0, count);
 }
@@ -30,18 +29,4 @@ export function puzzleProblems(items: readonly Item[]): Map<string, string> {
     seen.add(key);
   }
   return problems;
-}
-
-// ---------- Daily ----------
-
-/** Day 1 is 2026-11-01 (UTC). */
-export const DAILY_EPOCH = Date.UTC(2026, 10, 1);
-
-export function dayNumber(at: number): number {
-  return Math.floor((at - DAILY_EPOCH) / DAY_MS) + 1;
-}
-
-/** A Daily's calendar date (`puzzles.daily_date`). */
-export function dayDate(day: number): string {
-  return new Date(DAILY_EPOCH + (day - 1) * DAY_MS).toISOString().slice(0, 10);
 }

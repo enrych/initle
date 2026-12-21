@@ -3,10 +3,10 @@ import { CONFIG, REACTIONS } from "./config";
 import { parseJson } from "./json";
 import type { ErrorCode, GameEvent, View } from "./types";
 
-/** Built-in pack ids only (custom packs were removed on 2026-12-06). */
+/** Built-in pack ids only: short lowercase words. */
 export const PackIdSchema = z.string().regex(/^[a-z]{2,16}$/);
 
-/** Classic was called "party" before 2026-12-19: old clients and saved rooms may still say so. */
+/** Classic used to be called "party": old clients and saved rooms may still say so. */
 export const normalizeMode = (mode: string | undefined): "classic" | "race" => (mode === "race" ? "race" : "classic");
 
 export const ClientMessage = z.discriminatedUnion("type", [
@@ -70,9 +70,6 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   return r.success ? r.data : null;
 }
 
-// ---------- HTTP API shapes ----------
-
-
 /** `region`: the pack's category (packs.category), which groups the picker (see PACK_REGIONS). */
 export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string };
 
@@ -95,9 +92,7 @@ export const DailyGuessBody = z.object({
 });
 export type DailyGuessBody = z.infer<typeof DailyGuessBody>;
 
-// ---------- Solo (endless) ----------
-
-/** Older clients also send `exclude` (the ids they'd seen): ignored, the server keeps Solo progress now (#103). */
+/** Older clients also send `exclude` (the ids they'd seen): ignored, the server keeps Solo progress. */
 export const SoloNextBody = z.object({
   packs: z.array(PackIdSchema).min(1).max(CONFIG.MAX_PACKS),
 });

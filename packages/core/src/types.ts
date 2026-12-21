@@ -9,7 +9,7 @@ export type Item = {
   text: string;
   hint: string;
   aliases: string[];
-  /** "About this" (#92): a short blurb in our own words, shown only once the puzzle has ended. Absent: none. */
+  /** "About this": a short blurb in our own words, shown only once the puzzle has ended. Absent: none. */
   about?: string;
 };
 
@@ -42,8 +42,9 @@ export type Player = {
   joinedAt: number;
   /** Timestamps of recent guesses, for rate limiting. */
   guessTimes: number[];
-  /** Award counters for end-of-game titles. */
+  /** When the player last reacted, for rate limiting; 0 for never. */
   lastReact: number;
+  /** Award counters for end-of-game titles. */
   stats: { solves: number; firstSolves: number; fooled: number; foundReal: number; fastest: number | null };
 };
 
@@ -52,11 +53,13 @@ export type Solve = { stage: number; order: number; points: number; at: number }
 export type FakeOption = { id: string; text: string; authors: string[]; real: boolean; hidden: boolean };
 
 export type RoundState = {
-  index: number; // 0-based
+  /** 0-based. */
+  index: number;
   type: RoundType;
   item: Item;
   startedAt: number;
-  stage: number; // 0..STAGES-1
+  /** 0..STAGES-1. */
+  stage: number;
   multiplier: number;
   locked: Record<string, number[]>;
   solves: Record<string, Solve>;
@@ -91,14 +94,14 @@ export type RaceRun = {
   guesses: number;
   /** The puzzle that just ended for this player. */
   last: { answer: string; solved: boolean; points: number } | null;
-  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. Saved before #31: no aliases. */
+  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. Runs saved before aliases were kept have none. */
   item: { text: string; hint: string; pack: PackId; aliases?: string[] };
 };
 
 /**
- * `pool`: ids of the puzzles this race draws from, frozen at the start (race-pool.ts), so a content edit mid-race
+ * `pool`: ids of the puzzles this race draws from, frozen at the start (racePool), so a content edit mid-race
  * can't change the sequence. Each player's puzzle at an index comes from it by seed (raceItem).
- * `items`: those puzzles whole, as the server drew them from its packs at the start (#103): the race looks its
+ * `items`: those puzzles whole, as the server drew them from its packs at the start: the race looks its
  * puzzles up here, never in the catalogue. Missing in races saved before; the Room fills it in on load.
  */
 export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items?: Item[] };
@@ -233,8 +236,6 @@ export type ReduceError = { to: string; code: ErrorCode; message: string };
 
 export type ReduceResult = { state: Room; events: GameEvent[]; error?: ReduceError };
 
-// ---------- Client view ----------
-
 export type BoardTile =
   | {
       kind: "word";
@@ -245,7 +246,8 @@ export type BoardTile =
       /** Revealed characters by position; null = hidden. */
       chars: (string | null)[];
       dim: boolean;
-      mine: boolean; // locked by this player
+      /** Locked by this player. */
+      mine: boolean;
     }
   | { kind: "punct"; text: string };
 
@@ -303,7 +305,7 @@ export type View = {
   reveal: null | {
     answer: string;
     hint: string;
-    /** "About this" (#92), or null when the puzzle has none. */
+    /** "About this", or null when the puzzle has none. */
     about: string | null;
     skipped: boolean;
     results: { id: string; points: number; stage: number | null; locked: number }[];

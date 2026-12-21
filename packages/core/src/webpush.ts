@@ -11,6 +11,9 @@ async function hkdf(salt: BufferSource, ikm: BufferSource, info: BufferSource, b
 
 const RECORD_SIZE = 4096;
 
+/** Push services refuse VAPID tokens valid for over 24 h; 12 h leaves room for clock skew. */
+const VAPID_TOKEN_LIFETIME_S = 12 * 3600;
+
 /** Encrypts one push message for a subscription. `fixed` pins salt and sender keys for the RFC test vector only. */
 export async function encryptPushPayload(
   plaintext: Uint8Array,
@@ -57,7 +60,7 @@ export async function vapidHeaders(
   const key = await subtle().importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
 
   const json = (o: object) => b64url(utf8(JSON.stringify(o)));
-  const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: vapid.subject };
+  const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + VAPID_TOKEN_LIFETIME_S, sub: vapid.subject };
   const unsigned = `${json({ typ: "JWT", alg: "ES256" })}.${json(claims)}`;
   // WebCrypto ECDSA already returns raw r||s, which is exactly JWS ES256.
   const sig = new Uint8Array(await subtle().sign({ name: "ECDSA", hash: "SHA-256" }, key, utf8(unsigned)));

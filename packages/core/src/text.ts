@@ -42,7 +42,6 @@ export function wordKey(raw: string): string {
   return NUMBER_WORDS[base] ?? base;
 }
 
-/** Split a title into board tokens. */
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let index = 0;
@@ -116,11 +115,17 @@ export function osaDistance(a: string, b: string): number {
   return d[m]![n]!;
 }
 
-/** Does a guessed word match an answer word? Words of 5+ letters allow one typo. */
+/** Answer words this long or longer accept a guess with one typo. */
+const TYPO_WORD_MIN_LENGTH = 5;
+/** Whole answers whose key is this long or longer accept a guess this close (a share of the key's length). */
+const FUZZY_PHRASE_MIN_LENGTH = 10;
+const FUZZY_PHRASE_TYPO_SHARE = 0.08;
+
+/** Does a guessed word match an answer word? Long enough words allow one typo. */
 export function wordsMatch(answerKey: string, guessKey: string): boolean {
   if (!answerKey || !guessKey) return false;
   if (answerKey === guessKey) return true;
-  return answerKey.length >= 5 && osaDistance(answerKey, guessKey) <= 1;
+  return answerKey.length >= TYPO_WORD_MIN_LENGTH && osaDistance(answerKey, guessKey) <= 1;
 }
 
 export type GuessResult = {
@@ -131,46 +136,44 @@ export type GuessResult = {
 };
 
 /**
- * Evaluate a guess. Each guessed word can lock any not-yet-locked answer word it matches,
- * so progress accumulates across guesses. A full match of an alias also solves.
+ * Evaluate a guess. Each guessed word can lock one not-yet-locked answer word it matches, so progress accumulates
+ * across guesses. A whole match of the answer or an alias (allowing a few typos in a long one) locks every word.
  */
-export function evaluateGuess(
-  answer: string,
-  aliases: readonly string[],
-  guess: string,
-  alreadyLocked: readonly number[],
-): GuessResult {
+export function evaluateGuess(answer: string, aliases: readonly string[], guess: string, alreadyLocked: readonly number[]): GuessResult {
   const words = wordTokens(answer);
   const locked = new Set(alreadyLocked);
-  const guessKeys = guess.trim().split(/\s+/).map(wordKey).filter(Boolean);
-  const used = new Set<number>();
-  const newlyLocked: number[] = [];
-
-  for (const w of words) {
-    if (locked.has(w.index)) continue;
-    const gi = guessKeys.findIndex((g, i) => !used.has(i) && wordsMatch(w.key, g));
-    if (gi >= 0) {
-      used.add(gi);
-      locked.add(w.index);
-      newlyLocked.push(w.index);
-    }
-  }
-
-  const gKey = phraseKey(guess);
-  const aliasHit = [answer, ...aliases].some((a) => {
-    const k = phraseKey(a);
-    return k === gKey || (k.length >= 10 && osaDistance(k, gKey) <= Math.ceil(k.length * 0.08));
-  });
-
-  if (aliasHit) {
-    for (const w of words) {
-      if (!locked.has(w.index)) {
-        locked.add(w.index);
-        newlyLocked.push(w.index);
-      }
-    }
+  const newlyLocked = matchWords(words, guess, locked);
+  for (const index of newlyLocked) locked.add(index);
+  if (matchesWholeAnswer([answer, ...aliases], guess)) {
+    const rest = words.map((word) => word.index).filter((index) => !locked.has(index));
+    newlyLocked.push(...rest);
+    for (const index of rest) locked.add(index);
   }
   return { newlyLocked, solved: locked.size === words.length };
+}
+
+/** Answer words (not yet in `locked`) each matched by its own guessed word, in answer order. */
+function matchWords(words: WordToken[], guess: string, locked: ReadonlySet<number>): number[] {
+  const guessKeys = guess.trim().split(/\s+/).map(wordKey).filter(Boolean);
+  const usedGuessWords = new Set<number>();
+  const matched: number[] = [];
+  for (const word of words) {
+    if (locked.has(word.index)) continue;
+    const guessWord = guessKeys.findIndex((key, i) => !usedGuessWords.has(i) && wordsMatch(word.key, key));
+    if (guessWord < 0) continue;
+    usedGuessWords.add(guessWord);
+    matched.push(word.index);
+  }
+  return matched;
+}
+
+function matchesWholeAnswer(answers: string[], guess: string): boolean {
+  const guessKey = phraseKey(guess);
+  return answers.some((answer) => {
+    const key = phraseKey(answer);
+    if (key === guessKey) return true;
+    return key.length >= FUZZY_PHRASE_MIN_LENGTH && osaDistance(key, guessKey) <= Math.ceil(key.length * FUZZY_PHRASE_TYPO_SHARE);
+  });
 }
 
 /** Does a fake expansion fit the answer's initials (same word count, same first characters)? */

@@ -154,8 +154,8 @@ describe("invites", () => {
   });
 });
 
-describe("rooms saved before #94 (accounts named by friend code)", () => {
-  /** A room as the version before #94 saved it: accounts by friend code. */
+describe("rooms saved before account ids (accounts named by friend code)", () => {
+  /** A room as the version before account ids saved it: accounts by friend code. */
   function old(): Room {
     const sim = room();
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", account: acct("B") });

@@ -36,8 +36,8 @@ export async function readSignedJson(secret: string | undefined, token: unknown,
 }
 
 /**
- * The opaque tag an account's progress tokens carry as their owner (#82 §4.3): 12 bytes of an HMAC of its private
- * account id, so a token names its account without showing who (the friend code it carried before M2 is public).
+ * The opaque tag an account's progress tokens carry as their owner: 12 bytes of an HMAC of its private account id, so
+ * a token names its account without showing who (a friend code would: it is public).
  */
 export async function ownerTag(secret: string, accountId: string): Promise<string> {
   return b64url((await hmacSign(secret, utf8(`owner\0${accountId}`))).slice(0, 12));

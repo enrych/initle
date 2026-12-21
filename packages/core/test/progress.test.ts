@@ -39,7 +39,7 @@ describe("signed progress", () => {
   });
 });
 
-describe("ownerTag (#94)", () => {
+describe("ownerTag", () => {
   it("is the same for an account, differs between accounts and secrets, and shows nothing of the id", async () => {
     const a = "01890000-0000-7000-8000-00000000000a";
     const tag = await ownerTag(SECRET, a);

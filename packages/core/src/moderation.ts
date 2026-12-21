@@ -30,7 +30,6 @@ export function checkName(raw: string): TextCheck {
   return { ok: true, text };
 }
 
-/** Validate a player-written phrase (e.g. fakes). */
 export function checkPhrase(raw: string, family: boolean): TextCheck {
   const text = cleanText(raw);
   if (text.length > CONFIG.PHRASE_MAX) return { ok: false, message: `Keep it under ${CONFIG.PHRASE_MAX} characters.` };
