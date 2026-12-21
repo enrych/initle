@@ -52,10 +52,10 @@ describe("request bodies", () => {
     expect(await call("/api/rooms/BCDF/invites", { token, body: { friends: [], extra: 1 } })).toEqual({ status: 400, body: { error: "Bad request." } });
   });
 
-  it("Daily and Solo: unknown fields are refused; the fields older clients send are still read", async () => {
+  it("Daily and Solo: unknown fields are refused, the ones clients from before signed progress sent included", async () => {
     const { token } = await makePlayer("Player");
     expect(await call("/api/daily/guess", { token, body: { day: 1, guess: "abc", cheat: true } })).toEqual({ status: 400, body: { error: "Bad guess." } });
-    expect((await call("/api/daily/guess", { token, body: { day: 1, guess: "abc", locked: [0], stage: 3 } })).status).toBe(200);
+    expect(await call("/api/daily/guess", { token, body: { day: 1, guess: "abc", locked: [0], stage: 3 } })).toEqual({ status: 400, body: { error: "Bad guess." } });
     expect(await call("/api/solo/next", { token, body: { packs: ["idioms"], extra: 1 } })).toEqual({ status: 400, body: { error: "Pick at least one pack." } });
     expect(await call("/api/solo/guess", { token, body: { id: "idioms-1", guess: "a", extra: 1 } })).toEqual({ status: 400, body: { error: "Bad guess." } });
     expect(await call("/api/solo/giveup", { token, body: { id: "idioms-1", extra: 1 } })).toEqual({ status: 400, body: { error: "Bad request." } });

@@ -4,7 +4,6 @@
 import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens } from "@initle/core";
 import { pickWeighted, randomPuzzles } from "../catalogue/draw";
 import { type Pack, getPacks, getPuzzle, isPlayable, packName, puzzlesAtNumbers } from "../catalogue/puzzles";
-import { z } from "zod";
 import { HttpError } from "../platform/errors";
 import { parseBody } from "../platform/request";
 import { writesPaused } from "../platform/maintenance";
@@ -13,8 +12,6 @@ import { LAST_STAGE, boardAt, clueAt, ended, freshBoard } from "../play/puzzle-v
 import type { Player } from "../players/player";
 import { type SoloPlayerRef, SoloWalk, loadPlaces, savePlaces, soloKey, soloSeq } from "./progress";
 
-/** Older clients also send `exclude` (the ids they had seen): read and ignored, the server keeps the place now. */
-const NextRequest = SoloNextBody.extend({ exclude: z.unknown().optional() }).strict();
 /** Positions a pick looks up per trip: the next one, plus room for gaps left by deleted puzzles. */
 const SOLO_BATCH = 16;
 /** Packs tried per pick before giving up (twice through a new cycle means nothing playable is left). */
@@ -26,7 +23,7 @@ export type SoloPlayer = SoloPlayerRef & { secret: string };
 
 /** POST /api/solo/next: the next puzzle for this player (or a random one for a guest), without its answer. */
 export async function nextSolo(env: Env, req: { token: string | null; known?: Player | null }, rawBody: unknown) {
-  const { packs } = parseBody(NextRequest, rawBody, { other: "Pick at least one pack." });
+  const { packs } = parseBody(SoloNextBody, rawBody, { other: "Pick at least one pack." });
   const pick = await soloNext(env.DB, await soloPlayer(env, req.token, req.known), packs);
   if (!pick) throw new HttpError(400, "Those packs have no puzzles.");
   const { item, remaining, cycled } = pick;
@@ -110,7 +107,7 @@ async function nextInPack(db: D1Database, shuffler: Shuffler, pack: Pack, walk: 
 /** POST /api/solo/guess: a guess (or a reveal) on signed progress. */
 export async function guessSolo(env: Env, rawBody: unknown) {
   const secret = requireProgressSecret(env, "Solo");
-  const body = parseBody(SoloGuessBody.strict(), rawBody, { other: "Bad guess." });
+  const body = parseBody(SoloGuessBody, rawBody, { other: "Bad guess." });
   const { id, guess, reveal } = body;
   if (!reveal && !guess) throw new HttpError(400, "Type a guess.");
   const item = await requirePuzzle(env.DB, id);
@@ -135,7 +132,7 @@ export async function guessSolo(env: Env, rawBody: unknown) {
 /** POST /api/solo/giveup: the answer, with the words found shown as found. */
 export async function giveUpSolo(env: Env, rawBody: unknown) {
   const secret = requireProgressSecret(env, "Solo");
-  const body = parseBody(SoloGiveUpBody.strict(), rawBody, { other: "Bad request." });
+  const body = parseBody(SoloGiveUpBody, rawBody, { other: "Bad request." });
   const item = await requirePuzzle(env.DB, body.id);
   // The answer is out anyway; the token only decides which words show as found.
   const { locked } = await readProgress(secret, progressPuzzle(item.id), body.progress, wordTokens(item.text).length);

@@ -65,7 +65,7 @@ export async function guessDaily(env: Env, request: DailyRequest, rawBody: unkno
 }
 
 function parseGuess(rawBody: unknown, todayNumber: number): DailyGuessBody {
-  const body = parseBody(DailyGuessBody.strict(), rawBody, { other: "Bad guess." });
+  const body = parseBody(DailyGuessBody, rawBody, { other: "Bad guess." });
   // The player's today is their local date, never more than a day from UTC's.
   if (body.day > todayNumber) throw new HttpError(400, "That puzzle isn't out yet.");
   return body;
