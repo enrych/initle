@@ -8,7 +8,6 @@ import { PackPicker } from "../components/PackPicker";
 import { AccountButton } from "../components/Account";
 import { toast } from "../components/Toasts";
 import { About, Button, Card, Logo, Spinner, Stamp } from "../components/ui";
-import { initAds, interstitial } from "../lib/ads";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { confetti } from "../lib/confetti";
@@ -61,7 +60,6 @@ export function SoloPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const packs = usePacks();
 
-  useEffect(() => initAds(), []);
   useEffect(() => store.set(KEY, st), [st]);
   useEffect(() => {
     if (st.current && !st.current.done) inputRef.current?.focus();
@@ -277,7 +275,6 @@ export function SoloPage() {
               {!p.solved && run.bestStreak > 1 && <p className="text-sm font-bold text-muted">Streak reset. Best this run: {run.bestStreak} in a row.</p>}
               <Button size="lg" className="w-full" onClick={async () => {
                   setBusy(true);
-                  await interstitial("solo-next");
                   fetchNext(st);
                 }} disabled={busy} autoFocus>
                 {busy ? <Spinner /> : "Next puzzle ▸"}

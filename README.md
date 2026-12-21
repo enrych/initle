@@ -120,7 +120,7 @@ e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP)
 
 ## Privacy
 
-No account needed: a random device token identifies you, and sign-in with Google is optional. Ads appear only between Solo puzzles; rooms, the stage screen and Daily are ad-free. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
+No account needed: a random device token identifies you, and sign-in with Google is optional. Initle shows no ads. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
 
 ## License
 
