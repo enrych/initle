@@ -1,6 +1,5 @@
-// The same cached input must give the same batch, byte for byte. fixtures/same-batch/expected was recorded with the
-// tool before its rewrite (#143), then publish.sql, the counts table and batch.json's refresh again for #144 (popularity,
-// initials, ids from the item, guarded INSERTs); the titles and names are made up.
+// The same cached input must give the same batch, byte for byte: fixtures/same-batch/expected is what the tool gives for
+// a made-up cache, and changes only with an agreed change to the output.
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

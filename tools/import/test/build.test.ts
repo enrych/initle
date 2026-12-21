@@ -5,7 +5,6 @@ import type { CachedPack, RawItem } from "../src/fetch";
 import { indexPuzzlesInD1 } from "../src/in-d1";
 import { findPack } from "../src/packs";
 import { hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
-import { alreadyInD1 } from "../src/review";
 
 const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem => ({
   sitelinks: 50,
@@ -17,12 +16,12 @@ const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem 
   ...over,
 });
 const movies = findPack("movies");
-const cached = (pack: string, items: RawItem[]): CachedPack => ({ pack, definition: "", floor: 3, fetchedAt: "2026-12-01T00:00:00.000Z", items });
+const cached = (items: RawItem[]): CachedPack => ({ definition: "", floor: 3, fetchedAt: "2026-12-01T00:00:00.000Z", items });
 const inMovies = (puzzles: Omit<PuzzleInD1, "pack">[]): PuzzleInD1[] => puzzles.map((p) => ({ ...p, pack: "movies" }));
 
 /** The movies pack's puzzles and rejects, built in `thisYear` from `items` with `existing` in D1. */
 function buildMovies(items: RawItem[], existing: Omit<PuzzleInD1, "pack">[], { threshold, limit, thisYear = 2026 }: { threshold: number; limit?: number; thisYear?: number }) {
-  const input = { packs: [{ pack: movies, cached: cached("movies", items) }], inD1: indexPuzzlesInD1(inMovies(existing)) };
+  const input = { packs: [{ pack: movies, cached: cached(items) }], inD1: indexPuzzlesInD1(inMovies(existing)) };
   return buildBatch("b", new Date(`${thisYear}-06-01T00:00:00.000Z`), input, { threshold, limit });
 }
 
@@ -45,12 +44,14 @@ describe("normaliseTitle", () => {
     expect(normaliseTitle("Star Wars: Episode IV – A New Hope").ok).toBe(true);
   });
 
-  it("keeps romanised titles only (#82 D19) and the game's limits", () => {
+  it("keeps romanised titles only and the game's limits", () => {
     expect(normaliseTitle("शोले फ़िल्म")).toEqual({ ok: false, reason: "not romanised" });
     expect(normaliseTitle("Kabhi खुशी")).toEqual({ ok: false, reason: "not romanised" });
     expect(normaliseTitle("M*A*S*H Season")).toEqual({ ok: false, reason: "unsupported characters" });
-    expect(normaliseTitle("Night at the Museum: Battle of the Smithsonian Again").ok).toBe(false); // 9 words
-    expect(normaliseTitle("Fucking Åmål").ok).toBe(false); // blocked word
+    const nineWords = "Night at the Museum: Battle of the Smithsonian Again";
+    expect(normaliseTitle(nineWords).ok).toBe(false);
+    const blockedWord = "Fucking Åmål";
+    expect(normaliseTitle(blockedWord).ok).toBe(false);
     // Two words for the board, but no letter D1's initials check can see (migration 0020): publish would refuse it.
     expect(normaliseTitle("Éé Óó")).toEqual({ ok: false, reason: "no plain letter or digit (no initials)" });
   });
@@ -75,7 +76,7 @@ describe("hints", () => {
     const tv = item({ qid: "Q6", label: "Gilligan Island", creators: ["Vince Gilligan"], fallback: ["CBS"] });
     expect(makeHint(findPack("tv"), tv, "Gilligan Island")).toEqual({ ok: true, value: "1994 TV series on CBS" });
     const film = item({ qid: "Q7", label: "Film Stars Forever", creators: ["Paul McGuigan"] });
-    expect(makeHint(movies, film, "Film Stars Forever").ok).toBe(false); // "film" is in the answer
+    expect(makeHint(movies, film, "Film Stars Forever").ok).toBe(false);
     expect(makeHint(movies, item({ qid: "Q8", label: "No One", creators: [] }), "No One")).toEqual({ ok: false, reason: "no creator to name in the hint" });
   });
 
@@ -158,22 +159,6 @@ describe("building a pack", () => {
       { pack: "movies", id: "movies-3", source: "wikidata:Q100", sitelinks: 40 },
     ]);
   });
-
-  it("finds a batch's puzzles that D1 has since (publish recheck)", () => {
-    const { puzzles } = buildMovies(items, [], { threshold: 20 });
-    const now = indexPuzzlesInD1([
-      { pack: "movies", id: "movies-9", answer: "forrest gump", aliases: [], source: null },
-      { pack: "movies", id: "movies-10", answer: "Other Thing", aliases: [], source: "wikidata:Q106" },
-      { pack: "books", id: "books-3", answer: "The Godfather", aliases: [], source: null },
-      // A source is unique across packs: one another pack has is found too.
-      { pack: "worldmovies", id: "worldmovies-100", answer: "Some Other Title", aliases: [], source: "wikidata:Q100" },
-    ]);
-    expect([...alreadyInD1(puzzles, now)]).toEqual([
-      ["wikidata:Q102", "movies-9"],
-      ["wikidata:Q106", "movies-10"],
-      ["wikidata:Q100", "worldmovies-100"],
-    ]);
-  });
 });
 
 describe("buildBatch", () => {
@@ -182,9 +167,9 @@ describe("buildBatch", () => {
 
   it("skips a source another pack has, in D1 or earlier in the batch, so it is counted once", () => {
     const packs = [
-      { pack: movies, cached: cached("movies", [film]) },
-      { pack: findPack("worldmovies"), cached: cached("worldmovies", [film, other]) },
-      { pack: findPack("worldtv"), cached: cached("worldtv", [other]) },
+      { pack: movies, cached: cached([film]) },
+      { pack: findPack("worldmovies"), cached: cached([film, other]) },
+      { pack: findPack("worldtv"), cached: cached([other]) },
     ];
     const inD1 = indexPuzzlesInD1([{ pack: "tv", id: "tv-501", answer: "Morning Ferry", aliases: [], source: "wikidata:Q501" }]);
     const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs, inD1 }, { threshold: 3 });

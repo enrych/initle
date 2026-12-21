@@ -1,4 +1,4 @@
-// Step 1, fetch: a pack's items from Wikidata, cached in tools/import/.cache (gitignored) so that building and tuning
+// Fetch: a pack's items from Wikidata, cached in tools/import/.cache (gitignored) so that building and tuning
 // never query again. Ids come first (in pages), then the details in small batches.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -8,13 +8,12 @@ import { fetchIds } from "./ids";
 import { FLOOR, FORM_OF_WORK, INSTANCE_OF, type Pack } from "./packs";
 import { createWikidataClient, englishName, itemNumberOf, qidOf, type Query, type Row } from "./wikidata";
 
-/** One Wikidata item, as fetched. */
 export type RawItem = {
   /** "Q12345". */
   qid: string;
   /**
    * The title: its English Wikipedia article's title, else its English label. Wikipedia titles are the romanised
-   * ones (#82 D19): "Kabhi Khushi Kabhie Gham...", where the label can be a translation.
+   * ones: "Kabhi Khushi Kabhie Gham...", where the label can be a translation.
    */
   label: string;
   sitelinks: number;
@@ -31,7 +30,7 @@ export type RawItem = {
 };
 
 /** `definition`: what the items were fetched with (definitionOf), so a changed pack is fetched again. */
-export type CachedPack = { pack: string; definition: string; floor: number; fetchedAt: string; items: RawItem[] };
+export type CachedPack = { definition: string; floor: number; fetchedAt: string; items: RawItem[] };
 
 const DETAILS_PER_QUERY = 250;
 const CACHE_DIR = join(import.meta.dirname, "..", ".cache");
@@ -57,7 +56,7 @@ export async function loadPack(pack: Pack, query: Query, { floor = FLOOR, refres
   const definition = definitionOf(pack);
   const cached = await readCache(pack);
   if (cached && !refresh && cached.definition === definition && cached.floor <= floor) return cached;
-  const fresh: CachedPack = { pack: pack.id, definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor, query) };
+  const fresh: CachedPack = { definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor, query) };
   await mkdir(CACHE_DIR, { recursive: true });
   await writeFile(cachePath(pack.id), JSON.stringify(fresh));
   return fresh;

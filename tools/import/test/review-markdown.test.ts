@@ -15,7 +15,7 @@ describe("review.md", () => {
       { pack: "movies", id: "movies-9", answer: "Loud Engine", aliases: [], source: null },
     ]);
     const more = [film("Q5", "Quiet Engine", 15), film("Q6", "Loud Engine", 12)];
-    const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs: [{ pack: findPack("movies"), cached: { pack: "movies", definition: "", floor: 3, fetchedAt: "", items: [...items, ...more] } }], inD1 }, { threshold: 3 });
+    const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs: [{ pack: findPack("movies"), cached: { definition: "", floor: 3, fetchedAt: "", items: [...items, ...more] } }], inD1 }, { threshold: 3 });
     const markdown = reviewMarkdown(batch);
     expect(markdown).toContain("\nsame answer as a more popular title in this batch: 2 · already in the pack: 2\n");
     expect(markdown).toContain("| Night Train Story | same answer as a more popular title in this batch (wikidata:Q1) | [Q2]");
