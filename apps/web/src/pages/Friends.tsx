@@ -258,10 +258,6 @@ export function FriendInvitePage() {
       .catch(() => {});
   }, [code, navigate]);
 
-  useEffect(() => {
-    if (!name) setName(getIdentity().name);
-  }, [friend, name]);
-
   const accept = async () => {
     if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
