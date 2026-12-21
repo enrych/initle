@@ -17,9 +17,6 @@ export const RACE = {
 /** Golden-ratio step between the shuffle seeds of successive passes over the pool. */
 const PASS_SEED_STEP = 0x9e3779b1;
 
-/** Points for a solve at a stage: earlier is worth more, like Classic. */
-export const racePoints = stagePoints;
-
 /**
  * The ids a race draws from (frozen at its start): family-safe if asked, in a fixed (id) order so every player gets
  * the same sequence.

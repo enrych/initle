@@ -1,4 +1,4 @@
-import { CONFIG, type PackSummary } from "@initle/core/client";
+import { CONFIG, type PackSummary, isLastStage } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -9,7 +9,7 @@ import { errorMessage } from "../components/errorMessage";
 import { GuessHistory } from "../components/GuessHistory";
 import { PackPicker } from "../components/PackPicker";
 import { plural } from "../components/plural";
-import { isLastStage, StagePips } from "../components/StagePips";
+import { StagePips } from "../components/StagePips";
 import { usePacks } from "../components/usePacks";
 import { AccountButton } from "../components/Account";
 import { toast } from "../components/Toasts";

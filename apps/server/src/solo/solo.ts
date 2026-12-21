@@ -1,14 +1,14 @@
 // Solo (endless). Which puzzle comes next is kept by the server per player and pack (progress.ts); a puzzle's own
 // progress is stateless like an archive Daily: the client keeps it (signed). The answer never leaves the server until
 // the puzzle is solved or given up.
-import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, type Item, LAST_STAGE, SoloGiveUpBody, isLastStage, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens } from "@initle/core";
 import { pickWeighted, randomPuzzles } from "../catalogue/draw";
 import { type Pack, getPacks, getPuzzle, isPlayable, packName, puzzlesAtNumbers } from "../catalogue/puzzles";
 import { HttpError } from "../platform/errors";
 import { parseBody } from "../platform/request";
 import { writesPaused } from "../platform/maintenance";
 import { requireProgressSecret } from "../platform/progress-secret";
-import { LAST_STAGE, boardAt, clueAt, ended, freshBoard } from "../play/puzzle-view";
+import { boardAt, clueAt, ended, freshBoard } from "../play/puzzle-view";
 import type { Player } from "../players/player";
 import { type SoloPlayerRef, SoloWalk, loadPlaces, savePlaces, soloKey, soloSeq } from "./progress";
 
@@ -115,7 +115,7 @@ export async function guessSolo(env: Env, rawBody: unknown) {
   const { stage, locked } = await readProgress(secret, puzzle, body.progress, wordTokens(item.text).length);
   const result = reveal ? { newlyLocked: [] as number[], solved: false } : evaluateGuess(item.text, item.aliases, cleanText(guess), locked);
   const nowLocked = [...locked, ...result.newlyLocked];
-  const done = result.solved || stage >= LAST_STAGE;
+  const done = result.solved || isLastStage(stage);
   const next = result.solved ? stage : Math.min(stage + 1, LAST_STAGE);
   return {
     done,

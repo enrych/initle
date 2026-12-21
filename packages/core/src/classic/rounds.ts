@@ -4,6 +4,7 @@ import type { PhaseClock } from "../room-state/phase-clock";
 import { settingDeadline } from "../room-state/phase-clock";
 import { connectedIds } from "../room-state/seats";
 import { mulberry32, shuffle } from "../random";
+import { isLastStage } from "../stages";
 import { phraseKey, stripDiacritics, wordTokens } from "../text";
 import type { FakeOption, Item, Room, RoundState, RoundType } from "../types";
 import { planGame } from "./plan";
@@ -76,7 +77,7 @@ export function endIntro(room: Room, at: number, clock: PhaseClock): void {
 /** A Crack round's stage timer ran out: show the next stage, or the answer after the last one. */
 export function nextStageOrReveal(room: Room, at: number, clock: PhaseClock): void {
   const round = room.round!;
-  if (round.stage >= CONFIG.STAGES - 1) return revealRound(room, at, clock);
+  if (isLastStage(round.stage)) return revealRound(room, at, clock);
   round.stage++;
   room.deadline = settingDeadline(room, at, room.settings.timers.stageMs, clock);
 }

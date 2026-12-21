@@ -1,11 +1,11 @@
 // Today's Daily is kept by the server per account: one game per account per Daily, on every device. Archive days
 // and guests without an account are stateless: the browser keeps its progress, but only as a token the server signed
 // (core progress.ts).
-import { CONFIG, DailyGuessBody, type Item, dayDate, ownerTag, readProgress, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, DailyGuessBody, type Item, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
 import { parseBody } from "../platform/request";
-import { boardAt, clueAt, ended, freshBoard, LAST_STAGE } from "../play/puzzle-view";
+import { boardAt, clueAt, ended, freshBoard } from "../play/puzzle-view";
 import { findPlayer } from "../players/player-repo";
 import { rememberZone } from "../players/players";
 import { type Player, readToken } from "../players/player";
@@ -137,7 +137,7 @@ async function guessOnSignedProgress(db: D1Database, secret: string, request: Da
   const result = playGuess(item, { ...FRESH_GAME, locked }, body.guess);
   const nowLocked = result.game.locked;
   const newlyLocked = result.newlyLocked.length;
-  if (result.game.solved || stage >= LAST_STAGE) {
+  if (result.game.solved || isLastStage(stage)) {
     const solved = result.game.solved;
     return {
       done: true,

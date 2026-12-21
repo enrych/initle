@@ -1,3 +1,4 @@
+import { isLastStage, stagePoints } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Board } from "../components/Board";
@@ -5,7 +6,7 @@ import { GuessForm } from "../components/GuessForm";
 import { GuessHistory } from "../components/GuessHistory";
 import { PlayerStrip } from "../components/Players";
 import { plural } from "../components/plural";
-import { isLastStage, stagePoints, StagePips } from "../components/StagePips";
+import { StagePips } from "../components/StagePips";
 import { toast } from "../components/Toasts";
 import { Button, ROUND_META, Stamp } from "../components/ui";
 import { confetti } from "../lib/confetti";

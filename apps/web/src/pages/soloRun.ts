@@ -1,6 +1,6 @@
-import type { BoardTile } from "@initle/core/client";
+import { type BoardTile, stagePoints } from "@initle/core/client";
 import type { GuessLine } from "../components/GuessHistory";
-import { stagePoints } from "../components/StagePips";
+
 import type { SoloPuzzle } from "../lib/api";
 import { store } from "../lib/storage";
 

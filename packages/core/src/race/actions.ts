@@ -4,7 +4,7 @@ import { type ActionHandler, changed, gamePaused, notSeated, rejected, unchanged
 import { rateLimitMessage, takeGuessSlot } from "../room-state/seats";
 import { evaluateGuess, type GuessResult } from "../text";
 import type { GameEvent, Player, RaceRun } from "../types";
-import { racePoints } from "./rules";
+import { isLastStage, stagePoints } from "../stages";
 import { newRun, raceDeadline } from "./runs";
 
 /** One move on the player's current race puzzle: a guess, a reveal (next stage) or a skip. */
@@ -43,12 +43,12 @@ function countGuess(player: Player, run: RaceRun, now: number): boolean {
 /** The puzzle this turn ended (solved, skipped, or failed at the last stage), with the solve counted; null if it goes on. */
 function endedPuzzle(run: RaceRun, result: GuessResult, skipped: boolean): RaceRun["last"] {
   if (result.solved) {
-    const points = racePoints(run.stage);
+    const points = stagePoints(run.stage);
     run.solved++;
     run.points += points;
     return { answer: run.item.text, solved: true, points };
   }
-  if (skipped || run.stage >= CONFIG.STAGES - 1) return { answer: run.item.text, solved: false, points: 0 };
+  if (skipped || isLastStage(run.stage)) return { answer: run.item.text, solved: false, points: 0 };
   return null;
 }
 

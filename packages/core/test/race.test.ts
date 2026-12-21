@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, RACE, racePoints, racePool, raceItem, raceRanking } from "../src";
+import { CONFIG, RACE, racePool, stagePoints, raceItem, raceRanking } from "../src";
 import { PUZZLES, packItems } from "./harness";
 
 const pool = racePool(packItems(["idioms"]), false);
@@ -42,10 +42,10 @@ describe("racePool", () => {
   });
 });
 
-describe("racePoints / RACE", () => {
+describe("stagePoints / RACE", () => {
   it("matches the stage points, 100 beyond the table", () => {
-    CONFIG.STAGE_POINTS.forEach((p, s) => expect(racePoints(s)).toBe(p));
-    expect(racePoints(99)).toBe(100);
+    CONFIG.STAGE_POINTS.forEach((p, s) => expect(stagePoints(s)).toBe(p));
+    expect(stagePoints(99)).toBe(100);
   });
   it("offers 1, 2 and 3 minutes", () => {
     expect(RACE.DURATIONS).toEqual([60_000, 120_000, 180_000]);

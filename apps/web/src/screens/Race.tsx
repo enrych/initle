@@ -1,4 +1,4 @@
-import { racePoints, type View } from "@initle/core/client";
+import { isLastStage, stagePoints, type View } from "@initle/core/client";
 import { useOnStage } from "../components/screenSize";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { GuessForm } from "../components/GuessForm";
 import { ClueChip } from "../components/ClueChip";
 import { formatClock, formatRaceLength } from "../components/duration";
 import { Avatar, nameOrYou } from "../components/Players";
-import { isLastStage, StagePips } from "../components/StagePips";
+import { StagePips } from "../components/StagePips";
 import { Button, Card, ROUND_META } from "../components/ui";
 import { useCountdown } from "../lib/clock";
 import { cn } from "../lib/cn";
@@ -129,7 +129,7 @@ export function RaceScreen() {
             <Board tiles={p.board} type={RACE_ROUND} />
             {p.hint && <ClueChip hint={p.hint} />}
             <p className="text-xs font-bold text-muted">
-              #{p.index + 1} · {p.wordCount} words · {p.pack} · worth {racePoints(p.stage)}
+              #{p.index + 1} · {p.wordCount} words · {p.pack} · worth {stagePoints(p.stage)}
             </p>
           </Card>
           <GuessForm text={text} onTextChange={setText} onSend={() => text.trim() && turn({ guess: text.trim() })} placeholder="Your guess" tone={RACE_ROUND} shake={shake} inputRef={inputRef} />

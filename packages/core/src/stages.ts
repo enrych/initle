@@ -19,6 +19,11 @@ export function stagePoints(stage: number): number {
 
 export const isHintShown = (stage: number): boolean => stage >= HINT_STAGE;
 
+/** The last stage: a miss there ends the puzzle, and no hint is left to ask for. */
+export const LAST_STAGE = CONFIG.STAGES - 1;
+
+export const isLastStage = (stage: number): boolean => stage >= LAST_STAGE;
+
 export const areLengthsShown = (stage: number): boolean => stage >= LENGTHS_STAGE;
 
 /** Which characters of a word are visible at a reveal stage. */
