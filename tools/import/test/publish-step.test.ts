@@ -39,7 +39,7 @@ function batchOf(puzzles: Puzzle[]): Batch {
     packs: { movies: { threshold: 40, limit: null, available: { 40: puzzles.length }, fetched: puzzles.length, fetchedAt: "2026-12-01T00:00:00.000Z" } },
     puzzles,
     rejects: [],
-    refresh: [{ pack: "movies", id: "movies-1", source: "wikidata:Q999999", sitelinks: 75 }],
+    refresh: [{ pack: "movies", id: "movies-1", sitelinks: 75 }],
   };
 }
 

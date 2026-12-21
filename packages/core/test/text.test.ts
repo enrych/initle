@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblems, wordsMatch, type Item } from "../src";
+import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblem, puzzleProblems, puzzleProblemText, wordsMatch, type Item } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -98,7 +98,14 @@ describe("puzzleProblems (content checked on load)", () => {
       p("idioms-5", "What you see", "What's on show"),
     ]);
     expect([...problems.keys()]).toEqual(["idioms-2", "idioms-3", "idioms-4"]);
-    expect(problems.get("idioms-3")).toContain("birds");
+    expect(problems.get("idioms-2")).toEqual({ reason: "fewer than two words" });
+    expect(problems.get("idioms-3")).toEqual({ reason: "hint gives away an answer word", detail: "birds" });
+    expect(problems.get("idioms-4")).toEqual({ reason: "same answer as another puzzle in its pack" });
+  });
+  it("checks one answer and hint on their own", () => {
+    expect(puzzleProblem("Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
+    expect(puzzleProblem("Forrest Gump", "Forrest and friends")).toEqual({ reason: "hint gives away an answer word", detail: "Forrest" });
+    expect(puzzleProblemText({ reason: "hint gives away an answer word", detail: "Forrest" })).toBe("hint gives away an answer word (Forrest)");
   });
 });
 

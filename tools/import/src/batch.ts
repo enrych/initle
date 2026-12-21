@@ -34,7 +34,7 @@ const packSummarySchema = z.strictObject({
 });
 
 /** A puzzle D1 already has, matched to its Wikidata item (by source, else by answer): its popularity to set. */
-const refreshSchema = z.strictObject({ pack: packId, id: z.string().regex(PUZZLE_ID), source, sitelinks });
+const refreshSchema = z.strictObject({ pack: packId, id: z.string().regex(PUZZLE_ID), sitelinks });
 
 const batchSchema = z.strictObject({
   name: z.string(),

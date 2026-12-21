@@ -142,7 +142,7 @@ function makePuzzle(pack: Pack, item: RawItem, taken: TakenForPack, thisYear: nu
   if (answerTakenBy) return { ok: false, ...answerTakenBy };
   const hint = makeHint(pack, item, answer.value);
   if (!hint.ok) return hint;
-  const about = makeAbout(item, answer.value, hint.value, pack.id);
+  const about = makeAbout(item.description, answer.value, hint.value);
   return { ok: true, value: { pack: pack.id, answer: answer.value, hint: hint.value, about, aliases: [], source, sitelinks: item.sitelinks, year: item.year } };
 }
 
@@ -174,7 +174,7 @@ export function popularityRefresh(pack: Pack, items: readonly RawItem[], inPack:
   }
   return inPack.flatMap((puzzle) => {
     const item = puzzle.source ? bySource.get(puzzle.source) : findFirst(answerKeys(puzzle.answer, puzzle.aliases), byAnswer);
-    return item ? [{ pack: pack.id, id: puzzle.id, source: sourceOf(item.qid), sitelinks: item.sitelinks }] : [];
+    return item ? [{ pack: pack.id, id: puzzle.id, sitelinks: item.sitelinks }] : [];
   });
 }
 

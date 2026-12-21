@@ -33,7 +33,7 @@ function freshDb(): DatabaseSync {
 
 describe("publishSql", () => {
   it("is guarded INSERTs, then popularity updates by id: no OR REPLACE/IGNORE, no seq, no daily_date, no DELETE", () => {
-    const sql = publishSql(batch, "Batch test", [{ pack: "movies", id: "movies-1", source: "wikidata:Q1000", sitelinks: 75 }]);
+    const sql = publishSql(batch, "Batch test", [{ pack: "movies", id: "movies-1", sitelinks: 75 }]);
     const statements = sql.split("\n").filter((l) => l && !l.startsWith("--"));
     expect(statements).toHaveLength(4);
     for (const s of statements.slice(0, 3)) {
@@ -114,13 +114,12 @@ describe("publishSql", () => {
       puzzle({ answer: "Long About Here", hint: "2001 film by Someone", about: "x".repeat(201), source: "wikidata:Q4" }),
     ];
     expect(batchProblems(bad)).toEqual([
-      'wikidata:Q134773 "Forrest Gump": hint gives away "Forrest"',
+      'wikidata:Q134773 "Forrest Gump": hint gives away an answer word (Forrest)',
       'wikidata:Q2 "Titanic": use at least 2 words',
-      'wikidata:Q2 "Titanic": fewer than two words',
       'wikidata:Q109830 "Forrest Gump": answer twice in its pack',
       'wikidata:Q3 "Forrest  Gump": not normalised',
       'wikidata:Q3 "Forrest  Gump": answer twice in its pack',
-      'wikidata:Q134773 "Other Film Entirely": hint gives away "Film"',
+      'wikidata:Q134773 "Other Film Entirely": hint gives away an answer word (Film)',
       'wikidata:Q134773 "Other Film Entirely": source twice in the batch',
       'wikidata:Q4 "Long About Here": about over 200 characters',
     ]);

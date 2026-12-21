@@ -4,7 +4,7 @@
 // Puzzles are checked when written (the CHECKs and triggers of the migrations; the import pipeline). One that fails
 // the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
 // (a Solo puzzle being played, a scheduled Daily) is still served.
-import { type Item, MINUTE_MS, type PackSummary, chunk, parseJson, puzzleProblems } from "@initle/core";
+import { type Item, MINUTE_MS, type PackSummary, type PuzzleProblem, chunk, parseJson, puzzleProblem, puzzleProblemText } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 import { IN_MAX, SQL } from "./queries";
 
@@ -66,12 +66,14 @@ export function packSummaries(packs: Pack[]): PackSummary[] {
   return packs.filter((p) => p.count > 0).map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: p.count }));
 }
 
+const problemText = (problem: PuzzleProblem | null) => (problem ? puzzleProblemText(problem) : null);
+
 /** A row as a checked puzzle, remembered by id. */
 export function checkPuzzle(r: PuzzleRow): CheckedPuzzle {
   const aliases = parseJson(r.aliases);
   const aliasesOk = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
   const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: aliasesOk ? (aliases as string[]) : [], ...(r.about ? { about: r.about } : {}) };
-  const problem = aliasesOk ? (puzzleProblems([item]).get(item.id) ?? null) : "aliases must be a JSON list of answers";
+  const problem = aliasesOk ? problemText(puzzleProblem(item.text, item.hint)) : "aliases must be a JSON list of answers";
   const checked = { item, seq: r.seq, problem };
   puzzleCache.set(item.id, checked);
   return checked;

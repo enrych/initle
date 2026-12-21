@@ -1,10 +1,11 @@
+import { puzzleProblem } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { buildBatch, popularityRefresh } from "../src/build";
 import type { PuzzleInD1 } from "../src/d1";
 import type { CachedPack, RawItem } from "../src/fetch";
 import { indexPuzzlesInD1 } from "../src/in-d1";
 import { findPack } from "../src/packs";
-import { hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
+import { makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
 
 const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem => ({
   sitelinks: 50,
@@ -70,7 +71,7 @@ describe("hints", () => {
 
   it("never gives an answer word away: tries the next creator, then the fallback, then rejects", () => {
     const selfTitled = item({ qid: "Q4", label: "Tyler Perry's Madea", creators: ["Tyler Perry"] });
-    expect(makeHint(movies, selfTitled, "Tyler Perry's Madea")).toEqual({ ok: false, reason: 'hint gives away "Tyler"' });
+    expect(makeHint(movies, selfTitled, "Tyler Perry's Madea")).toEqual({ ok: false, reason: "hint gives away an answer word", detail: "Tyler" });
     const two = item({ qid: "Q5", label: "Spike Story", creators: ["Ann Lee", "Spike Jonze"] });
     expect(makeHint(movies, two, "Spike Story")).toEqual({ ok: true, value: "1994 film by Ann Lee" });
     const tv = item({ qid: "Q6", label: "Gilligan Island", creators: ["Vince Gilligan"], fallback: ["CBS"] });
@@ -84,23 +85,22 @@ describe("hints", () => {
     const it2 = item({ qid: "Q9", label: "Mother India", creators: ["महबूब ख़ान", "Mehboob Khan"] });
     const hint = makeHint(findPack("bollywood"), it2, "Mother India");
     expect(hint).toEqual({ ok: true, value: "1994 Hindi film by Mehboob Khan" });
-    if (hint.ok) expect(hintProblem("bollywood", "Mother India", hint.value)).toBeNull();
+    if (hint.ok) expect(puzzleProblem("Mother India", hint.value)).toBeNull();
   });
 
   it("writes an about line from the description, unless it adds nothing or gives the answer away", () => {
-    const d = (description: string) => item({ qid: "Q10", label: "Forrest Gump", description });
-    expect(makeAbout(d("1994 American comedy-drama film directed by Robert Zemeckis"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBe(
+    expect(makeAbout("1994 American comedy-drama film directed by Robert Zemeckis", "Forrest Gump", "1994 film by Robert Zemeckis")).toBe(
       "1994 American comedy-drama film directed by Robert Zemeckis.",
     );
-    expect(makeAbout(d("1994 film by Robert Zemeckis"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBeNull();
-    expect(makeAbout(d("1994 American film directed by Robert Zemeckis"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBeNull();
-    expect(makeAbout(d("1994 Paramount Pictures film"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBe("1994 Paramount Pictures film.");
-    expect(makeAbout(d("film about Forrest Gump"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBeNull();
-    expect(makeAbout(d("film"), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBeNull();
+    expect(makeAbout("1994 film by Robert Zemeckis", "Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
+    expect(makeAbout("1994 American film directed by Robert Zemeckis", "Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
+    expect(makeAbout("1994 Paramount Pictures film", "Forrest Gump", "1994 film by Robert Zemeckis")).toBe("1994 Paramount Pictures film.");
+    expect(makeAbout("film about Forrest Gump", "Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
+    expect(makeAbout("film", "Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
     // At most 200 characters (migration 0017), the full stop included.
     const long = `Paramount comedy drama ${"x".repeat(200 - 24)}`;
-    expect(makeAbout(d(long), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toHaveLength(200);
-    expect(makeAbout(d(`${long}y`), "Forrest Gump", "1994 film by Robert Zemeckis", "movies")).toBeNull();
+    expect(makeAbout(long, "Forrest Gump", "1994 film by Robert Zemeckis")).toHaveLength(200);
+    expect(makeAbout(`${long}y`, "Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
   });
 });
 
@@ -154,9 +154,9 @@ describe("building a pack", () => {
       { id: "movies-5", answer: "Forrest Gump", aliases: [], source: "wikidata:Q999" },
     ];
     expect(popularityRefresh(movies, items, inMovies(now))).toEqual([
-      { pack: "movies", id: "movies-1", source: "wikidata:Q103", sitelinks: 95 },
-      { pack: "movies", id: "movies-2", source: "wikidata:Q106", sitelinks: 80 },
-      { pack: "movies", id: "movies-3", source: "wikidata:Q100", sitelinks: 40 },
+      { pack: "movies", id: "movies-1", sitelinks: 95 },
+      { pack: "movies", id: "movies-2", sitelinks: 80 },
+      { pack: "movies", id: "movies-3", sitelinks: 40 },
     ]);
   });
 });
