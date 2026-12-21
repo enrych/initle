@@ -1,7 +1,7 @@
 // Puzzles live in D1 (packs, puzzles); the server reads them on demand (apps/server/src/catalogue/). This file holds the
 // rules they're checked against.
 import { initials, phraseKey, wordKey, wordTokens } from "./text";
-import type { Item } from "./types";
+import type { Puzzle } from "./types";
 
 // Common words a hint may share with its answer without giving it away.
 const COMMON = new Set(["your", "you", "before", "have", "than", "what", "with", "from", "that", "this", "they", "them", "when", "there", "then", "more", "its", "it", "are", "for", "not", "all", "one", "can", "cant", "dont"]);
@@ -33,7 +33,7 @@ export function puzzleProblem(answer: string, hint: string): PuzzleProblem | nul
  * Why each puzzle can't be played, by id: puzzleProblem's, or the same answer as an earlier puzzle of its pack (the
  * first one stays). Puzzles not listed are fine.
  */
-export function puzzleProblems(items: readonly Item[]): Map<string, PuzzleProblem> {
+export function puzzleProblems(items: readonly Puzzle[]): Map<string, PuzzleProblem> {
   const problems = new Map<string, PuzzleProblem>();
   const seen = new Set<string>();
   for (const item of items) {

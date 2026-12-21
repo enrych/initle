@@ -1,5 +1,5 @@
 // Random draws from the catalogue: by (pack, number), looked up in one trip per round.
-import { type Item, cryptoRandom, shuffle } from "@initle/core";
+import { type Puzzle, cryptoRandom, shuffle } from "@initle/core";
 import { type Pack, getPacks, isPlayable, puzzlesAtNumbers } from "./puzzles";
 
 /** Draw rounds before a room gets what was found so far. */
@@ -20,7 +20,7 @@ export function pickWeighted<T>(list: readonly T[], weight: (t: T) => number): T
 /** A random number in 1..max. */
 export const randomNumberUpTo = (max: number) => 1 + Math.floor(cryptoRandom() * max);
 
-export type DrawOptions = { exclude?: ReadonlySet<string>; accept?: (item: Item) => boolean };
+export type DrawOptions = { exclude?: ReadonlySet<string>; accept?: (item: Puzzle) => boolean };
 
 /**
  * Up to `n` random puzzles of these packs, each at most once, leaving out `exclude`, any that fail the checks and any
@@ -33,11 +33,11 @@ export async function randomPuzzles(
   packIds: readonly string[],
   n: number,
   { exclude = new Set(), accept = () => true }: DrawOptions = {},
-): Promise<{ names: Record<string, string>; items: Item[] } | null> {
+): Promise<{ names: Record<string, string>; items: Puzzle[] } | null> {
   const packs = await findPacks(db, packIds);
   if (!packs) return null;
   const tried = new Map(packs.map((p) => [p.id, new Set<number>()]));
-  const found = new Map<string, Item>();
+  const found = new Map<string, Puzzle>();
   for (let round = 0; round < MAX_ROUNDS && found.size < n; round++) {
     const numbersByPack = drawNumbers(packs, tried, Math.ceil((n - found.size) * OVERDRAW_FACTOR) + OVERDRAW_EXTRA);
     if (numbersByPack.size === 0) break;

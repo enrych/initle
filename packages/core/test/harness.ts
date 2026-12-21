@@ -1,6 +1,6 @@
-import { initialRoom, reduce, type Action, type Item, type ReduceResult, type Room } from "../src";
+import { initialRoom, reduce, type Action, type Puzzle, type ReduceResult, type Room } from "../src";
 
-export const items: Item[] = [
+export const items: Puzzle[] = [
   { id: "a", pack: "idioms", text: "Piece of cake", hint: "Very easy", aliases: [] },
   { id: "b", pack: "idioms", text: "Spill the beans", hint: "Reveal the secret", aliases: [] },
   { id: "c", pack: "idioms", text: "Break the ice", hint: "Ease the awkwardness", aliases: [] },
@@ -9,7 +9,7 @@ export const items: Item[] = [
 
 const WORDS = ["Amber", "Brisk", "Cedar", "Dune", "Ember", "Fable", "Grove", "Harbor", "Ivory", "Juniper", "Kestrel", "Lantern"];
 /** Packs as the server loads them from D1 (40 puzzles each); "movies-7" is blocked in family mode. */
-export const PUZZLES: Item[] = ["idioms", "movies", "tv"].flatMap((pack, p) =>
+export const PUZZLES: Puzzle[] = ["idioms", "movies", "tv"].flatMap((pack, p) =>
   Array.from({ length: 40 }, (_, i) => ({
     id: `${pack}-${i + 1}`,
     pack,

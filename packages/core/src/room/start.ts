@@ -5,7 +5,7 @@ import { racePool } from "../race/rules";
 import { type ActionHandler, changed, notHost, rejected } from "../room-state/action-handler";
 import { type PhaseClock, phaseDeadline } from "../room-state/phase-clock";
 import { connectedIds, isHost, resetPlayersForNewGame } from "../room-state/seats";
-import type { Item, Room } from "../types";
+import type { Puzzle, Room } from "../types";
 
 /**
  * The host starts a game with `items`, the server's sample of the packs' puzzles. A race freezes their ids as its
@@ -34,17 +34,17 @@ export const startGame: ActionHandler<"start"> = ({ prev, room, action, now, clo
 };
 
 /** The puzzles a Classic game can play: in a family game, only family-safe ones. */
-function playablePuzzles(items: Item[], family: boolean): Item[] {
+function playablePuzzles(items: Puzzle[], family: boolean): Puzzle[] {
   return family ? items.filter((item) => !containsBlocked(item.text)) : [...items];
 }
 
-function beginClassic(room: Room, pool: Item[], now: number, clock: PhaseClock): void {
+function beginClassic(room: Room, pool: Puzzle[], now: number, clock: PhaseClock): void {
   room.pool = pool;
   beginRounds(room, now, clock);
 }
 
 /** The race's intro; its clock starts when the intro ends (the end set here is replaced then). */
-function beginRace(room: Room, items: Item[], raceIds: string[], now: number, clock: PhaseClock): void {
+function beginRace(room: Room, items: Puzzle[], raceIds: string[], now: number, clock: PhaseClock): void {
   const ids = new Set(raceIds);
   room.pool = [];
   room.plan = [];

@@ -1,5 +1,5 @@
 // daily_results: each account's game of each Daily, and the streak a finish moves on.
-import { type DailyRecord, type Item, dayDate, sha256Hex } from "@initle/core";
+import { type DailyRecord, type Puzzle, dayDate, sha256Hex } from "@initle/core";
 import { PLAYER_COLUMNS, type Player } from "../players/player";
 import { forgetBoards } from "./boards";
 import { type DailyGame, type GameRow, toGame } from "./game";
@@ -7,13 +7,13 @@ import { dailyRecordQuery, toDailyRecordFromBatch } from "./record";
 import { type DailyStatsRow, dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
 
 /** The account's game of the Daily of `day` (puzzle `item`), or null before its first guess. */
-export async function readGame(db: D1Database, playerId: number, day: number, item: Item): Promise<DailyGame | null> {
+export async function readGame(db: D1Database, playerId: number, day: number, item: Puzzle): Promise<DailyGame | null> {
   const r = await db.prepare("SELECT attempts, solved_at, failed_at FROM daily_results WHERE player_id = ? AND daily_date = ?").bind(playerId, dayDate(day)).first<GameRow>();
   return r ? toGame(r, item) : null;
 }
 
 /** The token's player and their game of the Daily of `day` (null before its first guess), in one trip. Null when the token has no player yet. */
-export async function findPlayerGame(db: D1Database, token: string, day: number, item: Item): Promise<{ player: Player; game: DailyGame | null } | null> {
+export async function findPlayerGame(db: D1Database, token: string, day: number, item: Puzzle): Promise<{ player: Player; game: DailyGame | null } | null> {
   const r = await db
     .prepare(
       `SELECT ${PLAYER_COLUMNS}, r.attempts, r.solved_at, r.failed_at
@@ -37,7 +37,7 @@ export type SavedGuess = { saved: boolean; record: DailyRecord | null };
  * a re-sent request, another device): then nothing changed. Finishing updates the player's streak in the same
  * transaction, guarded by the finished row and the date of the last solve, so a finish counts once.
  */
-export async function saveGuess(db: D1Database, player: Player, day: number, item: Item, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
+export async function saveGuess(db: D1Database, player: Player, day: number, item: Puzzle, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
   const now = Date.now();
   const date = dayDate(day);
   const start = from ? null : startGame(db, player.id, item.id, date, now);

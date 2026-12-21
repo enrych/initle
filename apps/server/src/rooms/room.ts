@@ -14,7 +14,7 @@ import {
   type ClientMessage,
   type GameEvent,
   type InviteTarget,
-  type Item,
+  type Puzzle,
   type ReduceError,
   type ReduceResult,
   type RoomStatus,
@@ -354,7 +354,7 @@ export class Room extends Server<Env> {
     n: number,
     family: boolean,
     exclude?: ReadonlySet<string>,
-  ): Promise<{ names: Record<string, string>; items: Item[] } | null | "failed"> {
+  ): Promise<{ names: Record<string, string>; items: Puzzle[] } | null | "failed"> {
     try {
       return await randomPuzzles(this.env.DB, ids, n, { exclude, accept: family ? (i) => !containsBlocked(i.text) : undefined });
     } catch (e) {

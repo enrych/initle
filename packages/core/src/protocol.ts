@@ -79,8 +79,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   return r.success ? r.data : null;
 }
 
-/** `region`: the pack's category (packs.category), which groups the picker (see PACK_REGIONS). */
-export type PackSummary = { id: string; name: string; count: number; description?: string; region?: string };
+/** `category` groups the picker (see PACK_CATEGORIES). */
+export type PackSummary = { id: string; name: string; count: number; description?: string; category: string };
 
 /** Puzzle ids are "<pack>-<number>". */
 const PUZZLE_ID_MAX = 40;

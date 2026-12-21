@@ -152,7 +152,7 @@ describe("caches", () => {
   it("the packs list: in picker order with counts, read again after CACHE_MS", async () => {
     const list = await getPacks(db);
     expect(list.slice(0, 11).map((p) => p.id)).toEqual(["idioms", "movies", "tv", "songs", "books", "bollywood", "quotes", "places", "hindisongs", "worldmovies", "worldtv"]);
-    expect(packSummaries(list)[1]).toEqual({ id: "movies", name: "Hollywood Movies", region: "hollywood", description: "Hollywood classics and hits", count: await count("puzzles", "pack_id = 'movies'") });
+    expect(packSummaries(list)[1]).toEqual({ id: "movies", name: "Hollywood Movies", category: "hollywood", description: "Hollywood classics and hits", count: await count("puzzles", "pack_id = 'movies'") });
     await run("UPDATE packs SET name = 'Movies!' WHERE id = 'movies'");
     onTestFinished(() => run("UPDATE packs SET name = 'Hollywood Movies' WHERE id = 'movies'").then(() => {}));
     expect((await getPacks(db))[1]!.name).toBe("Hollywood Movies");

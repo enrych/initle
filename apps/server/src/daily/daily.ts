@@ -1,7 +1,7 @@
 // Today's Daily is kept by the server per account: one game per account per Daily, on every device. Archive days
 // and guests without an account are stateless: the browser keeps its progress, but only as a token the server signed
 // (core progress.ts).
-import { CONFIG, DailyGuessBody, type Item, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens, type DailyGuessResult, type DailyPuzzle, type DailyRecord } from "@initle/core";
+import { CONFIG, DailyGuessBody, type Puzzle, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens, type DailyGuessResult, type DailyPuzzle, type DailyRecord } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
 import { parseBody } from "../platform/request";
@@ -71,7 +71,7 @@ function parseGuess(rawBody: unknown, todayNumber: number): DailyGuessBody {
   return body;
 }
 
-type AccountGuess = { player: Player; item: Item; body: DailyGuessBody; todaysGame?: TodaysGame };
+type AccountGuess = { player: Player; item: Puzzle; body: DailyGuessBody; todaysGame?: TodaysGame };
 
 /**
  * The server's copy of the game is the only one that counts. Each guess moves it on only from the state it was made
@@ -101,7 +101,7 @@ async function playAccountGuess(db: D1Database, secret: string, { player, item, 
   return reply((await readGame(db, player.id, body.day, item)) ?? start, 0, false);
 }
 
-type AccountGuessResult = { player: Player; day: number; item: Item; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean; record: DailyRecord | null };
+type AccountGuessResult = { player: Player; day: number; item: Puzzle; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean; record: DailyRecord | null };
 
 async function accountGuessResult(db: D1Database, secret: string, r: AccountGuessResult) {
   const view = gameView(r.item, r.game);
@@ -112,7 +112,7 @@ async function accountGuessResult(db: D1Database, secret: string, r: AccountGues
 }
 
 /** What the page shows of a game: the board at its stage, the clue once earned, the answer once done. */
-function gameView(item: Item, g: DailyGame) {
+function gameView(item: Puzzle, g: DailyGame) {
   const stage = stageOf(g);
   return {
     done: g.done,
@@ -132,7 +132,7 @@ function gameView(item: Item, g: DailyGame) {
  * practice, and today's stats count each account's one game, not a guest's, which could be replayed from its last
  * token or played again.
  */
-async function guessOnSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Item, body: DailyGuessBody) {
+async function guessOnSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Puzzle, body: DailyGuessBody) {
   const { stage, locked } = await readSignedProgress(db, secret, request, item, body);
   const result = playGuess(item, { ...FRESH_GAME, locked }, body.guess);
   const nowLocked = result.game.locked;
@@ -169,7 +169,7 @@ async function guessOnSignedProgress(db: D1Database, secret: string, request: Da
  * The progress the guess was made from. A page left open past midnight holds the token it got while this was today's,
  * named for its player (or "guest"): carry that on, but never another player's.
  */
-async function readSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Item, body: DailyGuessBody) {
+async function readSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Puzzle, body: DailyGuessBody) {
   const isToday = body.day === request.today;
   const words = wordTokens(item.text).length;
   const progress = await readProgress(secret, progressPuzzle(body.day, isToday ? GUEST_OWNER : undefined), body.progress, words);

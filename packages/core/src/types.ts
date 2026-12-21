@@ -3,7 +3,7 @@ export type PackId = string;
 
 export type RoundType = "crack" | "fake";
 
-export type Item = {
+export type Puzzle = {
   id: string;
   pack: PackId;
   text: string;
@@ -59,7 +59,7 @@ export type RoundState = {
   /** 0-based. */
   index: number;
   type: RoundType;
-  item: Item;
+  item: Puzzle;
   startedAt: number;
   /** 0..STAGES-1. */
   stage: number;
@@ -106,7 +106,7 @@ export type RaceRun = {
  * `items`: those puzzles whole, as the server drew them from its packs at the start: the race looks its
  * puzzles up here, never in the catalogue.
  */
-export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items: Item[] };
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items: Puzzle[] };
 
 export type InviteStatus = "open" | "accepted" | "declined";
 
@@ -149,7 +149,7 @@ export type Room = {
   deadline: number | null;
   round: RoundState | null;
   plan: RoundType[];
-  pool: Item[];
+  pool: Puzzle[];
   seed: number;
   /** Scores before the last reveal, for scoreboard deltas. */
   prevScores: Record<string, number>;
@@ -191,14 +191,14 @@ export type Action =
       mode?: Settings["mode"];
       raceMs?: number;
       /** Server-resolved puzzles when packs change mid-game. */
-      pool?: Item[];
+      pool?: Puzzle[];
     }
   | { type: "pause"; playerId: string }
   | { type: "resume"; playerId: string }
   | { type: "next"; playerId: string }
   | { type: "end"; playerId: string }
   | { type: "host"; playerId: string; target: string }
-  | { type: "start"; playerId: string; items: Item[]; seed: number; packNames?: Record<PackId, string> }
+  | { type: "start"; playerId: string; items: Puzzle[]; seed: number; packNames?: Record<PackId, string> }
   | { type: "guess"; playerId: string; text: string }
   | { type: "fake"; playerId: string; text: string }
   | { type: "vote"; playerId: string; option: string }

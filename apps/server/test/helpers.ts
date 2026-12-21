@@ -1,4 +1,4 @@
-import { type Item, dayDate, sha256Hex } from "@initle/core";
+import { type Puzzle, dayDate, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { forgetCatalogue, getPuzzle } from "../src/catalogue/puzzles";
 import { forgetDailies } from "../src/daily/schedule";
@@ -28,7 +28,7 @@ export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {
  * The puzzle that is the Daily of `day`. Past days and tomorrow have theirs from the seed; a later day is given an
  * unused puzzle here (results are keyed by puzzle, #94).
  */
-export async function dailyItem(day: number): Promise<Item> {
+export async function dailyItem(day: number): Promise<Puzzle> {
   const date = dayDate(day);
   let row = await db.prepare("SELECT id FROM puzzles WHERE daily_date = ?").bind(date).first<{ id: string }>();
   if (!row) {

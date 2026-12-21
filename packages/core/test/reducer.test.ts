@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlan, CONFIG, initialRoom, parseClientMessage, reduce, restoreRoom, toView, type Item, type Room } from "../src";
+import { buildPlan, CONFIG, initialRoom, parseClientMessage, reduce, restoreRoom, toView, type Puzzle, type Room } from "../src";
 import { items, lobby, Sim } from "./harness";
 
 describe("plan", () => {
@@ -364,7 +364,7 @@ describe("fake rounds", () => {
 
   it("fake rounds prefer short phrases", () => {
     const sim = lobby({ fake: true, crack: false, rounds: 3 });
-    const long: Item = { id: "long", pack: "idioms", text: "Not the sharpest tool in the shed", hint: "x", aliases: [] };
+    const long: Puzzle = { id: "long", pack: "idioms", text: "Not the sharpest tool in the shed", hint: "x", aliases: [] };
     sim.act({ type: "start", playerId: "p1", items: [long, ...items], seed: 1 });
     sim.next();
     expect(sim.s.round!.type).toBe("fake");

@@ -1,7 +1,7 @@
 // Solo (endless). Which puzzle comes next is kept by the server per player and pack (progress.ts); a puzzle's own
 // progress is stateless like an archive Daily: the client keeps it (signed). The answer never leaves the server until
 // the puzzle is solved or given up.
-import { CONFIG, type Item, LAST_STAGE, SoloGiveUpBody, isLastStage, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens, type SoloGiveUpResult, type SoloGuessResult, type SoloPuzzle } from "@initle/core";
+import { CONFIG, type Puzzle, LAST_STAGE, SoloGiveUpBody, isLastStage, SoloGuessBody, SoloNextBody, cleanText, evaluateGuess, readProgress, sha256Hex, signProgress, wordTokens, type SoloGiveUpResult, type SoloGuessResult, type SoloPuzzle } from "@initle/core";
 import { pickWeighted, randomPuzzles } from "../catalogue/draw";
 import { type Pack, getPacks, getPuzzle, isPlayable, packName, puzzlesAtNumbers } from "../catalogue/puzzles";
 import { HttpError } from "../platform/errors";
@@ -17,7 +17,7 @@ const SOLO_BATCH = 16;
 /** Packs tried per pick before giving up (twice through a new cycle means nothing playable is left). */
 const MAX_TRIES = 8;
 
-export type SoloPick = { item: Item; remaining: number; cycled: boolean };
+export type SoloPick = { item: Puzzle; remaining: number; cycled: boolean };
 /** Whose Solo, with the server's secret that keys their shuffles. */
 export type SoloPlayer = SoloPlayerRef & { secret: string };
 
@@ -74,7 +74,7 @@ async function randomSoloPick(db: D1Database, packs: Pack[]): Promise<SoloPick |
 type Shuffler = { secret: string; playerId: number };
 
 /** Walk the packs' shuffles to the next playable puzzle; every chosen pack played through starts a new cycle (once). */
-async function walkToNextPuzzle(db: D1Database, shuffler: Shuffler, packs: Pack[], walk: SoloWalk): Promise<Item | null> {
+async function walkToNextPuzzle(db: D1Database, shuffler: Shuffler, packs: Pack[], walk: SoloWalk): Promise<Puzzle | null> {
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     const pack = pickWeighted(packs, (p) => walk.positionsLeft(p));
     if (!pack) {
@@ -89,7 +89,7 @@ async function walkToNextPuzzle(db: D1Database, shuffler: Shuffler, packs: Pack[
 }
 
 /** The next playable puzzle of one pack's shuffle within SOLO_BATCH positions, moving its place past what it skipped. */
-async function nextInPack(db: D1Database, shuffler: Shuffler, pack: Pack, walk: SoloWalk): Promise<Item | null> {
+async function nextInPack(db: D1Database, shuffler: Shuffler, pack: Pack, walk: SoloWalk): Promise<Puzzle | null> {
   const place = walk.placeOf(pack);
   const key = await soloKey(shuffler.secret, shuffler.playerId, pack.id, place.cycle);
   const positions = walk.nextPositions(pack, SOLO_BATCH);
@@ -142,7 +142,7 @@ export async function giveUpSolo(env: Env, rawBody: unknown): Promise<SoloGiveUp
 const progressPuzzle = (id: string) => `solo:${id}`;
 
 /** A puzzle by id (Solo progress names it), playable or not: one taken out of play mid-puzzle still finishes. */
-async function requirePuzzle(db: D1Database, id: string): Promise<Item> {
+async function requirePuzzle(db: D1Database, id: string): Promise<Puzzle> {
   const item = await getPuzzle(db, id);
   if (!item) throw new HttpError(404, "Puzzle not found.");
   return item;

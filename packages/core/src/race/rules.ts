@@ -3,7 +3,7 @@
 import { containsBlocked } from "../moderation";
 import { mulberry32, shuffle } from "../random";
 import { stagePoints } from "../stages";
-import type { Item } from "../types";
+import type { Puzzle } from "../types";
 
 export const RACE = {
   DURATIONS: [60_000, 120_000, 180_000] as readonly number[],
@@ -21,7 +21,7 @@ const PASS_SEED_STEP = 0x9e3779b1;
  * The ids a race draws from (frozen at its start): family-safe if asked, in a fixed (id) order so every player gets
  * the same sequence.
  */
-export function racePool(items: readonly Item[], family: boolean): string[] {
+export function racePool(items: readonly Puzzle[], family: boolean): string[] {
   return items
     .filter((item) => !family || !containsBlocked(item.text))
     .map((item) => item.id)

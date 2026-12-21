@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, RACE, type Item, raceItem, reduce, toView } from "../src";
+import { CONFIG, RACE, type Puzzle, raceItem, reduce, toView } from "../src";
 import { PUZZLES, lobby, packItems } from "./harness";
 
 const PACKS = ["idioms", "movies"];
@@ -137,7 +137,7 @@ describe("race mode", () => {
   });
 
   it("race state stays small: the server's sample of the packs, kept whole", () => {
-    const many: Item[] = Array.from({ length: RACE.POOL_SIZE }, (_, i) => ({
+    const many: Puzzle[] = Array.from({ length: RACE.POOL_SIZE }, (_, i) => ({
       id: `hindisongs-${i + 1}`,
       pack: "hindisongs",
       text: "A fairly long answer text here, as long as most",

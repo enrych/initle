@@ -95,13 +95,12 @@ export function clampTimers(t: Partial<Timers>, base: Timers): Timers {
 }
 
 /**
- * Built-in packs are grouped by where their puzzles come from, then by kind (movies, songs...).
- * Order here is the order shown in pickers.
+ * Pack categories (packs.category): packs are grouped by where their puzzles come from, then by kind (movies,
+ * songs...). Order here is the order shown in pickers.
  */
-export const PACK_REGIONS = [
+export const PACK_CATEGORIES = [
   { id: "general", name: "General", emoji: "🌍" },
   { id: "hollywood", name: "Hollywood & English", emoji: "🎬" },
   { id: "india", name: "India", emoji: "🇮🇳" },
   { id: "world", name: "World", emoji: "🌐" },
 ] as const;
-export type PackRegionId = (typeof PACK_REGIONS)[number]["id"];

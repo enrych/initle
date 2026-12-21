@@ -4,7 +4,7 @@
 // Puzzles are checked when written (the CHECKs and triggers of the migrations; the import pipeline). One that fails
 // the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
 // (a Solo puzzle being played, a scheduled Daily) is still served.
-import { type Item, MINUTE_MS, type PackSummary, type PuzzleProblem, chunk, parseJson, puzzleProblem, puzzleProblemText } from "@initle/core";
+import { type Puzzle, MINUTE_MS, type PackSummary, type PuzzleProblem, chunk, parseJson, puzzleProblem, puzzleProblemText } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 import { IN_MAX, SQL } from "./queries";
 
@@ -22,7 +22,7 @@ export type Pack = {
 /** A puzzles row as the catalogue queries read it. */
 export type PuzzleRow = { id: string; pack_id: string; answer: string; hint: string; aliases: string; about: string | null; seq: number };
 /** A puzzle as read, with why it can't be played (null: it can). */
-export type CheckedPuzzle = { item: Item; seq: number; problem: string | null };
+export type CheckedPuzzle = { item: Puzzle; seq: number; problem: string | null };
 
 /** How long an isolate keeps what it read: a console edit shows within this long. */
 export const CACHE_MS = 5 * MINUTE_MS;
@@ -59,11 +59,11 @@ async function readPacks(db: D1Database): Promise<Pack[]> {
 export const packName = (packs: Pack[], id: string) => packs.find((p) => p.id === id)?.name ?? id;
 
 /**
- * /api/packs, what every picker offers: the packs with playable titles, with their counts (`region` is the category;
- * the wire name stays). A pack with none (new, before its import) is left out.
+ * /api/packs, what every picker offers: the packs with playable titles, with their counts. A pack with none (new, before
+ * its import) is left out.
  */
 export function packSummaries(packs: Pack[]): PackSummary[] {
-  return packs.filter((p) => p.count > 0).map((p) => ({ id: p.id, name: p.name, region: p.category, description: p.description, count: p.count }));
+  return packs.filter((p) => p.count > 0).map((p) => ({ id: p.id, name: p.name, category: p.category, description: p.description, count: p.count }));
 }
 
 const problemText = (problem: PuzzleProblem | null) => (problem ? puzzleProblemText(problem) : null);
@@ -72,7 +72,7 @@ const problemText = (problem: PuzzleProblem | null) => (problem ? puzzleProblemT
 export function checkPuzzle(r: PuzzleRow): CheckedPuzzle {
   const aliases = parseJson(r.aliases);
   const aliasesOk = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
-  const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: aliasesOk ? (aliases as string[]) : [], ...(r.about ? { about: r.about } : {}) };
+  const item: Puzzle = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: aliasesOk ? (aliases as string[]) : [], ...(r.about ? { about: r.about } : {}) };
   const problem = aliasesOk ? problemText(puzzleProblem(item.text, item.hint)) : "aliases must be a JSON list of answers";
   const checked = { item, seq: r.seq, problem };
   puzzleCache.set(item.id, checked);
@@ -86,7 +86,7 @@ export function isPlayable(r: CheckedPuzzle): boolean {
 }
 
 /** A puzzle by id (Solo progress names it), checked or not: one already in play still finishes. Null: no such puzzle. */
-export async function getPuzzle(db: D1Database, id: string): Promise<Item | null> {
+export async function getPuzzle(db: D1Database, id: string): Promise<Puzzle | null> {
   const cached = puzzleCache.get(id);
   if (cached) return cached.item;
   const row = await db.prepare(SQL.byId).bind(id).first<PuzzleRow>();
@@ -94,7 +94,7 @@ export async function getPuzzle(db: D1Database, id: string): Promise<Item | null
 }
 
 /** These puzzles by id (missing ones left out), checked or not. */
-export async function getPuzzles(db: D1Database, ids: readonly string[]): Promise<Item[]> {
+export async function getPuzzles(db: D1Database, ids: readonly string[]): Promise<Puzzle[]> {
   const stmts = chunk(ids, IN_MAX).map((part) => db.prepare(SQL.byIds(part.length)).bind(...part));
   if (stmts.length === 0) return [];
   return (await db.batch<PuzzleRow>(stmts)).flatMap((r) => r.results.map((row) => checkPuzzle(row).item));

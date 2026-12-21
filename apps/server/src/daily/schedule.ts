@@ -1,5 +1,5 @@
 // The Daily's schedule: each date's puzzle is a random unused one, picked ahead by the hourly job, so requests only read.
-import { type Item, cryptoRandom, dayDate, dayNumber } from "@initle/core";
+import { type Puzzle, cryptoRandom, dayDate, dayNumber } from "@initle/core";
 import { pickWeighted, randomNumberUpTo } from "../catalogue/draw";
 import { type CheckedPuzzle, type Pack, type PuzzleRow, CACHE_MS, checkPuzzle, getPacks, isPlayable, packName, unusedPuzzlesAtNumbers } from "../catalogue/puzzles";
 import { IN_MAX, LOW_UNUSED, SQL } from "../catalogue/queries";
@@ -21,7 +21,7 @@ const MAX_PICKS = 20;
 const DAILY_CACHE_SIZE = 16;
 const DATE_TAKEN = /UNIQUE|daily_date is taken/;
 
-export type Daily = { item: Item; packName: string };
+export type Daily = { item: Puzzle; packName: string };
 
 const dailyCache = new TtlCache<string, Daily>({ ttlMs: CACHE_MS, maxEntries: DAILY_CACHE_SIZE });
 

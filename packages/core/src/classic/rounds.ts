@@ -6,7 +6,7 @@ import { connectedIds } from "../room-state/seats";
 import { mulberry32, shuffle } from "../random";
 import { isLastStage } from "../stages";
 import { phraseKey, stripDiacritics, wordTokens } from "../text";
-import type { FakeOption, Item, Room, RoundState, RoundType } from "../types";
+import type { FakeOption, Puzzle, Room, RoundState, RoundType } from "../types";
 import { planGame } from "./plan";
 import { revealRound } from "./scoring";
 
@@ -36,13 +36,13 @@ export function startNextRound(room: Room, now: number, clock: PhaseClock): void
 }
 
 /** Take the round's puzzle out of the pool: the next one, or for a Fake round the next short one if there is any. */
-function takeRoundPuzzle(pool: Item[], type: RoundType): Item | null {
+function takeRoundPuzzle(pool: Puzzle[], type: RoundType): Puzzle | null {
   if (type !== "fake") return pool.shift() ?? null;
   const short = pool.findIndex((item) => wordTokens(item.text).length <= FAKE_MAX_WORDS);
   return (short >= 0 ? pool.splice(short, 1)[0] : pool.shift()) ?? null;
 }
 
-function newRound(index: number, type: RoundType, item: Item, startedAt: number, isLastRound: boolean): RoundState {
+function newRound(index: number, type: RoundType, item: Puzzle, startedAt: number, isLastRound: boolean): RoundState {
   return {
     index,
     type,
@@ -128,7 +128,7 @@ export function optionDisplay(text: string): string {
 }
 
 /** The fake is the answer itself (or one of its accepted spellings). Near-misses are fair game. */
-export function isRealAnswer(item: Item, text: string): boolean {
+export function isRealAnswer(item: Puzzle, text: string): boolean {
   const key = phraseKey(text);
   return [item.text, ...item.aliases].some((answer) => phraseKey(answer) === key);
 }

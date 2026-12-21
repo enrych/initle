@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblem, puzzleProblems, puzzleProblemText, wordsMatch, type Item } from "../src";
+import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblem, puzzleProblems, puzzleProblemText, wordsMatch, type Puzzle } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -84,7 +84,7 @@ describe("daily calendar", () => {
 });
 
 describe("puzzleProblems (content checked on load)", () => {
-  const p = (id: string, text: string, hint: string, pack = "idioms"): Item => ({ id, pack, text, hint, aliases: [] });
+  const p = (id: string, text: string, hint: string, pack = "idioms"): Puzzle => ({ id, pack, text, hint, aliases: [] });
   it("passes good puzzles", () => {
     expect(puzzleProblems([p("idioms-1", "Piece of cake", "Very easy"), p("idioms-2", "Don't cry over spilt milk", "No point regretting it")]).size).toBe(0);
   });

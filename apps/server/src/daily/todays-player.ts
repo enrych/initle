@@ -1,5 +1,5 @@
 // Who is playing today's Daily, read with their game in one trip where it can be.
-import { type Item, dayDate } from "@initle/core";
+import { type Puzzle, dayDate } from "@initle/core";
 import { createMiddleware } from "hono/factory";
 import { requestZone, today } from "../platform/time-zones";
 import { type Player, playerToday, readToken, requestedDay } from "../players/player";
@@ -69,5 +69,5 @@ export async function todaysPlayer(env: Env, req: Request, day: number, todayNum
 }
 
 /** The game read with the player (withToday) if it's for `day`, else from D1. */
-export const todaysGameOf = (db: D1Database, player: Player, day: number, item: Item, read?: TodaysGame) =>
+export const todaysGameOf = (db: D1Database, player: Player, day: number, item: Puzzle, read?: TodaysGame) =>
   read?.day === day ? Promise.resolve(read.game) : readGame(db, player.id, day, item);
