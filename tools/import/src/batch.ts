@@ -149,5 +149,7 @@ function rejectsSection(pack: string, rejects: Reject[]): string[] {
 }
 
 const ofPack = <T extends { pack: string }>(list: readonly T[], pack: string) => list.filter((x) => x.pack === pack);
+
+export const countOfPack = (list: readonly { pack: string }[], pack: string) => ofPack(list, pack).length;
 /** A markdown table cell. */
 const cell = (text: string) => text.replaceAll("|", "\\|");

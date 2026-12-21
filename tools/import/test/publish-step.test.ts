@@ -12,9 +12,8 @@ vi.mock("../src/d1", async (original) => {
   return {
     ...real,
     announceReads: () => {},
-    readExisting: (pack: string) => d1.rows.filter((r) => r.pack_id === pack).map((r) => ({ id: r.id, answer: r.answer, aliases: JSON.parse(r.aliases), source: r.source })),
-    readSources: () => new Map(d1.rows.filter((r) => r.source).map((r) => [r.source!, r.id])),
-    readBars: () => new Map([["movies", 40]]),
+    readPuzzles: async () => real.toPuzzlesInD1(d1.rows),
+    readBars: async () => new Map([["movies", 40]]),
     applySql: vi.fn(),
   };
 });

@@ -24,10 +24,10 @@ export const PART_SIZE = 10_000;
 /** `target`: the database to apply it to, after confirmation; null writes the files only. */
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
   const batch = await readBatch(dir);
-  const found = recheck(batch, db);
+  const found = await recheck(batch, db);
   if (found.size) console.log(`Skipped, already in D1: ${describeFound(found)}.`);
   const puzzles = batch.puzzles.filter((p) => !found.has(p.source));
-  const problems = barProblems(puzzles, readBars(db));
+  const problems = barProblems(puzzles, await readBars(db));
   if (problems.length) throw new Error(problems.join("\n"));
   const parts = chunk(puzzles, PART_SIZE);
   if (!parts.length) parts.push([]);
