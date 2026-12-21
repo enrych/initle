@@ -3,6 +3,13 @@
 // Only the page shell and its static files are cached. Game data (/api, /parties) always goes to the network.
 const CACHE = "initle-v2";
 const SHELL = "/";
+const NOTIFICATION_ICON = "/icon-192.png";
+const TOKEN_HEADER = "x-initle-token";
+// The token mirror src/lib/identity.ts writes: database, version, object store and key.
+const MIRROR_DB = "initle";
+const MIRROR_DB_VERSION = 1;
+const MIRROR_STORE = "kv";
+const MIRROR_TOKEN_KEY = "token";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -57,16 +64,14 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// ---------- Invite notifications ----------
-
-/** The player's token, which the page mirrors into IndexedDB (we can't read localStorage here). */
+/** The player's token, which the page mirrors into IndexedDB (a service worker can't read localStorage). */
 function token() {
   return new Promise((resolve) => {
-    const open = indexedDB.open("initle", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("kv");
+    const open = indexedDB.open(MIRROR_DB, MIRROR_DB_VERSION);
+    open.onupgradeneeded = () => open.result.createObjectStore(MIRROR_STORE);
     open.onerror = () => resolve(null);
     open.onsuccess = () => {
-      const get = open.result.transaction("kv").objectStore("kv").get("token");
+      const get = open.result.transaction(MIRROR_STORE).objectStore(MIRROR_STORE).get(MIRROR_TOKEN_KEY);
       get.onsuccess = () => resolve(get.result ?? null);
       get.onerror = () => resolve(null);
     };
@@ -83,11 +88,12 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     (async () => {
-      if (!msg?.room && msg?.kind !== "streak") return self.registration.showNotification("Initle", { body: "Open Initle to see what's new.", icon: "/icon-192.png" });
+      if (!msg?.room && msg?.kind !== "streak") return self.registration.showNotification("Initle", { body: "Open Initle to see what's new.", icon: NOTIFICATION_ICON });
       await self.registration.showNotification(msg.title || "Initle", {
         body: msg.body,
-        tag: msg.tag || msg.inviteId, // a repeat replaces the old one
-        icon: "/icon-192.png",
+        // A repeat replaces the old one.
+        tag: msg.tag || msg.inviteId,
+        icon: NOTIFICATION_ICON,
         data: msg,
         actions: msg.kind === "invite" ? [{ action: "play", title: "Play" }, { action: "decline", title: "Decline" }] : [],
       });
@@ -106,7 +112,8 @@ self.addEventListener("notificationclick", (event) => {
     if (!msg?.room) return;
     event.waitUntil(
       token()
-        .then((t) => t && fetch(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { "x-initle-token": t } }))
+        .then((t) => t && fetch(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { [TOKEN_HEADER]: t } }))
+        // Offline: the invite simply expires.
         .catch(() => {}),
     );
     return;

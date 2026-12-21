@@ -1,25 +1,31 @@
-import { Suspense, lazy, useEffect } from "react";
+import { type ComponentType, type ReactNode, Suspense, lazy, useEffect } from "react";
 import { Link, Navigate, Outlet, createBrowserRouter } from "react-router";
 import { InviteNotice } from "./components/InviteNotice";
 import { Toaster, toast } from "./components/Toasts";
 import { Backdrop, Button, Logo, Spinner } from "./components/ui";
+import { ROUTES } from "./lib/routes";
 import { Home } from "./pages/Home";
 
-const RoomPage = lazy(() => import("./pages/RoomPage").then((m) => ({ default: m.RoomPage })));
-const StagePage = lazy(() => import("./pages/Stage").then((m) => ({ default: m.StagePage })));
-const DailyPage = lazy(() => import("./pages/Daily").then((m) => ({ default: m.DailyPage })));
-const SoloPage = lazy(() => import("./pages/Solo").then((m) => ({ default: m.SoloPage })));
-const PlayPage = lazy(() => import("./pages/Play").then((m) => ({ default: m.PlayPage })));
-const FriendsPage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendsPage })));
-const FriendInvitePage = lazy(() => import("./pages/Friends").then((m) => ({ default: m.FriendInvitePage })));
-const PrivacyPage = lazy(() => import("./pages/Privacy").then((m) => ({ default: m.PrivacyPage })));
+/** A page loaded on first visit, from a module's named export. */
+function lazyPage<M>(load: () => Promise<M>, name: keyof M) {
+  return lazy(() => load().then((module) => ({ default: module[name] as ComponentType })));
+}
+
+const RoomPage = lazyPage(() => import("./pages/RoomPage"), "RoomPage");
+const StagePage = lazyPage(() => import("./pages/Stage"), "StagePage");
+const DailyPage = lazyPage(() => import("./pages/Daily"), "DailyPage");
+const SoloPage = lazyPage(() => import("./pages/Solo"), "SoloPage");
+const PlayPage = lazyPage(() => import("./pages/Play"), "PlayPage");
+const FriendsPage = lazyPage(() => import("./pages/Friends"), "FriendsPage");
+const FriendInvitePage = lazyPage(() => import("./pages/Friends"), "FriendInvitePage");
+const PrivacyPage = lazyPage(() => import("./pages/Privacy"), "PrivacyPage");
 
 /** Old face-off links land on /play, with a one-time heads-up. */
 function FaceoffMoved() {
   useEffect(() => {
     toast("Face-offs are now live rooms with friends");
   }, []);
-  return <Navigate to="/play" replace />;
+  return <Navigate to={ROUTES.play} replace />;
 }
 
 function Loading() {
@@ -43,27 +49,34 @@ function Layout() {
   );
 }
 
-function NotFound() {
+function CenteredMessage({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-5 px-4 text-center">
       <Logo />
+      {children}
+    </main>
+  );
+}
+
+function NotFound() {
+  return (
+    <CenteredMessage>
       <h1 className="font-display text-3xl font-bold">P·N·F</h1>
       <p className="text-muted">Page Not Found. That one was easy.</p>
-      <Link to="/">
+      <Link to={ROUTES.home}>
         <Button>Home</Button>
       </Link>
-    </main>
+    </CenteredMessage>
   );
 }
 
 function ErrorPage() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-5 px-4 text-center">
-      <Logo />
+    <CenteredMessage>
       <h1 className="font-display text-2xl font-bold">Something broke</h1>
       <p className="text-muted">Sorry about that. Reloading usually fixes it, and your seat in a room is kept.</p>
       <Button onClick={() => location.reload()}>Reload</Button>
-    </main>
+    </CenteredMessage>
   );
 }
 
@@ -72,17 +85,17 @@ export const router = createBrowserRouter([
     element: <Layout />,
     errorElement: <ErrorPage />,
     children: [
-      { path: "/", element: <Home /> },
-      { path: "/r/:code", element: <RoomPage /> },
-      { path: "/stage/:code", element: <StagePage /> },
-      { path: "/daily", element: <DailyPage /> },
-      { path: "/solo", element: <SoloPage /> },
-      { path: "/privacy", element: <PrivacyPage /> },
-      { path: "/play", element: <PlayPage /> },
-      { path: "/friends", element: <FriendsPage /> },
-      { path: "/f/:code", element: <FriendInvitePage /> },
-      { path: "/faceoff", element: <FaceoffMoved /> },
-      { path: "/faceoff/:id", element: <FaceoffMoved /> },
+      { path: ROUTES.home, element: <Home /> },
+      { path: ROUTES.room, element: <RoomPage /> },
+      { path: ROUTES.stage, element: <StagePage /> },
+      { path: ROUTES.daily, element: <DailyPage /> },
+      { path: ROUTES.solo, element: <SoloPage /> },
+      { path: ROUTES.privacy, element: <PrivacyPage /> },
+      { path: ROUTES.play, element: <PlayPage /> },
+      { path: ROUTES.friends, element: <FriendsPage /> },
+      { path: ROUTES.friendInvite, element: <FriendInvitePage /> },
+      { path: ROUTES.faceoff, element: <FaceoffMoved /> },
+      { path: ROUTES.faceoffGame, element: <FaceoffMoved /> },
       { path: "*", element: <NotFound /> },
     ],
   },
