@@ -15,9 +15,6 @@ const INVITE_TTL_SECONDS = INVITE_TTL_MS / SECOND_MS;
 /** How long a "joined" push may wait at the push service (apps/server/src/rooms/invites.ts JOINED_TTL_SEC). */
 const JOINED_TTL_SECONDS = 120;
 
-// One push stand-in port for the Worker: these tests take turns on it.
-test.describe.configure({ mode: "default" });
-
 async function createPlayers(baseURL: string, ...names: string[]) {
   return Promise.all(names.map((name) => createPlayer(baseURL, name)));
 }

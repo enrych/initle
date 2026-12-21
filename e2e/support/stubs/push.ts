@@ -1,7 +1,8 @@
-// A Web Push service: records each push it is sent. "/gone" answers 410, as for an expired subscription.
+// A Web Push service: records each push it is sent. "/gone" answers 410, as for an expired subscription. Each test
+// has one of its own, on its own port: a subscription names its push service, so the Worker needs no setting for it.
 import { expect } from "@playwright/test";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { listen, readBody, stop } from "./http";
+import { listenOnFreePort, readBody, stop } from "./http";
 
 export const GONE_PATH = "/gone";
 
@@ -19,7 +20,7 @@ export type PushStub = {
  * ruled out by waiting this long for it. */
 const STRAY_PUSH_WINDOW_MS = 1_000;
 
-export async function startPush(port: number | undefined): Promise<{ stub: PushStub; stop: () => Promise<void> }> {
+export async function startPush(): Promise<{ stub: PushStub; stop: () => Promise<void> }> {
   const received: PushHit[] = [];
   const server = createServer(async (req, res) => {
     received.push({ path: req.url!, headers: req.headers, body: new Uint8Array(await readBody(req)) });
@@ -28,7 +29,7 @@ export async function startPush(port: number | undefined): Promise<{ stub: PushS
     // and that push would be lost ("Network connection lost").
     res.writeHead(req.url === GONE_PATH ? 410 : 201, { connection: "close" }).end();
   });
-  await listen(server, port, "push service");
+  const port = await listenOnFreePort(server);
   const hits = (path: string) => received.filter((hit) => hit.path === path);
   const nextPush = async (path: string, n: number) => {
     await expect.poll(() => hits(path).length, { message: `push #${n + 1} to ${path}`, timeout: 8_000 }).toBeGreaterThan(n);
