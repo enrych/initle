@@ -1,4 +1,4 @@
-import { REACTIONS, type GameEvent } from "@initle/core/client";
+import { CONFIG, REACTIONS, type GameEvent } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,8 +7,7 @@ let nextFlyingId = 1;
 
 const FLY_MS = 2600;
 const MAX_FLYING = 20;
-/** Taps faster than this are ignored, so one finger can't flood the room. */
-const REACT_COOLDOWN_MS = 700;
+
 
 export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string; big?: boolean }) {
   const [list, setList] = useState<Flying[]>([]);
@@ -53,7 +52,7 @@ export function ReactionBar({ onReact }: { onReact: (emoji: (typeof REACTIONS)[n
         <button
           key={r}
           onClick={() => {
-            if (Date.now() - last.current < REACT_COOLDOWN_MS) return;
+            if (Date.now() - last.current < CONFIG.REACT_MIN_MS) return;
             last.current = Date.now();
             onReact(r);
           }}
