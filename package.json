@@ -12,6 +12,7 @@
     "e2e": "playwright test"
   },
   "devDependencies": {
+    "@initle/core": "workspace:*",
     "@playwright/test": "1.66.1",
     "@types/node": "^22.20.8",
     "typescript": "^7.0.2"
