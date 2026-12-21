@@ -14,6 +14,9 @@ test("Daily and Solo progress can't be forged", async ({ baseURL }) => {
     assert(res.ok, `${path} -> ${res.status} ${JSON.stringify(json)}`);
     return json;
   }
+  /** The status of a POST the server must refuse. */
+  const refused = async (path: string, body: object) =>
+    (await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
   const ALL = Array.from({ length: 40 }, (_, i) => i);
   const b64 = (s: string) => Buffer.from(s).toString("base64url");
   const sameBoard = (a: any, b: any) => JSON.stringify(a.board) === JSON.stringify(b.board);
@@ -26,10 +29,8 @@ test("Daily and Solo progress can't be forged", async ({ baseURL }) => {
   const honest = await daily({ guess: "qqq zzz" });
   assert(honest.stage === 1 && honest.locked.length === 0 && !honest.answer && typeof honest.progress === "string", "honest first miss " + JSON.stringify(honest));
 
-  // 1. Forged locked/stage without a token (what clients from before #19 send): treated as a fresh start.
-  const forged = await daily({ guess: "qqq zzz", locked: ALL, stage: 3 });
-  assert(forged.stage === 1 && forged.locked.length === 0 && forged.hint === null && !forged.answer, "forged locked/stage was honoured: " + JSON.stringify(forged));
-  assert(noneMine(forged) && sameBoard(forged, honest), "forged request revealed more than stage 1");
+  // 1. Progress claimed in the body (locked/stage) instead of a signed token: the body is refused.
+  assert((await refused("/api/daily/guess", { day, guess: "qqq zzz", locked: ALL, stage: 3 })) === 400, "a body claiming locked/stage was accepted");
 
   // 2. A tampered token (payload rewritten, signature kept) and a made-up one: ignored.
   const [, mac] = honest.progress.split(".");
@@ -72,8 +73,7 @@ test("Daily and Solo progress can't be forged", async ({ baseURL }) => {
   const eve = await me(`Eve${randomBytes(2).toString("hex")}`);
   let e: any;
   for (let i = 0; i < stages; i++) {
-    // Before #19: "every other word found" + the first word = solved on guess 1.
-    e = await daily({ guess: firstWord, locked: ALL.filter((x) => !g1.locked.includes(x)), stage: 3 }, eve);
+    e = await daily({ guess: firstWord }, eve);
     const last = i === stages - 1;
     assert(!e.solved && !!e.answer === last && e.stage === Math.min(i + 1, stages - 1) && e.locked.every((x: number) => g1.locked.includes(x)), "cheater got more than the first word: " + JSON.stringify(e));
   }
@@ -121,10 +121,8 @@ test("Daily and Solo progress can't be forged", async ({ baseURL }) => {
   }
 
   // 6. Solo: forged progress on guess and give-up shows nothing; honest play reveals to the end.
-  const sForged = await post("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 });
-  assert(sForged.stage === 1 && !sForged.done && !sForged.answer && noneMine(sForged) && sameBoard(sForged, soloMiss), "solo forged guess " + JSON.stringify(sForged));
-  const sGive = await post("/api/solo/giveup", { id: solo.id, locked: ALL });
-  assert(noneMine(sGive) && sGive.answer, "solo forged give-up marked words found");
+  assert((await refused("/api/solo/guess", { id: solo.id, guess: "qqq zzz", locked: ALL, stage: 3 })) === 400, "solo guess claiming locked/stage was accepted");
+  assert((await refused("/api/solo/giveup", { id: solo.id, locked: ALL })) === 400, "solo give-up claiming locked was accepted");
   let s = soloMiss;
   while (!s.done) s = await post("/api/solo/guess", { id: solo.id, guess: "", reveal: true, progress: s.progress });
   assert(s.stage === stages - 1 && s.answer && !s.solved, "solo reveal to the end " + JSON.stringify(s));

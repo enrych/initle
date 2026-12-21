@@ -12,7 +12,7 @@ test("without PROGRESS_SECRET, Daily and Solo guesses fail closed", async ({ bas
   assert(day, "the Daily puzzle itself should still load");
   const daily = await post("/api/daily/guess", { day, guess: "qqq zzz" });
   assert(daily.status === 503 && /Daily is unavailable/.test(daily.body.error), "daily guess " + JSON.stringify(daily));
-  const next = await post("/api/solo/next", { packs: ["idioms"], exclude: [] });
+  const next = await post("/api/solo/next", { packs: ["idioms"] });
   assert(next.status === 200, "solo next " + JSON.stringify(next));
   for (const [path, body] of [
     ["/api/solo/guess", { id: next.body.id, guess: "qqq zzz" }],

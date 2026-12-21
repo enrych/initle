@@ -32,7 +32,7 @@ test("MAINTENANCE=writes pauses writes, keeps reads and Solo", async ({ baseURL 
 
   // Solo works, and a new visitor plays on as a guest: no player is made.
   const fresh = newToken();
-  const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"], exclude: [] } });
+  const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"] } });
   assert(next.status === 200, "solo next " + JSON.stringify(next));
   const solo = await call("/api/solo/guess", { method: "POST", token: fresh, body: { id: next.body.id, guess: "qqq zzz" } });
   assert(solo.status === 200, "solo guess " + JSON.stringify(solo));
