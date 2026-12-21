@@ -57,9 +57,6 @@ export function localDay(zone: string | null | undefined, now = Date.now()): num
 /** The Daily number of the date `date` (YYYY-MM-DD). */
 export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
 
-/** Whether `day` is a date some player can be on at `now`: within one day of the UTC date. */
-export const dayInRange = (day: number, now = Date.now()) => Math.abs(day - dayNumber(now)) <= 1;
-
 /**
  * Milliseconds from `now` to the next midnight in `zone` (when that player's Daily changes). Found from the wall
  * clock, then corrected once for a DST change in between, so a 23- or 25-hour day comes out right.

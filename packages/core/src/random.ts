@@ -14,16 +14,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** FNV-1a string hash. */
-export function hashString(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
 /** A shuffled copy of `arr` (Fisher-Yates), drawing from `random` (a number in [0, 1)). */
 export function shuffle<T>(arr: readonly T[], random: () => number): T[] {
   const a = [...arr];

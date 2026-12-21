@@ -1,13 +1,7 @@
 // Puzzles live in D1 (packs, puzzles); the server reads them on demand (apps/server/src/content.ts). This file holds the
 // rules they're checked against.
-import { shuffle } from "./random";
 import { initials, phraseKey, wordKey, wordTokens } from "./text";
 import type { Item } from "./types";
-
-/** `count` puzzles of `pool` in random order, drawn from `random`. */
-export function pickItems(pool: Item[], count: number, random: () => number = Math.random): Item[] {
-  return shuffle(pool, random).slice(0, count);
-}
 
 // Common words a hint may share with its answer without giving it away.
 const COMMON = new Set(["your", "you", "before", "have", "than", "what", "with", "from", "that", "this", "they", "them", "when", "there", "then", "more", "its", "it", "are", "for", "not", "all", "one", "can", "cant", "dont"]);
