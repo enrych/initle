@@ -14,7 +14,10 @@
 // - Every occurrence is sent, and PostHog does the counting: no server-side de-duplication.
 // - A new event needs an issue that says what decision it informs.
 //
-// Adding one: a line in Events (name and property types), then `track(env, who, "name", { ... })` where it happens.
+// Adding one: a line in Events (name and property types), then `track(env, host, who, "name", { ... })` where it happens.
+//
+// Only the production site sends to the real PostHog (see mayCapture): a Worker on any other host (localhost,
+// *.workers.dev, staging) sends nothing there, even with the real key. A stand-in POSTHOG_HOST (tests) works anywhere.
 //
 // Every event also carries the common properties (track adds them):
 // - distinct_id: the player's private account id (players.account_id, a UUIDv7). Never the friend code,
@@ -28,7 +31,7 @@
 import type { Merge } from "./auth";
 import type { Browser, DeviceType, Os } from "./useragent";
 
-type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
+type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST"> & Partial<Pick<Env, "PRODUCTION_HOST">>;
 
 /** The event catalogue: each event's name and its own properties (besides the common ones). */
 type Events = {
@@ -47,10 +50,30 @@ export const isInstalledApp = (value: unknown): boolean => value === "installed_
 export type Who = { accountId: string; isSignedIn: boolean; isInstalledApp: boolean; os: Os; browser: Browser; deviceType: DeviceType };
 
 const DEFAULT_HOST = "https://eu.i.posthog.com";
+
+/**
+ * May a Worker serving `host` (the hostname of the request URL as the Worker saw it; never a header or client value)
+ * send to the PostHog host in `env`? Real PostHog hosts (*.posthog.com) only from the PRODUCTION_HOST var (unset or
+ * empty: never); any other host is a test stand-in, allowed anywhere.
+ */
+export function mayCapture(host: string, env: { POSTHOG_HOST?: string; PRODUCTION_HOST?: string }): boolean {
+  if (env.PRODUCTION_HOST && host === env.PRODUCTION_HOST) return true;
+  try {
+    const target = new URL(env.POSTHOG_HOST || DEFAULT_HOST).hostname;
+    return target !== "posthog.com" && !target.endsWith(".posthog.com");
+  } catch {
+    return false;
+  }
+}
 // The request comes from Cloudflare, so its IP (and the location PostHog would derive) is never the player's: drop both.
 const PRIVACY = { $ip: null, $geoip_disable: true };
 
-async function capture(env: PostHogEnv, event: string, properties: Record<string, unknown>) {
+async function capture(env: PostHogEnv, host: string, event: string, properties: Record<string, unknown>) {
+  if (!mayCapture(host, env)) {
+    // One line per held-back event: a real key on a local or staging Worker shows up here instead of in PostHog.
+    console.log(`posthog held back: ${event} from ${host || "an unknown host"}, not the production host`);
+    return;
+  }
   const res = await fetch(`${env.POSTHOG_HOST || DEFAULT_HOST}/batch/`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -63,12 +86,12 @@ async function capture(env: PostHogEnv, event: string, properties: Record<string
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-/** Send `event` for `who`, with the common properties. No key or no account: nothing is sent. Never throws. */
-export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | null | undefined, event: E, properties: Events[E]): Promise<void> {
+/** Send `event` for `who` from the site at `host` (see mayCapture), with the common properties. No key or no account: nothing is sent. Never throws. */
+export async function track<E extends keyof Events>(env: PostHogEnv, host: string, who: Who | null | undefined, event: E, properties: Events[E]): Promise<void> {
   if (!env.POSTHOG_KEY || !who) return;
   try {
     // Personless events ($process_person_profile: false): the cheap kind. Unique users still count by distinct_id.
-    await capture(env, event, {
+    await capture(env, host, event, {
       ...properties,
       distinct_id: who.accountId,
       is_signed_in: who.isSignedIn,
@@ -89,10 +112,10 @@ export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | 
  * one event sent with a person profile: `$create_alias` makes `into` a person and attaches `from` to it.
  * Never throws.
  */
-export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
+export async function alias(env: PostHogEnv, host: string, merge: Merge): Promise<void> {
   if (!env.POSTHOG_KEY || !merge.from || !merge.into) return;
   try {
-    await capture(env, "$create_alias", { distinct_id: merge.into, alias: merge.from });
+    await capture(env, host, "$create_alias", { distinct_id: merge.into, alias: merge.from });
   } catch (e) {
     console.error("posthog alias failed", e);
   }

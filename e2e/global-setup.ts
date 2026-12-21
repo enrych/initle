@@ -45,6 +45,8 @@ function settings(): Record<WorkerName, Record<string, string>> {
     nosecret: { POSTHOG_HOST: `http://localhost:${PORTS.noKeyPosthog}` },
     // The maintenance switch (#93).
     maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: randomBytes(32).toString("hex") },
+    // A key and the real PostHog host, but served on localhost, not PRODUCTION_HOST: analytics must send nothing (#53).
+    realhost: { PROGRESS_SECRET: randomBytes(32).toString("hex"), POSTHOG_HOST: "https://eu.i.posthog.com", POSTHOG_KEY: "test" },
   };
 }
 

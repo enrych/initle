@@ -18,6 +18,9 @@
   },
   // Public address. The workers.dev URL keeps working as a fallback.
   "routes": [{ "pattern": "initle.enry.ch", "custom_domain": true }],
+  // `wrangler dev` otherwise gives the Worker the route's host (initle.enry.ch) as the request host, which would make
+  // local play look like production to analytics (mayCapture). With this it sees localhost.
+  "dev": { "host": "localhost" },
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
@@ -43,7 +46,8 @@
   ],
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {
-    // The production hostname (no scheme); per-environment. Sign-in origins are built from it.
+    // The production hostname (no scheme); per-environment. Sign-in origins are built from it, and only this host sends
+    // analytics to the real PostHog (src/analytics.ts mayCapture). Empty or missing: none does.
     "PRODUCTION_HOST": "initle.enry.ch",
     "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
     "VAPID_SUBJECT": "https://initle.enry.ch",

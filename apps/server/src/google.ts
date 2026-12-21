@@ -148,7 +148,7 @@ export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx
     const done = await finish(env, url, state);
     result = typeof done === "string" ? done : done.result;
     // A guest joined an existing account: analytics merges the guest's history into it.
-    if (typeof done !== "string" && done.merge) ctx.waitUntil(alias(env, done.merge));
+    if (typeof done !== "string" && done.merge) ctx.waitUntil(alias(env, new URL(req.url).hostname, done.merge));
   } catch (e) {
     console.error(e);
     result = "failed";

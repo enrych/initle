@@ -30,6 +30,8 @@ export const PORTS = {
   nosecret: base + 2,
   /** MAINTENANCE=writes. */
   maintenance: base + 3,
+  /** A key and the real PostHog host, served on localhost: analytics must send nothing (#53). */
+  realhost: base + 4,
   /** Stand-ins the Workers call. */
   google: base + 10,
   analyticsGoogle: base + 11,
@@ -40,7 +42,7 @@ export const PORTS = {
   /** PostHog stand-in of the no-secret Worker, which has POSTHOG_HOST but no POSTHOG_KEY: it must hear nothing. */
   noKeyPosthog: base + 15,
 } as const;
-export type WorkerName = "default" | "analytics" | "nosecret" | "maintenance";
+export type WorkerName = "default" | "analytics" | "nosecret" | "maintenance" | "realhost";
 /** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 export const WORKERS_DIR = "e2e/.workers";
@@ -93,7 +95,7 @@ export default defineConfig<TestOptions>({
     },
     {
       name: "default",
-      testIgnore: [/\/(posthog|google|nosecret|maintenance)\.spec\.ts$/],
+      testIgnore: [/\/(posthog|google|nosecret|maintenance|realhost)\.spec\.ts$/],
       use: { baseURL: `http://localhost:${PORTS.default}`, ports: { google: PORTS.google, push: PORTS.push, deadPush: PORTS.deadPush } },
       webServer: worker("default", 0),
     },
@@ -108,6 +110,12 @@ export default defineConfig<TestOptions>({
       testMatch: /\/maintenance\.spec\.ts$/,
       use: { baseURL: `http://localhost:${PORTS.maintenance}` },
       webServer: worker("maintenance", 3),
+    },
+    {
+      name: "realhost",
+      testMatch: /\/realhost\.spec\.ts$/,
+      use: { baseURL: `http://localhost:${PORTS.realhost}` },
+      webServer: worker("realhost", 4),
     },
   ],
 });

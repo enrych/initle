@@ -56,7 +56,7 @@ export const social = new Hono<AppEnv>()
     if (!me) return json(null);
     // Analytics: the app calls this once per open, so each call is a game_opened (every time, no de-duplication).
     // A guest without a player (above) sends nothing.
-    ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
+    ctxOf(c).waitUntil(track(c.env, new URL(c.req.url).hostname, whoOf(c.req.raw, me), "game_opened", {}));
     // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute, or
     // when the browser's time zone changed (#91: it decides the player's today and when reminders go out).
     const now = Date.now();

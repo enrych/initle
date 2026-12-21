@@ -72,7 +72,7 @@ pnpm test        # unit tests: engine (packages/core) and Worker with a real loc
 pnpm e2e         # Playwright Test: builds once, starts local Workers, runs every e2e test in parallel
 ```
 
-`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance) with a fresh local D1; Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. Failures keep a trace, screenshots and video: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `CHROME_PATH=<Google Chrome>` also runs the push subscribe test.
+`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, realhost) with a fresh local D1; Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. Failures keep a trace, screenshots and video: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `CHROME_PATH=<Google Chrome>` also runs the push subscribe test.
 
 ### Scripts
 
