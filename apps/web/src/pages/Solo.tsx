@@ -30,6 +30,10 @@ export function SoloPage() {
   const [burst, setBurst] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const packs = usePacks();
+  // A reply arrives after an await: it applies to the state as it is then, not as it was when the call went out.
+  const latest = useRef(st);
+  latest.current = st;
+  const isStillCurrent = (puzzleId: string) => latest.current.run !== null && latest.current.current?.id === puzzleId;
 
   useEffect(() => saveSoloState(st), [st]);
   useEffect(() => {
@@ -85,10 +89,11 @@ export function SoloPage() {
         progress: res.progress ?? null,
         attempts: [...p.attempts, { text: reveal ? "(asked for a hint)" : t, result, good: res.solved || res.newlyLocked > 0 }],
       };
+      if (!isStillCurrent(p.id)) return;
       // Clear only what was sent: anything typed while the guess was in flight stays for the next Enter.
       if (!reveal) setText((x) => (x.trim() === t ? "" : x));
       if (res.done) {
-        const after = finishPuzzle(st, next, res.solved);
+        const after = finishPuzzle(latest.current, next, res.solved);
         setSt(after);
         if (res.solved) {
           sfx.solve();
@@ -103,7 +108,7 @@ export function SoloPage() {
           sfx.miss();
           setShake((s) => s + 1);
         }
-        setSt({ ...st, current: next });
+        setSt({ ...latest.current, current: next });
       }
     } catch (err) {
       toast(errorMessage(err), "bad");
@@ -118,7 +123,8 @@ export function SoloPage() {
     setBusy(true);
     try {
       const res = await api.soloGiveUp(p.id, p.progress ?? null);
-      setSt(finishPuzzle(st, { ...p, board: res.board, hint: res.hint, answer: res.answer, about: res.about ?? null }, false));
+      if (!isStillCurrent(p.id)) return;
+      setSt(finishPuzzle(latest.current, { ...p, board: res.board, hint: res.hint, answer: res.answer, about: res.about ?? null }, false));
     } catch (err) {
       toast(errorMessage(err), "bad");
     } finally {
