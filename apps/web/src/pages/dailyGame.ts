@@ -22,7 +22,7 @@ const dayStateKey = (day: number) => `initle:daily:${day}`;
 
 /** The state to show for a puzzle: the server's copy of today's game wins over this device's (see `startState`). */
 export function loadDayState(puzzle: DailyPuzzle): DayState {
-  return startState(puzzle, store.get<DayState | null>(dayStateKey(puzzle.day), null));
+  return startState(puzzle, readSavedDayState(puzzle.day));
 }
 
 export function saveDayState(state: DayState): void {
@@ -45,6 +45,13 @@ export function applyGuessResult(state: DayState, result: DailyGuessResult, atte
     stats: result.stats ?? null,
     progress: result.progress ?? null,
   };
+}
+
+/** This device's saved game of `day`. Games saved before the stats came as byStage carry s0…s4: those stats are dropped. */
+function readSavedDayState(day: number): DayState | null {
+  const saved = store.get<DayState | null>(dayStateKey(day), null);
+  if (!saved || saved.stats === null || Array.isArray(saved.stats?.byStage)) return saved;
+  return { ...saved, stats: null };
 }
 
 /**

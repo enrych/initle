@@ -102,7 +102,8 @@ describe("a Daily that repeats an old puzzle (out of unused puzzles)", () => {
     const streak = await db.prepare("SELECT cur_streak c, best_streak b, last_solved_date d FROM players WHERE id = ?").bind(player.id).first();
     expect(streak).toEqual({ c: 8, b: 8, d: dayDate(repeatDay) });
     const stats = toDailyStats((await dailyStatsQuery(db, dayDate(repeatDay)).all<DailyStatsRow>()).results);
-    expect(stats).toMatchObject({ s0: 1, s2: 0 });
+    expect(stats.byStage[0]).toBe(1);
+    expect(stats.byStage[2]).toBe(0);
   });
 });
 

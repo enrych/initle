@@ -325,7 +325,7 @@ function RecordTiles({ record }: { record: DailyRecord }) {
 
 /** How everyone did today: solves per hint stage, then misses. */
 function Distribution({ stats, solvedStage }: { stats: DailyStats; solvedStage: number | null }) {
-  const counts = [stats.s0, stats.s1, stats.s2, stats.s3, stats.s4, stats.failed];
+  const counts = [...stats.byStage, stats.failed];
   const total = counts.reduce((sum, n) => sum + n, 0);
   const max = Math.max(1, ...counts);
   if (total === 0) return null;
@@ -333,10 +333,10 @@ function Distribution({ stats, solvedStage }: { stats: DailyStats; solvedStage: 
     <Card className="space-y-1.5">
       <p className="mb-2 text-sm text-muted">How {total} {plural(total, "player")} did today</p>
       {counts.map((n, i) => {
-        const mine = i === (solvedStage ?? 5);
+        const mine = i === (solvedStage ?? stats.byStage.length);
         return (
           <div key={i} className="flex items-center gap-2 text-sm">
-            <span className="w-4 text-right text-muted">{i < 5 ? i + 1 : "X"}</span>
+            <span className="w-4 text-right text-muted">{i < stats.byStage.length ? i + 1 : "X"}</span>
             <div className="h-6 flex-1">
               <div className={cn("flex h-full min-w-6 items-center justify-end rounded-md px-2 text-xs font-bold", mine ? "border-2 border-outline bg-crack text-white" : "border-2 border-outline bg-surface-2")} style={{ width: `${(n / max) * 100}%` }}>
                 {n}

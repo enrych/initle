@@ -8,19 +8,20 @@ export type DailyStatsRow = { solved: number; guesses: number; n: number };
 /** The same for every player, so 60 s old is fine; this isolate's own finishes refresh it. */
 const statsCache = new TtlCache<string, DailyStats>({ ttlMs: 60_000, maxEntries: 64 });
 
-/** Solved after n attempts counts in s<n-1>. The daily_results_date_rank index answers it without reading the rows. */
+/** Solved after n attempts counts in byStage[n - 1]. The daily_results_date_rank index answers it without reading the rows. */
 export const dailyStatsQuery = (db: D1Database, date: string) =>
   db
     .prepare(`SELECT r.solved_at IS NOT NULL AS solved, ${RANK.attempts("r")} AS guesses, COUNT(*) AS n FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} GROUP BY 1, 2`)
     .bind(date);
 
 export function toDailyStats(rows: DailyStatsRow[]): DailyStats {
-  const stats: DailyStats = { s0: 0, s1: 0, s2: 0, s3: 0, s4: 0, failed: 0 };
+  const byStage: number[] = Array(CONFIG.STAGES).fill(0);
+  let failed = 0;
   for (const r of rows) {
-    if (!r.solved) stats.failed += r.n;
-    else if (r.guesses >= 1 && r.guesses <= CONFIG.STAGES) stats[`s${r.guesses - 1}` as keyof DailyStats] += r.n;
+    if (!r.solved) failed += r.n;
+    else if (r.guesses >= 1 && r.guesses <= CONFIG.STAGES) byStage[r.guesses - 1]! += r.n;
   }
-  return stats;
+  return { byStage, failed };
 }
 
 export function rememberDailyStats(date: string, stats: DailyStats): void {

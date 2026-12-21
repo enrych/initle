@@ -170,7 +170,7 @@ describe("Daily stats", () => {
     for (const [guesses, solved] of [[1, true], [2, true], [2, true], [5, true], [5, false], [3, false]] as const) await putResult((await makePlayer()).player.id, d, { guesses, solved });
     await putResult((await makePlayer()).player.id, d, { guesses: 2, solved: false, done: false }); // still playing
     await putResult((await makePlayer("hid", { hidden: true })).player.id, d, { guesses: 4, solved: true }); // hidden players count too
-    expect(await freshStats(d)).toEqual({ s0: 1, s1: 2, s2: 0, s3: 1, s4: 1, failed: 2 });
+    expect(await freshStats(d)).toEqual({ byStage: [1, 2, 0, 1, 1], failed: 2 });
     expect(await getDailyStats(db, (await dailyItem(d), dayDate(d)))).toEqual(await freshStats(d));
   });
 });

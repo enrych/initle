@@ -43,8 +43,8 @@ export type DailyRecord = { played: number; wins: number; streak: number; best: 
 /** GET and POST /api/me: the player as the app keeps it. */
 export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number; daily: DailyRecord };
 
-/** How everyone did on one Daily: `s<i>` solved it at guess i + 1. */
-export type DailyStats = { s0: number; s1: number; s2: number; s3: number; s4: number; failed: number };
+/** How everyone did on one Daily: `byStage[i]` players solved it at guess i + 1 (one entry per stage). */
+export type DailyStats = { byStage: number[]; failed: number };
 
 export type DailyAttempt = { guess: string; newlyLocked: number };
 
