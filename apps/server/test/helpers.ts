@@ -1,7 +1,7 @@
-import { type Item, dayDate } from "@initle/core";
+import { type Item, dayDate, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { getPuzzle, testHooks } from "../src/content";
-import { type Player, sha256, upsertPlayer } from "../src/social";
+import { type Player, upsertPlayer } from "../src/social";
 
 export const db = env.DB;
 
@@ -14,7 +14,7 @@ export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {
   const token = newToken();
   const res = await upsertPlayer(db, token, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
   if ("error" in res) throw new Error(res.error);
-  return { player: res.player, token, hash: await sha256(token) };
+  return { player: res.player, token, hash: await sha256Hex(token) };
 }
 
 /**

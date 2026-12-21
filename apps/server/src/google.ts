@@ -1,10 +1,9 @@
 // Sign in with Google: the first sign-in provider (see auth.ts for what every provider shares).
 // We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
-import { readSignedJson, signJson } from "@initle/core";
+import { MINUTE_MS, fromB64url, fromUtf8, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
 import { alias } from "./analytics";
 import { type Merge, pageOrigin, signInWith } from "./auth";
 import { writesPaused } from "./maintenance";
-import { sha256 } from "./social";
 
 type GoogleEnv = Pick<
   Env,
@@ -19,7 +18,7 @@ type Result = "ok" | "denied" | "expired" | "failed";
  */
 type State = { g: 1; h: string; n: string; o: string; e: number };
 
-const STATE_TTL_MS = 5 * 60 * 1000;
+const STATE_TTL_MS = 5 * MINUTE_MS;
 /** Signed for this purpose only (core macInput), so it can never pass as a progress token or the other way round. */
 const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
@@ -68,8 +67,8 @@ const redirectUri = (origin: string) => `${origin}/api/auth/google/callback`;
 export async function googleStart(env: GoogleEnv, req: Request, token: string, secret: string): Promise<{ url: string; cookie: string }> {
   const cfg = config(env)!;
   const origin = siteOrigin(pageOrigin(req, env.PRODUCTION_HOST), cfg.production);
-  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const state: State = { g: 1, h: await sha256(token), n: nonce, o: origin, e: Date.now() + STATE_TTL_MS };
+  const nonce = randomHex(16);
+  const state: State = { g: 1, h: await sha256Hex(token), n: nonce, o: origin, e: Date.now() + STATE_TTL_MS };
   const url = new URL(cfg.authUrl);
   url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid", state: nonce, prompt: "select_account" }).toString();
   return { url: url.toString(), cookie: cookie(await signJson(secret, state, STATE_PURPOSE), origin, STATE_TTL_MS / 1000) };
@@ -90,14 +89,6 @@ function burn(nonce: string): boolean {
   return true;
 }
 
-/** Equal strings, in time that doesn't depend on where they differ. */
-function sameString(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 /**
  * The sign-in this browser started, if its signed cookie is genuine, under the name its origin uses (over https only
  * `__Host-initle_g`), for `nonce`, unexpired and unused.
@@ -107,7 +98,7 @@ async function readState(env: GoogleEnv, req: Request, nonce: string): Promise<S
   for (const [, name, raw] of req.headers.get("cookie")?.matchAll(/(?:^|;\s*)((?:__Host-)?initle_g)=([\w.-]+)/g) ?? []) {
     const s = (await readSignedJson(env.PROGRESS_SECRET, raw, STATE_PURPOSE)) as Partial<State> | undefined;
     if (!s || typeof s !== "object" || s.g !== 1 || typeof s.n !== "string" || typeof s.h !== "string" || typeof s.o !== "string") continue;
-    if (name !== cookieName(s.o) || !sameString(s.n, nonce)) continue;
+    if (name !== cookieName(s.o) || !timingSafeEqual(s.n, nonce)) continue;
     if (typeof s.e !== "number" || s.e < Date.now()) return null;
     return burn(nonce) ? (s as State) : null;
   }
@@ -126,8 +117,7 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
     const { id_token } = (await res.json()) as { id_token?: unknown };
     const part = typeof id_token === "string" ? id_token.split(".")[1] : undefined;
     if (!part) return null;
-    const bytes = Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-    const claims = JSON.parse(new TextDecoder().decode(bytes)) as { iss?: unknown; aud?: unknown; sub?: unknown; exp?: unknown };
+    const claims = JSON.parse(fromUtf8(fromB64url(part))) as { iss?: unknown; aud?: unknown; sub?: unknown; exp?: unknown };
     if (claims.aud !== cfg.clientId || typeof claims.iss !== "string" || !ISSUERS.includes(claims.iss)) return null;
     if (typeof claims.exp !== "number" || claims.exp * 1000 < Date.now()) return null;
     return typeof claims.sub === "string" && /^[\x21-\x7e]{1,255}$/.test(claims.sub) ? claims.sub : null;

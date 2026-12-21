@@ -1,12 +1,11 @@
 // Invite notifications (Web Push). The service worker (public/sw.js) shows them; this file turns them
 // on and off, keeps this browser's subscription saved for whoever plays here now, and passes pushes
 // that arrive while the app is open to the page.
+import { DAY_MS, fromB64url } from "@initle/core/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ApiError } from "./api";
-import { apiFetch } from "./bookmark";
 import { getIdentity, mirrorToken } from "./identity";
 import { isIos, isStandalone } from "./pwa";
-import { authHeaders, ensureProfile } from "./social";
+import { call, ensureProfile } from "./social";
 import { store } from "./storage";
 
 /** What the server sends about rooms (apps/server/src/push.ts). Streak reminders (#91) only show as notifications. */
@@ -17,7 +16,7 @@ export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocke
 const ASKED_KEY = "initle:notifyAsked";
 /** "Not now" isn't forever: the ask screen shows at most this many times, at least ASK_GAP_MS apart. */
 const ASK_MAX = 3;
-const ASK_GAP_MS = 7 * 24 * 60 * 60 * 1000;
+const ASK_GAP_MS = 7 * DAY_MS;
 /** "<player id> <endpoint>" last saved to the server, so a page load only re-saves when either changes. */
 const SYNCED_KEY = "initle:pushSynced";
 
@@ -51,13 +50,8 @@ const subscribe = (fn: () => void) => {
 /** pushState(), re-rendering when it changes (also between the first render and subscribing: the key can land then). */
 export const usePushState = (): PushState => useSyncExternalStore(subscribe, pushState);
 
-async function api(method: string, path: string, body?: unknown) {
-  const res = await apiFetch(path, { method, headers: { "content-type": "application/json", ...authHeaders() }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
-  if (!res) throw new ApiError("You seem to be offline.");
-  const data = (await res.json().catch(() => ({}))) as { error?: string; key?: string | null };
-  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`);
-  return data;
-}
+const api = (method: string, path: string, body?: unknown) =>
+  call<{ key?: string | null }>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** The registered service worker (none in development), once it's active. */
 async function registration(): Promise<ServiceWorkerRegistration | null> {
@@ -76,8 +70,6 @@ async function save(sub: PushSubscription) {
   await api("POST", "/api/push", sub.toJSON());
   store.set(SYNCED_KEY, `${me.id} ${sub.endpoint}`);
 }
-
-const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 /** Ask for permission, subscribe and save the subscription. False: permission refused or push unavailable. */
 export async function enablePush(): Promise<boolean> {

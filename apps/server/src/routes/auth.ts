@@ -27,7 +27,7 @@ export const auth = new Hono<AppEnv>()
     const secret = progressSecret(c.env, "Sign-in");
     if (secret instanceof Response) return secret;
     const { url: to, cookie } = await googleStart(c.env, c.req.raw, token, secret);
-    return new Response(JSON.stringify({ url: to }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": cookie } });
+    return json({ url: to }, 200, { "set-cookie": cookie });
   })
   .all(GOOGLE, () => notFound())
   .use("/api/auth/:rest{.*}", player)

@@ -3,7 +3,7 @@
 // names, emails or IPs. Every token gets a player on its first request (social.ts ensurePlayer), so every
 // token-bearing request counts. Off unless the POSTHOG_KEY secret is set. Sending never slows or fails a
 // request: callers hand the promise to waitUntil.
-import { dayNumber } from "@initle/core";
+import { dayNumber, setBounded } from "@initle/core";
 import type { Merge } from "./auth";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
@@ -12,13 +12,6 @@ const DEFAULT_HOST = "https://eu.i.posthog.com";
 const MAX_ENTRIES = 10_000;
 /** Once-only events already sent from this isolate (`player_active:${id}:${day}`, ...). */
 const sent = new Map<string, true>();
-
-/** Insert into a bounded Map, evicting the oldest entry. */
-function remember<V>(map: Map<string, V>, key: string, value: V) {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > MAX_ENTRIES) map.delete(map.keys().next().value!);
-}
 
 // The request comes from Cloudflare, so its IP (and the location PostHog would derive) is never the player's: drop both.
 const NO_IP = { $ip: null, $geoip_disable: true };
@@ -51,7 +44,7 @@ export async function track(env: PostHogEnv, id: string | null | undefined, even
       if (!e.once) return true;
       const key = `${e.event}:${id}:${day}`;
       if (sent.has(key)) return false;
-      remember(sent, key, true);
+      setBounded(sent, key, true, MAX_ENTRIES);
       claimed.push(key);
       return true;
     });

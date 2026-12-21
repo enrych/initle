@@ -2,9 +2,9 @@
 // A row in daily_results holds the game so far (the guesses typed, as `attempts`) or its result (`solved_at` or
 // `failed_at`). The words found are recomputed from the attempts (#82 D12). Archive days are practice and stay
 // stateless (signed progress tokens only, see routes/daily.ts).
-import { type Item, cleanText, dayDate, evaluateGuess } from "@initle/core";
+import { type Item, cleanText, dayDate, evaluateGuess, parseJson, sha256Hex } from "@initle/core";
 import { dailyStatsQuery, rememberDailyStats, toDailyStats } from "./db";
-import { LAST_SOLVED, PLAYER_COLUMNS, type Player, forgetBoards, sha256 } from "./social";
+import { LAST_SOLVED, PLAYER_COLUMNS, type Player, forgetBoards } from "./social";
 
 export type Attempt = { guess: string; newlyLocked: number };
 /** One account's game of one Daily. `guesses` counts every guess the server took. */
@@ -13,12 +13,8 @@ export type DailyGame = { guesses: number; locked: number[]; attempts: Attempt[]
 type Row = { attempts: string; solved_at: number | null; failed_at: number | null };
 
 function parseAttempts(json: string): Attempt[] {
-  try {
-    const a = JSON.parse(json) as unknown;
-    return Array.isArray(a) ? (a as Attempt[]) : [];
-  } catch {
-    return [];
-  }
+  const a = parseJson(json);
+  return Array.isArray(a) ? (a as Attempt[]) : [];
 }
 
 /** The words found by these attempts, in the order they were found: each guess replayed against the puzzle. */
@@ -52,7 +48,7 @@ export async function findPlayerGame(db: D1Database, token: string, item: Item):
          LEFT JOIN daily_results r ON r.player_id = p.id AND r.puzzle_id = ?
         WHERE t.token_hash = ?`,
     )
-    .bind(item.id, await sha256(token))
+    .bind(item.id, await sha256Hex(token))
     .first<Player & { attempts: string | null; solved_at: number | null; failed_at: number | null }>();
   if (!r) return null;
   const { attempts, solved_at, failed_at, ...player } = r;

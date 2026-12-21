@@ -1,9 +1,9 @@
+import { sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { BUDGETS, LIMITS, type LimiterBinding, allowed } from "../src/limits";
-import { sha256 } from "../src/social";
 import { count, makePlayer, newToken } from "./helpers";
 
 let n = 0;
@@ -102,7 +102,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     await leave(ip, 2);
     const t = newToken();
     expect((await call("/api/me", { token: t, ip, body: { name: "   ", avatar: "fox" } })).status).toBe(400);
-    expect(await count("devices", "token_hash = ?", await sha256(t))).toBe(0);
+    expect(await count("devices", "token_hash = ?", await sha256Hex(t))).toBe(0);
     expect(await remaining(ip)).toBe(2);
   });
 

@@ -20,17 +20,9 @@ const RETURN_KEY = "initle:auth-return";
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((fn) => fn());
 
-async function post<T>(path: string, body: unknown = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await apiFetch(path, { method: "POST", headers: { "content-type": "application/json", "x-initle-host": location.host, "x-initle-proto": location.protocol, ...authHeaders() }, body: JSON.stringify(body) });
-  } catch {
-    throw new ApiError("You seem to be offline.");
-  }
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`);
-  return data;
-}
+/** POST as this player, with the page's host and protocol (the server builds sign-in redirects from them). */
+const post = <T>(path: string, body: unknown = {}): Promise<T> =>
+  call<T>(path, { method: "POST", headers: { "x-initle-host": location.host, "x-initle-proto": location.protocol }, body: JSON.stringify(body) });
 
 /** Last known status, so the profile button can show it at once. */
 export const cachedAccount = () => store.get<AccountStatus | null>(ACCOUNT_KEY, null);

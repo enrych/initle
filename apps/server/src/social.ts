@@ -4,7 +4,7 @@
 // account id (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own
 // key (#94): it never leaves this layer. No emails.
 // Every visitor gets a player on their first request that carries a token (ensurePlayer).
-import { AVATARS, checkName, dayDate, dayNumber, localDay, suggestName, uuidv7 } from "@initle/core";
+import { AVATARS, HOUR_MS, MINUTE_MS, checkName, dayDate, dayNumber, localDay, pick, randomString, setBounded, sha256Hex, suggestName, uuidv7 } from "@initle/core";
 import { RANK, finished } from "./db";
 
 export const TOKEN_HEADER = "x-initle-token";
@@ -45,11 +45,6 @@ export const LAST_SOLVED = "LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_i
 
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
 
-export async function sha256(text: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export const validToken = (t: string) => TOKEN_RE.test(t);
 
 export function readToken(req: Request): string | null {
@@ -57,13 +52,9 @@ export function readToken(req: Request): string | null {
   return t && TOKEN_RE.test(t) ? t : null;
 }
 
-function newCode(length: number): string {
-  return [...crypto.getRandomValues(new Uint8Array(length))].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
-}
-
 /** Codes grow to 7 characters once players reach 30% of the 32^6 six-character codes, so random picks rarely clash. */
 const CODE_GROW_AT = 0.3 * 32 ** 6;
-const CODE_CHECK_MS = 60 * 60 * 1000;
+const CODE_CHECK_MS = HOUR_MS;
 let codeLen = { length: 6, at: 0 };
 
 /**
@@ -86,7 +77,7 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_date">, t
 export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
   return db
     .prepare(`SELECT ${PLAYER_COLUMNS} FROM devices t JOIN players p ON p.id = t.player_id ${LAST_SOLVED} WHERE t.token_hash = ?`)
-    .bind(await sha256(token))
+    .bind(await sha256Hex(token))
     .first<Player>();
 }
 
@@ -138,11 +129,11 @@ export const TOO_MANY = "Too many new players from your network. Try again in a 
  * If a parallel request registered the token first, that player is returned instead.
  */
 async function createPlayer(db: D1Database, token: string, name: string, avatar: string, show: number): Promise<Player> {
-  const hash = await sha256(token);
+  const hash = await sha256Hex(token);
   const length = await codeLength(db);
   const now = Date.now();
   for (let attempt = 0; ; attempt++) {
-    const code = newCode(length);
+    const code = randomString(CODE_ALPHABET, length);
     const accountId = uuidv7(now);
     try {
       // One transaction: a token already taken (a parallel request) leaves no player behind.
@@ -173,12 +164,12 @@ export async function ensurePlayer(db: D1Database, token: string, mayCreate: May
   const found = await findPlayer(db, token);
   if (found) return found;
   if (!(await mayCreate())) return null;
-  return createPlayer(db, token, suggestName(), AVATARS[Math.floor(Math.random() * AVATARS.length)]!, 1);
+  return createPlayer(db, token, suggestName(), pick(AVATARS), 1);
 }
 
 /** Token hash → account id, so hot paths (Solo, analytics) skip D1. Short-lived: sign-in can move a token. */
 const accounts = new Map<string, { id: string; at: number }>();
-const ACCOUNT_TTL_MS = 10 * 60 * 1000;
+const ACCOUNT_TTL_MS = 10 * MINUTE_MS;
 const MAX_ACCOUNTS = 10_000;
 
 /**
@@ -186,7 +177,7 @@ const MAX_ACCOUNTS = 10_000;
  * isolate's cache when it can (no D1); `player` is set only when it was looked up, so a caller can reuse it.
  */
 export async function accountFor(db: D1Database, token: string, mayCreate: MayCreate): Promise<{ accountId: string; player?: Player } | null> {
-  const hash = await sha256(token);
+  const hash = await sha256Hex(token);
   const hit = accounts.get(hash);
   if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return { accountId: hit.id };
   const player = await ensurePlayer(db, token, mayCreate);
@@ -200,9 +191,7 @@ export const accountIdFor = async (db: D1Database, token: string, mayCreate: May
   (await accountFor(db, token, mayCreate))?.accountId ?? null;
 
 function rememberAccount(hash: string, id: string) {
-  accounts.delete(hash);
-  accounts.set(hash, { id, at: Date.now() });
-  if (accounts.size > MAX_ACCOUNTS) accounts.delete(accounts.keys().next().value!);
+  setBounded(accounts, hash, { id, at: Date.now() }, MAX_ACCOUNTS);
 }
 
 /** This isolate forgets a token's account (it signed in elsewhere or out). */
@@ -216,7 +205,7 @@ export const forgetToken = (hash: string) => void accounts.delete(hash);
  * other isolates' caches expire on their own (accounts: 10 min, ids only; boards: 10 s).
  */
 export async function deleteAccount(db: D1Database, token: string): Promise<string | null> {
-  const hash = await sha256(token);
+  const hash = await sha256Hex(token);
   const gone = await db
     .prepare("DELETE FROM players WHERE id = (SELECT player_id FROM devices WHERE token_hash = ?) RETURNING account_id")
     .bind(hash)
@@ -348,8 +337,7 @@ async function readBoards(db: D1Database, puzzleId: string, now: number): Promis
       .bind(dayDate(utc - 2)),
   ]);
   const boards = { top: (top!.results ?? []) as BoardRow[], total: (total!.results?.[0] as { n: number } | undefined)?.n ?? 0, streaks: (streaks!.results ?? []) as BoardRow[] };
-  boardsCache.set(key, { at: Date.now(), boards });
-  if (boardsCache.size > 16) boardsCache.delete(boardsCache.keys().next().value!);
+  setBounded(boardsCache, key, { at: Date.now(), boards }, 16);
   return boards;
 }
 

@@ -1,7 +1,7 @@
 // Rate limits (#20; src/limits.ts): per account, never shared by players on one IP; per IP only for new accounts.
 // Requests carry an explicit client IP, as Cloudflare's edge sets it (wrangler dev passes the header through, see
 // fixtures.ts); fresh ones per run, so other tests can't have spent their budgets.
-import { assert, fetch, newToken, test, WebSocket } from "./fixtures";
+import { assert, fetch, newToken, sleep, test, WebSocket } from "./fixtures";
 
 const WRITE = 20, PLAY = 60, NEW_ACCOUNTS = 300; // wrangler.jsonc ratelimits (WRITE_LIMITER, PLAY_LIMITER, IP_LIMITER)
 const rnd = () => Math.floor(Math.random() * 250) + 1;
@@ -78,7 +78,7 @@ test("room sockets: a per-connection message limit (30 per 10 s), one error, the
   ws.addEventListener("message", (e) => got.push(JSON.parse(e.data)));
   await new Promise((ok, no) => (ws.addEventListener("open", ok), ws.addEventListener("error", no)));
   for (let i = 0; i < 40; i++) ws.send(JSON.stringify({ type: "ping", t: i }));
-  await new Promise((r) => setTimeout(r, 1500));
+  await sleep(1500);
   ws.close();
   const pongs = got.filter((m) => m.type === "pong").length;
   const limited = got.filter((m) => m.type === "error" && m.code === "RATE_LIMITED").length;

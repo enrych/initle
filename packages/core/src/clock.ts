@@ -3,6 +3,7 @@
 // zone, computed when needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
 // one day of the UTC date: anything else is refused (falls back to the UTC date).
 import { dayNumber } from "./packs";
+import { DAY_MS, MINUTE_MS } from "./time";
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 
@@ -53,18 +54,18 @@ export const dayInRange = (day: number, now = Date.now()) => Math.abs(day - dayN
 export function msToMidnight(zone: string, now: number): number {
   const wall = wallClock(zone, now);
   if (!wall) return msToMidnight("UTC", now);
-  const elapsed = (wall.hour * 60 + wall.minute) * 60_000 + (now % 60_000);
-  let left = 86_400_000 - elapsed;
+  const elapsed = (wall.hour * 60 + wall.minute) * MINUTE_MS + (now % MINUTE_MS);
+  let left = DAY_MS - elapsed;
   // A DST change before midnight moves it by up to an hour: step to the guess, see what the clock says, adjust.
   const there = wallClock(zone, now + left);
-  if (there && there.date === wall.date) left += (24 * 60 - (there.hour * 60 + there.minute)) * 60_000;
-  else if (there && (there.hour !== 0 || there.minute !== 0)) left -= (there.hour * 60 + there.minute) * 60_000;
+  if (there && there.date === wall.date) left += (24 * 60 - (there.hour * 60 + there.minute)) * MINUTE_MS;
+  else if (there && (there.hour !== 0 || there.minute !== 0)) left -= (there.hour * 60 + there.minute) * MINUTE_MS;
   return left;
 }
 
 /** "3 h 12 m", "45 m", "under a minute": how long until the next puzzle. */
 export function untilText(ms: number): string {
-  const mins = Math.floor(ms / 60_000);
+  const mins = Math.floor(ms / MINUTE_MS);
   if (mins < 1) return "under a minute";
   const h = Math.floor(mins / 60);
   const m = mins % 60;

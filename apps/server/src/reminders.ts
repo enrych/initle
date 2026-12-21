@@ -16,7 +16,8 @@
 // 4. "send": reads its players again (skips anyone who solved, failed or opted out since) and pushes to each one's
 //    SUBS_PER_PLAYER newest browsers: ≤ 8 pushes, so ≤ 1 + 8 + 8 (dead-subscription deletes) = 17 subrequests.
 // Claiming before sending makes it at most once: a failed send is a missed reminder, never a second one.
-import { dateDay, dayDate, msToMidnight, reminderText, wallClock } from "@initle/core";
+import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock } from "@initle/core";
+import { placeholders } from "./db";
 import { type PushMessage, type Subscription, sendTo } from "./push";
 import { allZones } from "./zones";
 
@@ -31,7 +32,7 @@ export const PER_MESSAGE = 4;
 /** Browsers a reminder goes to per player (the newest): PER_MESSAGE × this = pushes per invocation. */
 export const SUBS_PER_PLAYER = 2;
 /** A reminder this recent blocks another: once a day, even when a DST change repeats the hour. */
-export const ONCE_MS = 12 * 3_600_000;
+export const ONCE_MS = 12 * HOUR_MS;
 
 /** `at`: the cron run's time, which decides who is due. */
 export type ReminderMessage =
@@ -72,10 +73,7 @@ export const ZONES_WITH_STREAKS = `SELECT j.value AS zone FROM json_each(?1) j
 
 /** The Cron Trigger's part: hand the zone list to the queue in chunks. */
 export async function queueReminders(env: Env, now = Date.now()): Promise<void> {
-  const zones = [...allZones()];
-  const bodies: ReminderMessage[] = [];
-  for (let i = 0; i < zones.length; i += ZONES_PER_MESSAGE) bodies.push({ type: "zones", at: now, zones: zones.slice(i, i + ZONES_PER_MESSAGE) });
-  await queue(env, bodies);
+  await queue(env, chunk([...allZones()], ZONES_PER_MESSAGE).map((zones): ReminderMessage => ({ type: "zones", at: now, zones })));
 }
 
 type Due = Subscription & { id: number; cur_streak: number };
@@ -99,8 +97,7 @@ export async function handleReminder(env: Env, m: ReminderMessage, send: Send = 
   if (m.type === "page") {
     const { results } = await env.DB.prepare(CLAIM).bind(m.at, m.puzzleId, m.zone, m.after, m.at - ONCE_MS, page).all<{ id: number }>();
     const ids = results.map((r) => r.id).sort((a, b) => a - b);
-    const next: ReminderMessage[] = [];
-    for (let i = 0; i < ids.length; i += PER_MESSAGE) next.push({ type: "send", zone: m.zone, puzzleId: m.puzzleId, players: ids.slice(i, i + PER_MESSAGE) });
+    const next = chunk(ids, PER_MESSAGE).map((players): ReminderMessage => ({ type: "send", zone: m.zone, puzzleId: m.puzzleId, players }));
     if (ids.length === page) next.push({ ...m, after: ids.at(-1)! });
     // Claimed but not queued (this throws): these players miss today's reminder, never get two.
     return queue(env, next);
@@ -109,10 +106,9 @@ export async function handleReminder(env: Env, m: ReminderMessage, send: Send = 
   // A push lives until the player's midnight (its TTL): after that it would be about a streak already gone.
   const ttlSec = msToMidnight(m.zone, Date.now()) / 1000;
   if (m.players.length === 0 || ttlSec < 60) return;
-  const marks = m.players.map(() => "?").join(", ");
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.cur_streak, s.endpoint, s.p256dh, s.auth FROM players p JOIN push_subscriptions s ON s.player_id = p.id
-      WHERE p.id IN (${marks}) AND p.last_solved_puzzle_id = ? AND p.cur_streak >= 1 AND p.streak_reminders = 1
+      WHERE p.id IN (${placeholders(m.players.length)}) AND p.last_solved_puzzle_id = ? AND p.cur_streak >= 1 AND p.streak_reminders = 1
       ORDER BY p.id, s.updated_at DESC`,
   )
     .bind(...m.players, m.puzzleId)

@@ -1,11 +1,13 @@
 // Accounts: a private, permanent account id (UUIDv7) and the nickname a new player starts with.
+import { toHex } from "./bytes";
+import { pick, randomBytes } from "./random";
 
 /**
  * A UUIDv7 (RFC 9562, section 5.7): 48-bit Unix time in milliseconds, then version 7, the variant bits
  * and 74 random bits. Ids made in a later millisecond sort after earlier ones (no counter within one ms).
  */
 export function uuidv7(ms: number = Date.now()): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
+  const b = randomBytes(16);
   let t = ms;
   for (let i = 5; i >= 0; i--) {
     b[i] = t % 256;
@@ -13,7 +15,7 @@ export function uuidv7(ms: number = Date.now()): string {
   }
   b[6] = (b[6]! & 0x0f) | 0x70; // version 7
   b[8] = (b[8]! & 0x3f) | 0x80; // variant 10
-  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const h = toHex(b);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
@@ -27,6 +29,5 @@ const NOUN = ["Otter", "Panda", "Falcon", "Mango", "Tiger", "Koala", "Comet", "P
 
 /** A ready-made nickname (max 13 chars) so new players can start in one tap; they can still edit it. */
 export function suggestName(): string {
-  const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]!;
   return `${pick(ADJ)} ${pick(NOUN)}`;
 }

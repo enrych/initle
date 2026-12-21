@@ -1,4 +1,4 @@
-import { AVATARS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
+import { AVATARS, HOUR_MS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -145,7 +145,7 @@ export function Home() {
   // Offer to rejoin a room you were recently in (closed tab, phone locked, crash).
   useEffect(() => {
     const last = store.get<{ code: string; at: number } | null>("initle:lastRoom", null);
-    if (!last || Date.now() - last.at > 6 * 60 * 60 * 1000) return;
+    if (!last || Date.now() - last.at > 6 * HOUR_MS) return;
     api
       .roomStatus(last.code)
       .then((s) => s.exists && s.phase !== "lobby" && setLastRoom(last.code))

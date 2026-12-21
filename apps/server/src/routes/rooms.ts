@@ -1,15 +1,10 @@
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@initle/core";
+import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, randomString } from "@initle/core";
 import { Hono } from "hono";
 import { getServerByName } from "partyserver";
 import { type AppEnv, ctxOf, CODE_RE, error, json, readJson, requirePlayer } from "../http";
 import { inviteTargets, recordInvites } from "../invites";
 import { TOO_FAST, allowed, limit } from "../limits";
 import type { Player } from "../social";
-
-function randomCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(ROOM_CODE_LENGTH));
-  return [...bytes].map((b) => ROOM_CODE_ALPHABET[b % ROOM_CODE_ALPHABET.length]).join("");
-}
 
 export const rooms = new Hono<AppEnv>()
   /**
@@ -27,7 +22,7 @@ export const rooms = new Hono<AppEnv>()
       owner = { me, targets: await inviteTargets(env, me, body.invite) };
     }
     for (let attempt = 0; attempt < 8; attempt++) {
-      const code = randomCode();
+      const code = randomString(ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH);
       const stub = await getServerByName(env.Room, code);
       if (!(await stub.create(code, owner?.me.account_id, owner?.targets))) continue;
       if (!owner) return json({ code });

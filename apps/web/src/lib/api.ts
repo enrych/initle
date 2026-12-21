@@ -4,7 +4,8 @@ import { getIdentity } from "./identity";
 
 export class ApiError extends Error {}
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+/** JSON request to the API: an ApiError when offline or on an error status (with the server's message). */
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await apiFetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
@@ -68,17 +69,17 @@ export type SoloGuessResult = { done: boolean; solved: boolean; stage: number; n
 
 export const api = {
   // With the token: room creation is limited per account (#20), not per network.
-  createRoom: () => call<{ code: string }>("/api/rooms", { method: "POST", headers: { "x-initle-token": getIdentity().token } }),
-  roomStatus: (code: string) => call<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
-  packs: () => call<{ packs: PackSummary[] }>("/api/packs"),
+  createRoom: () => request<{ code: string }>("/api/rooms", { method: "POST", headers: { "x-initle-token": getIdentity().token } }),
+  roomStatus: (code: string) => request<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
+  packs: () => request<{ packs: PackSummary[] }>("/api/packs"),
   // The server keeps which puzzles this player has had, per pack (#103).
   soloNext: (packs: string[]) =>
-    call<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs }), headers: { "x-initle-token": getIdentity().token } }),
+    request<SoloPuzzle>("/api/solo/next", { method: "POST", body: JSON.stringify({ packs }), headers: { "x-initle-token": getIdentity().token } }),
   soloGuess: (body: { id: string; guess: string; progress: string | null; reveal?: boolean }) =>
-    call<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
+    request<SoloGuessResult>("/api/solo/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
   soloGiveUp: (id: string, progress: string | null) =>
-    call<{ answer: string; about?: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }), headers: { "x-initle-token": getIdentity().token } }),
-  daily: (day?: number) => call<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`, { headers: { "x-initle-token": getIdentity().token } }),
+    request<{ answer: string; about?: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id, progress }), headers: { "x-initle-token": getIdentity().token } }),
+  daily: (day?: number) => request<DailyPuzzle>(`/api/daily${day ? `?day=${day}` : ""}`, { headers: { "x-initle-token": getIdentity().token } }),
   dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) =>
-    call<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
+    request<DailyGuessResult>("/api/daily/guess", { method: "POST", body: JSON.stringify(body), headers: { "x-initle-token": getIdentity().token } }),
 };

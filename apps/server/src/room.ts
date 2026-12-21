@@ -7,6 +7,7 @@ import {
   RACE,
   containsBlocked,
   racePool,
+  randomUint32,
   reduce,
   restoreRoom,
   toView,
@@ -216,7 +217,7 @@ export class Room extends Server<Env> {
         const resolved = await this.drawPuzzles(this.state.settings.packs, race ? RACE.POOL_SIZE : POOL_SIZE, this.state.settings.family);
         if (resolved === "failed") return this.tryAgain(conn);
         const items = resolved?.items ?? [];
-        const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+        const seed = randomUint32();
         return void (await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn));
       }
       case "guess":
