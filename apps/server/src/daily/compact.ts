@@ -1,14 +1,14 @@
 // Old Daily games, compacted: after COMPACT_AFTER_DAYS (wrangler.jsonc) a game's `attempts` loses the guesses
 // typed and keeps, per attempt, how many words it found: [{"guess":"…","newlyLocked":2},{…}] becomes [2,0]. The array
 // keeps its length, so json_array_length(attempts), the attempt count every board, the histogram and the
-// daily_results_rank index read (ranking.ts RANK), is the same before and after: no query or index changes, and a
+// daily_results_date_rank index read (ranking.ts RANK), is the same before and after: no query or index changes, and a
 // compacted row ranks exactly where it did. Outcome and times (solved_at, failed_at, started_at) aren't touched, nor
 // players (streaks). Only today's game is ever replayed from its guesses (results-repo.ts readGame; archive days are
 // stateless), so a game this old is never read for them.
 //
 // Sized for the Workers Free limits (10 ms CPU, 50 subrequests, 100k D1 rows written a day for the whole account): the
 // hourly cron runs at most MAX_CHUNKS statements of at most CHUNK rows each, all the work in SQL. Writes budget: a
-// compacted row costs 2 rows written (the table and daily_results_rank, whose json_array_length key is recomputed;
+// compacted row costs 2 rows written (the table and the rank indexes, whose json_array_length key is recomputed;
 // the primary key index isn't touched), + 1 for the cursor per chunk. ≤ 500 rows a run × 24 runs = 12k rows,
 // ≤ 24k + 120 writes a day: under a quarter of the Free cap, leaving the rest to the game. That keeps up with ~12k
 // games a day; past that (well before 100k DAU, which the Free plan can't serve anyway) raise MAX_CHUNKS on Paid. The job walks daily_results in rowid order from its cursor

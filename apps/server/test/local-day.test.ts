@@ -171,12 +171,12 @@ describe("streaks on boards use each player's own date", () => {
       await addFriend(db, viewer, p.friend_code);
     }
     // Both solved the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
-    const rows = await friendsBoard(db, viewer, solved9th, now);
+    const rows = await friendsBoard(db, viewer, "2027-08-09", now);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
     expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);
     expect((await publicProfile(db, behind.friend_code, now))!.streak).toBe(30);
     forgetBoards();
-    const names = (await globalBoard(db, dateDay("2027-08-09"), solved9th, null, now)).streaks.map((r) => r.name);
+    const names = (await globalBoard(db, dateDay("2027-08-09"), null, now)).streaks.map((r) => r.name);
     expect(names).toContain("Behind");
     expect(names).not.toContain("Ahead");
   });

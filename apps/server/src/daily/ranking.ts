@@ -1,6 +1,6 @@
 /**
  * A Daily's ranking (solved first, fewest attempts, fastest), as SQL on the daily_results alias `t`. These are the
- * daily_results_rank index's expressions (migrations/0011): a query must spell them the same for the index to
+ * daily_results_date_rank index's expressions (migrations/0021): a query must spell them the same for the index to
  * serve its order, so every query takes them from here.
  */
 export const RANK = {

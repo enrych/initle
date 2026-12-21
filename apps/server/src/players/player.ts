@@ -23,7 +23,7 @@ export type Player = {
   cur_streak: number;
   best_streak: number;
   last_solved_puzzle_id: string | null;
-  /** The daily_date of last_solved_puzzle_id (read with the player): the streak lives while it's yesterday or later. */
+  /** The date of the Daily last solved: the streak lives while it's yesterday or later. */
   last_solved_date: string | null;
   /** IANA zone: decides the player's today when a request doesn't name one, and when reminders go out. */
   time_zone: string | null;
@@ -33,11 +33,10 @@ export type Player = {
   signed_in: number;
 };
 
-/** A Player as every query reads it: `p` is players, `z` the puzzle last solved (LAST_SOLVED). */
+/** A Player as every query reads it (`p`: players). */
 export const PLAYER_COLUMNS =
-  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date, p.time_zone, p.streak_reminders, " +
+  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, p.last_solved_date, p.time_zone, p.streak_reminders, " +
   "EXISTS (SELECT 1 FROM identities i WHERE i.player_id = p.id) AS signed_in";
-export const LAST_SOLVED = "LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_id";
 
 /** A device token in its canonical form (trimmed, lower case), or null when it isn't one. */
 export function normalizeToken(raw: string | null | undefined): string | null {

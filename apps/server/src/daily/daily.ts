@@ -48,7 +48,7 @@ export async function openDaily(env: Env, request: DailyRequest, day: number) {
   const game = await todaysGameOf(env.DB, player, day, item, request.todaysGame).catch((e) => (console.error("readGame", e), undefined));
   if (game === undefined) return puzzle;
   if (!game) return { ...puzzle, game: null };
-  return { ...puzzle, game: { ...gameView(item, game), ...(game.done ? { stats: await getDailyStatsOrNull(env.DB, item.id) } : {}) } };
+  return { ...puzzle, game: { ...gameView(item, game), ...(game.done ? { stats: await getDailyStatsOrNull(env.DB, dayDate(day)) } : {}) } };
 }
 
 /** POST /api/daily/guess: a guess at today's Daily by an account (server state), or on signed progress. */
@@ -98,7 +98,7 @@ async function playAccountGuess(db: D1Database, secret: string, { player, item, 
   const { saved, record } = await saveGuess(db, player, body.day, item, from, game);
   if (saved) return reply(game, newlyLocked.length, true, record);
   // Another request moved the game first.
-  return reply((await readGame(db, player.id, item)) ?? start, 0, false);
+  return reply((await readGame(db, player.id, body.day, item)) ?? start, 0, false);
 }
 
 type AccountGuessResult = { player: Player; day: number; item: Item; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean; record: DailyRecord | null };
@@ -106,7 +106,7 @@ type AccountGuessResult = { player: Player; day: number; item: Item; puzzle: str
 async function accountGuessResult(db: D1Database, secret: string, r: AccountGuessResult) {
   const view = gameView(r.item, r.game);
   const rest = r.game.done
-    ? { stats: await getDailyStatsOrNull(db, r.item.id), record: r.record ?? (await readDailyRecord(db, r.player.id, r.day)) }
+    ? { stats: await getDailyStatsOrNull(db, dayDate(r.day)), record: r.record ?? (await readDailyRecord(db, r.player.id, r.day)) }
     : { progress: await signProgress(secret, r.puzzle, { stage: view.stage, locked: r.game.locked }) };
   return { ...view, newlyLocked: r.newlyLocked, counted: r.counted, ...rest };
 }
@@ -148,7 +148,7 @@ async function guessOnSignedProgress(db: D1Database, secret: string, request: Da
       ...ended(item),
       hint: item.hint,
       board: boardAt(item, LAST_STAGE, nowLocked, true),
-      stats: await getDailyStatsOrNull(db, item.id),
+      stats: await getDailyStatsOrNull(db, dayDate(body.day)),
     };
   }
   const next = stage + 1;

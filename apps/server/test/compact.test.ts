@@ -1,5 +1,5 @@
 // #107: old Daily games keep their attempt count, outcome and times; the guesses typed go.
-import { dayNumber } from "@initle/core";
+import { dayDate, dayNumber } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
 import { ADVANCE, CHUNK, COMPACT_CHUNK, compactAfterDays, compactDailyResults, MAX_CHUNKS } from "../src/daily/compact";
@@ -32,10 +32,10 @@ const cursor = async () => (await db.prepare("SELECT value FROM job_cursors WHER
 /** Everything the boards, histogram and streaks show for `day`, as `me` sees it, read fresh. */
 async function views(day: number, me: Awaited<ReturnType<typeof makePlayer>>["player"]) {
   forgetBoards();
-  const puzzle = (await dailyItem(day)).id;
-  const stats = toDailyStats((await dailyStatsQuery(db, puzzle).all<{ solved: number; guesses: number; n: number }>()).results);
+  const date = dayDate(day);
+  const stats = toDailyStats((await dailyStatsQuery(db, date).all<{ solved: number; guesses: number; n: number }>()).results);
   const streaks = (await db.prepare("SELECT id, cur_streak, best_streak, last_solved_puzzle_id FROM players ORDER BY id").all()).results;
-  return { global: await globalBoard(db, day, puzzle, me, NOW), friends: await friendsBoard(db, me, puzzle, NOW), stats, streaks };
+  return { global: await globalBoard(db, day, me, NOW), friends: await friendsBoard(db, me, date, NOW), stats, streaks };
 }
 
 /** A fresh table: these tests own daily_results and the cursor. */
@@ -169,12 +169,12 @@ describe("compacting old Daily games (#107)", () => {
     }
   });
 
-  it("leaves the board and histogram on the daily_results_rank index (the attempt count is still json_array_length)", async () => {
-    const histogram = `SELECT r.solved_at IS NOT NULL AS solved, ${RANK.attempts("r")} AS guesses, COUNT(*) AS n FROM daily_results r WHERE r.puzzle_id = ? AND ${finished("r")} GROUP BY 1, 2`;
-    const board = `SELECT r.player_id FROM daily_results r WHERE r.puzzle_id = ? AND ${finished("r")} ORDER BY ${RANK.order("r")} LIMIT 50`;
+  it("leaves the board and histogram on the daily_results_date_rank index (the attempt count is still json_array_length)", async () => {
+    const histogram = `SELECT r.solved_at IS NOT NULL AS solved, ${RANK.attempts("r")} AS guesses, COUNT(*) AS n FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} GROUP BY 1, 2`;
+    const board = `SELECT r.player_id FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} ORDER BY ${RANK.order("r")} LIMIT 50`;
     for (const sql of [histogram, board]) {
       const plan = (await explain(sql)).join("\n");
-      expect(plan, sql).toMatch(/USING (COVERING )?INDEX daily_results_rank \(puzzle_id=\?\)/);
+      expect(plan, sql).toMatch(/USING (COVERING )?INDEX daily_results_date_rank \(daily_date=\?\)/);
       expect(plan, sql).not.toMatch(/TEMP B-TREE FOR ORDER BY/);
     }
   });

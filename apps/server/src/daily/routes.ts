@@ -8,11 +8,7 @@ import { ensurePlayer } from "../players/players";
 import { limit, mayCreate, player } from "../players/resolve-player";
 import { friendsBoard, globalBoard } from "./boards";
 import { guessDaily, openDaily } from "./daily";
-import { dailyPuzzle } from "./schedule";
 import { type DailyEnv, withToday } from "./todays-player";
-
-/** The Daily of `day` (puzzles.daily_date): its results are keyed by the puzzle. */
-const dailyPuzzleId = async (db: D1Database, day: number) => (await dailyPuzzle(db, dayDate(day))).item.id;
 
 export const daily = new Hono<DailyEnv>()
   .onError(respondToError)
@@ -26,12 +22,12 @@ export const daily = new Hono<DailyEnv>()
   })
   .get("/api/friends", player, async (c) => {
     const day = requestedDay(new URL(c.req.url), playerToday(c.req.raw, c.var.player));
-    const players = await friendsBoard(c.env.DB, c.var.player!, await dailyPuzzleId(c.env.DB, day));
+    const players = await friendsBoard(c.env.DB, c.var.player!, dayDate(day));
     return json({ day, players });
   })
   .get("/api/leaderboard", async (c) => {
     const token = readToken(c.req.raw);
     const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
     const day = requestedDay(new URL(c.req.url), playerToday(c.req.raw, me));
-    return json(await globalBoard(c.env.DB, day, await dailyPuzzleId(c.env.DB, day), me));
+    return json(await globalBoard(c.env.DB, day, me));
   });

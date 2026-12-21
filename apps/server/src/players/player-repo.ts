@@ -1,5 +1,5 @@
 import { HOUR_MS, randomString, sha256Hex, uuidv7 } from "@initle/core";
-import { LAST_SOLVED, PLAYER_COLUMNS, type Player } from "./player";
+import { PLAYER_COLUMNS, type Player } from "./player";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SHORT_CODE_LENGTH = 6;
@@ -15,13 +15,13 @@ export type Profile = { name: string; avatar: string; showOnLeaderboard: number;
 
 export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
   return db
-    .prepare(`SELECT ${PLAYER_COLUMNS} FROM devices t JOIN players p ON p.id = t.player_id ${LAST_SOLVED} WHERE t.token_hash = ?`)
+    .prepare(`SELECT ${PLAYER_COLUMNS} FROM devices t JOIN players p ON p.id = t.player_id WHERE t.token_hash = ?`)
     .bind(await sha256Hex(token))
     .first<Player>();
 }
 
 export async function findPlayerByFriendCode(db: D1Database, code: string): Promise<Player | null> {
-  return db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p ${LAST_SOLVED} WHERE p.friend_code = ?`).bind(code).first<Player>();
+  return db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p WHERE p.friend_code = ?`).bind(code).first<Player>();
 }
 
 /**

@@ -1,6 +1,6 @@
 // A player's Daily record: the account owns it, so every device shows the same streak and totals.
 import { CONFIG, dateDay } from "@initle/core";
-import { LAST_SOLVED, liveStreak } from "../players/player";
+import { liveStreak } from "../players/player";
 import { RANK, finished } from "./ranking";
 
 export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
@@ -14,11 +14,10 @@ const SOLVES_BY_STAGE = Array.from({ length: CONFIG.STAGES }, (_, stage) => `COA
 export function dailyRecordQuery(db: D1Database, playerId: number): D1PreparedStatement {
   return db
     .prepare(
-      `SELECT p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, COUNT(r.puzzle_id) AS played,
-          COALESCE(SUM(r.solved_at IS NOT NULL), 0) AS wins, MAX(rz.daily_date) AS last_played_date, ${SOLVES_BY_STAGE}
-        FROM players p ${LAST_SOLVED}
+      `SELECT p.cur_streak, p.best_streak, p.last_solved_date, COUNT(r.daily_date) AS played,
+          COALESCE(SUM(r.solved_at IS NOT NULL), 0) AS wins, MAX(r.daily_date) AS last_played_date, ${SOLVES_BY_STAGE}
+        FROM players p
         LEFT JOIN daily_results r ON r.player_id = p.id AND ${finished("r")}
-        LEFT JOIN puzzles rz ON rz.id = r.puzzle_id
         WHERE p.id = ?
         GROUP BY p.id`,
     )

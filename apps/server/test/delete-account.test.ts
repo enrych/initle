@@ -1,4 +1,4 @@
-import { sha256Hex } from "@initle/core";
+import { dayDate, sha256Hex } from "@initle/core";
 // Deleting an account (#105): one statement removes the player, and the foreign keys remove everything else.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -74,15 +74,15 @@ describe("deleteAccount", () => {
     const pal = await makePlayer("Pal");
     await putResult(pal.player.id, 300, { guesses: 3, solved: true });
     const me = await fullPlayer(pal.player);
-    const puzzle = (await dailyItem(300)).id;
-    expect((await friendsBoard(db, pal.player, puzzle)).map((r) => r.id)).toContain(me.player.friend_code);
-    expect((await globalBoard(db, 300, puzzle, pal.player)).top.map((r) => r.id)).toContain(me.player.friend_code);
+    const date = dayDate(300);
+    expect((await friendsBoard(db, pal.player, date)).map((r) => r.id)).toContain(me.player.friend_code);
+    expect((await globalBoard(db, 300, pal.player)).top.map((r) => r.id)).toContain(me.player.friend_code);
     const palBefore = await rowsOf(pal.player.id);
 
     await deleteAccount(db, me.token);
     // The boards cache was dropped in this isolate: the next view reads again.
-    expect((await friendsBoard(db, pal.player, puzzle)).map((r) => r.id)).toEqual([pal.player.friend_code]);
-    expect((await globalBoard(db, 300, puzzle, pal.player)).top.map((r) => r.id)).not.toContain(me.player.friend_code);
+    expect((await friendsBoard(db, pal.player, date)).map((r) => r.id)).toEqual([pal.player.friend_code]);
+    expect((await globalBoard(db, 300, pal.player)).top.map((r) => r.id)).not.toContain(me.player.friend_code);
     // Pal keeps everything that was only theirs; only rows shared with the deleted player (friendship, invites) go.
     expect(await rowsOf(pal.player.id)).toEqual({ ...palBefore, friends: 0, room_invites: 0 });
     expect((await findPlayer(db, pal.token))?.name).toBe("Pal");

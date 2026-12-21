@@ -145,7 +145,7 @@ describe("About this (#92)", () => {
 });
 
 /** The day's stats straight from D1 (getDailyStats keeps a copy for 60 s). */
-const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, (await dailyItem(d)).id).all<{ solved: number; guesses: number; n: number }>()).results);
+const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, (await dailyItem(d), dayDate(d))).all<{ solved: number; guesses: number; n: number }>()).results);
 
 describe("Daily stats", () => {
   it("count an account's game, not a play sent without a token", async () => {
@@ -172,7 +172,7 @@ describe("Daily stats", () => {
     await putResult((await makePlayer()).player.id, d, { guesses: 2, solved: false, done: false }); // still playing
     await putResult((await makePlayer("hid", { hidden: true })).player.id, d, { guesses: 4, solved: true }); // hidden players count too
     expect(await freshStats(d)).toEqual({ s0: 1, s1: 2, s2: 0, s3: 1, s4: 1, failed: 2 });
-    expect(await getDailyStats(db, (await dailyItem(d)).id)).toEqual(await freshStats(d));
+    expect(await getDailyStats(db, (await dailyItem(d), dayDate(d)))).toEqual(await freshStats(d));
   });
 });
 

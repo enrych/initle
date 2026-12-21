@@ -44,12 +44,12 @@ type DailyContext = { env: Env; req: { raw: Request }; set: <K extends "player" 
 async function loadPlayerAndTodaysGame(c: DailyContext, token: string, day: number): Promise<void> {
   const db = c.env.DB;
   const { item } = await dailyPuzzle(db, dayDate(day));
-  const found = await findPlayerGame(db, token, item);
+  const found = await findPlayerGame(db, token, day, item);
   if (!found) {
     // New: make it (a parallel request may have made it first, and played: its game is read).
     const made = await ensurePlayer(db, token, mayCreate(c.env, c.req.raw));
     c.set("player", made);
-    if (made) c.set("today", { day, game: await readGame(db, made.id, item) });
+    if (made) c.set("today", { day, game: await readGame(db, made.id, day, item) });
     return;
   }
   c.set("player", found.player);
@@ -57,7 +57,7 @@ async function loadPlayerAndTodaysGame(c: DailyContext, token: string, day: numb
   if (storedDay === day) return c.set("today", { day, game: found.game });
   // The request named no zone and the player's stored one is on another date: their today is that one.
   c.set("day", storedDay);
-  c.set("today", { day: storedDay, game: await readGame(db, found.player.id, (await dailyPuzzle(db, dayDate(storedDay))).item) });
+  c.set("today", { day: storedDay, game: await readGame(db, found.player.id, storedDay, (await dailyPuzzle(db, dayDate(storedDay))).item) });
 }
 
 /**
@@ -73,4 +73,4 @@ export async function todaysPlayer(env: Env, req: Request, day: number, todayNum
 
 /** The game read with the player (withToday) if it's for `day`, else from D1. */
 export const todaysGameOf = (db: D1Database, player: Player, day: number, item: Item, read?: TodaysGame) =>
-  read?.day === day ? Promise.resolve(read.game) : readGame(db, player.id, item);
+  read?.day === day ? Promise.resolve(read.game) : readGame(db, player.id, day, item);

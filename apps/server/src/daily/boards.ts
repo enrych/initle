@@ -2,7 +2,7 @@
 import { dayDate, dayNumber } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 import { onShownPlayerChange } from "../players/events";
-import { LAST_SOLVED, type Player, streakOnOwnDate } from "../players/player";
+import { type Player, streakOnOwnDate } from "../players/player";
 import { RANK, finished } from "./ranking";
 
 const BOARD_SIZE = 50;
@@ -45,16 +45,16 @@ const resultColumns = (t: string) => `${RANK.attempts(t)} AS guesses, ${t}.solve
 
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses ?? 0, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
-/** Me plus my friends, each with the Daily `puzzleId`'s result (if played) and streaks as of `now`, each on their own date. */
-export async function friendsBoard(db: D1Database, me: Player, puzzleId: string, now = Date.now()) {
+/** Me plus my friends, each with their result of the Daily of `date` (if played) and streaks as of `now`, each on their own date. */
+export async function friendsBoard(db: D1Database, me: Player, date: string, now = Date.now()) {
   const { results } = await db
     .prepare(
-      `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
-         FROM players p ${LAST_SOLVED}
-         LEFT JOIN daily_results r ON r.player_id = p.id AND r.puzzle_id = ?
+      `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
+         FROM players p
+         LEFT JOIN daily_results r ON r.player_id = p.id AND r.daily_date = ?
         WHERE p.id = ? OR p.id IN (SELECT friend_id FROM friends WHERE player_id = ?)`,
     )
-    .bind(puzzleId, me.id, me.id)
+    .bind(date, me.id, me.id)
     .all<BoardRow>();
   return (results ?? []).map((r) => ({
     id: r.friend_code,
@@ -68,9 +68,10 @@ export async function friendsBoard(db: D1Database, me: Player, puzzleId: string,
   }));
 }
 
-/** Global ranking for the Daily of `day` (puzzle `puzzleId`): solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, puzzleId: string, me: Player | null, now = Date.now()) {
-  const [boards, mine] = await Promise.all([readBoards(db, puzzleId, now), me ? myRank(db, puzzleId, me) : null]);
+/** Global ranking for the Daily of `day`: solved first, then fewest guesses, then fastest. Hidden players are left out. */
+export async function globalBoard(db: D1Database, day: number, me: Player | null, now = Date.now()) {
+  const date = dayDate(day);
+  const [boards, mine] = await Promise.all([readBoards(db, date, now), me ? myRank(db, date, me) : null]);
   const streaks = boards.streaks.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);
   return {
     day,
@@ -83,13 +84,13 @@ export async function globalBoard(db: D1Database, day: number, puzzleId: string,
 
 /**
  * The top of the board, its count, and the streak board's candidates: every streak alive on some date somewhere,
- * longest first (globalBoard keeps those alive on each player's own date). The order is the daily_results_rank index's
+ * longest first (globalBoard keeps those alive on each player's own date). The order is the daily_results_date_rank index's
  * (RANK), so it reads ~BOARD_SIZE entries, in order.
  */
-function readBoards(db: D1Database, puzzleId: string, now: number): Promise<Boards> {
+function readBoards(db: D1Database, date: string, now: number): Promise<Boards> {
   const utcDay = dayNumber(now);
-  return boardsCache.getOrLoad(`${puzzleId}:${utcDay}`, async () => {
-    const shown = `r.puzzle_id = ? AND ${finished("r")} AND p.show_on_leaderboard = 1`;
+  return boardsCache.getOrLoad(`${date}:${utcDay}`, async () => {
+    const shown = `r.daily_date = ? AND ${finished("r")} AND p.show_on_leaderboard = 1`;
     const [top, total, streaks] = await db.batch([
       db
         .prepare(
@@ -98,14 +99,14 @@ function readBoards(db: D1Database, puzzleId: string, now: number): Promise<Boar
             WHERE ${shown}
             ORDER BY ${RANK.order("r")} LIMIT ${BOARD_SIZE}`,
         )
-        .bind(puzzleId),
-      db.prepare(`SELECT COUNT(*) AS n FROM daily_results r JOIN players p ON p.id = r.player_id WHERE ${shown}`).bind(puzzleId),
+        .bind(date),
+      db.prepare(`SELECT COUNT(*) AS n FROM daily_results r JOIN players p ON p.id = r.player_id WHERE ${shown}`).bind(date),
       db
         .prepare(
-          `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.time_zone
-             FROM players p JOIN puzzles z ON z.id = p.last_solved_puzzle_id
-            WHERE p.show_on_leaderboard = 1 AND p.cur_streak > 0 AND z.daily_date >= ?
-            ORDER BY p.cur_streak DESC, z.daily_date DESC LIMIT ${BOARD_SIZE + STREAK_SLACK}`,
+          `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_date, p.time_zone
+             FROM players p
+            WHERE p.show_on_leaderboard = 1 AND p.cur_streak > 0 AND p.last_solved_date >= ?
+            ORDER BY p.cur_streak DESC, p.last_solved_date DESC LIMIT ${BOARD_SIZE + STREAK_SLACK}`,
         )
         .bind(dayDate(utcDay - STREAK_CANDIDATE_DAYS)),
     ]);
@@ -118,16 +119,16 @@ function readBoards(db: D1Database, puzzleId: string, now: number): Promise<Boar
 }
 
 /** My result and rank for one Daily, always read fresh (one query): null until I finish. Hidden players don't push me down. */
-async function myRank(db: D1Database, puzzleId: string, me: Player): Promise<{ rank: number; today: TodayResult } | null> {
+async function myRank(db: D1Database, date: string, me: Player): Promise<{ rank: number; today: TodayResult } | null> {
   const r = await db
     .prepare(
       `SELECT ${resultColumns("m")},
               (SELECT COUNT(*) FROM daily_results r JOIN players p ON p.id = r.player_id
-                WHERE r.puzzle_id = m.puzzle_id AND ${finished("r")} AND p.show_on_leaderboard = 1 AND r.player_id != m.player_id
+                WHERE r.daily_date = m.daily_date AND ${finished("r")} AND p.show_on_leaderboard = 1 AND r.player_id != m.player_id
                   AND (${RANK.order("r")}) < (${RANK.order("m")})) AS better
-         FROM daily_results m WHERE m.player_id = ? AND m.puzzle_id = ? AND ${finished("m")}`,
+         FROM daily_results m WHERE m.player_id = ? AND m.daily_date = ? AND ${finished("m")}`,
     )
-    .bind(me.id, puzzleId)
+    .bind(me.id, date)
     .first<{ guesses: number; solved: number; done: number; ms: number; better: number }>();
   return r ? { rank: r.better + 1, today: toResult(r) } : null;
 }
