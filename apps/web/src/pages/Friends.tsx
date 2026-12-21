@@ -105,8 +105,6 @@ export function FriendsPage() {
     );
 
   const friends = rows ? sortByRecentlySeen(rows.filter((r) => !r.me)) : [];
-  const now = Date.now();
-
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
       <header className="flex items-center justify-between">
@@ -167,71 +165,10 @@ export function FriendsPage() {
           </Card>
 
           {added && <NotifyPrompt />}
-          {friends.length > 0 && (
-            <Card className="space-y-2">
-              <h2 className="font-display text-xl">Friends</h2>
-              <ul className="divide-y divide-white/10">
-                {friends.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 py-2">
-                    <span className="text-2xl">{f.avatar}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-extrabold">{f.name}</span>
-                      {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}
-                    </span>
-                    <span className="text-sm text-muted">{f.streak > 0 ? `🔥 ${f.streak}` : ""} best {f.best}</span>
-                    <Link to={`/play?with=${f.id}`} className="px-1 text-lg" aria-label={`Play with ${f.name}`} title="Play with friends">
-                      ⚔️
-                    </Link>
-                    <button className="px-2 text-muted hover:text-bad" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}>
-                      ✕
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-
+          {friends.length > 0 && <FriendList friends={friends} onRemove={remove} />}
         </>
       ) : (
-        <>
-          <Card className="space-y-3">
-            <div className="flex items-baseline justify-between">
-              <h1 className="font-display text-2xl">Daily #{board.day}</h1>
-              <span className="text-sm text-muted">{board.total} finished</span>
-            </div>
-            {board.me && !board.top.some((t) => t.me) && (
-              <p className="text-sm font-bold">
-                You're #{board.me.rank} of {board.total} today.
-              </p>
-            )}
-            {board.top.length === 0 ? (
-              <p className="text-muted">Nobody has finished today's puzzle yet. Be first.</p>
-            ) : (
-              <ol className="space-y-2">
-                {board.top.map((t) => (
-                  <LeaderboardRow key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
-                ))}
-              </ol>
-            )}
-          </Card>
-
-          <Card className="space-y-3">
-            <h2 className="font-display text-xl">Longest streaks</h2>
-            {board.streaks.length === 0 ? (
-              <p className="text-muted">No streaks yet.</p>
-            ) : (
-              <ol className="space-y-2">
-                {board.streaks.slice(0, STREAK_BOARD_SIZE).map((s) => (
-                  <LeaderboardRow key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
-                ))}
-              </ol>
-            )}
-          </Card>
-
-          <Card>
-            <Toggle checked={!me.hidden} onChange={(v) => setHidden(!v)} label="Show me on global boards" description="Friends always see your results." />
-          </Card>
-        </>
+        <GlobalBoards board={board} me={me} onHiddenChange={setHidden} />
       )}
     </main>
   );
@@ -300,5 +237,78 @@ export function FriendInvitePage() {
         </Card>
       )}
     </main>
+  );
+}
+
+/** My friends, most recently seen first, each with Play and Remove. */
+function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (friend: FriendRow) => void }) {
+  const now = Date.now();
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-display text-xl">Friends</h2>
+      <ul className="divide-y divide-white/10">
+        {friends.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 py-2">
+            <span className="text-2xl">{f.avatar}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-extrabold">{f.name}</span>
+              {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}
+            </span>
+            <span className="text-sm text-muted">{f.streak > 0 ? `🔥 ${f.streak}` : ""} best {f.best}</span>
+            <Link to={`/play?with=${f.id}`} className="px-1 text-lg" aria-label={`Play with ${f.name}`} title="Play with friends">
+              ⚔️
+            </Link>
+            <button className="px-2 text-muted hover:text-bad" aria-label={`Remove ${f.name}`} onClick={() => onRemove(f)}>
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Today's top finishers, the longest streaks, and whether I show up on them. */
+function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: Me; onHiddenChange: (hidden: boolean) => void }) {
+  return (
+    <>
+      <Card className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h1 className="font-display text-2xl">Daily #{board.day}</h1>
+          <span className="text-sm text-muted">{board.total} finished</span>
+        </div>
+        {board.me && !board.top.some((t) => t.me) && (
+          <p className="text-sm font-bold">
+            You're #{board.me.rank} of {board.total} today.
+          </p>
+        )}
+        {board.top.length === 0 ? (
+          <p className="text-muted">Nobody has finished today's puzzle yet. Be first.</p>
+        ) : (
+          <ol className="space-y-2">
+            {board.top.map((t) => (
+              <LeaderboardRow key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
+            ))}
+          </ol>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <h2 className="font-display text-xl">Longest streaks</h2>
+        {board.streaks.length === 0 ? (
+          <p className="text-muted">No streaks yet.</p>
+        ) : (
+          <ol className="space-y-2">
+            {board.streaks.slice(0, STREAK_BOARD_SIZE).map((s) => (
+              <LeaderboardRow key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
+            ))}
+          </ol>
+        )}
+      </Card>
+
+      <Card>
+        <Toggle checked={!me.hidden} onChange={(v) => onHiddenChange(!v)} label="Show me on global boards" description="Friends always see your results." />
+      </Card>
+    </>
   );
 }
