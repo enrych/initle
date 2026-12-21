@@ -35,7 +35,7 @@ Built 2026-12-22T09:30:00.000Z from Wikidata (CC0). Nothing here is published: `
 
 ### movies: rejected (8)
 
-use at least 2 words: 1 · not romanised: 1 · already in the pack: 1 · already imported: 1 · same answer as wikidata:Q9000001 (more popular) in this batch: 1 · not out yet: 1 · no creator to name in the hint: 1 · unsupported characters: 1
+use at least 2 words: 1 · not romanised: 1 · already in the pack: 1 · already imported: 1 · same answer as a more popular title in this batch: 1 · not out yet: 1 · no creator to name in the hint: 1 · unsupported characters: 1
 
 | Title | Reason | Item | Sitelinks |
 |---|---|---|---|
@@ -43,7 +43,7 @@ use at least 2 words: 1 · not romanised: 1 · already in the pack: 1 · already
 | Тихий Дом Навсегда | not romanised | [Q9000004](https://www.wikidata.org/wiki/Q9000004) | 80 |
 | The Quiet Engine | already in the pack (movies-3) | [Q9000006](https://www.wikidata.org/wiki/Q9000006) | 70 |
 | Paper Moons Rising | already imported | [Q9000007](https://www.wikidata.org/wiki/Q9000007) | 65 |
-| The Glass Harbour | same answer as wikidata:Q9000001 (more popular) in this batch | [Q9000008](https://www.wikidata.org/wiki/Q9000008) | 50 |
+| The Glass Harbour | same answer as a more popular title in this batch (wikidata:Q9000001) | [Q9000008](https://www.wikidata.org/wiki/Q9000008) | 50 |
 | Tomorrow’s Orbit | not out yet | [Q9000009](https://www.wikidata.org/wiki/Q9000009) | 45 |
 | Silent Coastline Blues | no creator to name in the hint | [Q9000010](https://www.wikidata.org/wiki/Q9000010) | 42 |
 | Left \| Right Stars | unsupported characters | [Q9000014](https://www.wikidata.org/wiki/Q9000014) | 41 |

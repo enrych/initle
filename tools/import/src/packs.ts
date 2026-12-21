@@ -3,7 +3,7 @@
 
 // Wikidata items
 const FILM = "Q11424";
-const TV_SERIES = "Q5398426"; // television series
+const TV_SERIES = "Q5398426";
 const SONG = "Q7366";
 const SINGLE = "Q134556";
 const NOVEL = "Q8261";
@@ -20,21 +20,22 @@ const INDIA = "Q668";
 
 // Wikidata properties
 export const INSTANCE_OF = "P31";
-export const FORM_OF_WORK = "P7937"; // e.g. novel, novella
+export const FORM_OF_WORK = "P7937";
 const COUNTRY_OF_ORIGIN = "P495";
-const ORIGINAL_LANGUAGE = "P364"; // of a film or TV show
-const LANGUAGE = "P407"; // language of a work, e.g. a song's
+// Wikidata gives a film or TV show its original language, and a song its language.
+const ORIGINAL_LANGUAGE = "P364";
+const LANGUAGE = "P407";
 const AUTHOR = "P50";
 const DIRECTOR = "P57";
 const CREATOR = "P170";
 const PERFORMER = "P175";
-const ORIGINAL_BROADCASTER = "P449"; // e.g. a TV network
+const ORIGINAL_BROADCASTER = "P449";
 const PUBLICATION_DATE = "P577";
 const START_TIME = "P580";
 const INCEPTION = "P571";
 
 /**
- * Fewest sitelinks fetched: every title from here up is imported (#144), though only those at a pack's bar are played.
+ * Fewest sitelinks fetched: every title from here up is imported, though only those at a pack's bar are played.
  * The cache holds everything from here up, so a threshold can't go below it.
  */
 export const FLOOR = 3;
@@ -79,7 +80,7 @@ const except = (rule: string) => `FILTER NOT EXISTS { ${rule} }`;
 
 export const PACKS: Pack[] = [
   {
-    id: "movies", // Hollywood
+    id: "movies",
     items: `${IS_FILM} ${HOLLYWOOD}`,
     threshold: 40,
     thresholds: [30, 40, 60],
@@ -87,14 +88,13 @@ export const PACKS: Pack[] = [
   },
   {
     id: "bollywood",
-    // Titles are romanised (#82 D19).
     items: `${IS_FILM} ${HINDI_CINEMA}`,
     threshold: 10,
     thresholds: [8, 10, 15],
     hint: { ...FILM_HINT, noun: () => "Hindi film" },
   },
   {
-    id: "worldmovies", // World Cinema
+    id: "worldmovies",
     items: `${IS_FILM} ${except(HOLLYWOOD)} ${except(HINDI_CINEMA)}`,
     threshold: 25,
     thresholds: [20, 25, 30],
@@ -108,7 +108,7 @@ export const PACKS: Pack[] = [
     hint: TV_HINT,
   },
   {
-    id: "worldtv", // World TV
+    id: "worldtv",
     items: `${IS_TV_SERIES} ${except(ENGLISH_TV)}`,
     threshold: 12,
     thresholds: [10, 12, 15],
@@ -136,14 +136,10 @@ export const PACKS: Pack[] = [
   },
 ];
 
+export const isKnownPack = (id: string) => PACKS.some((pack) => pack.id === id);
+
 export function findPack(id: string): Pack {
   const pack = PACKS.find((p) => p.id === id);
   if (!pack) throw new Error(`Unknown pack "${id}". Packs: ${PACKS.map((p) => p.id).join(", ")}.`);
   return pack;
-}
-
-/** The packs named on the command line, or all of them for "all". */
-export function choosePacks(names: readonly string[]): Pack[] {
-  if (!names.length) throw new Error("Name a pack, or all.");
-  return names.includes("all") ? PACKS : names.map(findPack);
 }

@@ -64,7 +64,7 @@ describe("publishSql", () => {
       { id: "bollywood-900001", pack_id: "bollywood", seq: expect.any(Number), answer: "Dil Chahta Hai Again", source: "wikidata:Q900001", popularity: 90, initials: "D C H A", daily_date: null },
       { id: "movies-134773", pack_id: "movies", seq: before.next_seq, answer: "Forrest Gump", source: "wikidata:Q134773", popularity: 90, initials: "F G", daily_date: null },
       { id: "movies-483941", pack_id: "movies", seq: before.next_seq + 1, answer: "Schindler's List", source: "wikidata:Q483941", popularity: 90, initials: "S L", daily_date: null },
-      // Below the movies bar (40): in the table (Daily 2.0's answers, #135), never drawn.
+      // Below the movies bar (40): in the table (Daily 2.0's accepted answers), never drawn.
       { id: "movies-777", pack_id: "movies", seq: null, answer: "Quiet Little Picture", source: "wikidata:Q777", popularity: 12, initials: "Q L P", daily_date: null },
     ]);
     // The curated ones get their sitelinks: one stays at the bar, one drops below it (uncounted, its number kept).
@@ -108,7 +108,7 @@ describe("publishSql", () => {
     const bad = [
       puzzle({ hint: "Forrest and friends" }),
       puzzle({ answer: "Titanic", source: "wikidata:Q2" }),
-      puzzle({ source: "imdb:tt0109830" }),
+      puzzle({ source: "wikidata:Q109830" }),
       puzzle({ answer: "Forrest  Gump", source: "wikidata:Q3" }),
       puzzle({ source: "wikidata:Q134773", answer: "Other Film Entirely", hint: "1999 film by Someone" }),
       puzzle({ answer: "Long About Here", hint: "2001 film by Someone", about: "x".repeat(201), source: "wikidata:Q4" }),
@@ -117,8 +117,7 @@ describe("publishSql", () => {
       'wikidata:Q134773 "Forrest Gump": hint gives away "Forrest"',
       'wikidata:Q2 "Titanic": use at least 2 words',
       'wikidata:Q2 "Titanic": fewer than two words',
-      'imdb:tt0109830 "Forrest Gump": bad source',
-      'imdb:tt0109830 "Forrest Gump": answer twice in its pack',
+      'wikidata:Q109830 "Forrest Gump": answer twice in its pack',
       'wikidata:Q3 "Forrest  Gump": not normalised',
       'wikidata:Q3 "Forrest  Gump": answer twice in its pack',
       'wikidata:Q134773 "Other Film Entirely": hint gives away "Film"',

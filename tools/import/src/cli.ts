@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { buildStep } from "./build";
 import type { Database } from "./d1";
 import { fetchStep } from "./fetch";
-import { choosePacks } from "./packs";
+import { findPack, PACKS, type Pack } from "./packs";
 import { publishStep } from "./publish";
 import { reviewStep } from "./review";
 
@@ -39,11 +39,24 @@ async function main(): Promise<void> {
     case "review":
       return reviewStep(batchDir(), db);
     case "publish":
-      if (flags.remote && flags.local) throw new Error("Pick --remote or --local, not both.");
-      return publishStep(batchDir(), { db, target: flags.remote ? "remote" : flags.local ? "local" : null });
+      return publishStep(batchDir(), { db, target: publishTarget() });
     default:
       throw new Error(USAGE);
   }
+}
+
+/** The packs named on the command line, or all of them for "all". */
+function choosePacks(names: readonly string[]): Pack[] {
+  if (!names.length) throw new Error("Name a pack, or all.");
+  return names.includes("all") ? PACKS : names.map(findPack);
+}
+
+/** The database publish applies to after confirmation, or null to write the files only. */
+function publishTarget(): Database | null {
+  if (flags.remote && flags.local) throw new Error("Pick --remote or --local, not both.");
+  if (flags.remote) return "remote";
+  if (flags.local) return "local";
+  return null;
 }
 
 function batchDir(): string {
