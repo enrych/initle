@@ -119,6 +119,7 @@ test("the friend-invite name field stays empty once cleared", async ({ baseURL, 
   await page.goto(BASE);
   await page.getByLabel("Your name").fill("Bob");
   await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("toast").filter({ hasText: "Saved" })).toBeVisible();
   await page.goto(`${BASE}/f/${alice.id}`);
   const name = page.getByLabel("Your name");
   await expect(name).toHaveValue("Bob");
