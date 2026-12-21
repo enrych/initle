@@ -4,6 +4,7 @@
 import { CONFIG, DailyGuessBody, type Item, dayDate, ownerTag, readProgress, signProgress, wordTokens } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
+import { parseBody } from "../platform/request";
 import { boardAt, clueAt, ended, freshBoard, LAST_STAGE } from "../play/puzzle-view";
 import { findPlayer } from "../players/player-repo";
 import { rememberZone } from "../players/players";
@@ -64,11 +65,10 @@ export async function guessDaily(env: Env, request: DailyRequest, rawBody: unkno
 }
 
 function parseGuess(rawBody: unknown, todayNumber: number): DailyGuessBody {
-  const parsed = DailyGuessBody.safeParse(rawBody);
-  if (!parsed.success) throw new HttpError(400, "Bad guess.");
+  const body = parseBody(DailyGuessBody.strict(), rawBody, { other: "Bad guess." });
   // The player's today is their local date, never more than a day from UTC's.
-  if (parsed.data.day > todayNumber) throw new HttpError(400, "That puzzle isn't out yet.");
-  return parsed.data;
+  if (body.day > todayNumber) throw new HttpError(400, "That puzzle isn't out yet.");
+  return body;
 }
 
 type AccountGuess = { player: Player; item: Item; body: DailyGuessBody; todaysGame?: TodaysGame };

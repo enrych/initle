@@ -1,5 +1,6 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
 import { encryptPushPayload, fromB64url, utf8, vapidHeaders } from "@initle/core";
+import type { SubscribeRequest } from "./requests";
 
 export type PushMessage =
   | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
@@ -18,13 +19,11 @@ const MAX_ENDPOINT_LENGTH = 1024;
 /** A push service answering one of these means the subscription is dead. */
 const GONE_STATUSES = new Set([404, 410]);
 
-/** A subscription as the browser's PushSubscription.toJSON() gives it, or null. */
-export function parseSubscription(env: Env, body: unknown): Subscription | null {
-  const b = body as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | null;
-  const endpoint = b?.endpoint;
-  const p256dh = b?.keys?.p256dh;
-  const auth = b?.keys?.auth;
-  if (!validEndpoint(env, endpoint) || typeof p256dh !== "string" || typeof auth !== "string") return null;
+/** The subscription a browser sent, or null when its push service or keys couldn't be sent to. */
+export function toSubscription(env: Env, request: SubscribeRequest): Subscription | null {
+  const { endpoint, keys } = request;
+  const { p256dh, auth } = keys;
+  if (!validEndpoint(env, endpoint)) return null;
   try {
     if (fromB64url(p256dh).length !== P256DH_BYTES || fromB64url(auth).length !== AUTH_BYTES) return null;
   } catch {

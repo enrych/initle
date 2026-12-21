@@ -2,9 +2,11 @@
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
 import { requireProgressSecret } from "../platform/progress-secret";
-import { readJson } from "../platform/request";
+import { z } from "zod";
+import { parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
 import { validEndpoint } from "../push/push";
+import { Endpoint } from "../push/requests";
 import { TOO_MANY, ensurePlayer } from "../players/players";
 import { type PlayerEnv, limit, mayCreate, player, requireToken } from "../players/resolve-player";
 import { googleCallback, googleEnabled, googleStart } from "./google";
@@ -18,6 +20,9 @@ import { linkedProviders, signOut } from "./sign-in";
 const GOOGLE = "/api/auth/google/:rest{.*}";
 
 /** GETs that write or read right after a write without a bookmark: the Google callback, then /api/account. */
+/** Sign-out names this browser's push subscription, if it has one, so it goes with the player. */
+const SignOutRequest = z.object({ endpoint: Endpoint.optional() }).strict();
+
 export const AUTH_PRIMARY_ONLY = /^\/api\/(auth\/|account$)/;
 
 export const auth = new Hono<PlayerEnv>()
@@ -44,8 +49,8 @@ export const auth = new Hono<PlayerEnv>()
     // Signing out of a player nothing can sign back into would lose it for good.
     if ((await linkedProviders(c.env.DB, me)).length === 0) return error(400, "Save your progress first, or you'd lose this player.");
     // This browser's push subscription belongs to the player leaving it.
-    const body = (await readJson(c.req.raw)) as { endpoint?: unknown } | null;
-    const push = validEndpoint(c.env, body?.endpoint) ? { playerId: me.id, endpoint: body.endpoint } : undefined;
+    const { endpoint } = parseBody(SignOutRequest, await readOptionalJson(c.req.raw), { other: "Bad request." });
+    const push = validEndpoint(c.env, endpoint) ? { playerId: me.id, endpoint } : undefined;
     await signOut(c.env.DB, requireToken(c.req.raw), push);
     return json({ ok: true });
   });

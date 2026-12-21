@@ -6,7 +6,7 @@ import type { RoomStatus } from "./room";
 import { type Pack, getPacks, packName } from "../catalogue/puzzles";
 import { HttpError } from "../platform/errors";
 import { placeholders } from "../platform/sql";
-import { type Player, FRIEND_CODE_RE } from "../players/player";
+import type { Player } from "../players/player";
 import { sendPush, validEndpoint } from "../push/push";
 
 /** A room holds 10, so at most 9 others per call. */
@@ -30,14 +30,12 @@ const inviteId = () => randomHex(10);
 export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
 
 /**
- * The friends behind `raw` (friend codes), each with a fresh invite id and whether the invite will push them.
+ * The friends behind these friend codes, each with a fresh invite id and whether the invite will push them.
  * Throws unless every one is my friend.
  */
-export async function inviteTargets(env: Env, me: Player, raw: unknown): Promise<InviteTarget[]> {
+export async function inviteTargets(env: Env, me: Player, friendCodes: string[]): Promise<InviteTarget[]> {
   const db = env.DB;
-  if (!Array.isArray(raw) || raw.length > MAX_INVITES || !raw.every((c) => typeof c === "string" && FRIEND_CODE_RE.test(c)))
-    throw new HttpError(400, `Pick up to ${MAX_INVITES} friends.`);
-  const codes = [...new Set(raw as string[])];
+  const codes = [...new Set(friendCodes)];
   if (codes.length === 0) return [];
   const { results } = await db
     .prepare(
@@ -113,8 +111,8 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
 }
 
 /** `POST /api/rooms/:code/invites`: a seated player invites friends. Returns the friend codes invited. */
-export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, token: string, room: string, raw: unknown): Promise<string[]> {
-  const targets = await inviteTargets(env, me, raw);
+export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, token: string, room: string, friendCodes: string[]): Promise<string[]> {
+  const targets = await inviteTargets(env, me, friendCodes);
   const stub = await getServerByName(env.Room, room);
   if (!(await stub.status()).exists) throw new HttpError(404, "That room doesn't exist.");
   if (targets.length === 0) return [];

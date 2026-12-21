@@ -1,10 +1,11 @@
 // Web Push subscriptions (room invites). Everything but the public key needs a player first.
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
-import { readJson } from "../platform/request";
+import { parseBody, readJson } from "../platform/request";
 import { error, json } from "../platform/responses";
 import { type PlayerEnv, limit, player } from "../players/resolve-player";
-import { deleteSubscription, parseSubscription, saveSubscription } from "./push";
+import { deleteSubscription, saveSubscription, toSubscription } from "./push";
+import { SUBSCRIBE_INVALID, SubscribeRequest, UNSUBSCRIBE_INVALID, UnsubscribeRequest } from "./requests";
 
 export const push = new Hono<PlayerEnv>()
   .onError(respondToError)
@@ -12,14 +13,13 @@ export const push = new Hono<PlayerEnv>()
   .get("/api/push/key", (c) => json({ key: c.env.VAPID_PUBLIC_KEY || null }))
   .use("/api/push*", player)
   .post("/api/push", limit("push"), async (c) => {
-    const sub = parseSubscription(c.env, await readJson(c.req.raw));
+    const sub = toSubscription(c.env, parseBody(SubscribeRequest, await readJson(c.req.raw), SUBSCRIBE_INVALID));
     if (!sub) return error(400, "Bad push subscription.");
     await saveSubscription(c.env.DB, c.var.player!.id, sub);
     return json({ ok: true });
   })
   .delete("/api/push", limit("push"), async (c) => {
-    const body = (await readJson(c.req.raw)) as { endpoint?: unknown } | null;
-    if (typeof body?.endpoint !== "string") return error(400, "Missing endpoint.");
-    await deleteSubscription(c.env.DB, c.var.player!.id, body.endpoint);
+    const { endpoint } = parseBody(UnsubscribeRequest, await readJson(c.req.raw), UNSUBSCRIBE_INVALID);
+    await deleteSubscription(c.env.DB, c.var.player!.id, endpoint);
     return json({ ok: true });
   });
