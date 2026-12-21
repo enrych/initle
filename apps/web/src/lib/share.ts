@@ -1,4 +1,6 @@
 import type { Award, View } from "@initle/core/client";
+import { BRAND } from "./brand";
+import { roomPath } from "./routes";
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -17,133 +19,28 @@ export async function shareOrCopy(data: { title?: string; text: string; url?: st
       return "shared";
     } catch (e) {
       if ((e as Error).name === "AbortError") return "failed";
+      // Any other share failure: copy instead.
     }
   }
   return (await copyText(data.url ? `${data.text}\n${data.url}` : data.text)) ? "copied" : "failed";
 }
 
 export function inviteUrl(code: string): string {
-  return `${location.origin}/r/${code}`;
+  return `${location.origin}${roomPath(code)}`;
 }
 
 /** Wordle-style Daily share: one square per stage. */
 export function dailyShareText(day: number, solvedStage: number | null, stages: number, streak = 0): string {
-  const squares = Array.from({ length: stages }, (_, i) => {
-    if (solvedStage === null) return "🟥";
-    if (i < solvedStage) return "🟧";
-    if (i === solvedStage) return "🟩";
-    return "⬛";
-  }).join("");
+  const squares = Array.from({ length: stages }, (_, stage) => stageSquare(stage, solvedStage)).join("");
   const score = solvedStage === null ? "X" : String(solvedStage + 1);
   return `Initle #${day} · ${score}/${stages}${streak > 1 ? ` · 🔥${streak}` : ""}\n${squares}`;
 }
 
-// ---------- Podium share card (rendered client-side to a PNG) ----------
-
-const W = 1080;
-const H = 1350;
-
-function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  c.beginPath();
-  c.moveTo(x + r, y);
-  c.arcTo(x + w, y, x + w, y + h, r);
-  c.arcTo(x + w, y + h, x, y + h, r);
-  c.arcTo(x, y + h, x, y, r);
-  c.arcTo(x, y, x + w, y, r);
-  c.closePath();
-}
-
-export async function renderPodiumCard(view: View, awards: Award[]): Promise<Blob | null> {
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const c = canvas.getContext("2d");
-  if (!c) return null;
-  await document.fonts?.ready;
-
-  const bg = c.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#3d1b84");
-  bg.addColorStop(1, "#1a0940");
-  c.fillStyle = bg;
-  c.fillRect(0, 0, W, H);
-
-  // Logo tiles
-  const letters = "INITLE";
-  const colors = ["#3f8cff", "#3f8cff", "#ff4fa0", "#ff4fa0", "#ffc531", "#ffc531"];
-  letters.split("").forEach((ch, i) => {
-    const x = 170 + i * 125;
-    roundRect(c, x, 88, 105, 120, 18);
-    c.fillStyle = "#160731";
-    c.fill();
-    roundRect(c, x, 80, 105, 120, 18);
-    c.fillStyle = colors[i]!;
-    c.fill();
-    c.lineWidth = 6;
-    c.strokeStyle = "#160731";
-    c.stroke();
-    c.fillStyle = i >= 4 ? "#160731" : "#ffffff";
-    c.font = "400 80px 'Lilita One', sans-serif";
-    c.textAlign = "center";
-    c.fillText(ch, x + 52, 168);
-  });
-
-  const byId = new Map(view.players.map((p) => [p.id, p]));
-  const standings = view.standings ?? [];
-  const podium = standings.slice(0, 3);
-  const heights = [300, 220, 170];
-  const order = [1, 0, 2];
-  const medal = ["#ffd54a", "#c9d1e8", "#e3a06b"];
-  c.textAlign = "center";
-  for (const slot of order) {
-    const row = podium[slot];
-    if (!row) continue;
-    const p = byId.get(row.id);
-    const x = 140 + [1, 0, 2].indexOf(slot) * 290;
-    const h = heights[slot]!;
-    const y = 820 - h;
-    roundRect(c, x, y, 250, h, 24);
-    c.fillStyle = medal[slot]!;
-    c.fill();
-    c.lineWidth = 6;
-    c.strokeStyle = "#160731";
-    c.stroke();
-    c.fillStyle = "#160731";
-    c.font = "400 64px 'Lilita One', sans-serif";
-    c.fillText(String(row.rank), x + 125, y + 80);
-    c.font = "120px serif";
-    c.fillText(p?.avatar ?? "?", x + 125, y - 40);
-    c.fillStyle = "#160731";
-    c.font = "800 40px Nunito, sans-serif";
-    c.fillText((p?.name ?? "").slice(0, 12), x + 125, y + 140);
-    c.fillStyle = "#160731";
-    c.font = "800 34px Nunito, sans-serif";
-    c.fillText(`${row.score} pts`, x + 125, y + 190);
-  }
-
-  c.textAlign = "left";
-  let y = 920;
-  for (const a of awards.slice(0, 3)) {
-    const p = byId.get(a.playerId);
-    roundRect(c, 120, y, 840, 104, 20);
-    c.fillStyle = "#ffc531";
-    c.fill();
-    c.lineWidth = 5;
-    c.strokeStyle = "#160731";
-    c.stroke();
-    c.fillStyle = "#160731";
-    c.font = "400 38px 'Lilita One', sans-serif";
-    c.fillText(a.title, 156, y + 46);
-    c.font = "700 30px Nunito, sans-serif";
-    c.fillText(`${p?.avatar ?? ""} ${p?.name ?? ""} · ${a.detail}`, 156, y + 86);
-    y += 124;
-  }
-
-  c.fillStyle = "#cdbcff";
-  c.font = "800 32px Nunito, sans-serif";
-  c.textAlign = "center";
-  c.fillText(`Play at ${location.host}`, W / 2, H - 50);
-
-  return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+function stageSquare(stage: number, solvedStage: number | null): string {
+  if (solvedStage === null) return "🟥";
+  if (stage < solvedStage) return "🟧";
+  if (stage === solvedStage) return "🟩";
+  return "⬛";
 }
 
 export async function shareImage(blob: Blob, filename: string, text: string): Promise<"shared" | "downloaded"> {
@@ -153,14 +50,148 @@ export async function shareImage(blob: Blob, filename: string, text: string): Pr
       await navigator.share({ files: [file], text });
       return "shared";
     } catch {
-      /* fall through to download */
+      // No share: download it instead.
     }
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  downloadBlob(blob, filename);
   return "downloaded";
+}
+
+/** How long the download link's object URL stays valid: long enough for the browser to start the download. */
+const DOWNLOAD_URL_TTL_MS = 5000;
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_TTL_MS);
+}
+
+// The podium share card: a 1080×1350 PNG drawn on a canvas.
+
+const CARD_WIDTH = 1080;
+const CARD_HEIGHT = 1350;
+const DISPLAY_FONT = "'Lilita One', sans-serif";
+const BODY_FONT = "Nunito, sans-serif";
+const LOGO_COLORS = [BRAND.blue, BRAND.blue, BRAND.pink, BRAND.pink, BRAND.yellow, BRAND.yellow];
+/** Podium places 1st, 2nd, 3rd: block height and colour. */
+const PLACES = [
+  { height: 300, color: "#ffd54a" },
+  { height: 220, color: "#c9d1e8" },
+  { height: 170, color: "#e3a06b" },
+];
+/** Left to right on the podium: 2nd, 1st, 3rd. */
+const PODIUM_ORDER = [1, 0, 2];
+const PODIUM_FLOOR_Y = 820;
+const NAME_CHARS = 12;
+const AWARDS_SHOWN = 3;
+
+type Player = View["players"][number];
+
+export async function renderPodiumCard(view: View, awards: Award[]): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = CARD_WIDTH;
+  canvas.height = CARD_HEIGHT;
+  const c = canvas.getContext("2d");
+  if (!c) return null;
+  await document.fonts?.ready;
+  const playersById = new Map(view.players.map((p) => [p.id, p]));
+  drawBackground(c);
+  drawLogo(c);
+  drawPodium(c, view.standings ?? [], playersById);
+  drawAwards(c, awards.slice(0, AWARDS_SHOWN), playersById);
+  drawFooter(c);
+  return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+function drawBackground(c: CanvasRenderingContext2D) {
+  const gradient = c.createLinearGradient(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  gradient.addColorStop(0, "#3d1b84");
+  gradient.addColorStop(1, "#1a0940");
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+}
+
+function drawLogo(c: CanvasRenderingContext2D) {
+  "INITLE".split("").forEach((letter, i) => {
+    const x = 170 + i * 125;
+    roundRect(c, x, 88, 105, 120, 18);
+    c.fillStyle = BRAND.ink;
+    c.fill();
+    roundRect(c, x, 80, 105, 120, 18);
+    c.fillStyle = LOGO_COLORS[i]!;
+    c.fill();
+    outline(c, 6);
+    c.fillStyle = i >= 4 ? BRAND.ink : BRAND.white;
+    c.font = `400 80px ${DISPLAY_FONT}`;
+    c.textAlign = "center";
+    c.fillText(letter, x + 52, 168);
+  });
+}
+
+function drawPodium(c: CanvasRenderingContext2D, standings: NonNullable<View["standings"]>, playersById: Map<string, Player>) {
+  c.textAlign = "center";
+  PODIUM_ORDER.forEach((place, column) => {
+    const row = standings[place];
+    if (!row) return;
+    const player = playersById.get(row.id);
+    const x = 140 + column * 290;
+    const { height, color } = PLACES[place]!;
+    const y = PODIUM_FLOOR_Y - height;
+    roundRect(c, x, y, 250, height, 24);
+    c.fillStyle = color;
+    c.fill();
+    outline(c, 6);
+    c.fillStyle = BRAND.ink;
+    c.font = `400 64px ${DISPLAY_FONT}`;
+    c.fillText(String(row.rank), x + 125, y + 80);
+    c.font = "120px serif";
+    c.fillText(player?.avatar ?? "?", x + 125, y - 40);
+    c.font = `800 40px ${BODY_FONT}`;
+    c.fillText((player?.name ?? "").slice(0, NAME_CHARS), x + 125, y + 140);
+    c.font = `800 34px ${BODY_FONT}`;
+    c.fillText(`${row.score} pts`, x + 125, y + 190);
+  });
+}
+
+function drawAwards(c: CanvasRenderingContext2D, awards: Award[], playersById: Map<string, Player>) {
+  c.textAlign = "left";
+  awards.forEach((award, i) => {
+    const player = playersById.get(award.playerId);
+    const y = 920 + i * 124;
+    roundRect(c, 120, y, 840, 104, 20);
+    c.fillStyle = BRAND.yellow;
+    c.fill();
+    outline(c, 5);
+    c.fillStyle = BRAND.ink;
+    c.font = `400 38px ${DISPLAY_FONT}`;
+    c.fillText(award.title, 156, y + 46);
+    c.font = `700 30px ${BODY_FONT}`;
+    c.fillText(`${player?.avatar ?? ""} ${player?.name ?? ""} · ${award.detail}`, 156, y + 86);
+  });
+}
+
+function drawFooter(c: CanvasRenderingContext2D) {
+  c.fillStyle = "#cdbcff";
+  c.font = `800 32px ${BODY_FONT}`;
+  c.textAlign = "center";
+  c.fillText(`Play at ${location.host}`, CARD_WIDTH / 2, CARD_HEIGHT - 50);
+}
+
+function outline(c: CanvasRenderingContext2D, width: number) {
+  c.lineWidth = width;
+  c.strokeStyle = BRAND.ink;
+  c.stroke();
+}
+
+function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
 }
