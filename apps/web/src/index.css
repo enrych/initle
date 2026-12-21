@@ -14,7 +14,6 @@
   --color-bg-deep: #1a0940;
   --color-surface: #3d1b84;
   --color-surface-2: #4f27a3;
-  --color-line: #160731; /* ink outline */
   --color-ink: #ffffff;
   --color-muted: #cdbcff;
   --color-cream: #fff3d6;
@@ -25,8 +24,6 @@
   --color-good: #3ee07f;
   --color-bad: #ff5b5b;
   --color-outline: #160731;
-
-  --radius-tile: 0.6rem;
 }
 
 :root {
@@ -155,11 +152,6 @@ body {
   }
 }
 
-@keyframes pop {
-  0% { transform: scale(0.6); opacity: 0; }
-  60% { transform: scale(1.08); opacity: 1; }
-  100% { transform: scale(1); }
-}
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   20%, 60% { transform: translateX(-8px) rotate(-1deg); }
@@ -173,7 +165,6 @@ body {
   0% { transform: translateY(0) rotate(var(--r, 0deg)); }
   100% { transform: translateY(-120vh) rotate(calc(var(--r, 0deg) + 160deg)); }
 }
-.animate-pop { animation: pop 320ms cubic-bezier(.2,.8,.3,1.2) both; }
 .animate-shake { animation: shake 380ms ease-in-out; }
 .animate-bob { animation: bob 2.8s ease-in-out infinite; }
 
