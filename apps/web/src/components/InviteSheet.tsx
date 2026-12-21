@@ -1,28 +1,16 @@
-import { CONFIG, type View } from "@initle/core/client";
-import { useEffect, useState } from "react";
+import { CONFIG } from "@initle/core/client";
+import { useState } from "react";
 import { inviteToRoom } from "../lib/invites";
 import { useRoom } from "../lib/room";
 import { inviteUrl, shareOrCopy } from "../lib/share";
 import { cachedMe } from "../lib/social";
 import { FriendPicker } from "./FriendPicker";
+import { liveInvites } from "./liveInvites";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { toast } from "./Toasts";
 import { Avatar } from "./Players";
+import { plural } from "./plural";
 import { Button, Modal } from "./ui";
-
-/** Invites still holding a place: open and not yet timed out (`now` on the server's clock). */
-export const liveInvites = (view: View, now: number) => view.invites.filter((i) => i.status === "open" && i.expiresAt > now);
-
-/** The clock, ticking every 15 s while `on` (invite time left). */
-export function useNow(on: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(t);
-  }, [on]);
-  return now;
-}
 
 /**
  * "Invite friends" for a room, in the lobby or mid-game (they play from the next round). Players with a
@@ -50,8 +38,8 @@ export function useRoomInvite(): { invite: () => void; share: () => void; sheet:
 export function BuzzNote({ notified, share }: { notified: boolean; share: () => void }) {
   if (notified) return <div className="text-xs font-bold text-good">Notified ✓</div>;
   return (
+    // Two lines, no dash: it has to fit half a phone's width in the lobby.
     <div className="text-xs text-muted">
-      {/* Two lines, no dash: it has to fit half a phone's width in the lobby. */}
       <div>Won't get a buzz</div>
       <button onClick={share} className="whitespace-nowrap font-bold text-ink underline underline-offset-2">
         Share the link too
@@ -66,7 +54,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
 
   const inviteFriends = async (ids: string[]) => {
     const { invited } = await inviteToRoom(view.code, ids);
-    toast(invited.length ? `Invited ${invited.length} friend${invited.length > 1 ? "s" : ""}` : "They're already invited", invited.length ? "good" : "info");
+    toast(invited.length ? `Invited ${invited.length} ${plural(invited.length, "friend")}` : "They're already invited", invited.length ? "good" : "info");
     onClose();
   };
 

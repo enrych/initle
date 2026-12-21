@@ -7,16 +7,20 @@ import { Avatar, PlayerStrip } from "../components/Players";
 import { QR } from "../components/QR";
 import { ReactionLayer } from "../components/Reactions";
 import { TimerRing } from "../components/Timer";
-import { Button, Logo, ROUND_META, RoundBadge, Spinner } from "../components/ui";
+import { StagePips } from "../components/StagePips";
+import { Button, FINAL_ROUND_LABEL, Logo, ROUND_META, RoundBadge, roundOfTotal, Spinner } from "../components/ui";
 import { useRoomConnection } from "../lib/room";
 import { inviteUrl } from "../lib/share";
 import { Awards, Podium } from "../screens/Final";
-import { StagePips } from "../screens/Play";
 import { RaceClock, RaceIntro, RaceStandings } from "../screens/Race";
 import { RevealBody } from "../screens/Reveal";
 import { Standings } from "../screens/Scoreboard";
-import { PausedOverlay, phaseTotal } from "./RoomPage";
+import { PausedOverlay } from "../screens/PausedOverlay";
+import { phaseDurationMs } from "../screens/phaseDuration";
 import { RoomContext } from "../lib/room";
+
+/** How long the "cracked it" banner stays on the TV. */
+const SOLVE_BANNER_MS = 2400;
 
 /** Read-only big-screen view for a TV or laptop. Phones are the controllers. */
 export function StagePage() {
@@ -28,7 +32,6 @@ export function StagePage() {
     document.title = `Initle · ${code}`;
   }, [code]);
 
-  // Big celebration on the TV whenever someone cracks it.
   const [banner, setBanner] = useState<{ id: number; name: string; avatar: string; first: boolean } | null>(null);
   const viewRef = useRef(conn.view);
   viewRef.current = conn.view;
@@ -40,7 +43,7 @@ export function StagePage() {
         if (!p) return;
         const b = { id: Date.now(), name: p.name, avatar: p.avatar, first: e.first };
         setBanner(b);
-        setTimeout(() => setBanner((cur) => (cur?.id === b.id ? null : cur)), 2400);
+        setTimeout(() => setBanner((cur) => (cur?.id === b.id ? null : cur)), SOLVE_BANNER_MS);
       }),
     [conn],
   );
@@ -101,13 +104,13 @@ export function StagePage() {
         return (
           <div className="flex flex-col items-center gap-8 text-center">
             <p className="font-display text-4xl text-muted">
-              Round {r!.index + 1} of {r!.total}
+              {roundOfTotal(r!)}
             </p>
             <motion.h1 initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className={`font-display text-[10rem] leading-none font-bold uppercase ${ROUND_META[r!.type].text}`}>
               {ROUND_META[r!.type].label}
             </motion.h1>
             <p className="max-w-3xl text-4xl">{ROUND_META[r!.type].blurb}</p>
-            {r!.multiplier > 1 && <p className="rounded-full bg-set px-8 py-3 font-display text-4xl font-bold text-outline">Final round · double points</p>}
+            {r!.multiplier > 1 && <p className="rounded-full bg-set px-8 py-3 font-display text-4xl font-bold text-outline">{FINAL_ROUND_LABEL}</p>}
           </div>
         );
       case "play":
@@ -196,7 +199,7 @@ export function StagePage() {
           {view.phase === "race" && view.race ? (
             <RaceClock view={view} offset={conn.offset} big />
           ) : (
-            view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseTotal(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
+            view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseDurationMs(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
           )}
           {view.phase !== "lobby" && (
             <div className="panel-sm flex items-center gap-3 p-2 pr-4">

@@ -1,8 +1,10 @@
 import { CONFIG } from "@initle/core/client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { errorMessage } from "../components/errorMessage";
 import { FriendPicker } from "../components/FriendPicker";
 import { NotifyPrompt } from "../components/NotifyPrompt";
+import { roomPath } from "../components/paths";
 import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Spinner } from "../components/ui";
 import { api } from "../lib/api";
@@ -22,17 +24,17 @@ export function PlayPage() {
   const [player] = useState(() => !!cachedMe());
   const [busy, setBusy] = useState(false);
 
-  const go = (code: string) => {
+  const openHostedRoom = (code: string) => {
     store.set("initle:hosting", code);
-    navigate(`/r/${code}`);
+    navigate(roomPath(code));
   };
 
   const plainRoom = async () => {
     setBusy(true);
     try {
-      go((await api.createRoom()).code);
+      openHostedRoom((await api.createRoom()).code);
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
       setBusy(false);
     }
   };
@@ -56,7 +58,7 @@ export function PlayPage() {
             <h1 className="font-display text-3xl">Play with friends</h1>
             <p className="text-sm font-bold text-muted">Pick who to invite. They get a buzz; you choose the game in the lobby.</p>
           </div>
-          <FriendPicker max={CONFIG.MAX_PLAYERS - 1} initial={preselect ? [preselect] : []} confirmLabel="Start room" onConfirm={async (ids) => go((await startRoom(ids)).code)} />
+          <FriendPicker max={CONFIG.MAX_PLAYERS - 1} initial={preselect ? [preselect] : []} confirmLabel="Start room" onConfirm={async (ids) => openHostedRoom((await startRoom(ids)).code)} />
         </Card>
       )}
       {player && <NotifyPrompt />}

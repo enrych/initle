@@ -1,37 +1,14 @@
-import { CONFIG, RACE, SPEED_PRESETS, TIMER_LIMITS, type PackSummary, type Speed, type Timers, type View } from "@initle/core/client";
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { CONFIG, RACE, SPEED_PRESETS, TIMER_LIMITS, type ClientMessage, type Settings, type Timers, type View } from "@initle/core/client";
+import { useState } from "react";
 import { cn } from "../lib/cn";
-import { raceLength } from "../screens/Race";
+import { formatRaceLength, formatSeconds } from "./duration";
 import { PackPicker } from "./PackPicker";
+import { MODES, SPEEDS } from "./settingsLabels";
 import { toast } from "./Toasts";
 import { Toggle, ROUND_META } from "./ui";
+import { usePacks } from "./usePacks";
 
-let packCache: PackSummary[] | null = null;
-
-export function usePacks() {
-  const [packs, setPacks] = useState<PackSummary[]>(packCache ?? []);
-  useEffect(() => {
-    if (packCache) return;
-    api
-      .packs()
-      .then((r) => {
-        packCache = r.packs;
-        setPacks(r.packs);
-      })
-      .catch(() => {});
-  }, []);
-  return packs;
-}
-
-type Send = (msg: Record<string, unknown> & { type: "settings" }) => void;
-
-const SPEEDS: { id: Exclude<Speed, "custom">; label: string; hint: string }[] = [
-  { id: "relaxed", label: "Relaxed", hint: "16s per hint" },
-  { id: "normal", label: "Normal", hint: "11s per hint" },
-  { id: "fast", label: "Fast", hint: "7s per hint" },
-  { id: "untimed", label: "No timer", hint: "Host moves on" },
-];
+type Send = (msg: Extract<ClientMessage, { type: "settings" }>) => void;
 
 const TIMER_ROWS: { key: keyof Timers; label: string; hint: string }[] = [
   { key: "stageMs", label: "Time between hints", hint: "Crack it: how often a new hint appears" },
@@ -80,12 +57,8 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
       {!inGame && (
         <Section title="Mode" note={race ? "Same puzzles for everyone, one clock. Most solved wins." : "Rounds of Crack it and Fake it, scored together."}>
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Mode">
-            {(
-              [
-                ["classic", "🎉", "Classic"],
-                ["race", "🏁", "Race"],
-              ] as const
-            ).map(([id, emoji, label]) => {
+            {(Object.keys(MODES) as Settings["mode"][]).map((id) => {
+              const { emoji, label } = MODES[id];
               const on = st.mode === id;
               return (
                 <button
@@ -127,7 +100,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                     on ? "-translate-y-0.5 bg-set text-outline shadow-[0_4px_0_var(--color-outline)]" : "bg-bg-deep text-muted",
                   )}
                 >
-                  {raceLength(ms)}
+                  {formatRaceLength(ms)}
                 </button>
               );
             })}
@@ -156,7 +129,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                     <span className="text-2xl no-underline" aria-hidden>
                       {m.emoji}
                     </span>
-                    {m.label.replace("!", "")}
+                    {m.name}
                   </button>
                 );
               })}
@@ -203,7 +176,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                     <label key={row.key} className="block">
                       <span className="flex items-baseline justify-between">
                         <span className="font-extrabold">{row.label}</span>
-                        <span className="font-display text-lg tabular-nums">{Math.round(value / 1000)}s</span>
+                        <span className="font-display text-lg tabular-nums">{formatSeconds(value)}</span>
                       </span>
                       <input
                         type="range"
@@ -219,7 +192,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                     </label>
                   );
                 })}
-                <p className="text-xs font-bold text-muted">Presets: Relaxed {SPEED_PRESETS.relaxed.stageMs / 1000}s · Normal {SPEED_PRESETS.normal.stageMs / 1000}s · Fast {SPEED_PRESETS.fast.stageMs / 1000}s per hint.</p>
+                <p className="text-xs font-bold text-muted">Presets: Relaxed {formatSeconds(SPEED_PRESETS.relaxed.stageMs)} · Normal {formatSeconds(SPEED_PRESETS.normal.stageMs)} · Fast {formatSeconds(SPEED_PRESETS.fast.stageMs)} per hint.</p>
               </div>
             )}
           </Section>
@@ -248,7 +221,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
                 +
               </button>
               <div className="ml-auto flex gap-1">
-                {[5, 8, 12].map((n) => (
+                {CONFIG.ROUND_OPTIONS.map((n) => (
                   <button
                     key={n}
                     type="button"
@@ -262,7 +235,6 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
               </div>
             </div>
           </Section>
-
         </>
       )}
 

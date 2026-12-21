@@ -1,78 +1,33 @@
-import { HOUR_MS, MINUTE_MS, SECOND_MS, resetText, streakAtRiskText, type BoardTile } from "@initle/core/client";
+import { CONFIG, resetText, streakAtRiskText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Board } from "../components/Board";
+import { ClueChip } from "../components/ClueChip";
+import { formatCountdown } from "../components/duration";
+import { errorMessage } from "../components/errorMessage";
+import { FriendsToday } from "../components/Leaderboard";
+import { plural } from "../components/plural";
+import { StagePips } from "../components/StagePips";
 import { toast } from "../components/Toasts";
-import { About, Button, Card, Logo, Spinner } from "../components/ui";
-import { StagePips } from "../screens/Play";
-import { api, type DailyPuzzle, type DailyStats } from "../lib/api";
+import { About, Button, Card, Logo, NO_ROUND_ACCENT, Spinner } from "../components/ui";
+import { api, type DailyPuzzle } from "../lib/api";
 import { cn } from "../lib/cn";
 import { dailyShareText, shareOrCopy } from "../lib/share";
 import { STREAK_MILESTONES, getRecord, streakStatus, updateRecord, type DailyRecord } from "../lib/streak";
 import { msToLocalMidnight, useMidnight } from "../lib/midnight";
 import { sfx } from "../lib/sound";
 import { confetti } from "../lib/confetti";
-import { store } from "../lib/storage";
 import { cachedMe, ensureProfile, friendUrl, social, type FriendRow } from "../lib/social";
-import { FriendsToday } from "./Friends";
 import { AccountButton, AccountSheet } from "../components/Account";
 import { isSignedIn, useAccount } from "../lib/auth";
+import { applyGuessResult, loadDayState, rememberTodaysDaily, saveDayState, type DayState } from "./dailyGame";
 
-type Attempt = { guess: string; newlyLocked: number };
-type DayState = {
-  day: number;
-  stage: number;
-  locked: number[];
-  board: BoardTile[];
-  hint: string | null;
-  attempts: Attempt[];
-  done: boolean;
-  solved: boolean;
-  answer: string | null;
-  /** "About this" (#92), once done. Missing in games saved before it existed. */
-  about?: string | null;
-  stats: DailyStats | null;
-  /** The server's signed copy of stage + locked. Missing in games saved before it existed: those restart at stage 0. */
-  progress?: string | null;
-};
-const stateKey = (day: number) => `initle:daily:${day}`;
+/** Big streak news waits for the solve's own confetti to settle. */
+const MILESTONE_DELAY_MS = 900;
 
-/**
- * The state to show for a puzzle. Today's game belongs to the account and the server keeps it (#50): its copy wins
- * over this device's. Guests without an account and archive days (`game` absent) keep their own.
- */
-function startState(p: DailyPuzzle, saved: DayState | null): DayState {
-  const fresh: DayState = { day: p.day, stage: 0, locked: [], board: p.board, hint: null, attempts: [], done: false, solved: false, answer: null, stats: null };
-  const g = p.game;
-  if (g === undefined) return saved ?? fresh;
-  if (!g) return fresh;
-  // Begun before the server kept the guesses typed: this device's copy has them (and the words found).
-  if (saved && !g.done && g.attempts.length === 0 && saved.stage === g.stage) return saved;
-  return {
-    day: p.day,
-    stage: g.stage,
-    locked: g.locked,
-    board: g.board,
-    hint: g.hint,
-    // A game finished before the server kept the guesses typed has none there: this device's copy may.
-    attempts: g.attempts.length === 0 && saved?.attempts.length ? saved.attempts : g.attempts,
-    done: g.done,
-    solved: g.solved,
-    answer: g.answer ?? null,
-    about: g.about ?? null,
-    stats: g.stats ?? null,
-    progress: saved?.progress ?? null,
-  };
-}
-
-/** Time to the next Daily, at this device's local midnight (#91), as h:mm:ss. */
-function useNextPuzzleCountdown() {
-  const left = useMidnight();
-  const h = Math.floor(left / HOUR_MS);
-  const m = Math.floor((left % HOUR_MS) / MINUTE_MS);
-  const s = Math.floor((left % MINUTE_MS) / SECOND_MS);
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+function useNextPuzzleCountdown(): string {
+  return formatCountdown(useMidnight());
 }
 
 export function DailyPage() {
@@ -92,19 +47,19 @@ export function DailyPage() {
       .daily(requested)
       .then((p) => {
         setPuzzle(p);
-        const start = startState(p, store.get<DayState | null>(stateKey(p.day), null));
+        const start = loadDayState(p);
         setSt(start);
         if (p.day === p.today) {
-          store.set("initle:daily:last", { day: p.day, done: start.done });
+          rememberTodaysDaily(p.day, start.done);
           // Finished on another device: this one's record counts it too (once a day).
           if (p.game?.done) updateRecord(p.day, start.solved ? start.stage : null);
         }
       })
-      .catch((e) => setLoadError((e as Error).message));
+      .catch((e) => setLoadError(errorMessage(e)));
   }, [requested]);
 
   useEffect(() => {
-    if (st) store.set(stateKey(st.day), st);
+    if (st) saveDayState(st);
   }, [st]);
 
   const submit = async (e: React.FormEvent) => {
@@ -132,21 +87,7 @@ export function DailyPage() {
         sfx.miss();
         setShake((s) => s + 1);
       }
-      const next: DayState = {
-        ...st,
-        stage: res.stage,
-        locked: res.locked,
-        board: res.board,
-        hint: res.hint ?? st.hint,
-        attempts,
-        done: res.done,
-        solved: res.solved,
-        answer: res.answer ?? null,
-        about: res.about ?? null,
-        stats: res.stats ?? null,
-        progress: res.progress ?? null,
-      };
-      setSt(next);
+      setSt(applyGuessResult(st, res, attempts));
       if (res.done) {
         if (puzzle.day === puzzle.today) {
           const rec = updateRecord(puzzle.day, res.solved ? res.stage : null);
@@ -156,13 +97,13 @@ export function DailyPage() {
             setTimeout(() => {
               confetti({ count: 200, spread: 1.4 });
               toast(`🔥 ${rec.streak}-day streak! Keep it going tomorrow.`, "good", 4500);
-            }, 900);
+            }, MILESTONE_DELAY_MS);
           } else if (news && rec.streak > 1) toast(`🔥 ${rec.streak}-day streak!`, "good", 3000);
-          store.set("initle:daily:last", { day: puzzle.day, done: true });
+          rememberTodaysDaily(puzzle.day, true);
         }
       } else inputRef.current?.focus();
     } catch (err) {
-      toast((err as Error).message, "bad");
+      toast(errorMessage(err), "bad");
     } finally {
       setBusy(false);
     }
@@ -207,9 +148,9 @@ export function DailyPage() {
       </header>
 
       <Card className="flex flex-col items-center gap-4 py-7">
-        {!st.done && <StagePips stage={st.stage} color="#4f8cff" />}
-        <Board tiles={st.board} type="daily" />
-        {st.hint && <p className="rounded-full border-[3px] border-outline bg-cream font-bold text-outline shadow-[0_3px_0_var(--color-outline)] px-4 py-1.5 text-sm">Clue: {st.hint}</p>}
+        {!st.done && <StagePips stage={st.stage} color={NO_ROUND_ACCENT} />}
+        <Board tiles={st.board} type="crack" />
+        {st.hint && <ClueChip hint={st.hint} />}
         <p className="text-xs text-muted">
           {puzzle.wordCount} words · {puzzle.pack}
         </p>
@@ -231,14 +172,14 @@ export function DailyPage() {
             </div>
           ) : (
             <p className="text-center text-sm text-muted">
-              {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left. Each miss gives a hint. Correct words stay green.
+              {triesLeft} {plural(triesLeft, "guess", "guesses")} left. Each miss gives a hint. Correct words stay green.
             </p>
           )}
           <form onSubmit={submit} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
             <input
               ref={inputRef}
               value={text}
-              onChange={(e) => setText(e.target.value.slice(0, 120))}
+              onChange={(e) => setText(e.target.value.slice(0, CONFIG.GUESS_MAX))}
               placeholder="Your guess"
               aria-label="Your guess"
               autoComplete="off"
@@ -305,8 +246,8 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
       .catch(() => setFriends(null));
   }, [isToday, puzzle.day]);
   const me = cachedMe();
+  const grid = dailyShareText(puzzle.day, solvedStage, puzzle.stages, record.lastDay === puzzle.day ? record.streak : 0);
   const share = async () => {
-    const grid = dailyShareText(puzzle.day, solvedStage, puzzle.stages, record.lastDay === puzzle.day ? record.streak : 0);
     const res = await shareOrCopy(
       me && isToday ? { text: `${grid}\nCan you beat me?`, url: friendUrl(me.id) } : { text: grid, url: `${location.origin}/daily` },
     );
@@ -324,7 +265,7 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
         </p>
         <About text={st.about} className="mt-2" />
       </div>
-      <pre className="panel p-4 text-center font-sans text-xl">{dailyShareText(puzzle.day, solvedStage, puzzle.stages, record.lastDay === puzzle.day ? record.streak : 0)}</pre>
+      <pre className="panel p-4 text-center font-sans text-xl">{grid}</pre>
       <Button size="lg" variant="crack" className="w-full" onClick={share}>
         Share result
       </Button>
@@ -376,7 +317,7 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
 
       {st.stats && total > 0 && (
         <Card className="space-y-1.5">
-          <p className="mb-2 text-sm text-muted">How {total} {total === 1 ? "player" : "players"} did today</p>
+          <p className="mb-2 text-sm text-muted">How {total} {plural(total, "player")} did today</p>
           {dist.map((n, i) => {
             const mine = i === (solvedStage ?? 5);
             return (

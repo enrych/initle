@@ -4,6 +4,7 @@ import { declineInvite } from "../lib/invites";
 import { onInviteMessage, usePushState, type PushMessage } from "../lib/push";
 import { sfx } from "../lib/sound";
 import { turnOnPush } from "./NotifyPrompt";
+import { roomPath } from "./paths";
 import { UnblockSteps } from "./UnblockSteps";
 import { Button, Modal, Spinner } from "./ui";
 
@@ -19,7 +20,7 @@ export function InviteNotice() {
   useEffect(
     () =>
       onInviteMessage((m) => {
-        if (location.pathname === `/r/${m.room}`) return; // already there
+        if (location.pathname === roomPath(m.room)) return;
         sfx.stage();
         setMsg(m);
       }),
@@ -28,12 +29,12 @@ export function InviteNotice() {
 
   // Opening the room some other way (the notification, Home) closes the pop-up.
   useEffect(() => {
-    if (msg && pathname === `/r/${msg.room}`) setMsg(null);
+    if (msg && pathname === roomPath(msg.room)) setMsg(null);
   }, [pathname, msg]);
 
   const play = () => {
     if (!msg) return;
-    navigate(msg.kind === "invite" ? `/r/${msg.room}?invite=${msg.inviteId}` : `/r/${msg.room}`);
+    navigate(roomPath(msg.room, msg.kind === "invite" ? msg.inviteId : null));
     setMsg(null);
   };
 
@@ -72,6 +73,8 @@ export function InviteNotice() {
   );
 }
 
+const CLOSED_TOO = "Get these even when Initle is closed";
+
 /** Under the pop-up: this browser could get these while Initle is closed too. Nothing when it already does (or can't). */
 function OffNote() {
   const state = usePushState();
@@ -81,7 +84,7 @@ function OffNote() {
     <div className="border-t-[3px] border-outline/40 pt-3 text-sm">
       {state === "off" ? (
         <div className="flex items-center justify-between gap-3 text-left">
-          <span className="font-bold text-muted">Get these even when Initle is closed</span>
+          <span className="font-bold text-muted">{CLOSED_TOO}</span>
           <Button
             size="sm"
             variant="secondary"
@@ -98,7 +101,7 @@ function OffNote() {
         </div>
       ) : (
         <>
-          <p className="font-bold text-muted">Get these even when Initle is closed</p>
+          <p className="font-bold text-muted">{CLOSED_TOO}</p>
           <UnblockSteps />
         </>
       )}

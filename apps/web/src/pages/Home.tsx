@@ -1,8 +1,11 @@
-import { AVATARS, HOUR_MS, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
+import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AccountLine } from "../components/Account";
+import { errorMessage } from "../components/errorMessage";
+import { NAME_MISSING, NameAvatarPicker } from "../components/NameAvatarPicker";
+import { roomPath, stagePath } from "../components/paths";
 import { HowToPlay } from "../components/HowToPlay";
 import { toast } from "../components/Toasts";
 import { Button, Logo, Modal, Spinner } from "../components/ui";
@@ -15,85 +18,9 @@ import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { store } from "../lib/storage";
 import { streakStatus } from "../lib/streak";
 import { useMidnight } from "../lib/midnight";
+import { findRecentRoom } from "./lastRoom";
 
-export function NameAvatarPicker({
-  name,
-  avatar,
-  onName,
-  onAvatar,
-  autoFocus,
-  onSave,
-  saving,
-}: {
-  name: string;
-  avatar: string;
-  onName: (v: string) => void;
-  onAvatar: (v: string) => void;
-  autoFocus?: boolean;
-  /** When set, a Save button shows next to the name (Enter saves too). */
-  onSave?: () => void;
-  saving?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="space-y-3">
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className="btn3d flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-3xl"
-          aria-label="Change avatar"
-          aria-expanded={open}
-        >
-          {avatar}
-        </button>
-        <input
-          value={name}
-          onChange={(e) => onName(e.target.value.slice(0, 16))}
-          placeholder="Your name"
-          aria-label="Your name"
-          autoFocus={autoFocus}
-          autoComplete="nickname"
-          maxLength={16}
-          enterKeyHint={onSave ? "done" : undefined}
-          onKeyDown={(e) => {
-            if (onSave && e.key === "Enter") {
-              e.preventDefault();
-              onSave();
-            }
-          }}
-          className="h-14 w-full min-w-0 rounded-2xl field px-4 text-lg"
-        />
-        {onSave && (
-          <Button type="button" variant="secondary" className="h-14 shrink-0 px-4" onClick={onSave} disabled={saving}>
-            {saving ? <Spinner /> : "Save"}
-          </Button>
-        )}
-      </div>
-      {open && (
-        <div className="panel-sm grid grid-cols-8 gap-1 p-2" role="radiogroup" aria-label="Avatar">
-          {AVATARS.map((a) => (
-            <button
-              key={a}
-              type="button"
-              role="radio"
-              aria-checked={a === avatar}
-              onClick={() => {
-                onAvatar(a);
-                setOpen(false);
-              }}
-              className={`flex h-10 items-center justify-center rounded-xl text-2xl transition hover:bg-white/10 ${a === avatar ? "bg-set ring-[3px] ring-outline" : ""}`}
-            >
-              {a}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const codeChars = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
+const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
 
 export function Home() {
   const navigate = useNavigate();
@@ -107,7 +34,7 @@ export function Home() {
   /** Save on this device and, for players with a profile (friends, leaderboards), on the server. */
   async function saveProfile(next: { name: string; avatar: string }) {
     const clean = { name: next.name.trim(), avatar: next.avatar };
-    if (!clean.name) return toast("Pick a name first", "bad");
+    if (!clean.name) return toast(NAME_MISSING, "bad");
     const before = getIdentity();
     saveIdentity(clean);
     setSaving(true);
@@ -118,7 +45,7 @@ export function Home() {
       toast("Saved", "good");
     } catch (e) {
       saveIdentity({ name: before.name, avatar: before.avatar });
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setSaving(false);
     }
@@ -128,7 +55,7 @@ export function Home() {
   const [howTo, setHowTo] = useState(false);
   const install = useInstall();
   const [installHelp, setInstallHelp] = useState(false);
-  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight (#91).
+  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight.
   const midnight = useMidnight(30_000);
   const streak = streakStatus();
   const [lastRoom, setLastRoom] = useState<string | null>(null);
@@ -144,18 +71,18 @@ export function Home() {
 
   // Offer to rejoin a room you were recently in (closed tab, phone locked, crash).
   useEffect(() => {
-    const last = store.get<{ code: string; at: number } | null>("initle:lastRoom", null);
-    if (!last || Date.now() - last.at > 6 * HOUR_MS) return;
+    const recent = findRecentRoom();
+    if (!recent) return;
     api
-      .roomStatus(last.code)
-      .then((s) => s.exists && s.phase !== "lobby" && setLastRoom(last.code))
+      .roomStatus(recent)
+      .then((s) => s.exists && s.phase !== "lobby" && setLastRoom(recent))
       .catch(() => {});
   }, []);
 
   const persist = () => saveIdentity({ name: name.trim(), avatar });
   const needName = () => {
     if (name.trim()) return false;
-    toast("Pick a name first", "bad");
+    toast(NAME_MISSING, "bad");
     return true;
   };
 
@@ -166,9 +93,9 @@ export function Home() {
     try {
       const { code } = await api.createRoom();
       store.set("initle:hosting", code);
-      navigate(`/r/${code}`);
+      navigate(roomPath(code));
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setBusy(null);
     }
@@ -184,9 +111,9 @@ export function Home() {
       const status = await api.roomStatus(code);
       if (!status.exists) return toast(`No room called ${code}`, "bad");
       if (status.full) return toast("That room is full", "bad");
-      navigate(`/r/${code}`);
+      navigate(roomPath(code));
     } catch (err) {
-      toast((err as Error).message, "bad");
+      toast(errorMessage(err), "bad");
     } finally {
       setBusy(null);
     }
@@ -217,7 +144,7 @@ export function Home() {
         <form onSubmit={join} className="flex gap-2">
           <input
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(codeChars, "").slice(0, ROOM_CODE_MAX_LENGTH))}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_ROOM_CODE_CHARS, "").slice(0, ROOM_CODE_MAX_LENGTH))}
             placeholder="CODE"
             aria-label="Room code"
             inputMode="text"
@@ -232,7 +159,7 @@ export function Home() {
       </section>
 
       {lastRoom && (
-        <Link to={`/r/${lastRoom}`}>
+        <Link to={roomPath(lastRoom)}>
           <div className="panel flex items-center justify-between bg-good p-5 text-outline transition hover:-translate-y-0.5">
             <div>
               <div className="font-display text-2xl">Game in progress!</div>
@@ -294,7 +221,6 @@ export function Home() {
         </motion.div>
       </Link>
 
-
       <nav className="mt-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-extrabold text-muted">
         <button onClick={() => setHowTo(true)} className="underline-offset-4 hover:text-ink hover:underline">
           How to play
@@ -303,9 +229,9 @@ export function Home() {
           onClick={async () => {
             try {
               const { code } = await api.createRoom();
-              navigate(`/stage/${code}`);
+              navigate(stagePath(code));
             } catch (e) {
-              toast((e as Error).message, "bad");
+              toast(errorMessage(e), "bad");
             }
           }}
           className="underline-offset-4 hover:text-ink hover:underline"
@@ -355,7 +281,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
                 Room {i.room} · {timeLeft(i.expiresAt, now)}
               </span>
             </span>
-            <Link to={`/r/${i.room}?invite=${i.id}`} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
+            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
               Play
             </Link>
             <button

@@ -2,7 +2,10 @@ import { CONFIG } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Board } from "../components/Board";
+import { GuessHistory } from "../components/GuessHistory";
 import { PlayerStrip } from "../components/Players";
+import { plural } from "../components/plural";
+import { isLastStage, stagePoints, StagePips } from "../components/StagePips";
 import { toast } from "../components/Toasts";
 import { Button, ROUND_META, Stamp } from "../components/ui";
 import { confetti } from "../lib/confetti";
@@ -11,17 +14,8 @@ import { cn } from "../lib/cn";
 import { useGameEvent, useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
 
-const STAGE_LABELS = ["Initials only", "Word lengths", "The clue", "Last letters", "Half the letters"];
-
-export function StagePips({ stage, color }: { stage: number; color: string }) {
-  return (
-    <div className="flex items-center justify-center gap-1.5" aria-label={stage === 0 ? "No hints yet: initials only" : `Hint ${stage} of ${CONFIG.STAGES - 1}: ${STAGE_LABELS[stage] ?? ""}`}>
-      {Array.from({ length: CONFIG.STAGES }, (_, i) => (
-        <span key={i} className={cn("h-3.5 rounded-full border-2 border-outline transition-all", i === stage ? "w-10" : "w-3.5", i > stage && "bg-bg-deep")} style={i <= stage ? { background: color } : undefined} />
-      ))}
-    </div>
-  );
-}
+/** How long the "+points" burst stays after its entrance. */
+const BURST_HOLD_MS = 700;
 
 export function PlayScreen() {
   const { view, send, offset } = useRoom();
@@ -38,6 +32,7 @@ export function PlayScreen() {
   const left = useCountdown(view.deadline, offset);
   const prevStage = useRef(r.stage);
   const solved = !!r.mySolve;
+  const worthNow = stagePoints(r.stage) * r.multiplier;
 
   useEffect(() => {
     if (r.stage !== prevStage.current) sfx.stage();
@@ -50,7 +45,7 @@ export function PlayScreen() {
 
   useGameEvent((e) => {
     if (e.type === "guess-result") {
-      const result = e.solved ? `solved! +${e.points}` : e.newlyLocked > 0 ? `+${e.newlyLocked} word${e.newlyLocked > 1 ? "s" : ""}` : "no match";
+      const result = e.solved ? `solved! +${e.points}` : e.newlyLocked > 0 ? `+${e.newlyLocked} ${plural(e.newlyLocked, "word")}` : "no match";
       setHistory((h) => [...h, { round: r.index, text: lastGuess.current, result, good: e.solved || e.newlyLocked > 0 }].slice(-20));
       if (e.solved) {
         sfx.solve();
@@ -59,7 +54,7 @@ export function PlayScreen() {
         setText("");
       } else if (e.newlyLocked > 0) {
         sfx.lock();
-        toast(`+${e.newlyLocked} word${e.newlyLocked > 1 ? "s" : ""} locked`, "good", 1500);
+        toast(`+${e.newlyLocked} ${plural(e.newlyLocked, "word")} locked`, "good", 1500);
         setText("");
       } else {
         sfx.miss();
@@ -92,11 +87,11 @@ export function PlayScreen() {
         <p className="text-sm text-muted">
           {view.settings.speed === "untimed" ? (
             <>
-              No timer · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now · the host gives the next hint when you're ready
+              No timer · worth <b className="text-ink">{worthNow}</b> now · the host gives the next hint when you're ready
             </>
-          ) : r.stage < CONFIG.STAGES - 1 ? (
+          ) : !isLastStage(r.stage) ? (
             <>
-              Next hint in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{(CONFIG.STAGE_POINTS[r.stage] ?? 100) * r.multiplier}</b> now
+              Next hint in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{worthNow}</b> now
             </>
           ) : (
             <>
@@ -106,7 +101,7 @@ export function PlayScreen() {
         </p>
         {view.settings.speed === "untimed" && view.hostId === view.me && (
           <Button variant="secondary" size="sm" onClick={() => send({ type: "next" })}>
-            {r.stage < CONFIG.STAGES - 1 ? "Get a hint ▸" : "Show the answer ▸"}
+            {isLastStage(r.stage) ? "Show the answer ▸" : "Get a hint ▸"}
           </Button>
         )}
       </div>
@@ -150,19 +145,7 @@ export function PlayScreen() {
         </form>
       )}
 
-      {mine.length > 0 && (
-        <ol className="space-y-1" aria-label="Your guesses this round">
-          {mine
-            .slice()
-            .reverse()
-            .map((h, i) => (
-              <li key={i} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
-                <span className="truncate font-bold">{h.text}</span>
-                <span className={cn("shrink-0 font-extrabold", h.good ? "text-good" : "text-muted")}>{h.result}</span>
-              </li>
-            ))}
-        </ol>
-      )}
+      <GuessHistory guesses={mine} label="Your guesses this round" />
 
       <div className="mt-auto">
         <PlayerStrip players={view.players} me={view.me} wordCount={r.wordCount} />
@@ -175,7 +158,7 @@ export function PlayScreen() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onAnimationComplete={() => setTimeout(() => setBurst(null), 700)}
+            onAnimationComplete={() => setTimeout(() => setBurst(null), BURST_HOLD_MS)}
           >
             <div className="flex flex-col items-center gap-3">
               <Stamp>CRACKED!</Stamp>

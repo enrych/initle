@@ -3,9 +3,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 type Flying = { id: number; emoji: string; x: number; avatar: string };
-let fid = 1;
+let nextFlyingId = 1;
 
-/** Emoji that float up the screen when anyone reacts. */
+const FLY_MS = 2600;
+const MAX_FLYING = 20;
+/** Taps faster than this are ignored, so one finger can't flood the room. */
+const REACT_COOLDOWN_MS = 700;
+
 export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string; big?: boolean }) {
   const [list, setList] = useState<Flying[]>([]);
   const avatarRef = useRef(avatarOf);
@@ -14,9 +18,9 @@ export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e
     () =>
       subscribe((e) => {
         if (e.type !== "reaction") return;
-        const f = { id: fid++, emoji: e.emoji, x: 10 + Math.random() * 80, avatar: avatarRef.current(e.playerId) };
-        setList((l) => [...l.slice(-20), f]);
-        setTimeout(() => setList((l) => l.filter((x) => x.id !== f.id)), 2600);
+        const flying = { id: nextFlyingId++, emoji: e.emoji, x: 10 + Math.random() * 80, avatar: avatarRef.current(e.playerId) };
+        setList((l) => [...l.slice(-MAX_FLYING), flying]);
+        setTimeout(() => setList((l) => l.filter((x) => x.id !== flying.id)), FLY_MS);
       }),
     [subscribe],
   );
@@ -49,7 +53,7 @@ export function ReactionBar({ onReact }: { onReact: (emoji: (typeof REACTIONS)[n
         <button
           key={r}
           onClick={() => {
-            if (Date.now() - last.current < 700) return;
+            if (Date.now() - last.current < REACT_COOLDOWN_MS) return;
             last.current = Date.now();
             onReact(r);
           }}

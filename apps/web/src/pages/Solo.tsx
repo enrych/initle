@@ -1,58 +1,29 @@
-import { CONFIG, type BoardTile } from "@initle/core/client";
+import { CONFIG } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Board } from "../components/Board";
-import { usePacks } from "../components/GameSettings";
+import { ClueChip } from "../components/ClueChip";
+import { errorMessage } from "../components/errorMessage";
+import { GuessHistory } from "../components/GuessHistory";
 import { PackPicker } from "../components/PackPicker";
+import { plural } from "../components/plural";
+import { isLastStage, StagePips } from "../components/StagePips";
+import { usePacks } from "../components/usePacks";
 import { AccountButton } from "../components/Account";
 import { toast } from "../components/Toasts";
-import { About, Button, Card, Logo, Spinner, Stamp } from "../components/ui";
+import { About, Button, Card, Logo, ROUND_META, Spinner, Stamp } from "../components/ui";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { confetti } from "../lib/confetti";
 import { sfx } from "../lib/sound";
-import { store } from "../lib/storage";
-import { StagePips } from "../screens/Play";
+import { emptyRun, finishPuzzle, loadSoloState, newPuzzleState, pointsFor, saveSoloState, type SoloPuzzleState, type SoloState } from "./soloRun";
 
-type Puzzle = {
-  id: string;
-  pack: string;
-  wordCount: number;
-  board: BoardTile[];
-  stage: number;
-  locked: number[];
-  hint: string | null;
-  attempts: { text: string; result: string; good: boolean }[];
-  done: boolean;
-  solved: boolean;
-  answer: string | null;
-  /** "About this" (#92), once done. */
-  about?: string | null;
-  points: number;
-  /** The server's signed copy of stage + locked. Missing in puzzles saved before it existed: those restart at stage 0. */
-  progress?: string | null;
-};
-type Run = { score: number; solved: number; played: number; streak: number; bestStreak: number };
-type SoloState = { packs: string[]; run: Run | null; current: Puzzle | null; best: { score: number; streak: number; solved: number } };
-
-const KEY = "initle:solo";
-const emptyRun = (): Run => ({ score: 0, solved: 0, played: 0, streak: 0, bestStreak: 0 });
-const initial = (): SoloState => ({ packs: ["idioms", "movies"], run: null, current: null, best: { score: 0, streak: 0, solved: 0 } });
-
-/** Points for a solve: the same stage scale as Classic, plus a bonus for consecutive solves (capped). */
-function pointsFor(stage: number, streak: number): number {
-  return (CONFIG.STAGE_POINTS[stage] ?? 100) + Math.min(streak, 10) * 10;
-}
+/** How long the "+points" burst stays on screen. */
+const BURST_MS = 1300;
 
 export function SoloPage() {
-  const [st, setSt] = useState<SoloState>(() => {
-    // Older saves also hold `seen` (the puzzles had): dropped, the server keeps that now (#103).
-    const { seen: _seen, ...saved } = { ...initial(), ...store.get<Partial<SoloState> & { seen?: unknown }>(KEY, {}) };
-    // Custom packs ("c_…") were removed: keep only built-in packs from older saves.
-    const packs = saved.packs.filter((id) => !id.startsWith("c_"));
-    return { ...saved, packs: packs.length ? packs : initial().packs };
-  });
+  const [st, setSt] = useState<SoloState>(loadSoloState);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [shake, setShake] = useState(0);
@@ -60,7 +31,7 @@ export function SoloPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const packs = usePacks();
 
-  useEffect(() => store.set(KEY, st), [st]);
+  useEffect(() => saveSoloState(st), [st]);
   useEffect(() => {
     if (st.current && !st.current.done) inputRef.current?.focus();
   }, [st.current?.id, st.current?.done]);
@@ -70,13 +41,10 @@ export function SoloPage() {
     try {
       const p = await api.soloNext(base.packs);
       if (p.cycled) toast("You've seen every puzzle in these packs. Starting a fresh cycle!", "info", 4000);
-      setSt({
-        ...base,
-        current: { id: p.id, pack: p.pack, wordCount: p.wordCount, board: p.board, stage: 0, locked: [], hint: null, attempts: [], done: false, solved: false, answer: null, points: 0 },
-      });
+      setSt({ ...base, current: newPuzzleState(p) });
       setText("");
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setBusy(false);
     }
@@ -96,20 +64,6 @@ export function SoloPage() {
     } else toast(`Run over: ${r.score} points, ${r.solved} solved`, "info", 3500);
   };
 
-  const finishPuzzle = (base: SoloState, p: Puzzle, solved: boolean) => {
-    const run = { ...(base.run ?? emptyRun()) };
-    run.played++;
-    let points = 0;
-    if (solved) {
-      points = pointsFor(p.stage, run.streak);
-      run.score += points;
-      run.solved++;
-      run.streak++;
-      run.bestStreak = Math.max(run.bestStreak, run.streak);
-    } else run.streak = 0;
-    return { ...base, run, current: { ...p, done: true, solved, points } };
-  };
-
   const guess = async (e: React.FormEvent | null, reveal = false) => {
     e?.preventDefault();
     const p = st.current;
@@ -119,8 +73,8 @@ export function SoloPage() {
     setBusy(true);
     try {
       const res = await api.soloGuess({ id: p.id, guess: t, progress: p.progress ?? null, reveal });
-      const result = reveal ? "hint given" : res.solved ? "solved!" : res.newlyLocked > 0 ? `+${res.newlyLocked} word${res.newlyLocked > 1 ? "s" : ""}` : "no match";
-      const next: Puzzle = {
+      const result = reveal ? "hint given" : res.solved ? "solved!" : res.newlyLocked > 0 ? `+${res.newlyLocked} ${plural(res.newlyLocked, "word")}` : "no match";
+      const next: SoloPuzzleState = {
         ...p,
         board: res.board,
         stage: res.stage,
@@ -140,7 +94,7 @@ export function SoloPage() {
           sfx.solve();
           confetti({ count: 90 });
           setBurst(after.current!.points);
-          setTimeout(() => setBurst(null), 1300);
+          setTimeout(() => setBurst(null), BURST_MS);
         } else sfx.miss();
       } else {
         if (reveal) sfx.stage();
@@ -152,7 +106,7 @@ export function SoloPage() {
         setSt({ ...st, current: next });
       }
     } catch (err) {
-      toast((err as Error).message, "bad");
+      toast(errorMessage(err), "bad");
     } finally {
       setBusy(false);
     }
@@ -166,7 +120,7 @@ export function SoloPage() {
       const res = await api.soloGiveUp(p.id, p.progress ?? null);
       setSt(finishPuzzle(st, { ...p, board: res.board, hint: res.hint, answer: res.answer, about: res.about ?? null }, false));
     } catch (err) {
-      toast((err as Error).message, "bad");
+      toast(errorMessage(err), "bad");
     } finally {
       setBusy(false);
     }
@@ -178,8 +132,6 @@ export function SoloPage() {
     setSt({ ...st, packs: next });
   };
 
-
-  // ---------- Setup / between runs ----------
   if (!st.run) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
@@ -257,9 +209,9 @@ export function SoloPage() {
       ) : (
         <>
           <Card className="flex flex-col items-center gap-4 py-6">
-            {!p.done && <StagePips stage={p.stage} color="#3f8cff" />}
-            <Board tiles={p.board} type="daily" />
-            {p.hint && <p className="rounded-full border-[3px] border-outline bg-cream px-4 py-1.5 text-sm font-bold text-outline shadow-[0_3px_0_var(--color-outline)]">Clue: {p.hint}</p>}
+            {!p.done && <StagePips stage={p.stage} color={ROUND_META.crack.color} />}
+            <Board tiles={p.board} type="crack" />
+            {p.hint && <ClueChip hint={p.hint} />}
             <p className="text-xs font-bold text-muted">
               {p.wordCount} words · {p.pack}
             </p>
@@ -283,7 +235,7 @@ export function SoloPage() {
           ) : (
             <>
               <p className="text-center text-sm font-bold text-muted">
-                {triesLeft} {triesLeft === 1 ? "guess" : "guesses"} left · worth {pointsFor(p.stage, run.streak)} now
+                {triesLeft} {plural(triesLeft, "guess", "guesses")} left · worth {pointsFor(p.stage, run.streak)} now
               </p>
               <form onSubmit={guess} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
                 <input
@@ -301,8 +253,8 @@ export function SoloPage() {
                 </Button>
               </form>
               <div className="flex items-center justify-center gap-5">
-                <button onClick={() => guess(null, true)} disabled={busy || p.stage >= CONFIG.STAGES - 1} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
-                  {p.stage < CONFIG.STAGES - 1 ? "Get a hint" : "No hints left"}
+                <button onClick={() => guess(null, true)} disabled={busy || isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
+                  {isLastStage(p.stage) ? "No hints left" : "Get a hint"}
                 </button>
                 <button onClick={giveUp} disabled={busy} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
                   Give up and show the answer
@@ -311,19 +263,7 @@ export function SoloPage() {
             </>
           )}
 
-          {p.attempts.length > 0 && (
-            <ol className="space-y-1" aria-label="Your guesses">
-              {p.attempts
-                .slice()
-                .reverse()
-                .map((a, i) => (
-                  <li key={i} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
-                    <span className="truncate font-bold">{a.text}</span>
-                    <span className={cn("shrink-0 font-extrabold", a.good ? "text-good" : "text-muted")}>{a.result}</span>
-                  </li>
-                ))}
-            </ol>
-          )}
+          <GuessHistory guesses={p.attempts} label="Your guesses" />
         </>
       )}
 

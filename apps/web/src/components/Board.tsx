@@ -1,18 +1,19 @@
 import type { BoardTile, RoundType } from "@initle/core/client";
 import { motion } from "motion/react";
 import { cn } from "../lib/cn";
+import { ROUND_META } from "./ui";
 
-const ACCENT: Record<RoundType | "daily", string> = {
-  crack: "bg-crack text-white",
-  fake: "bg-fake text-white",
-  daily: "bg-crack text-white",
-};
 const SOLID = "border-[3px] border-outline shadow-[0_4px_0_var(--color-outline),inset_0_-4px_0_rgb(0_0_0/0.18)]";
 
 type Size = "sm" | "md" | "lg";
 
 const MAX_CELL_REM: Record<Size, number> = { sm: 1.5, md: 2.5, lg: 6.5 };
 const GAP_PX: Record<Size, number> = { sm: 3, md: 4, lg: 8 };
+/** Long phrases wrap onto several lines, so cells shrink a little more as the letter count grows. */
+const SHRINK_STEPS = [
+  { overLetters: 30, scale: 0.8 },
+  { overLetters: 18, scale: 0.9 },
+];
 
 /**
  * Cell size that always fits the longest word on one line: min(max size, container width / letters).
@@ -21,15 +22,14 @@ const GAP_PX: Record<Size, number> = { sm: 3, md: 4, lg: 8 };
 function cellStyle(tiles: BoardTile[], size: Size): React.CSSProperties {
   const longest = Math.max(3, ...tiles.map((t) => (t.kind === "word" ? (t.len ?? 1) : 1)));
   const letters = tiles.reduce((n, t) => n + (t.kind === "word" ? (t.len ?? 1) : 1), 0);
-  // Long phrases wrap onto several lines, so shrink a little more as the total grows.
-  const max = MAX_CELL_REM[size] * (letters > 30 ? 0.8 : letters > 18 ? 0.9 : 1);
+  const max = MAX_CELL_REM[size] * (SHRINK_STEPS.find((step) => letters > step.overLetters)?.scale ?? 1);
   const gap = GAP_PX[size];
   const w = `min(${max}rem, calc((100cqw - ${(longest - 1) * gap}px) / ${longest}))`;
   return { width: w, height: `calc(${w} * 1.2)`, fontSize: `calc(${w} * 0.6)`, borderRadius: `calc(${w} * 0.2)` };
 }
 
 /** The initials board: one group per word, a cell per letter (or a single tile while lengths are hidden). */
-export function Board({ tiles, type, size = "md", className }: { tiles: BoardTile[]; type: RoundType | "daily"; size?: Size; className?: string }) {
+export function Board({ tiles, type, size = "md", className }: { tiles: BoardTile[]; type: RoundType; size?: Size; className?: string }) {
   const cell = cellStyle(tiles, size);
   const gap = GAP_PX[size];
   const spoken = tiles
@@ -63,7 +63,7 @@ export function Board({ tiles, type, size = "md", className }: { tiles: BoardTil
                     t.mine
                       ? cn("bg-good text-outline", SOLID)
                       : isInitial
-                        ? cn(ACCENT[type], SOLID)
+                        ? cn(ROUND_META[type].bg, "text-white", SOLID)
                         : ch
                           ? "tile"
                           : "border-[3px] border-dashed border-cream/25 bg-white/5 text-transparent",
@@ -81,20 +81,3 @@ export function Board({ tiles, type, size = "md", className }: { tiles: BoardTil
   );
 }
 
-/** Live preview of initials for something a player is typing. */
-export function InitialsPreview({ text, className }: { text: string; className?: string }) {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return null;
-  return (
-    <div className={cn("flex flex-wrap gap-1", className)} aria-label="Initials preview">
-      {words.map((w, i) => {
-        const ch = w.replace(/[^\p{L}\p{N}]/gu, "")[0];
-        return ch ? (
-          <span key={i} className="tile flex h-8 w-7 items-center justify-center rounded-md font-display text-base uppercase">
-            {ch}
-          </span>
-        ) : null;
-      })}
-    </div>
-  );
-}

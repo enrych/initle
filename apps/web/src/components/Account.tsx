@@ -4,6 +4,7 @@ import { getIdentity } from "../lib/identity";
 import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
 import { cachedMe, ensureProfile } from "../lib/social";
 import { cn } from "../lib/cn";
+import { errorMessage } from "./errorMessage";
 import { toast } from "./Toasts";
 import { Button, Modal, Spinner, Toggle } from "./ui";
 import { UnblockSteps } from "./UnblockSteps";
@@ -20,37 +21,49 @@ function GoogleMark() {
   );
 }
 
+const PUSH_PURPOSE = "Friends' invites, and a nudge before your streak ends";
+
 const PUSH_NOTE: Record<PushState, string> = {
-  on: "Friends' invites, and a nudge before your streak ends",
-  off: "Friends' invites, and a nudge before your streak ends",
+  on: PUSH_PURPOSE,
+  off: PUSH_PURPOSE,
   "needs-install": "Add Initle to your Home Screen to get notifications",
   blocked: "Blocked on this browser",
   unsupported: "Not available on this browser",
 };
 
-/** Notifications on/off for this browser; once on, the streak reminder on/off for the player (#91). */
+/** This player as shown in the corner: the saved profile once there is one, else this device's identity. */
+function shownPlayer(): { name: string; avatar: string } {
+  return cachedMe() ?? getIdentity();
+}
+
+/** "Google", or "Google and …": how this account signs in. */
+function providerNames(providers: (keyof typeof PROVIDERS)[]): string {
+  return providers.map((p) => PROVIDERS[p].label).join(" and ");
+}
+
+/** Notifications on/off for this browser; once on, the streak reminder on/off for the player. */
 function NotifyRow() {
   const state = usePushState();
   const [busy, setBusy] = useState(false);
   const [reminders, setReminders] = useState(() => cachedMe()?.reminders ?? true);
-  const setRemind = async (on: boolean) => {
+  const switchReminders = async (on: boolean) => {
     setBusy(true);
     try {
       setReminders((await ensureProfile({ reminders: on })).reminders);
     } catch (e) {
-      toast((e as Error).message || "Couldn't save that.", "bad");
+      toast(errorMessage(e, "Couldn't save that."), "bad");
     } finally {
       setBusy(false);
     }
   };
-  const set = async (on: boolean) => {
+  const switchNotifications = async (on: boolean) => {
     setBusy(true);
     try {
       if (on) {
         if (!(await enablePush()) && Notification.permission === "granted") toast("Couldn't turn on notifications.", "bad");
       } else await disablePush();
     } catch (e) {
-      toast((e as Error).message || "Couldn't turn on notifications.", "bad");
+      toast(errorMessage(e, "Couldn't turn on notifications."), "bad");
     } finally {
       setBusy(false);
     }
@@ -59,14 +72,14 @@ function NotifyRow() {
   if (!pushAvailable()) return null;
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
-      <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void set(on)} />
+      <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void switchNotifications(on)} />
       {state === "on" && (
         <Toggle
           label="Streak reminders"
           description="A few hours before midnight, if you haven't played the Daily"
           checked={reminders}
           disabled={busy}
-          onChange={(on) => void setRemind(on)}
+          onChange={(on) => void switchReminders(on)}
         />
       )}
       {state === "blocked" && <UnblockSteps className="pb-2" />}
@@ -79,7 +92,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
   const account = useAccount();
   const [busy, setBusy] = useState<string | null>(null);
   const me = cachedMe();
-  const id = getIdentity();
+  const player = shownPlayer();
   const signedIn = isSignedIn(account);
 
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -87,7 +100,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
     try {
       await fn();
     } catch (e) {
-      if (!isCancel(e)) toast((e as Error).message, "bad");
+      if (!isCancel(e)) toast(errorMessage(e), "bad");
     } finally {
       setBusy(null);
     }
@@ -98,10 +111,10 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
       <div className="space-y-4 text-center">
         <div className="flex items-center justify-center gap-3">
           <span className="text-4xl" aria-hidden>
-            {me?.avatar ?? id.avatar}
+            {player.avatar}
           </span>
           <div className="text-left">
-            <p className="font-display text-xl">{me?.name ?? id.name}</p>
+            <p className="font-display text-xl">{player.name}</p>
             {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
           </div>
         </div>
@@ -111,7 +124,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
         ) : signedIn ? (
           <>
             <p className="text-sm font-bold text-muted">
-              ✓ Signed in with {account.providers.map((p) => PROVIDERS[p].label).join(" and ")}. Your scores, streak and friends are saved, and you can sign in on any device.
+              ✓ Signed in with {providerNames(account.providers)}. Your scores, streak and friends are saved, and you can sign in on any device.
             </p>
             <Button
               variant="secondary"
@@ -155,7 +168,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
-/** "Delete my account", behind a confirmation that says what goes and that it can't be undone (#105). */
+/** "Delete my account", behind a confirmation that says what goes and that it can't be undone. */
 function DeleteRow({ signedIn }: { signedIn: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,7 +186,7 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
       await deleteAccount();
       location.replace("/");
     } catch (e) {
-      toast((e as Error).message || "Couldn't delete your account. Try again.", "bad");
+      toast(errorMessage(e, "Couldn't delete your account. Try again."), "bad");
       setBusy(false);
     }
   };
@@ -209,7 +222,7 @@ export function AccountButton({ className, compact }: { className?: string; comp
   const [open, setOpen] = useState(false);
   const account = useAccount();
   const signedIn = isSignedIn(account);
-  const avatar = cachedMe()?.avatar ?? getIdentity().avatar;
+  const { avatar } = shownPlayer();
   return (
     <>
       <button
@@ -246,7 +259,7 @@ export function AccountLine() {
   return (
     <div className="flex items-center justify-between gap-3 px-1">
       <p className="text-sm font-bold text-muted">
-        {signedIn ? `✓ Saved with ${account.providers.map((p) => PROVIDERS[p].label).join(" and ")}` : "Guest · your scores stay on this device"}
+        {signedIn ? `✓ Saved with ${providerNames(account.providers)}` : "Guest · your scores stay on this device"}
       </p>
       <button
         type="button"

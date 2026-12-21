@@ -2,6 +2,13 @@ import type { ViewPlayer } from "@initle/core/client";
 import { motion } from "motion/react";
 import { cn } from "../lib/cn";
 
+export const YOU = "You";
+
+/** "You" for this player, otherwise their name. */
+export function nameOrYou(player: Pick<ViewPlayer, "id" | "name">, me: string): string {
+  return player.id === me ? YOU : player.name;
+}
+
 const AVATAR_BG = ["#3f8cff", "#ff4fa0", "#ffc531", "#3ee07f", "#9b6bff", "#ff8a3d", "#2fd1d1", "#ff6b6b"];
 
 function hashName(name: string): number {
@@ -25,7 +32,7 @@ export function Avatar({ player, size = "md", dim }: { player: Pick<ViewPlayer, 
   );
 }
 
-/** Compact row of players showing who's done with the current phase (and word progress during play). */
+/** Who's done with the current phase (and word progress during play). */
 export function PlayerStrip({ players, me, wordCount, exclude }: { players: ViewPlayer[]; me: string; wordCount?: number; exclude?: string | null }) {
   return (
     <ul className="flex flex-wrap justify-center gap-2" aria-label="Players">
@@ -41,7 +48,7 @@ export function PlayerStrip({ players, me, wordCount, exclude }: { players: View
                 </motion.span>
               )}
             </div>
-            <span className={cn("max-w-16 truncate text-xs font-extrabold", p.id === me ? "text-set" : "text-muted")}>{p.id === me ? "You" : p.name}</span>
+            <span className={cn("max-w-16 truncate text-xs font-extrabold", p.id === me ? "text-set" : "text-muted")}>{nameOrYou(p, me)}</span>
             {wordCount !== undefined && wordCount > 0 && !p.ready && (
               <span className="h-2 w-11 overflow-hidden rounded-full border-2 border-outline bg-bg-deep" aria-label={`${p.progress} of ${wordCount} words`}>
                 <span className="block h-full bg-good transition-all" style={{ width: `${(p.progress / wordCount) * 100}%` }} />

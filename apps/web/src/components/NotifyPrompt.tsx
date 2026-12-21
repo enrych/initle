@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { enablePush, pushState, usePushState, useNotifyPrompt } from "../lib/push";
 import { useInstall } from "../lib/pwa";
+import { errorMessage } from "./errorMessage";
 import { toast } from "./Toasts";
 import { UnblockSteps } from "./UnblockSteps";
 import { Button, Modal, Spinner } from "./ui";
@@ -13,7 +14,7 @@ export async function turnOnPush(): Promise<boolean> {
       return true;
     }
   } catch (e) {
-    toast((e as Error).message || "Couldn't turn on notifications.", "bad");
+    toast(errorMessage(e, "Couldn't turn on notifications."), "bad");
   }
   return false;
 }

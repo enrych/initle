@@ -1,11 +1,19 @@
 import type { View } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Avatar } from "../components/Players";
+import { Avatar, nameOrYou } from "../components/Players";
 import { About, ROUND_META } from "../components/ui";
 import { cn } from "../lib/cn";
 import { useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
+
+/** Fake answers appear one by one, least-voted first, the real one last. */
+const OPTIONS_START_S = 0.8;
+const OPTION_STEP_S = 1.1;
+const RESULTS_START_S = 0.6;
+const RESULT_STEP_S = 0.05;
+
+const optionDelayS = (index: number) => OPTIONS_START_S + index * OPTION_STEP_S;
 
 /** Types the answer out letter by letter. */
 export function TypeOut({ text, className, speed = 45 }: { text: string; className?: string; speed?: number }) {
@@ -35,7 +43,7 @@ export function RevealBody({ view, big }: { view: View; big?: boolean }) {
   useEffect(() => {
     sfx.reveal();
     if (!ordered || rev.skipped) return;
-    const timers = ordered.map((o, i) => setTimeout(() => (o.real ? sfx.solve() : sfx.tap()), 800 + i * 1100));
+    const timers = ordered.map((o, i) => setTimeout(() => (o.real ? sfx.solve() : sfx.tap()), optionDelayS(i) * 1000));
     return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.index]);
@@ -65,7 +73,7 @@ export function RevealBody({ view, big }: { view: View; big?: boolean }) {
               key={o.id}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.8 + i * 1.1 }}
+              transition={{ delay: optionDelayS(i) }}
               className={cn("rounded-2xl border-[3px] border-outline p-4 shadow-[0_4px_0_var(--color-outline)]", o.real ? "bg-good text-outline" : "bg-surface", o.hidden && "opacity-50")}
             >
               <div className="flex items-start justify-between gap-3">
@@ -114,11 +122,11 @@ export function RevealBody({ view, big }: { view: View; big?: boolean }) {
                 key={res.id}
                 initial={{ opacity: 0, x: -10 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: (ordered ? 0.8 + ordered.length * 1.1 : 0.6) + i * 0.05 }}
+                transition={{ delay: (ordered ? optionDelayS(ordered.length) : RESULTS_START_S) + i * RESULT_STEP_S }}
                 className="panel-sm flex items-center gap-3 px-3 py-2"
               >
                 <Avatar player={p} size={big ? "lg" : "md"} />
-                <span className={cn("flex-1 truncate font-semibold", big && "text-2xl")}>{p.id === view.me ? "You" : p.name}</span>
+                <span className={cn("flex-1 truncate font-semibold", big && "text-2xl")}>{nameOrYou(p, view.me)}</span>
                 {label && <span className="text-sm text-muted">{label}</span>}
                 <span className={cn("font-display font-bold tabular-nums", res.points > 0 ? "text-good" : "text-muted", big ? "text-3xl" : "text-lg")}>
                   {res.points > 0 ? `+${res.points}` : "0"}

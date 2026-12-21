@@ -1,4 +1,8 @@
 import { CONFIG } from "@initle/core/client";
+import { errorMessage } from "../components/errorMessage";
+import { sortByRecentlySeen } from "../components/FriendPicker";
+import { FriendsToday, LeaderboardRow } from "../components/Leaderboard";
+import { NAME_MISSING, NameAvatarPicker } from "../components/NameAvatarPicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { NotifyPrompt } from "../components/NotifyPrompt";
@@ -6,55 +10,17 @@ import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Segmented, Spinner, Toggle } from "../components/ui";
 import { AccountButton } from "../components/Account";
 import { finishGoogle } from "../lib/auth";
-import { cn } from "../lib/cn";
 import { copyText, shareOrCopy } from "../lib/share";
-import { ensureProfile, friendUrl, lastSeenLabel, rankFriends, resultLabel, social, type FriendRow, type Leaderboard, type Me, type Profile } from "../lib/social";
-import { NameAvatarPicker } from "./Home";
+import { ensureProfile, friendUrl, lastSeenLabel, resultLabel, social, type FriendRow, type Leaderboard, type Me, type Profile } from "../lib/social";
 import { getIdentity, saveIdentity } from "../lib/identity";
 
-const CODE_RE = /[^A-HJ-NP-Z2-9]/g;
+// Friend codes: the server's FRIEND_CODE_RE (apps/server/src/social.ts) allows these characters, 6 or 7 of them.
+const NOT_FRIEND_CODE_CHARS = /[^A-HJ-NP-Z2-9]/g;
+const FRIEND_CODE_MIN = 6;
+const FRIEND_CODE_MAX = 7;
+const STREAK_BOARD_SIZE = 20;
 
-function Row({ rank, avatar, name, me, right, sub }: { rank?: number; avatar: string; name: string; me?: boolean; right: string; sub?: string }) {
-  return (
-    <li className={cn("flex items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2", me ? "bg-set text-outline" : "bg-surface-2")}>
-      {rank !== undefined && <span className="w-6 text-center font-display text-lg">{rank}</span>}
-      <span className="text-2xl" aria-hidden>
-        {avatar}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-extrabold">
-          {name}
-          {me && " (you)"}
-        </span>
-        {sub && <span className={cn("block text-xs", me ? "opacity-70" : "text-muted")}>{sub}</span>}
-      </span>
-      <span className="font-display text-xl">{right}</span>
-    </li>
-  );
-}
-
-/** Today's Daily among me and my friends. Used on the Friends page and under the Daily result. */
-export function FriendsToday({ rows, limit }: { rows: FriendRow[]; limit?: number }) {
-  const ranked = rankFriends(rows);
-  const shown = limit ? ranked.slice(0, limit) : ranked;
-  return (
-    <ol className="space-y-2">
-      {shown.map((r, i) => (
-        <Row
-          key={r.id}
-          rank={r.today?.done ? i + 1 : undefined}
-          avatar={r.avatar}
-          name={r.name}
-          me={r.me}
-          right={resultLabel(r.today, CONFIG.STAGES)}
-          sub={r.streak > 0 ? `🔥 ${r.streak}-day streak` : undefined}
-        />
-      ))}
-    </ol>
-  );
-}
-
-export function inviteText(me: Me) {
+function inviteText(me: Me) {
   return `Add me on Initle and let's see who cracks today's puzzle first. My code: ${me.id}`;
 }
 
@@ -81,7 +47,7 @@ export function FriendsPage() {
       setRows(f.players);
       setBoard(b);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(errorMessage(e));
     }
   };
   useEffect(() => {
@@ -90,16 +56,16 @@ export function FriendsPage() {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 6 || busy) return;
+    if (code.length < FRIEND_CODE_MIN || busy) return;
     setBusy(true);
     try {
       const res = await social.addFriend(code);
       toast(`${res.friend.avatar} ${res.friend.name} added`, "good");
       setCode("");
-      setAdded(true); // a moment invite notifications make sense: ask once
+      setAdded(true);
       setRows((await social.friends()).players);
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setBusy(false);
     }
@@ -122,7 +88,7 @@ export function FriendsPage() {
       setMe(await ensureProfile({ hidden }));
       setBoard(await social.leaderboard());
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     }
   };
 
@@ -134,8 +100,7 @@ export function FriendsPage() {
       </main>
     );
 
-  // Most recently active first ("active 3m ago").
-  const friends = rows?.filter((r) => !r.me).sort((a, b) => b.lastSeen - a.lastSeen || a.name.localeCompare(b.name)) ?? [];
+  const friends = rows ? sortByRecentlySeen(rows.filter((r) => !r.me)) : [];
   const now = Date.now();
 
   return (
@@ -184,14 +149,14 @@ export function FriendsPage() {
             <form onSubmit={add} className="flex gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(CODE_RE, "").slice(0, 7))}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_FRIEND_CODE_CHARS, "").slice(0, FRIEND_CODE_MAX))}
                 placeholder="FRIEND CODE"
                 aria-label="Friend code"
                 autoCapitalize="characters"
                 autoComplete="off"
                 className="h-13 w-full rounded-2xl field px-4 text-center font-display text-xl tracking-[0.25em] placeholder:tracking-[0.1em]"
               />
-              <Button type="submit" variant="secondary" disabled={busy || code.length < 6}>
+              <Button type="submit" variant="secondary" disabled={busy || code.length < FRIEND_CODE_MIN}>
                 {busy ? <Spinner /> : "Add"}
               </Button>
             </form>
@@ -240,7 +205,7 @@ export function FriendsPage() {
             ) : (
               <ol className="space-y-2">
                 {board.top.map((t) => (
-                  <Row key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
+                  <LeaderboardRow key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
                 ))}
               </ol>
             )}
@@ -252,8 +217,8 @@ export function FriendsPage() {
               <p className="text-muted">No streaks yet.</p>
             ) : (
               <ol className="space-y-2">
-                {board.streaks.slice(0, 20).map((s) => (
-                  <Row key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
+                {board.streaks.slice(0, STREAK_BOARD_SIZE).map((s) => (
+                  <LeaderboardRow key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
                 ))}
               </ol>
             )}
@@ -294,7 +259,7 @@ export function FriendInvitePage() {
   }, [friend, name]);
 
   const accept = async () => {
-    if (!name.trim()) return toast("Pick a name first", "bad");
+    if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
     try {
       saveIdentity({ name: name.trim(), avatar });
@@ -303,7 +268,7 @@ export function FriendInvitePage() {
       toast(`You and ${friend?.name ?? "your friend"} are now friends`, "good");
       navigate("/daily");
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
       setBusy(false);
     }
   };

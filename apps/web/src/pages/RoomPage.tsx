@@ -1,55 +1,58 @@
-import { CONFIG, type View } from "@initle/core/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ReactionBar, ReactionLayer } from "../components/Reactions";
 import { TimerRing } from "../components/Timer";
 import { toast } from "../components/Toasts";
-import { Button, Card, Logo, Modal, ROUND_META, RoundBadge, Spinner } from "../components/ui";
+import { Button, Logo, Modal, NO_ROUND_ACCENT, ROUND_META, RoundBadge, roundOfTotal, Spinner } from "../components/ui";
 import { HowToPlay } from "../components/HowToPlay";
 import { useRoomInvite } from "../components/InviteSheet";
 import { GameSettings } from "../components/GameSettings";
-import { cn } from "../lib/cn";
-import { motion } from "motion/react";
+import { NAME_MISSING, NameAvatarPicker } from "../components/NameAvatarPicker";
+import { roomPath, stagePath } from "../components/paths";
 import { api } from "../lib/api";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { acceptInvite } from "../lib/invites";
 import { RoomContext, useRoom, useRoomConnection } from "../lib/room";
 import { sfx, sound } from "../lib/sound";
-import { store } from "../lib/storage";
 import { FinalScreen } from "../screens/Final";
 import { IntroScreen } from "../screens/Intro";
 import { LobbyScreen } from "../screens/Lobby";
+import { PausedOverlay } from "../screens/PausedOverlay";
+import { phaseDurationMs } from "../screens/phaseDuration";
+import { PhaseAnnouncer } from "../screens/PhaseAnnouncer";
 import { PlayScreen } from "../screens/Play";
 import { RaceClock, RaceIntro, RaceResults, RaceScreen } from "../screens/Race";
 import { RevealScreen } from "../screens/Reveal";
 import { ScoreboardScreen } from "../screens/Scoreboard";
 import { VoteScreen, WriteScreen } from "../screens/Fake";
-import { NameAvatarPicker } from "./Home";
+import { forgetLastRoom, rememberLastRoom } from "./lastRoom";
 
-export function phaseTotal(view: View): number {
-  switch (view.phase) {
-    case "intro":
-      return CONFIG.INTRO_MS;
-    case "play":
-      return view.settings.timers.stageMs;
-    case "write":
-      return view.settings.timers.writeMs;
-    case "vote":
-      return view.settings.timers.voteMs;
-    case "reveal":
-      return view.round?.type === "fake" ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS;
-    case "scoreboard":
-      return CONFIG.SCOREBOARD_MS;
-    case "race":
-      return view.settings.raceMs;
-    default:
-      return 0;
-  }
-}
+/** Phases where the host's Next skips the wait. In a race nothing skips: it runs on one clock. */
+const SKIPPABLE_PHASES = ["intro", "reveal", "scoreboard"];
+/** With no timer, the host also ends writing and voting. */
+const HOST_PACED_PHASES = ["write", "vote"];
+const ROUND_SKIP_PHASES = ["intro", "play", "write", "vote"];
+const REACTION_PHASES = ["reveal", "scoreboard", "final", "lobby"];
 
-function Centered({ children }: { children: React.ReactNode }) {
+function Centered({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-6 px-4 text-center">{children}</main>;
 }
+
+/** A dead end: what happened, and the way back home. */
+function GoneScreen({ emoji, title, children, home = "Back home" }: { emoji: string; title: string; children?: ReactNode; home?: string }) {
+  return (
+    <Centered>
+      <div className="text-6xl">{emoji}</div>
+      <h1 className="font-display text-2xl font-bold">{title}</h1>
+      {children}
+      <Link to="/">
+        <Button>{home}</Button>
+      </Link>
+    </Centered>
+  );
+}
+
+const REMOVED_TITLE = "The host removed you from this room";
 
 export function RoomPage() {
   const code = (useParams().code ?? "").toUpperCase();
@@ -91,7 +94,7 @@ export function RoomPage() {
           className="w-full space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!name.trim()) return toast("Pick a name first", "bad");
+            if (!name.trim()) return toast(NAME_MISSING, "bad");
             saveIdentity({ name: name.trim(), avatar });
             setGate("ready");
           }}
@@ -110,24 +113,14 @@ function RoomMissing({ code, invited }: { code: string; invited?: boolean }) {
   // An invite outlives its room: rooms are wiped a while after everyone leaves.
   if (invited)
     return (
-      <Centered>
-        <div className="text-6xl">🫥</div>
-        <h1 className="font-display text-2xl font-bold">This room has ended</h1>
+      <GoneScreen emoji="🫥" title="This room has ended" home="Home">
         <p className="text-muted">Everyone has left room {code}. Start a new one and invite them back.</p>
-        <Link to="/">
-          <Button>Home</Button>
-        </Link>
-      </Centered>
+      </GoneScreen>
     );
   return (
-    <Centered>
-      <div className="text-6xl">🫥</div>
-      <h1 className="font-display text-2xl font-bold">No room called {code}</h1>
+    <GoneScreen emoji="🫥" title={`No room called ${code}`}>
       <p className="text-muted">It may have ended, or the code has a typo. Rooms close a few hours after everyone leaves.</p>
-      <Link to="/">
-        <Button>Back home</Button>
-      </Link>
-    </Centered>
+    </GoneScreen>
   );
 }
 
@@ -144,7 +137,7 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
     if (!joined || !invite || accepted.current) return;
     accepted.current = true;
     acceptInvite(invite).catch((e) => console.warn("accepting the invite failed", e));
-    navigate(`/r/${code}`, { replace: true });
+    navigate(roomPath(code), { replace: true });
   }, [joined, invite, code, navigate]);
 
   useEffect(
@@ -158,7 +151,7 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
             return onBadName();
           }
           if (e.code === "ROOM_FULL") return setFatal({ emoji: "🈵", title: "This room is full" });
-          if (e.code === "BANNED") return setFatal({ emoji: "👋", title: "The host removed you from this room" });
+          if (e.code === "BANNED") return setFatal({ emoji: "👋", title: REMOVED_TITLE });
         }
         toast(e.message, "bad");
         if (e.code === "BAD_TEXT" || e.code === "REAL_ANSWER" || e.code === "RATE_LIMITED") sfx.miss();
@@ -175,26 +168,8 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
   );
 
   if (conn.status === "not-found") return <RoomMissing code={code} invited={!!invite} />;
-  if (fatal)
-    return (
-      <Centered>
-        <div className="text-6xl">{fatal.emoji}</div>
-        <h1 className="font-display text-2xl font-bold">{fatal.title}</h1>
-        <Link to="/">
-          <Button>Back home</Button>
-        </Link>
-      </Centered>
-    );
-  if (conn.status === "kicked")
-    return (
-      <Centered>
-        <div className="text-6xl">👋</div>
-        <h1 className="font-display text-2xl font-bold">The host removed you from this room</h1>
-        <Link to="/">
-          <Button>Back home</Button>
-        </Link>
-      </Centered>
-    );
+  if (fatal) return <GoneScreen emoji={fatal.emoji} title={fatal.title} />;
+  if (conn.status === "kicked") return <GoneScreen emoji="👋" title={REMOVED_TITLE} />;
   if (conn.status === "replaced")
     return (
       <Centered>
@@ -231,13 +206,13 @@ function RoomShell() {
   const navigate = useNavigate();
   const isHost = view.hostId === view.me;
   const r = view.round;
-  const color = r ? ROUND_META[r.type].color : "#4f8cff";
+  const color = r ? ROUND_META[r.type].color : NO_ROUND_ACCENT;
   const inGame = view.phase !== "lobby" && view.phase !== "final";
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   const untimed = view.settings.speed === "untimed";
   // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
   const race = !!view.race;
-  const canNext = isHost && !race && !view.paused && (["intro", "reveal", "scoreboard"].includes(view.phase) || (untimed && ["write", "vote"].includes(view.phase)));
+  const canNext = isHost && !race && !view.paused && (SKIPPABLE_PHASES.includes(view.phase) || (untimed && HOST_PACED_PHASES.includes(view.phase)));
   const closeMenu = (fn: () => void) => () => {
     setMenu(false);
     fn();
@@ -249,7 +224,7 @@ function RoomShell() {
   }, []);
 
   useEffect(() => {
-    store.set("initle:lastRoom", { code: view.code, at: Date.now() });
+    rememberLastRoom(view.code);
   }, [view.code]);
 
   // Closing the tab or hitting back mid-game asks first (the seat is kept either way).
@@ -268,7 +243,7 @@ function RoomShell() {
   useEffect(() => {
     if (greeted.current) return;
     greeted.current = true;
-    if (view.round && inGame) toast(`You joined in round ${view.round.index + 1} of ${view.round.total}. Jump in!`, "info", 4000);
+    if (view.round && inGame) toast(`You joined in ${roundOfTotal(view.round).toLowerCase()}. Jump in!`, "info", 4000);
   }, [view.round, inGame]);
 
   const screen = (() => {
@@ -294,7 +269,7 @@ function RoomShell() {
     }
   })();
 
-  const showReactions = ["reveal", "scoreboard", "final", "lobby", "play", "vote"].includes(view.phase);
+  const showReactions = REACTION_PHASES.includes(view.phase);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4">
@@ -311,7 +286,7 @@ function RoomShell() {
             {view.phase === "race" && view.race ? (
               <RaceClock view={view} offset={offset} />
             ) : (
-              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseTotal(view)} color={color} size={40} />
+              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseDurationMs(view)} color={color} size={40} />
             )}
             {canPause && (
               <button
@@ -329,15 +304,11 @@ function RoomShell() {
         </div>
         {r && view.phase !== "final" && view.phase !== "lobby" ? (
           <div className="flex h-11 items-center gap-2 border-t-2 border-outline/60 bg-bg-deep/50 px-4">
-            {r ? (
-              <>
-                <span className="font-display text-base tabular-nums text-muted">
-                  Round {r.index + 1}/{r.total}
-                </span>
-                <RoundBadge type={r.type} />
-                {r.multiplier > 1 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">×{r.multiplier}</span>}
-              </>
-            ) : null}
+            <span className="font-display text-base tabular-nums text-muted">
+              Round {r.index + 1}/{r.total}
+            </span>
+            <RoundBadge type={r.type} />
+            {r.multiplier > 1 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">×{r.multiplier}</span>}
             <div className="ml-auto flex items-center gap-1.5">
               <button onClick={() => setHowTo(true)} className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-outline bg-surface-2 font-display text-sm" aria-label="How to play">
                 ?
@@ -358,7 +329,7 @@ function RoomShell() {
       <PhaseAnnouncer />
 
       {showReactions && (
-        <div className="sticky bottom-0 -mx-4 border-t-[3px] border-outline bg-bg/90 px-4 py-1 backdrop-blur safe-bottom" hidden={view.phase === "play" || view.phase === "vote"}>
+        <div className="sticky bottom-0 -mx-4 border-t-[3px] border-outline bg-bg/90 px-4 py-1 backdrop-blur safe-bottom">
           <ReactionBar onReact={(emoji) => send({ type: "react", emoji })} />
         </div>
       )}
@@ -370,7 +341,7 @@ function RoomShell() {
           <Button variant="secondary" className="w-full" onClick={() => sound.setMuted(!muted)}>
             {muted ? "🔇 Sound off: turn on" : "🔊 Sound on: turn off"}
           </Button>
-          <Button variant="secondary" className="w-full" onClick={() => window.open(`/stage/${view.code}`, "_blank")}>
+          <Button variant="secondary" className="w-full" onClick={() => window.open(stagePath(view.code), "_blank")}>
             Open stage screen (TV)
           </Button>
           <Button
@@ -396,7 +367,7 @@ function RoomShell() {
                   {view.paused ? "▶ Resume game" : "⏸ Pause game"}
                 </Button>
               )}
-              {!race && ["intro", "play", "write", "vote"].includes(view.phase) && (
+              {!race && ROUND_SKIP_PHASES.includes(view.phase) && (
                 <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
                   Skip this round
                 </Button>
@@ -419,7 +390,7 @@ function RoomShell() {
             className="w-full"
             onClick={() => {
               if (inGame && !confirm("Leave the game? Your score is kept if you come back with the room code.")) return;
-              store.remove("initle:lastRoom");
+              forgetLastRoom();
               navigate("/");
             }}
           >
@@ -459,78 +430,6 @@ function RoomShell() {
       </Modal>
       {sheet}
       {view.paused && <PausedOverlay />}
-    </div>
-  );
-}
-
-/** Full-screen "paused" card for everyone; the host gets the Resume button. */
-export function PausedOverlay({ big }: { big?: boolean }) {
-  const { view, send } = useRoom();
-  const isHost = view.hostId === view.me;
-  const host = view.players.find((p) => p.host);
-  const auto = view.paused?.auto;
-  return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-bg-deep/80 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Game paused">
-      <motion.div initial={{ scale: 0.8, rotate: -4 }} animate={{ scale: 1, rotate: -2 }} transition={{ type: "spring", stiffness: 400, damping: 18 }} className={cn("panel space-y-4 text-center", big ? "w-full max-w-3xl p-14" : "max-w-sm p-6")}>
-        <div className={big ? "text-9xl" : "text-6xl"} aria-hidden>
-          ⏸
-        </div>
-        <h2 className={cn("text-shadow-hard", big ? "text-8xl" : "text-4xl")}>Paused</h2>
-        <p className={cn("font-bold text-muted", big ? "text-3xl" : "text-base")}>
-          {auto ? "Everyone stepped away, so the game paused itself." : `${host?.name ?? "The host"} paused the game. Timers are frozen.`}
-        </p>
-        {isHost && !big ? (
-          <Button size="lg" className="w-full" onClick={() => send({ type: "resume" })}>
-            ▶ Resume
-          </Button>
-        ) : (
-          <p className={cn("font-extrabold", big ? "text-2xl" : "text-sm")}>Waiting for {host?.name ?? "the host"} to resume…</p>
-        )}
-      </motion.div>
-    </div>
-  );
-}
-
-export function SectionTitle({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) {
-  return (
-    <div className="mb-4 text-center">
-      <h1 className="text-4xl text-shadow-hard">{children}</h1>
-      {sub && <p className="mt-1 font-bold text-muted">{sub}</p>}
-    </div>
-  );
-}
-
-export { Card };
-
-/** Screen-reader announcement of phase changes. */
-function PhaseAnnouncer() {
-  const { view } = useRoom();
-  const r = view.round;
-  const msg = (() => {
-    switch (view.phase) {
-      case "lobby":
-        return "In the lobby.";
-      case "intro":
-        return view.race ? "Race starting." : r ? `Round ${r.index + 1} of ${r.total}: ${ROUND_META[r.type].label}.` : "";
-      case "play":
-        return r ? `${r.stage === 0 ? "Initials only." : `Hint ${r.stage}.`}${r.hint ? ` Clue: ${r.hint}` : ""}` : "";
-      case "write":
-        return "Write a fake answer that fits the initials.";
-      case "vote":
-        return "Vote for the real answer.";
-      case "reveal":
-        return view.reveal ? `The answer was ${view.reveal.answer}.` : "";
-      case "scoreboard":
-        return "Leaderboard.";
-      case "race":
-        return "Race on. Solve as many as you can.";
-      case "final":
-        return "Game over.";
-    }
-  })();
-  return (
-    <div className="sr-only" aria-live="polite" role="status">
-      {msg}
     </div>
   );
 }
