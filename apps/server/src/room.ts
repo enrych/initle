@@ -241,18 +241,17 @@ export class Room extends Server<Env> {
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
     const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
-    if (result.error) {
-      if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
-      return result.error;
-    }
+    if (result.error && from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
     for (const event of result.events) this.dispatchEvent(event);
-    if (result.state === before) return null;
+    if (result.state === before) return result.error ?? null;
 
+    // A refused try can still change the room (it counts against the player's rate limit): keep that. Nobody sees it,
+    // so the views go out only for an accepted action.
     this.state = result.state;
     await this.persist();
     await this.schedule();
-    this.broadcastViews();
-    return null;
+    if (!result.error) this.broadcastViews();
+    return result.error ?? null;
   }
 
   /**

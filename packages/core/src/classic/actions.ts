@@ -1,6 +1,6 @@
 import { CONFIG } from "../config";
 import { cleanText, containsBlocked } from "../moderation";
-import { type ActionHandler, changed, gamePaused, notHost, notSeated, rejected, unchanged } from "../room-state/action-handler";
+import { type ActionHandler, changed, gamePaused, notHost, notSeated, refusedTry, rejected, unchanged } from "../room-state/action-handler";
 import { isRoundLive } from "../room-state/phases";
 import { isHost, rateLimitMessage, takeGuessSlot } from "../room-state/seats";
 import { evaluateGuess, fitsInitials } from "../text";
@@ -53,9 +53,9 @@ export const submitFake: ActionHandler<"fake"> = ({ prev, room, action, now, clo
   if (room.phase !== "write" || !round) return rejected(prev, player.id, "BAD_PHASE", "Writing time is over.");
   if (!takeGuessSlot(player, now)) return rejected(prev, player.id, "RATE_LIMITED", rateLimitMessage("tries"));
   const text = cleanText(action.text).slice(0, CONFIG.GUESS_MAX);
-  if (!fitsInitials(round.item.text, text)) return rejected(prev, player.id, "BAD_TEXT", "Your fake must match the initials, one word per letter.");
-  if (room.settings.family && containsBlocked(text)) return rejected(prev, player.id, "BAD_TEXT", "Family mode is on. Try different words.");
-  if (isRealAnswer(round.item, text)) return rejected(prev, player.id, "REAL_ANSWER", "That's the real answer! Write a fake.");
+  if (!fitsInitials(round.item.text, text)) return refusedTry(room, player.id, "BAD_TEXT", "Your fake must match the initials, one word per letter.");
+  if (room.settings.family && containsBlocked(text)) return refusedTry(room, player.id, "BAD_TEXT", "Family mode is on. Try different words.");
+  if (isRealAnswer(round.item, text)) return refusedTry(room, player.id, "REAL_ANSWER", "That's the real answer! Write a fake.");
   round.fakes[player.id] = text;
   const events: GameEvent[] = [{ type: "accepted", to: player.id, what: "fake" }];
   endPhaseIfAllActed(room, now, clock);

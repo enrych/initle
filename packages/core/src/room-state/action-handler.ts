@@ -19,6 +19,11 @@ export function rejected(prev: Room, to: string | null, code: ErrorCode, message
   return { state: prev, events: [], error: { to, code, message } };
 }
 
+/** The action is refused, but the try still counts: the room keeps the changes made so far (its rate-limit count). */
+export function refusedTry(room: Room, to: string, code: ErrorCode, message: string): ReduceResult {
+  return { state: room, events: [], error: { to, code, message } };
+}
+
 /** The action had nothing to do: the same room object, so the caller can tell nothing changed. */
 export function unchanged(prev: Room): ReduceResult {
   return { state: prev, events: [] };

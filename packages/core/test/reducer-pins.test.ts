@@ -32,13 +32,15 @@ describe("rate limits", () => {
     expect(sim.act({ type: "guess", playerId: "p2", text: "nope" }).error).toBeUndefined();
   });
 
-  it("fakes: 3 accepted tries per 5 seconds (a refused fake leaves no trace, so it doesn't count)", () => {
+  it("fakes: 3 tries per 5 seconds, refused tries included", () => {
     const sim = toWrite();
     const [a, b, c] = initialsOf(sim.s.round!.item.text);
-    for (let i = 0; i < 5; i++) expect(sim.act({ type: "fake", playerId: "p2", text: "wrong length" }).error?.code).toBe("BAD_TEXT");
-    for (let i = 0; i < CONFIG.GUESS_LIMIT; i++) sim.act({ type: "fake", playerId: "p2", text: `${a}x${i} ${b}y ${c}z` });
+    for (let i = 0; i < CONFIG.GUESS_LIMIT; i++) expect(sim.act({ type: "fake", playerId: "p2", text: "wrong length" }).error?.code).toBe("BAD_TEXT");
     expect(sim.act({ type: "fake", playerId: "p2", text: `${a}q ${b}y ${c}z` }).error).toEqual({ to: "p2", code: "RATE_LIMITED", message: "Slow down: 3 tries per 5 seconds." });
-    expect(sim.s.round!.fakes.p2).toBe(`${a}x2 ${b}y ${c}z`);
+    expect(sim.s.round!.fakes.p2).toBeUndefined();
+    sim.wait(CONFIG.GUESS_WINDOW_MS);
+    expect(sim.act({ type: "fake", playerId: "p2", text: `${a}q ${b}y ${c}z` }).error).toBeUndefined();
+    expect(sim.s.round!.fakes.p2).toBe(`${a}q ${b}y ${c}z`);
   });
 
   it("race guesses: 3 per 5 seconds; reveals and skips aren't limited", () => {
