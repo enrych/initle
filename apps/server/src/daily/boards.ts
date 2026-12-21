@@ -4,6 +4,7 @@ import { TtlCache } from "../platform/ttl-cache";
 import { onShownPlayerChange } from "../players/events";
 import { type Player, streakOnOwnDate } from "../players/player";
 import { RANK, finished } from "./ranking";
+import { calendarNow } from "../platform/calendar";
 
 const BOARD_SIZE = 50;
 /** Extra streak-board candidates read, for the few whose streak lapsed on their own date but not on UTC's. */
@@ -46,7 +47,7 @@ const resultColumns = (t: string) => `${RANK.attempts(t)} AS guesses, ${t}.solve
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses ?? 0, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
 /** Me plus my friends, each with their result of the Daily of `date` (if played) and streaks as of `now`, each on their own date. */
-export async function friendsBoard(db: D1Database, me: Player, date: string, now = Date.now()) {
+export async function friendsBoard(db: D1Database, me: Player, date: string, now = calendarNow()) {
   const { results } = await db
     .prepare(
       `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, p.last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
@@ -69,7 +70,7 @@ export async function friendsBoard(db: D1Database, me: Player, date: string, now
 }
 
 /** Global ranking for the Daily of `day`: solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, me: Player | null, now = Date.now()) {
+export async function globalBoard(db: D1Database, day: number, me: Player | null, now = calendarNow()) {
   const date = dayDate(day);
   const [boards, mine] = await Promise.all([readBoards(db, date, now), me ? myRank(db, date, me) : null]);
   const streaks = boards.streaks.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);

@@ -1,6 +1,7 @@
 // IANA time zones: a player's zone decides their "today" and when their streak reminder goes out. Only names from
 // this runtime's own list are stored, so the hourly reminder job (which walks the same list) finds every player.
 import { localDay } from "@initle/core";
+import { calendarNow } from "./calendar";
 
 /** The browser's IANA time zone (Intl's resolvedOptions().timeZone), sent with every /api request. */
 export const ZONE_HEADER = "x-time-zone";
@@ -38,5 +39,5 @@ export const requestZone = (req: Request) => validZone(req.headers.get(ZONE_HEAD
 
 /** Today's Daily number in `zone`: its local date, within a day of UTC's. No zone: UTC. Computed, never stored. */
 export function today(zone?: string | null): number {
-  return localDay(zone, Date.now());
+  return localDay(zone, calendarNow());
 }

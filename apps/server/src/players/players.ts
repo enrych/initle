@@ -8,6 +8,7 @@ import { forgetAccount, forgetToken } from "./accounts";
 import { publishShownPlayerChange } from "./events";
 import { type Player, streakOnOwnDate } from "./player";
 import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, saveTimeZone, updateProfile } from "./player-repo";
+import { calendarNow } from "../platform/calendar";
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
 /** Presence ("active 12m ago") is written at most this often per player. */
@@ -59,7 +60,7 @@ const isShownDifferently = (before: Player, after: Player) =>
   before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.avatar !== after.avatar;
 
 /** What anyone may see of the player with this friend code, or null. */
-export async function publicProfile(db: D1Database, code: string, now = Date.now()) {
+export async function publicProfile(db: D1Database, code: string, now = calendarNow()) {
   const p = await findPlayerByFriendCode(db, code);
   return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
 }

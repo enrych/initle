@@ -1,12 +1,17 @@
 // UI behaviour that once went wrong: each test pins a fix.
-import { CONFIG } from "../packages/core/src/config";
+import { CONFIG } from "@initle/core";
 import type { Page } from "@playwright/test";
-import { createPlayer, expect, fetch, sleep, storedMe, test } from "./fixtures";
+import { createPlayer, okBody } from "../support/api";
+import { expect, test } from "../support/fixtures";
+import { storedFriendCode } from "../support/storage";
 
-const acceptDialogs = (page: Page) => page.on("dialog", (d) => d.accept());
+/** Long enough for a late reply or a stray re-render to undo what the test just checked. */
+const SETTLE_MS = 300;
 
-async function befriend(page: Page, BASE: string, friendCode: string, name: string) {
-  await page.goto(`${BASE}/f/${friendCode}`);
+const acceptDialogs = (page: Page) => page.on("dialog", (dialog) => dialog.accept());
+
+async function befriend(page: Page, baseURL: string, friendCode: string, name: string) {
+  await page.goto(`${baseURL}/f/${friendCode}`);
   await page.getByLabel("Your name").fill(name);
   await page.getByRole("button", { name: "Add friend & play" }).click();
   await page.waitForURL(/\/daily/);
@@ -19,7 +24,7 @@ test("Solo: End run while a guess is on its way ends the run", async ({ baseURL,
   const input = page.getByRole("textbox", { name: "Your guess" });
   await input.waitFor();
   await page.route("**/api/solo/guess", async (route) => {
-    await sleep(1500);
+    await page.waitForTimeout(1500);
     await route.continue();
   });
   const answered = page.waitForResponse("**/api/solo/guess");
@@ -27,50 +32,40 @@ test("Solo: End run while a guess is on its way ends the run", async ({ baseURL,
   await input.press("Enter");
   await page.getByRole("button", { name: "End run" }).click();
   await answered;
-  await sleep(300);
+  await page.waitForTimeout(SETTLE_MS);
   await expect(page.getByRole("button", { name: "Start playing" })).toBeVisible();
 });
 
 test("a friend removal the server refuses keeps the friend and says so", async ({ baseURL, newContext }) => {
-  const BASE = baseURL!;
-  const alice = await createPlayer(BASE, "Alice");
+  const alice = await createPlayer(baseURL!, "Alice");
   const page = await (await newContext()).newPage();
   acceptDialogs(page);
-  await befriend(page, BASE, alice.id, "Bob");
-  await page.goto(`${BASE}/friends`);
+  await befriend(page, baseURL!, alice.id, "Bob");
+  await page.goto(`${baseURL}/friends`);
   await page.route("**/api/friends/*", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));
   await page.getByRole("button", { name: "Remove Alice" }).click();
-  await sleep(500);
-  await expect(page.getByRole("button", { name: "Remove Alice" })).toBeVisible();
   await expect(page.getByTestId("toast")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Remove Alice" })).toBeVisible();
 });
 
 test("an invite decline the server refuses keeps the invite and says so", async ({ baseURL, newContext }) => {
-  const BASE = baseURL!;
-  const alice = await createPlayer(BASE, "Alice");
+  const alice = await createPlayer(baseURL!, "Alice");
   const page = await (await newContext()).newPage();
-  await befriend(page, BASE, alice.id, "Bob");
-  const bob = await storedMe(page);
-  const res = await fetch(`${BASE}/api/rooms`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-initle-token": alice.token },
-    body: JSON.stringify({ invite: [bob.id] }),
-  });
-  expect(res.ok).toBe(true);
-  await page.goto(BASE);
+  await befriend(page, baseURL!, alice.id, "Bob");
+  const bob = await storedFriendCode(page);
+  okBody(await alice.api.post("/api/rooms", { invite: [bob] }), "Alice invites Bob");
+  await page.goto(baseURL!);
   const decline = page.getByRole("button", { name: "Decline Alice's invite" });
   await decline.waitFor();
   await page.route("**/decline", (route) => route.abort());
   await decline.click();
-  await sleep(500);
-  await expect(decline).toBeVisible();
   await expect(page.getByTestId("toast")).toHaveCount(1);
+  await expect(decline).toBeVisible();
 });
 
 test("an open dialog keeps focus while the room updates", async ({ baseURL, newContext }) => {
-  const BASE = baseURL!;
   const host = await (await newContext()).newPage();
-  await host.goto(BASE);
+  await host.goto(baseURL!);
   await host.getByLabel("Your name").fill("Ana");
   await host.getByRole("button", { name: "Create a room" }).click();
   await host.waitForURL(/\/r\//);
@@ -80,13 +75,13 @@ test("an open dialog keeps focus while the room updates", async ({ baseURL, newC
   await howTo.focus();
 
   const guest = await (await newContext()).newPage();
-  await guest.goto(BASE);
+  await guest.goto(baseURL!);
   await guest.getByLabel("Your name").fill("Bo");
   await guest.getByLabel("Room code").fill(code);
   await guest.getByRole("button", { name: "Join" }).click();
   await expect(host.getByText(`2/${CONFIG.MAX_PLAYERS}`)).toBeAttached();
-  await sleep(300);
-  expect(await host.evaluate(() => document.activeElement?.textContent)).toBe("How to play");
+  await host.waitForTimeout(SETTLE_MS);
+  await expect(howTo).toBeFocused();
 });
 
 test("How to play states the real rules", async ({ baseURL, newContext }) => {
@@ -99,13 +94,12 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
 });
 
 test("no storage key is written that nothing reads", async ({ baseURL, newContext }) => {
-  const BASE = baseURL!;
   const page = await (await newContext()).newPage();
-  await page.goto(BASE);
+  await page.goto(baseURL!);
   await page.getByLabel("Your name").fill("Ana");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
-  await page.goto(`${BASE}/daily`);
+  await page.goto(`${baseURL}/daily`);
   await page.getByRole("textbox", { name: "Your guess" }).waitFor();
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys).not.toContain("initle:hosting");
@@ -113,17 +107,16 @@ test("no storage key is written that nothing reads", async ({ baseURL, newContex
 });
 
 test("the friend-invite name field stays empty once cleared", async ({ baseURL, newContext }) => {
-  const BASE = baseURL!;
-  const alice = await createPlayer(BASE, "Alice");
+  const alice = await createPlayer(baseURL!, "Alice");
   const page = await (await newContext()).newPage();
-  await page.goto(BASE);
+  await page.goto(baseURL!);
   await page.getByLabel("Your name").fill("Bob");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByTestId("toast").filter({ hasText: "Saved" })).toBeVisible();
-  await page.goto(`${BASE}/f/${alice.id}`);
+  await page.goto(`${baseURL}/f/${alice.id}`);
   const name = page.getByLabel("Your name");
   await expect(name).toHaveValue("Bob");
   await name.fill("");
-  await sleep(300);
+  await page.waitForTimeout(SETTLE_MS);
   await expect(name).toHaveValue("");
 });
