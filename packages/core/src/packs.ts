@@ -1,4 +1,4 @@
-// Puzzles live in D1 (packs, puzzles); the server reads them on demand (apps/server/src/content.ts). This file holds the
+// Puzzles live in D1 (packs, puzzles); the server reads them on demand (apps/server/src/catalogue/). This file holds the
 // rules they're checked against.
 import { initials, phraseKey, wordKey, wordTokens } from "./text";
 import type { Item } from "./types";

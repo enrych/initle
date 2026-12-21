@@ -9,10 +9,10 @@ import { joinRoom } from "../support/room-bot";
 import { GONE_PATH, type PushStub } from "../support/stubs/push";
 import { newSubscription, openPush, type Subscription } from "../support/webpush-receiver";
 
-/** The Worker's limit on friends per invite (apps/server/src/invites.ts MAX_INVITES). */
+/** The Worker's limit on friends per invite (apps/server/src/rooms/invites.ts MAX_INVITES). */
 const MAX_INVITES = 9;
 const INVITE_TTL_SECONDS = INVITE_TTL_MS / SECOND_MS;
-/** How long a "joined" push may wait at the push service (apps/server/src/invites.ts). */
+/** How long a "joined" push may wait at the push service (apps/server/src/rooms/invites.ts JOINED_TTL_SEC). */
 const JOINED_TTL_SECONDS = 120;
 
 // One push stand-in port for the Worker: these tests take turns on it.

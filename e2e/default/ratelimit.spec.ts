@@ -1,4 +1,4 @@
-// Rate limits (apps/server/src/limits.ts): per account, never shared by players on one IP; per IP only for new
+// Rate limits (apps/server/src/platform/rate-limits.ts): per account, never shared by players on one IP; per IP only for new
 // accounts. Requests carry an explicit client IP, as Cloudflare's edge sets it; fresh ones per test, so other tests
 // can't have spent their budgets.
 import { AVATAR, apiClient, newClientIp, newToken, okBody, WRONG_GUESS, type ApiClient } from "../support/api";

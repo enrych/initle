@@ -12,7 +12,6 @@ import { isAskDue, recordAsk, stopAsking } from "./push-ask";
 import { isIos, isStandalone } from "./pwa";
 import { store } from "./storage";
 
-/** What the server sends about rooms (apps/server/src/push.ts). Streak reminders only show as notifications. */
 /** A push about a room (an invite, or "X is in"): the open app shows it too. */
 export type RoomPushMessage = Extract<PushMessage, { kind: "invite" | "joined" }>;
 export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocked";

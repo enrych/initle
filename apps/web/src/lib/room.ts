@@ -19,7 +19,7 @@ export type RoomApi = {
 const PING_INTERVAL_MS = 15_000;
 /** Shown until the player picks a name. */
 const UNNAMED_PLAYER = "Player";
-/** Close codes the room server ends a socket with (apps/server/src/room.ts); the socket then stays closed. */
+/** Close codes the room ends a socket with for good; the socket then stays closed. */
 const FINAL_CLOSE_STATUS: Record<number, ConnStatus> = { [RoomCloseCode.NOT_FOUND]: "not-found", [RoomCloseCode.KICKED]: "kicked", [RoomCloseCode.REPLACED]: "replaced" };
 
 function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
