@@ -20,3 +20,4 @@ export * from "./progress";
 export * from "./account";
 export * from "./restore";
 export * from "./clock";
+export { phaseDurationMs, type RoundTiming } from "./room-state/phase-duration";

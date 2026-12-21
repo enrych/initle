@@ -3,7 +3,7 @@ import { beginRounds } from "../classic/rounds";
 import { containsBlocked } from "../moderation";
 import { racePool } from "../race/rules";
 import { type ActionHandler, changed, notHost, rejected } from "../room-state/action-handler";
-import type { PhaseClock } from "../room-state/phase-clock";
+import { type PhaseClock, phaseDeadline } from "../room-state/phase-clock";
 import { connectedIds, isHost, resetPlayersForNewGame } from "../room-state/seats";
 import type { Item, Room } from "../types";
 
@@ -57,5 +57,5 @@ function beginRace(room: Room, items: Item[], raceIds: string[], now: number, cl
     items: items.filter((item) => ids.has(item.id)),
   };
   room.phase = "intro";
-  room.deadline = clock.after(now, CONFIG.INTRO_MS);
+  room.deadline = phaseDeadline(room, now, clock);
 }

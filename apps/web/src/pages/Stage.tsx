@@ -16,7 +16,7 @@ import { RaceClock, RaceIntro, RaceStandings } from "../screens/Race";
 import { RevealBody } from "../screens/Reveal";
 import { Standings } from "../screens/Scoreboard";
 import { PausedOverlay } from "../screens/PausedOverlay";
-import { phaseDurationMs } from "../screens/phaseDuration";
+import { viewPhaseDurationMs } from "../screens/phaseDuration";
 import { RoomContext } from "../lib/room";
 import { StageScreen } from "../components/screenSize";
 
@@ -136,7 +136,7 @@ export function StagePage() {
             {view.phase === "race" && view.race ? (
               <RaceClock view={view} offset={conn.offset} />
             ) : (
-              view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseDurationMs(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
+              view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={viewPhaseDurationMs(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
             )}
             {view.phase !== "lobby" && (
               <div className="panel-sm flex items-center gap-3 p-2 pr-4">

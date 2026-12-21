@@ -1,7 +1,7 @@
 import { CONFIG } from "../config";
 import { finishGame } from "../room-state/finish";
 import type { PhaseClock } from "../room-state/phase-clock";
-import { settingDeadline } from "../room-state/phase-clock";
+import { phaseDeadline } from "../room-state/phase-clock";
 import { connectedIds } from "../room-state/seats";
 import { mulberry32, shuffle } from "../random";
 import { isLastStage } from "../stages";
@@ -32,7 +32,7 @@ export function startNextRound(room: Room, now: number, clock: PhaseClock): void
   const isLastRound = index === room.plan.length - 1;
   room.round = newRound(index, type, item, clock.after(now, CONFIG.INTRO_MS), isLastRound);
   room.phase = "intro";
-  room.deadline = clock.after(now, CONFIG.INTRO_MS);
+  room.deadline = phaseDeadline(room, now, clock);
 }
 
 /** Take the round's puzzle out of the pool: the next one, or for a Fake round the next short one if there is any. */
@@ -71,7 +71,7 @@ export function endIntro(room: Room, at: number, clock: PhaseClock): void {
   }
   room.phase = "play";
   round.stage = 0;
-  room.deadline = settingDeadline(room, at, room.settings.timers.stageMs, clock);
+  room.deadline = phaseDeadline(room, at, clock);
 }
 
 /** A Crack round's stage timer ran out: show the next stage, or the answer after the last one. */
@@ -79,14 +79,14 @@ export function nextStageOrReveal(room: Room, at: number, clock: PhaseClock): vo
   const round = room.round!;
   if (isLastStage(round.stage)) return revealRound(room, at, clock);
   round.stage++;
-  room.deadline = settingDeadline(room, at, room.settings.timers.stageMs, clock);
+  room.deadline = phaseDeadline(room, at, clock);
 }
 
 /** The reveal is over: the scoreboard, or the end of the game after the last round. */
 export function endReveal(room: Room, at: number, clock: PhaseClock): void {
   if (room.round!.index >= room.plan.length - 1) return finishGame(room);
   room.phase = "scoreboard";
-  room.deadline = clock.after(at, CONFIG.SCOREBOARD_MS);
+  room.deadline = phaseDeadline(room, at, clock);
 }
 
 /** Writing is over: vote on the fakes and the real answer, shuffled; with no fakes, straight to the reveal. */
@@ -98,7 +98,7 @@ export function openVoting(room: Room, now: number, clock: PhaseClock): void {
   const shuffled = shuffle([...fakes, real], mulberry32(room.seed + round.index * OPTION_SHUFFLE_PRIME));
   round.options = shuffled.map((option, i) => ({ ...option, id: `o${i}` }));
   room.phase = "vote";
-  room.deadline = settingDeadline(room, now, room.settings.timers.voteMs, clock);
+  room.deadline = phaseDeadline(room, now, clock);
 }
 
 /** One option per distinct fake (in seat order), credited to everyone who wrote it. */

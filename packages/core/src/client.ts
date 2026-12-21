@@ -8,6 +8,7 @@ export * from "./types";
 export * from "./text";
 export { suggestName } from "./account";
 export { buildBoard } from "./view";
+export { phaseDurationMs, type RoundTiming } from "./room-state/phase-duration";
 export { LAST_STAGE, isHintShown, isLastStage, revealedPositions, stagePoints } from "./stages";
 export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export type { ClientMessage, ServerMessage, PackSummary } from "./protocol";

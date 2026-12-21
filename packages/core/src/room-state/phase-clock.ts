@@ -1,5 +1,6 @@
 import type { Room } from "../types";
-import { timerOf } from "./phases";
+import { phaseDurationMs } from "./phase-duration";
+import { isTimedBySetting, timerOf } from "./phases";
 
 /** Room timer lengths for one reduce call. The test time scale divides every timer; it is 1 in production. */
 export type PhaseClock = {
@@ -19,9 +20,14 @@ export function phaseClock(timeScale: number | undefined): PhaseClock {
   return { length, after: (from, ms) => from + length(ms) };
 }
 
-/** When a phase whose length the host sets ends, from `from`; null when the room plays without timers. */
-export function settingDeadline(room: Room, from: number, ms: number, clock: PhaseClock): number | null {
-  return room.settings.speed === "untimed" ? null : clock.after(from, ms);
+/**
+ * When the room's current phase ends, from `from`: null for a phase without a timer, and for one the host's speed
+ * times when the room plays without timers.
+ */
+export function phaseDeadline(room: Room, from: number, clock: PhaseClock): number | null {
+  if (isTimedBySetting(room.phase) && room.settings.speed === "untimed") return null;
+  const ms = phaseDurationMs(room.phase, room.settings, room.round);
+  return ms === 0 ? null : clock.after(from, ms);
 }
 
 /** The timer setting for the current phase, in ms; null for a phase the setting doesn't time. */

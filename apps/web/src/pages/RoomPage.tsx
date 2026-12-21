@@ -19,7 +19,7 @@ import { FinalScreen } from "../screens/Final";
 import { IntroScreen } from "../screens/Intro";
 import { LobbyScreen } from "../screens/Lobby";
 import { PausedOverlay } from "../screens/PausedOverlay";
-import { phaseDurationMs } from "../screens/phaseDuration";
+import { viewPhaseDurationMs } from "../screens/phaseDuration";
 import { PhaseAnnouncer } from "../screens/PhaseAnnouncer";
 import { PlayScreen } from "../screens/Play";
 import { RaceClock, RaceIntro, RaceResults, RaceScreen } from "../screens/Race";
@@ -272,7 +272,7 @@ function RoomShell() {
             {view.phase === "race" && view.race ? (
               <RaceClock view={view} offset={offset} />
             ) : (
-              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={phaseDurationMs(view)} color={color} size={40} />
+              view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={viewPhaseDurationMs(view)} color={color} size={40} />
             )}
             {canPause && (
               <button

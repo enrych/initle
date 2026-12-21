@@ -1,5 +1,5 @@
 import { CONFIG } from "../config";
-import type { PhaseClock } from "../room-state/phase-clock";
+import { type PhaseClock, phaseDeadline } from "../room-state/phase-clock";
 import { stagePoints } from "../stages";
 import type { Player, Room, RoundState } from "../types";
 
@@ -19,7 +19,7 @@ export function revealRound(room: Room, now: number, clock: PhaseClock): void {
   for (const id of room.order) room.players[id]!.score += awarded[id] ?? 0;
   round.awarded = awarded;
   room.phase = "reveal";
-  room.deadline = clock.after(now, revealMs(round));
+  room.deadline = phaseDeadline(room, now, clock);
 }
 
 /** Points per seat for this round (0 for a skipped round), counting Fake round awards in the players' stats. */
@@ -62,5 +62,3 @@ function countCredit(player: Player, credit: VoteCredit): void {
   player.stats[credit.kind]++;
 }
 
-/** A Fake round's reveal stays up longer: there are options and votes to read. */
-const revealMs = (round: RoundState): number => (round.type === "fake" && !round.skipped ? CONFIG.FAKE_REVEAL_MS : CONFIG.REVEAL_MS);
