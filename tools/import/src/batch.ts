@@ -21,7 +21,7 @@ const puzzleSchema = z.strictObject({
   year: z.int().nullable(),
 });
 
-const rejectSchema = z.strictObject({ pack: packId, source, label: z.string(), sitelinks, reason: z.string() });
+const rejectSchema = z.strictObject({ pack: packId, source, label: z.string(), sitelinks, reason: z.string(), detail: z.string().nullable() });
 
 const packSummarySchema = z.strictObject({
   threshold: z.int().min(1),

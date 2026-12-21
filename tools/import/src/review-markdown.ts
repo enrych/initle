@@ -47,10 +47,7 @@ function newPuzzlesSection(pack: string, puzzles: Puzzle[], nowInD1: ReadonlySet
 function rejectsSection(pack: string, rejects: Reject[]): string[] {
   if (!rejects.length) return [];
   const byReason = new Map<string, number>();
-  for (const r of rejects) {
-    const reason = r.reason.replace(/ \(.*\)$/, ""); // "already in the pack (movies-3)" counts as "already in the pack"
-    byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
-  }
+  for (const r of rejects) byReason.set(r.reason, (byReason.get(r.reason) ?? 0) + 1);
   return [
     "",
     `### ${pack}: rejected (${rejects.length})`,
@@ -59,9 +56,11 @@ function rejectsSection(pack: string, rejects: Reject[]): string[] {
     "",
     "| Title | Reason | Item | Sitelinks |",
     "|---|---|---|---|",
-    ...rejects.map((r) => `| ${cell(r.label)} | ${cell(r.reason)} | [${qidOfSource(r.source)}](https://www.wikidata.org/wiki/${qidOfSource(r.source)}) | ${r.sitelinks} |`),
+    ...rejects.map((r) => `| ${cell(r.label)} | ${cell(rejectText(r))} | [${qidOfSource(r.source)}](https://www.wikidata.org/wiki/${qidOfSource(r.source)}) | ${r.sitelinks} |`),
   ];
 }
+
+const rejectText = (r: Reject) => (r.detail === null ? r.reason : `${r.reason} (${r.detail})`);
 
 /** A markdown table cell. */
 const cell = (text: string) => text.replaceAll("|", "\\|");

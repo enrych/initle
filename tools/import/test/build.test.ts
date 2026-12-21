@@ -122,11 +122,11 @@ describe("building a pack", () => {
       ["wikidata:Q102", "Forrest Gump"],
       ["wikidata:Q100", "A Star Is Born"],
     ]);
-    expect(rejects.map((r) => [r.source, r.reason])).toEqual([
-      ["wikidata:Q104", "use at least 2 words"],
-      ["wikidata:Q103", "already in the pack (movies-1)"],
-      ["wikidata:Q106", "already imported"],
-      ["wikidata:Q101", "same answer as wikidata:Q100 (more popular) in this batch"],
+    expect(rejects.map((r) => [r.source, r.reason, r.detail])).toEqual([
+      ["wikidata:Q104", "use at least 2 words", null],
+      ["wikidata:Q103", "already in the pack", "movies-1"],
+      ["wikidata:Q106", "already imported", null],
+      ["wikidata:Q101", "same answer as a more popular title in this batch", "wikidata:Q100"],
     ]);
     expect(puzzles[1]).toMatchObject({ pack: "movies", hint: "2018 film by Bradley Cooper", aliases: [], sitelinks: 40, year: 2018 });
   });
@@ -187,10 +187,10 @@ describe("buildBatch", () => {
     const inD1 = indexPuzzlesInD1([{ pack: "tv", id: "tv-501", answer: "Morning Ferry", aliases: [], source: "wikidata:Q501" }]);
     const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs, inD1 }, { threshold: 3 });
     expect(batch.puzzles.map((p) => [p.pack, p.source])).toEqual([["movies", "wikidata:Q500"]]);
-    expect(batch.rejects.map((r) => [r.pack, r.source, r.reason])).toEqual([
-      ["worldmovies", "wikidata:Q500", "in this batch's movies pack"],
-      ["worldmovies", "wikidata:Q501", "already imported"],
-      ["worldtv", "wikidata:Q501", "already imported"],
+    expect(batch.rejects.map((r) => [r.pack, r.source, r.reason, r.detail])).toEqual([
+      ["worldmovies", "wikidata:Q500", "in another pack of this batch", "movies"],
+      ["worldmovies", "wikidata:Q501", "already imported", null],
+      ["worldtv", "wikidata:Q501", "already imported", null],
     ]);
     expect(batch.packs.worldmovies!.available).toEqual({ 3: 0, 20: 0, 25: 0, 30: 0 });
   });

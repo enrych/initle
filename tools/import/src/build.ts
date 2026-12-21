@@ -19,6 +19,13 @@ type PackItems = { pack: Pack; cached: CachedPack };
 export type BuildInput = { packs: PackItems[]; inD1: PuzzlesInD1 };
 
 const ALREADY_IMPORTED = "already imported";
+const IN_ANOTHER_PACK = "in another pack of this batch";
+const ALREADY_IN_PACK = "already in the pack";
+const SAME_ANSWER_IN_BATCH = "same answer as a more popular title in this batch";
+const NOT_OUT_YET = "not out yet";
+
+/** Why a source or an answer is taken: the reason, and what took it. */
+type TakenBy = { reason: string; detail?: string };
 
 export async function buildStep(packs: Pack[], { threshold, limit, out, db }: BuildOptions & { out?: string; db: Database }): Promise<void> {
   const createdAt = new Date();
@@ -58,7 +65,7 @@ export function buildBatch(name: string, createdAt: Date, { packs, inD1 }: Build
   const sourcesInBatch = new Map<string, string>();
   const built = packs.map(({ pack, cached }) => {
     const packBuilt = buildPack(pack, cached, { inD1, sourcesInBatch }, { threshold: threshold ?? pack.threshold, limit, thisYear });
-    for (const puzzle of packBuilt.puzzles) sourcesInBatch.set(puzzle.source, `in this batch's ${pack.id} pack`);
+    for (const puzzle of packBuilt.puzzles) sourcesInBatch.set(puzzle.source, pack.id);
     return packBuilt;
   });
   return {
@@ -102,7 +109,7 @@ function decideItems(pack: Pack, items: readonly RawItem[], taken: Taken, { from
   const decisions: Decision[] = [];
   for (const item of items.filter((i) => i.sitelinks >= from).sort(byPopularity)) {
     const puzzle = makePuzzle(pack, item, { ...taken, answersInBatch }, thisYear);
-    if (puzzle.ok) answersInBatch.set(phraseKey(puzzle.value.answer), `same answer as ${puzzle.value.source} (more popular) in this batch`);
+    if (puzzle.ok) answersInBatch.set(phraseKey(puzzle.value.answer), puzzle.value.source);
     decisions.push({ item, puzzle });
   }
   return decisions;
@@ -115,7 +122,7 @@ function cutDecisions(pack: Pack, decisions: readonly Decision[], threshold: num
   for (const { item, puzzle } of decisions.filter((d) => d.item.sitelinks >= threshold)) {
     if (puzzles.length >= limit) break;
     if (puzzle.ok) puzzles.push(puzzle.value);
-    else rejects.push({ pack: pack.id, source: sourceOf(item.qid), label: item.label, sitelinks: item.sitelinks, reason: puzzle.reason });
+    else rejects.push({ pack: pack.id, source: sourceOf(item.qid), label: item.label, sitelinks: item.sitelinks, reason: puzzle.reason, detail: puzzle.detail ?? null });
   }
   return { puzzles, rejects };
 }
@@ -124,23 +131,30 @@ const countPuzzlesFrom = (decisions: readonly Decision[], threshold: number) => 
 
 function makePuzzle(pack: Pack, item: RawItem, taken: Taken & { answersInBatch: ReadonlyMap<string, string> }, thisYear: number): Result<Puzzle> {
   const source = sourceOf(item.qid);
-  const sourceTakenBy = taken.inD1.findBySource(source) ? ALREADY_IMPORTED : taken.sourcesInBatch.get(source);
-  if (sourceTakenBy) return { ok: false, reason: sourceTakenBy };
-  if (item.year && item.year > thisYear) return { ok: false, reason: "not out yet" };
+  const sourceTakenBy = sourceTakenReason(source, taken);
+  if (sourceTakenBy) return { ok: false, ...sourceTakenBy };
+  if (item.year && item.year > thisYear) return { ok: false, reason: NOT_OUT_YET };
   const answer = normaliseTitle(item.label);
   if (!answer.ok) return answer;
   const answerTakenBy = answerTakenReason(pack, answer.value, taken);
-  if (answerTakenBy) return { ok: false, reason: answerTakenBy };
+  if (answerTakenBy) return { ok: false, ...answerTakenBy };
   const hint = makeHint(pack, item, answer.value);
   if (!hint.ok) return hint;
   const about = makeAbout(item, answer.value, hint.value, pack.id);
   return { ok: true, value: { pack: pack.id, answer: answer.value, hint: hint.value, about, aliases: [], source, sitelinks: item.sitelinks, year: item.year } };
 }
 
-function answerTakenReason(pack: Pack, answer: string, taken: Taken & { answersInBatch: ReadonlyMap<string, string> }): string | undefined {
+function sourceTakenReason(source: string, taken: Taken): TakenBy | undefined {
+  if (taken.inD1.findBySource(source)) return { reason: ALREADY_IMPORTED };
+  const pack = taken.sourcesInBatch.get(source);
+  return pack ? { reason: IN_ANOTHER_PACK, detail: pack } : undefined;
+}
+
+function answerTakenReason(pack: Pack, answer: string, taken: Taken & { answersInBatch: ReadonlyMap<string, string> }): TakenBy | undefined {
   const inD1 = taken.inD1.findByAnswer(pack.id, answer);
-  if (inD1) return `already in the pack (${inD1.id})`;
-  return taken.answersInBatch.get(phraseKey(answer));
+  if (inD1) return { reason: ALREADY_IN_PACK, detail: inD1.id };
+  const source = taken.answersInBatch.get(phraseKey(answer));
+  return source ? { reason: SAME_ANSWER_IN_BATCH, detail: source } : undefined;
 }
 
 /**

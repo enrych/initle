@@ -5,7 +5,8 @@ import type { Pack } from "./packs";
 import type { Puzzle } from "./batch";
 import type { RawItem } from "./fetch";
 
-export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
+/** A value, or why there is none: `reason` is one of a fixed few, `detail` names what it was about. */
+export type Result<T> = { ok: true; value: T } | { ok: false; reason: string; detail?: string };
 
 /** Longest "About this" line: the limit migration 0017 enforces on puzzles.about. */
 export const ABOUT_MAX = 200;
