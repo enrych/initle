@@ -1,7 +1,6 @@
 // Behaviour pinned before the reducer was split into one handler per action: each case below was untested.
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { CONFIG, toView, type Action } from "../src";
+import { CONFIG, sha256Hex, toView, type Action } from "../src";
 import { items, lobby, packItems, PUZZLES, Sim } from "./harness";
 
 const initialsOf = (text: string) => text.split(" ").map((w) => w[0]!.toLowerCase());
@@ -225,7 +224,7 @@ describe("play again", () => {
 });
 
 describe("a whole evening, replayed", () => {
-  it("produces exactly the same rooms and views", () => {
+  it("produces exactly the same rooms and views", async () => {
     const sim = lobby({ rounds: 4 });
     const frames: unknown[] = [];
     const record = () => frames.push({ t: sim.t, room: sim.s, events: sim.last.events, error: sim.last.error, views: ["p1", "p2", "p3", ""].map((me) => toView(sim.s, me, sim.t)) });
@@ -264,7 +263,7 @@ describe("a whole evening, replayed", () => {
     step({ type: "next", playerId: "p2" });
     step({ type: "kick", playerId: "p2", target: "p3" });
     step({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
-    while (sim.s.phase !== "final") tick();
+    while ((sim.s.phase as string) !== "final") tick();
     step({ type: "again", playerId: "p2" });
     step({ type: "settings", playerId: "p2", mode: "race", packs: ["idioms", "tv"], raceMs: 60_000, family: true });
     step({ type: "start", playerId: "p2", items: packItems(["idioms", "tv"]), seed: 5 });
@@ -280,7 +279,7 @@ describe("a whole evening, replayed", () => {
     step({ type: "race", playerId: "p1", index: 1, guess: run("p1").item.text.split(" ")[0]! });
     tick();
     // One hash per step keeps the snapshot small; the last step is kept whole so a failure shows what moved.
-    const hashes = frames.map((f, step) => `${step} ${createHash("sha256").update(JSON.stringify(f)).digest("hex").slice(0, 16)}`);
+    const hashes = await Promise.all(frames.map(async (f, step) => `${step} ${(await sha256Hex(JSON.stringify(f))).slice(0, 16)}`));
     expect(hashes).toMatchSnapshot();
     expect(frames.at(-1)).toMatchSnapshot();
   });

@@ -317,6 +317,6 @@ export type View = {
     sittingOut: boolean;
     puzzle: { index: number; pack: string; wordCount: number; board: BoardTile[]; stage: number; hint: string | null } | null;
     last: RaceRun["last"];
-    scores: (import("./race").RaceScore & { rank: number })[];
+    scores: (import("./race/rules").RaceScore & { rank: number })[];
   };
 };
