@@ -285,10 +285,11 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
               Play
             </Link>
             <button
-              onClick={() => {
-                onDecline(i.id);
-                declineInvite(i.id).catch(() => {});
-              }}
+              onClick={() =>
+                declineInvite(i.id)
+                  .then(() => onDecline(i.id))
+                  .catch((e) => toast(errorMessage(e, "Couldn't decline that invite. Try again."), "bad"))
+              }
               className="flex h-10 w-8 items-center justify-center text-muted hover:text-bad"
               aria-label={`Decline ${i.from.name}'s invite`}
             >

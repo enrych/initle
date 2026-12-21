@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router";
 import { declineInvite } from "../lib/invites";
 import { onInviteMessage, usePushState, type PushMessage } from "../lib/push";
 import { sfx } from "../lib/sound";
+import { errorMessage } from "./errorMessage";
+import { toast } from "./Toasts";
 import { turnOnPush } from "./NotifyPrompt";
 import { roomPath } from "./paths";
 import { UnblockSteps } from "./UnblockSteps";
@@ -57,7 +59,7 @@ export function InviteNotice() {
             {msg.kind === "invite" && (
               <button
                 onClick={() => {
-                  void declineInvite(msg.inviteId).catch(() => {});
+                  void declineInvite(msg.inviteId).catch((e) => toast(errorMessage(e, "Couldn't decline that invite. Try again."), "bad"));
                   setMsg(null);
                 }}
                 className="hover:text-ink"

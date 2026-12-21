@@ -73,8 +73,12 @@ export function FriendsPage() {
 
   const remove = async (r: FriendRow) => {
     if (!window.confirm(`Remove ${r.name} from your friends?`)) return;
-    await social.removeFriend(r.id).catch(() => {});
-    setRows((rs) => rs?.filter((x) => x.id !== r.id) ?? null);
+    try {
+      await social.removeFriend(r.id);
+      setRows((rs) => rs?.filter((x) => x.id !== r.id) ?? null);
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't remove that friend. Try again."), "bad");
+    }
   };
 
   const invite = async () => {
