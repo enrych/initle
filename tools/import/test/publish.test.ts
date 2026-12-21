@@ -108,7 +108,7 @@ describe("publishSql", () => {
     const bad = [
       puzzle({ hint: "Forrest and friends" }),
       puzzle({ answer: "Titanic", source: "wikidata:Q2" }),
-      puzzle({ source: "imdb:tt0109830" }),
+      puzzle({ source: "wikidata:Q109830" }),
       puzzle({ answer: "Forrest  Gump", source: "wikidata:Q3" }),
       puzzle({ source: "wikidata:Q134773", answer: "Other Film Entirely", hint: "1999 film by Someone" }),
       puzzle({ answer: "Long About Here", hint: "2001 film by Someone", about: "x".repeat(201), source: "wikidata:Q4" }),
@@ -117,8 +117,7 @@ describe("publishSql", () => {
       'wikidata:Q134773 "Forrest Gump": hint gives away "Forrest"',
       'wikidata:Q2 "Titanic": use at least 2 words',
       'wikidata:Q2 "Titanic": fewer than two words',
-      'imdb:tt0109830 "Forrest Gump": bad source',
-      'imdb:tt0109830 "Forrest Gump": answer twice in its pack',
+      'wikidata:Q109830 "Forrest Gump": answer twice in its pack',
       'wikidata:Q3 "Forrest  Gump": not normalised',
       'wikidata:Q3 "Forrest  Gump": answer twice in its pack',
       'wikidata:Q134773 "Other Film Entirely": hint gives away "Film"',

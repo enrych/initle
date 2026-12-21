@@ -1,12 +1,11 @@
-// Step 4, publish: a reviewed batch → publish.sql (publish-1.sql, publish-2.sql, … for a big one), applied only on
-// --remote (or --local) and a typed confirmation. The SQL goes through the guards of migrations 0010-0020:
+// Publish: a reviewed batch → publish.sql (publish-1.sql, publish-2.sql, … for a big one), applied only on --remote
+// (or --local) and a typed confirmation. The SQL goes through the guards of migrations 0010-0020:
 //   - INSERTs, never OR REPLACE / OR IGNORE (which would bypass or hide the guards), each skipped if D1 has its source
 //     already, so a file applied twice, or a run stopped halfway and started again, adds nothing twice.
-//   - Each with its popularity (sitelinks) and initials (core initials(), the board's rule). No seq: the triggers number
-//     the titles at their pack's bar (packs.min_popularity), so only those are played. No daily_date: the scheduled
-//     job picks Dailies. The id is '<pack>-<item number>' ('movies-134773' for wikidata:Q134773): permanent, and the
-//     same on every run.
-//   - Then the popularity of the puzzles D1 already has, by id (matched at build).
+//   - No seq: the triggers number the titles at their pack's bar (packs.min_popularity), so only those are played. No
+//     daily_date: the scheduled job picks Dailies. The id '<pack>-<item number>' is permanent and the same on every run.
+// wrangler applies a file and can't bind parameters, so values are written as SQL literals, all through `quote`, from a
+// batch already parsed (readBatch): popularity is a whole number there.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -14,42 +13,64 @@ import { chunk, initials, phraseKey } from "@initle/core";
 import type { Puzzle, Refresh } from "./batch";
 import { readBatch } from "./batch-files";
 import { applySql, readBars, type Database } from "./d1";
-import { isPackId } from "./packs";
-import { ABOUT_MAX, hintProblem, normaliseTitle } from "./puzzle";
+import { findPuzzleProblems } from "./puzzle";
 import { describeFound, recheck } from "./review";
-import { isSource, sourceItemNumber } from "./source";
+import { sourceItemNumber } from "./source";
 
 /** INSERTs per file: a big import goes in several files, applied in order (each re-runnable). */
 export const PART_SIZE = 10_000;
 
+/** A file of the publish, and the SQL it holds. */
+type PublishFile = { path: string; sql: string };
+
 /** `target`: the database to apply it to, after confirmation; null writes the files only. */
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
   const batch = await readBatch(dir);
-  const found = await recheck(batch, db);
-  if (found.size) console.log(`Skipped, already in D1: ${describeFound(found)}.`);
-  const puzzles = batch.puzzles.filter((p) => !found.has(p.source));
-  const problems = barProblems(puzzles, await readBars(db));
-  if (problems.length) throw new Error(problems.join("\n"));
-  const parts = chunk(puzzles, PART_SIZE);
-  if (!parts.length) parts.push([]);
-  const files: string[] = [];
-  for (const [n, part] of parts.entries()) {
-    const file = join(dir, parts.length === 1 ? "publish.sql" : `publish-${n + 1}.sql`);
-    await writeFile(file, publishSql(part, `Batch ${batch.name}${parts.length === 1 ? "" : `, part ${n + 1} of ${parts.length}`}`, n === 0 ? batch.refresh : []));
-    files.push(file);
-  }
-  console.log(`Wrote ${files.join(", ")}: ${puzzles.length} INSERTs, ${batch.refresh.length} popularity updates.`);
+  const toInsert = await withoutPuzzlesInD1(batch.puzzles, db);
+  assertBarsSet(toInsert, await readBars(db));
+  const files = planPublishFiles(dir, batch.name, toInsert, batch.refresh);
+  await writePublishFiles(files);
+  console.log(`Wrote ${files.map((f) => f.path).join(", ")}: ${toInsert.length} INSERTs, ${batch.refresh.length} popularity updates.`);
   if (!target) {
     console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the files yourself, in order.");
     return;
   }
-  if (!(await confirmed(`publish ${puzzles.length}`, `Apply ${puzzles.length} puzzles to the ${target.toUpperCase()} database?`))) {
+  if (!(await confirmed(`publish ${toInsert.length}`, `Apply ${toInsert.length} puzzles to the ${target.toUpperCase()} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }
+  applyPublishFiles(files, target);
+}
+
+async function withoutPuzzlesInD1(puzzles: readonly Puzzle[], db: Database): Promise<Puzzle[]> {
+  const found = await recheck(puzzles, db);
+  if (found.size) console.log(`Skipped, already in D1: ${describeFound(found)}.`);
+  return puzzles.filter((p) => !found.has(p.source));
+}
+
+function assertBarsSet(puzzles: readonly Puzzle[], bars: ReadonlyMap<string, number>): void {
+  const problems = barProblems(puzzles, bars);
+  if (problems.length) throw new Error(problems.join("\n"));
+}
+
+/** The files to write, in the order to apply them: the popularity updates go in the first. */
+export function planPublishFiles(dir: string, batchName: string, puzzles: readonly Puzzle[], refresh: readonly Refresh[]): PublishFile[] {
+  const parts = puzzles.length ? chunk(puzzles, PART_SIZE) : [[]];
+  if (parts.length === 1) return [{ path: join(dir, "publish.sql"), sql: publishSql(puzzles, `Batch ${batchName}`, refresh) }];
+  return parts.map((part, n) => ({
+    path: join(dir, `publish-${n + 1}.sql`),
+    sql: publishSql(part, `Batch ${batchName}, part ${n + 1} of ${parts.length}`, n === 0 ? refresh : []),
+  }));
+}
+
+async function writePublishFiles(files: readonly PublishFile[]): Promise<void> {
+  for (const file of files) await writeFile(file.path, file.sql);
+}
+
+function applyPublishFiles(files: readonly PublishFile[], target: Database): void {
   for (const file of files) {
-    applySql(file, target);
-    console.log(`Applied ${file}.`);
+    applySql(file.path, target);
+    console.log(`Applied ${file.path}.`);
   }
 }
 
@@ -73,7 +94,7 @@ export function barProblems(puzzles: readonly Puzzle[], bars: ReadonlyMap<string
   });
 }
 
-/** The INSERTs, in batch order, then the popularity updates. Throws if the batch has problems. */
+/** The INSERTs, in batch order, then the popularity updates. Throws if the puzzles have problems. */
 export function publishSql(puzzles: readonly Puzzle[], title: string, refresh: readonly Refresh[] = []): string {
   const problems = batchProblems(puzzles);
   if (problems.length) throw new Error(`The batch can't be published:\n${problems.join("\n")}`);
@@ -101,32 +122,19 @@ const update = (r: Refresh) => `UPDATE puzzles SET popularity = ${r.sitelinks} W
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-/** Every reason the batch can't be published (none: it can). Checks again what review may have changed by hand. */
+/** Every reason the puzzles can't be published (none: they can). Checks again what the owner may have edited by hand. */
 export function batchProblems(puzzles: readonly Puzzle[]): string[] {
   const problems: string[] = [];
   const sources = new Set<string>();
   const answers = new Set<string>();
   for (const p of puzzles) {
-    const problem = (what: string) => problems.push(`${p.source} "${p.answer}": ${what}`);
-    if (!isPackId(p.pack)) problem(`bad pack id "${p.pack}"`);
-    if (!isSource(p.source)) problem("bad source");
-    const answer = normaliseTitle(p.answer);
-    if (!answer.ok) problem(answer.reason);
-    else if (answer.value !== p.answer) problem("not normalised");
-    // The database's rule for an answer's initials (migration 0020): a letter or digit it can see.
-    if (!/[A-Za-z0-9&]/.test(p.answer)) problem("no plain letter or digit (no initials)");
-    const hint = hintProblem(p.pack, p.answer, p.hint);
-    if (hint) problem(hint);
-    if (!p.hint.trim()) problem("empty hint");
-    if (p.about !== null && !p.about.trim()) problem("empty about");
-    if (p.about !== null && p.about.length > ABOUT_MAX) problem(`about over ${ABOUT_MAX} characters`);
-    if (!Array.isArray(p.aliases) || p.aliases.some((a) => typeof a !== "string" || !a.trim())) problem("bad aliases");
-    if (!Number.isInteger(p.sitelinks) || p.sitelinks < 0) problem("bad sitelinks");
-    const key = `${p.pack}:${phraseKey(p.answer)}`;
-    if (sources.has(p.source)) problem("source twice in the batch");
-    if (answers.has(key)) problem("answer twice in its pack");
+    const whats = findPuzzleProblems(p);
+    const answerKey = `${p.pack}:${phraseKey(p.answer)}`;
+    if (sources.has(p.source)) whats.push("source twice in the batch");
+    if (answers.has(answerKey)) whats.push("answer twice in its pack");
     sources.add(p.source);
-    answers.add(key);
+    answers.add(answerKey);
+    problems.push(...whats.map((what) => `${p.source} "${p.answer}": ${what}`));
   }
   return problems;
 }

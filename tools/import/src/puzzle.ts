@@ -2,6 +2,7 @@
 // description the "About this" line. Each follows the game's own checks (@initle/core), so what passes here plays.
 import { checkPhrase, cleanText, puzzleProblems, wordKey } from "@initle/core";
 import type { Pack } from "./packs";
+import type { Puzzle } from "./batch";
 import type { RawItem } from "./fetch";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -80,4 +81,21 @@ export function makeAbout(item: RawItem, answer: string, hint: string, pack: str
   const added = new Set(description.split(/[\s\-–—\/]+/).map(wordKey).filter((key) => key && !said.has(key)));
   if (added.size < 2 || hintProblem(pack, answer, about)) return null;
   return about;
+}
+
+/** Why the game or D1 would refuse this puzzle as it stands (none: they wouldn't). */
+export function findPuzzleProblems(p: Puzzle): string[] {
+  const problems: string[] = [];
+  const answer = normaliseTitle(p.answer);
+  if (!answer.ok) problems.push(answer.reason);
+  else if (answer.value !== p.answer) problems.push("not normalised");
+  // The database's rule for an answer's initials (migration 0020): a letter or digit it can see.
+  if (!/[A-Za-z0-9&]/.test(p.answer)) problems.push("no plain letter or digit (no initials)");
+  const hint = hintProblem(p.pack, p.answer, p.hint);
+  if (hint) problems.push(hint);
+  if (!p.hint.trim()) problems.push("empty hint");
+  if (p.about !== null && !p.about.trim()) problems.push("empty about");
+  if (p.about !== null && p.about.length > ABOUT_MAX) problems.push(`about over ${ABOUT_MAX} characters`);
+  if (p.aliases.some((alias) => !alias.trim())) problems.push("bad aliases");
+  return problems;
 }

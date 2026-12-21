@@ -136,11 +136,6 @@ export const PACKS: Pack[] = [
   },
 ];
 
-const PACK_ID = /^[a-z]{2,16}$/;
-
-/** A pack id as D1 takes it (the packs.id CHECK, migration 0008). */
-export const isPackId = (id: string) => PACK_ID.test(id);
-
 export const isKnownPack = (id: string) => PACKS.some((pack) => pack.id === id);
 
 export function findPack(id: string): Pack {

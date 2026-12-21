@@ -2,7 +2,7 @@
 // made-up items with the pack's own queries.
 import { describe, expect, it } from "vitest";
 import { fetchIds } from "../src/ids";
-import { FLOOR, findPack, isPackId, PACKS } from "../src/packs";
+import { FLOOR, findPack, PACKS } from "../src/packs";
 import { standIn } from "./stand-in";
 
 // Film Q11424, TV series Q5398426; country of origin P495, original language P364. USA Q30, UK Q145, Canada Q16,
@@ -72,7 +72,7 @@ describe("film and TV packs", () => {
     });
   });
 
-  it("have ids D1 takes", () => {
-    for (const pack of PACKS) expect(isPackId(pack.id), pack.id).toBe(true);
+  it("have ids D1 takes (the packs.id CHECK, migration 0008)", () => {
+    for (const pack of PACKS) expect(pack.id).toMatch(/^[a-z]{2,16}$/);
   });
 });
