@@ -1,5 +1,5 @@
 // review.md: what's new per pack, the counts at each threshold, and every reject with its reason.
-import { ofPack, type Batch, type PackSummary, type Puzzle, type Reject } from "./batch";
+import { countOfPack, ofPack, type Batch, type PackSummary, type Puzzle, type Reject } from "./batch";
 import { qidOfSource } from "./source";
 
 export function reviewMarkdown(batch: Batch, nowInD1: ReadonlySet<string> = new Set()): string {
@@ -13,7 +13,7 @@ export function reviewMarkdown(batch: Batch, nowInD1: ReadonlySet<string> = new 
     "| Pack | New in batch | Rejected (looked at) | In D1, popularity refreshed |",
     "|---|---|---|---|",
     ...Object.keys(batch.packs).map(
-      (pack) => `| ${pack} | ${ofPack(batch.puzzles, pack).length} | ${ofPack(batch.rejects, pack).length} | ${ofPack(batch.refresh, pack).length} |`,
+      (pack) => `| ${pack} | ${countOfPack(batch.puzzles, pack)} | ${countOfPack(batch.rejects, pack)} | ${countOfPack(batch.refresh, pack)} |`,
     ),
     "",
     "## Thresholds",
@@ -31,9 +31,9 @@ export function reviewMarkdown(batch: Batch, nowInD1: ReadonlySet<string> = new 
 
 /** Each pack's new puzzles at each of its thresholds. */
 export function thresholdsTable(packs: Record<string, PackSummary>): string {
-  const rows = Object.entries(packs).map(([pack, info]) => {
-    const counts = Object.entries(info.available).map(([threshold, n]) => `≥${threshold}: **${n}**`);
-    return `| ${pack} | ${info.fetched} (≥ floor) | ${counts.join(" · ")} | ${info.threshold} |`;
+  const rows = Object.entries(packs).map(([pack, summary]) => {
+    const counts = Object.entries(summary.available).map(([threshold, n]) => `≥${threshold}: **${n}**`);
+    return `| ${pack} | ${summary.fetched} (≥ floor) | ${counts.join(" · ")} | ${summary.threshold} |`;
   });
   return ["| Pack | Items fetched | New puzzles by sitelinks threshold | Batch threshold |", "|---|---|---|---|", ...rows].join("\n");
 }
@@ -56,11 +56,10 @@ function rejectsSection(pack: string, rejects: Reject[]): string[] {
     "",
     "| Title | Reason | Item | Sitelinks |",
     "|---|---|---|---|",
-    ...rejects.map((r) => `| ${cell(r.label)} | ${cell(rejectText(r))} | [${qidOfSource(r.source)}](https://www.wikidata.org/wiki/${qidOfSource(r.source)}) | ${r.sitelinks} |`),
+    ...rejects.map((r) => `| ${tableCell(r.label)} | ${tableCell(rejectText(r))} | [${qidOfSource(r.source)}](https://www.wikidata.org/wiki/${qidOfSource(r.source)}) | ${r.sitelinks} |`),
   ];
 }
 
 const rejectText = (r: Reject) => (r.detail === null ? r.reason : `${r.reason} (${r.detail})`);
 
-/** A markdown table cell. */
-const cell = (text: string) => text.replaceAll("|", "\\|");
+const tableCell = (text: string) => text.replaceAll("|", "\\|");

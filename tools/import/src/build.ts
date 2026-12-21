@@ -80,6 +80,8 @@ export function buildBatch(name: string, createdAt: Date, { packs, inD1 }: Build
 
 /** What is taken already: the puzzles D1 has, and the sources earlier packs of this batch took (→ which pack). */
 type Taken = { inD1: PuzzlesInD1; sourcesInBatch: ReadonlyMap<string, string> };
+/** What is taken for one pack: also the answers of its puzzles so far (→ the source that has it). */
+type TakenForPack = Taken & { answersInBatch: ReadonlyMap<string, string> };
 type PackBuilt = { pack: string; summary: PackSummary; puzzles: Puzzle[]; rejects: Reject[]; refresh: Refresh[] };
 type BuildLimits = { threshold: number; limit: number | undefined; thisYear: number };
 
@@ -129,7 +131,7 @@ function cutDecisions(pack: Pack, decisions: readonly Decision[], threshold: num
 
 const countPuzzlesFrom = (decisions: readonly Decision[], threshold: number) => decisions.filter((d) => d.puzzle.ok && d.item.sitelinks >= threshold).length;
 
-function makePuzzle(pack: Pack, item: RawItem, taken: Taken & { answersInBatch: ReadonlyMap<string, string> }, thisYear: number): Result<Puzzle> {
+function makePuzzle(pack: Pack, item: RawItem, taken: TakenForPack, thisYear: number): Result<Puzzle> {
   const source = sourceOf(item.qid);
   const sourceTakenBy = sourceTakenReason(source, taken);
   if (sourceTakenBy) return { ok: false, ...sourceTakenBy };
@@ -150,7 +152,7 @@ function sourceTakenReason(source: string, taken: Taken): TakenBy | undefined {
   return pack ? { reason: IN_ANOTHER_PACK, detail: pack } : undefined;
 }
 
-function answerTakenReason(pack: Pack, answer: string, taken: Taken & { answersInBatch: ReadonlyMap<string, string> }): TakenBy | undefined {
+function answerTakenReason(pack: Pack, answer: string, taken: TakenForPack): TakenBy | undefined {
   const inD1 = taken.inD1.findByAnswer(pack.id, answer);
   if (inD1) return { reason: ALREADY_IN_PACK, detail: inD1.id };
   const source = taken.answersInBatch.get(phraseKey(answer));

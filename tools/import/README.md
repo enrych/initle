@@ -50,7 +50,8 @@ Packs (which Wikidata items, default threshold (the bar), hint wording) are the 
 3. Take a restore point, and note the bookmark it prints:
    `pnpm --filter server exec wrangler d1 time-travel info DB`
 4. Publish: `pnpm --filter @initle/import import publish tools/import/batches/<batch> --remote`, then type the
-   confirmation it asks for. It leaves out puzzles D1 already has, refuses a batch the game would reject, and
+   confirmation it asks for. It reads `batch.json` strictly (a hand edit that isn't a batch is refused before any SQL is
+   written), leaves out puzzles D1 already has, refuses a batch the game would reject, and
    refuses a pack whose bar (`packs.min_popularity`) is 0. Each INSERT is skipped if D1 has its source, so a run
    stopped partway (e.g. at the D1 Free plan's 100k rows written a day) can be run again: it adds only what's missing.
    Each title written counts its row plus its indexes.
@@ -62,9 +63,11 @@ Packs (which Wikidata items, default threshold (the bar), hint wording) are the 
 - `tools/import/.cache/<pack>.json`: raw Wikidata results. `tools/import/batches/<date>-<packs>/`: `batch.json`
   (what publish reads), `batch.csv` (for a spreadsheet), `review.md`, `publish*.sql`. Both are gitignored: they hold
   answers, and the repo is public.
-- `src/`: one module per step (`fetch.ts`, `build.ts`, `review.ts`, `publish.ts`, plus `ids.ts`, the paged id query), the pack table
-  (`packs.ts`), the rules that make a puzzle from an item (`puzzle.ts`), the batch files (`batch.ts`), and the
-  Wikidata and D1 clients (`wikidata.ts`, `d1.ts`). `cli.ts` only reads the command line.
+- `src/`: one module per step (`fetch.ts`, `build.ts`, `review.ts`, `publish.ts`, plus `ids.ts`, the paged id query),
+  the pack table (`packs.ts`), the rules that make a puzzle from an item (`puzzle.ts`), the batch and its schema
+  (`batch.ts`), its files (`batch-files.ts`, `batch-csv.ts`, `review-markdown.ts`), what D1 has and how a title is
+  matched to it (`d1.ts`, `in-d1.ts`), the source form (`source.ts`), and the Wikidata client (`wikidata.ts`).
+  `cli.ts` only reads the command line.
 - Tests: `pnpm --filter @initle/import test`. `test/same-batch.test.ts` proves a fixed cache still gives the same
   batch, review and SQL, byte for byte. `test/packs.test.ts` and `test/ids.test.ts` run the packs' real queries on a
   SPARQL engine (Oxigraph) over made-up items: every film and series lands in exactly one pack.
