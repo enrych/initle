@@ -1,3 +1,4 @@
+import { sha256Hex } from "@initle/core";
 // Deleting an account (#105): one statement removes the player, and the foreign keys remove everything else.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -5,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { linkTokenHash, signInWith } from "../src/auth";
 import { BACK_SOON } from "../src/maintenance";
-import { type Player, accountIdFor, addFriend, deleteAccount, findPlayer, friendsBoard, globalBoard, sha256 } from "../src/social";
+import { type Player, accountIdFor, addFriend, deleteAccount, findPlayer, friendsBoard, globalBoard } from "../src/social";
 import { count, dailyItem, db, makePlayer, newToken, putResult } from "./helpers";
 
 let n = 0;
@@ -36,7 +37,7 @@ async function rowsOf(id: number) {
 async function fullPlayer(pal: Player) {
   const me = await makePlayer("Leaving");
   const second = newToken();
-  await linkTokenHash(db, await sha256(second), me.player.id);
+  await linkTokenHash(db, await sha256Hex(second), me.player.id);
   await signInWith(db, "google", `sub-${me.player.account_id}`, me.hash);
   await addFriend(db, me.player, pal.friend_code);
   await putResult(me.player.id, 300, { guesses: 2, solved: true });

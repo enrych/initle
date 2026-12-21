@@ -3,6 +3,7 @@
 // (tools/import/.cache, gitignored) so building and tuning never re-query.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { chunk } from "@initle/core";
 import type { PackSpec } from "./packs";
 
 export const USER_AGENT = "Initle importer (https://github.com/enrych/initle)";
@@ -111,12 +112,12 @@ export async function fetchPack(spec: PackSpec, floor = spec.floor): Promise<Raw
   const qids = [...byQid.keys()];
   const years = spec.dateProps.map((p, n) => `(MIN(YEAR(?date${n})) AS ?year${n})`).join(" ");
   const dates = spec.dateProps.map((p, n) => `OPTIONAL { ?item wdt:${p} ?date${n}. }`).join("\n  ");
-  for (let i = 0; i < qids.length; i += DETAILS_BATCH) {
+  for (const [k, part] of chunk(qids, DETAILS_BATCH).entries()) {
     const rows = await sparql(`SELECT ?item (SAMPLE(COALESCE(?enwiki, ?label)) AS ?title) ${years} (SAMPLE(?desc) AS ?description)
   (GROUP_CONCAT(DISTINCT ?creatorName; separator="|") AS ?creators)
   (GROUP_CONCAT(DISTINCT ?fallbackName; separator="|") AS ?fallback)
   (GROUP_CONCAT(DISTINCT STRAFTER(STR(?type), "entity/"); separator="|") AS ?types) WHERE {
-  VALUES ?item { ${qids.slice(i, i + DETAILS_BATCH).map((q) => `wd:${q}`).join(" ")} }
+  VALUES ?item { ${part.map((q) => `wd:${q}`).join(" ")} }
   ${englishName("?item", "?label")}
   FILTER(BOUND(?label))
   OPTIONAL { ?article schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?enwiki. }
@@ -137,7 +138,7 @@ export async function fetchPack(spec: PackSpec, floor = spec.floor): Promise<Raw
       item.fallback = list(b.fallback?.value);
       item.types = list(b.types?.value);
     }
-    console.error(`  ${spec.id}: details ${Math.min(i + DETAILS_BATCH, qids.length)}/${qids.length}`);
+    console.error(`  ${spec.id}: details ${Math.min((k + 1) * DETAILS_BATCH, qids.length)}/${qids.length}`);
   }
   return [...byQid.values()].filter((i) => i.label).sort((a, b) => b.sitelinks - a.sitelinks || Number(a.qid.slice(1)) - Number(b.qid.slice(1)));
 }

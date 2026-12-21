@@ -15,13 +15,13 @@
 // (job_cursors): rowid follows started_at, as a row is inserted when its game starts, so a chunk is one rowid range
 // of the table itself, never a scan or an extra index. It stops at the first row not yet old enough and resumes there
 // next hour. Idempotent: a compacted row isn't written again.
+import { DAY_MS } from "@initle/core";
 
 /** Rows per statement: about a ms of D1 time, so other queries never wait behind it. */
 export const CHUNK = 100;
 /** Statements per run (1 subrequest each, + 1 to read the cursor): ≤ 500 rows an hour, ≤ 24k D1 writes a day. */
 export const MAX_CHUNKS = 5;
 const CURSOR = "compact_daily_results";
-const DAY_MS = 86_400_000;
 /** Only today's game (a day either side of UTC's) is replayed from its guesses: never compact younger than this. */
 const MIN_DAYS = 2;
 

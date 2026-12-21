@@ -1,11 +1,10 @@
 // A room saved before #94 (accounts named by friend code) is wiped when it starts, not upgraded (#95).
-import { type Room as RoomState, initialRoom, reduce } from "@initle/core";
+import { type Room as RoomState, initialRoom, reduce, sha256Hex } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { describe, expect, it, vi } from "vitest";
 import { getPuzzles, testHooks } from "../src/content";
-import { sha256 } from "../src/social";
 import { count, db, makePlayer, newToken } from "./helpers";
 
 describe("Room restore", () => {
@@ -114,6 +113,6 @@ describe("Room join (#72)", () => {
       expect(await join("c2", known.token, "Ada")).toMatchObject({ accountId: known.player.account_id, friendId: known.player.friend_code });
     });
     expect(await count("players")).toBe(players);
-    expect(await count("devices", "token_hash = ?", await sha256(fresh))).toBe(0);
+    expect(await count("devices", "token_hash = ?", await sha256Hex(fresh))).toBe(0);
   });
 });

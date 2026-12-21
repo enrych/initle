@@ -2,7 +2,8 @@
 // them to bring their player (name, avatar, friends, streaks, results) to any device.
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
-import { type Player, forgetToken, sha256 } from "./social";
+import { sha256Hex } from "@initle/core";
+import { type Player, forgetToken } from "./social";
 
 /** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
 export type Merge = { from: string; into: string };
@@ -89,7 +90,7 @@ export async function signInWith(db: D1Database, provider: Provider, subject: st
  * The browser's push subscription (if the page sent it) goes too, so the next player here doesn't get these invites.
  */
 export async function signOut(db: D1Database, token: string, push?: { playerId: number; endpoint: string }) {
-  const hash = await sha256(token);
+  const hash = await sha256Hex(token);
   forgetToken(hash);
   const stmts = [db.prepare("DELETE FROM devices WHERE token_hash = ?").bind(hash)];
   if (push) stmts.push(db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(push.endpoint, push.playerId));

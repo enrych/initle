@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONFIG, REACTIONS } from "./config";
+import { parseJson } from "./json";
 import type { ErrorCode, GameEvent, View } from "./types";
 
 /** Built-in pack ids only (custom packs were removed on 2026-12-06). */
@@ -65,12 +66,8 @@ export type ServerMessage =
   | { type: "pong"; t: number; serverNow: number };
 
 export function parseClientMessage(raw: string): ClientMessage | null {
-  try {
-    const r = ClientMessage.safeParse(JSON.parse(raw));
-    return r.success ? r.data : null;
-  } catch {
-    return null;
-  }
+  const r = ClientMessage.safeParse(parseJson(raw));
+  return r.success ? r.data : null;
 }
 
 // ---------- HTTP API shapes ----------

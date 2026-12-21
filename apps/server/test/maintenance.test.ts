@@ -1,3 +1,4 @@
+import { sha256Hex } from "@initle/core";
 // The maintenance switch (#93): MAINTENANCE=writes pauses database writes; reads and Solo go on.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -5,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { newAccountGate } from "../src/limits";
 import { BACK_SOON } from "../src/maintenance";
-import { ensurePlayer, sha256 } from "../src/social";
+import { ensurePlayer } from "../src/social";
 import { count, db, makePlayer, newToken } from "./helpers";
 
 const paused = { ...env, MAINTENANCE: "writes", PROGRESS_SECRET: "test-progress-secret" } as unknown as Env;
@@ -23,7 +24,7 @@ async function call(path: string, init: { method?: string; token?: string; body?
   await waitOnExecutionContext(ctx);
   return { status: res.status, retry: res.headers.get("retry-after"), body: (await res.json()) as any };
 }
-const hasPlayer = async (token: string) => (await count("devices", "token_hash = ?", await sha256(token))) === 1;
+const hasPlayer = async (token: string) => (await count("devices", "token_hash = ?", await sha256Hex(token))) === 1;
 
 describe("MAINTENANCE=writes", () => {
   it("answers every write but Solo with 503 'back in a minute'", async () => {

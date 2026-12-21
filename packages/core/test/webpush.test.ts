@@ -60,6 +60,10 @@ describe("vapidHeaders", () => {
     expect(k).toBe(publicKey);
 
     const [h, p, s] = jwt!.split(".");
+    // Pinned (#130): the signed part is byte-for-byte what it was (ECDSA signatures differ every time).
+    expect(`${h}.${p}`).toBe(
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTcwMDA0MzIwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9",
+    );
     expect(JSON.parse(new TextDecoder().decode(fromB64url(h!)))).toEqual({ typ: "JWT", alg: "ES256" });
     const claims = JSON.parse(new TextDecoder().decode(fromB64url(p!)));
     expect(claims).toEqual({ aud: "https://fcm.googleapis.com", exp: Math.floor(now / 1000) + 12 * 3600, sub: vapid.subject });

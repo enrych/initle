@@ -1,12 +1,12 @@
 // Solo (endless). Which puzzle comes next is kept by the server per player and pack (content.ts soloNext, #103);
 // a puzzle's own progress is stateless like an archive Daily: the client keeps it (signed). The answer never leaves
 // the server until the puzzle is solved or given up.
-import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens } from "@initle/core";
+import { CONFIG, type Item, SoloGiveUpBody, SoloGuessBody, SoloNextBody, buildBoard, cleanText, evaluateGuess, readProgress, signProgress, wordTokens, sha256Hex } from "@initle/core";
 import { Hono } from "hono";
 import { ended, getPacks, getPuzzle, packName, packSummaries, soloNext as nextPuzzle } from "../content";
 import { type AppEnv, ctxOf, error, json, progressSecret, readJson, visit } from "../http";
 import { writesPaused } from "../maintenance";
-import { type Player, readToken, sha256 } from "../social";
+import { type Player, readToken } from "../social";
 import { limit } from "../limits";
 
 /** A puzzle by id (Solo progress names it), playable or not: one taken out of play mid-puzzle still finishes. */
@@ -21,7 +21,7 @@ async function soloNext(env: Env, req: Request, ctx: ExecutionContext, known?: P
   const token = readToken(req);
   const secret = env.PROGRESS_SECRET;
   const who =
-    !secret || writesPaused(env) || known === null ? null : known ? { playerId: known.id, secret } : token ? { tokenHash: await sha256(token), secret } : null;
+    !secret || writesPaused(env) || known === null ? null : known ? { playerId: known.id, secret } : token ? { tokenHash: await sha256Hex(token), secret } : null;
   const pick = await nextPuzzle(env.DB, who, parsed.data.packs);
   if (!pick) return error(400, "Those packs have no puzzles.");
   const { item, remaining, cycled } = pick;

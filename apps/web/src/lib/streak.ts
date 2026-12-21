@@ -1,17 +1,17 @@
+import { DAILY_EPOCH, DAY_MS } from "@initle/core/client";
 import { store } from "./storage";
 
 /** Daily streak record, kept on this device. */
 export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
 
 export const RECORD_KEY = "initle:daily:record";
-const DAILY_EPOCH = Date.UTC(2026, 10, 1);
 
 export const emptyRecord = (): DailyRecord => ({ played: 0, wins: 0, streak: 0, best: 0, lastDay: 0, dist: [0, 0, 0, 0, 0] });
 
 /** Today's Daily number (day 1 = 2026-11-01): this device's local date's (#91: the Daily resets at local midnight). */
 export function todayNumber(now = Date.now()): number {
   const d = new Date(now);
-  return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAILY_EPOCH) / 86_400_000) + 1;
+  return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAILY_EPOCH) / DAY_MS) + 1;
 }
 
 export function getRecord(): DailyRecord {

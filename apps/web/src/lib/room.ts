@@ -1,4 +1,4 @@
-import type { ClientMessage, GameEvent, ServerMessage, View } from "@initle/core/client";
+import { type ClientMessage, type GameEvent, type ServerMessage, type View, parseJson } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "./identity";
@@ -52,12 +52,8 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     });
 
     ws.addEventListener("message", (e: MessageEvent) => {
-      let msg: ServerMessage;
-      try {
-        msg = JSON.parse(e.data as string) as ServerMessage;
-      } catch {
-        return;
-      }
+      const msg = parseJson(e.data as string) as ServerMessage | undefined;
+      if (msg === undefined) return;
       if (msg.type === "view") setView(msg.view);
       else if (msg.type === "pong") {
         const rtt = Date.now() - msg.t;

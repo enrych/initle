@@ -1,34 +1,23 @@
 // Signed progress for the stateless Daily and Solo: the server hands the browser a token holding the stage
 // and the words found so far, HMAC-signed with a Worker secret, and only trusts progress that comes back in one.
 // A missing, forged or foreign token means a fresh start (stage 0, nothing found): never more than was earned.
+import { b64url, concat, fromB64url, fromUtf8, utf8 } from "./bytes";
 import { CONFIG } from "./config";
-import { b64url, fromB64url } from "./webpush";
+import { hmacSign, hmacVerify } from "./crypto";
 
 export type Progress = { stage: number; locked: number[] };
 export const freshProgress = (): Progress => ({ stage: 0, locked: [] });
-
-const enc = new TextEncoder();
-const keys = new Map<string, Promise<CryptoKey>>();
-const hmacKey = (secret: string) => {
-  let key = keys.get(secret);
-  if (!key) {
-    key = crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-    keys.set(secret, key);
-    key.catch(() => keys.delete(secret)); // don't cache a failure
-  }
-  return key;
-};
 
 /**
  * What the MAC covers: the body alone (progress tokens, unchanged so tokens in flight keep working), or, for any
  * other use, `<purpose>\0<body>`, so one kind of signed value can never pass as another.
  */
-const macInput = (body: Uint8Array, purpose?: string) => new Uint8Array(purpose === undefined ? body : [...enc.encode(`${purpose}\0`), ...body]);
+const macInput = (body: Uint8Array<ArrayBuffer>, purpose?: string) => (purpose === undefined ? body : concat(utf8(`${purpose}\0`), body));
 
 /** `data` as JSON, HMAC-signed with `secret` (for `purpose`, see macInput): `<body>.<mac>`, both base64url. */
 export async function signJson(secret: string, data: unknown, purpose?: string): Promise<string> {
-  const body = enc.encode(JSON.stringify(data));
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), macInput(body, purpose)));
+  const body = utf8(JSON.stringify(data));
+  const mac = await hmacSign(secret, macInput(body, purpose));
   return `${b64url(body)}.${b64url(mac)}`;
 }
 
@@ -39,8 +28,8 @@ export async function readSignedJson(secret: string | undefined, token: unknown,
     const [body, mac, extra] = token.split(".");
     if (!body || !mac || extra !== undefined) return undefined;
     const bytes = fromB64url(body);
-    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64url(mac), macInput(bytes, purpose)))) return undefined;
-    return JSON.parse(new TextDecoder().decode(bytes));
+    if (!(await hmacVerify(secret, fromB64url(mac), macInput(bytes, purpose)))) return undefined;
+    return JSON.parse(fromUtf8(bytes));
   } catch {
     return undefined;
   }
@@ -51,8 +40,7 @@ export async function readSignedJson(secret: string | undefined, token: unknown,
  * account id, so a token names its account without showing who (the friend code it carried before M2 is public).
  */
 export async function ownerTag(secret: string, accountId: string): Promise<string> {
-  const mac = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(`owner\0${accountId}`));
-  return b64url(new Uint8Array(mac).slice(0, 12));
+  return b64url((await hmacSign(secret, utf8(`owner\0${accountId}`))).slice(0, 12));
 }
 
 /** `puzzle` names what the progress is for ("daily:123", "solo:idioms-7"), so a token can't move to another puzzle. */

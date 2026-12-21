@@ -1,28 +1,8 @@
 // Web Push sending crypto: RFC 8291 `aes128gcm` payload encryption and RFC 8292 VAPID.
 // WebCrypto only, so it runs in the Worker and in vitest alike.
+import { b64url, concat, fromB64url, utf8 } from "./bytes";
 
-const enc = new TextEncoder();
 const subtle = () => crypto.subtle;
-
-export function b64url(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let o = 0;
-  for (const p of parts) (out.set(p, o), (o += p.length));
-  return out;
-}
 
 async function hkdf(salt: BufferSource, ikm: BufferSource, info: BufferSource, bytes: number) {
   const key = await subtle().importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
@@ -51,10 +31,10 @@ export async function encryptPushPayload(
   const derive = { name: "ECDH", public: uaKey };
   const secret = new Uint8Array(await subtle().deriveBits(derive, server.privateKey, 256));
 
-  const keyInfo = concat(enc.encode("WebPush: info\0"), uaPublic, asPublic);
+  const keyInfo = concat(utf8("WebPush: info\0"), uaPublic, asPublic);
   const ikm = await hkdf(fromB64url(sub.auth), secret, keyInfo, 32);
-  const cek = await hkdf(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
-  const nonce = await hkdf(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+  const cek = await hkdf(salt, ikm, utf8("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, utf8("Content-Encoding: nonce\0"), 12);
 
   // Single record: plaintext + 0x02 (last-record delimiter), no extra padding.
   const aes = await subtle().importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
@@ -76,10 +56,10 @@ export async function vapidHeaders(
   const jwk = { kty: "EC", crv: "P-256", d: vapid.privateKey, x: b64url(pub.slice(1, 33)), y: b64url(pub.slice(33, 65)) };
   const key = await subtle().importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
 
-  const json = (o: object) => b64url(enc.encode(JSON.stringify(o)));
+  const json = (o: object) => b64url(utf8(JSON.stringify(o)));
   const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: vapid.subject };
   const unsigned = `${json({ typ: "JWT", alg: "ES256" })}.${json(claims)}`;
   // WebCrypto ECDSA already returns raw r||s, which is exactly JWS ES256.
-  const sig = new Uint8Array(await subtle().sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(unsigned)));
+  const sig = new Uint8Array(await subtle().sign({ name: "ECDSA", hash: "SHA-256" }, key, utf8(unsigned)));
   return { Authorization: `vapid t=${unsigned}.${b64url(sig)}, k=${vapid.publicKey}` };
 }

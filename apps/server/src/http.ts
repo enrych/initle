@@ -46,10 +46,10 @@ export const ctxOf = (c: Pick<Context, "executionCtx">) => c.executionCtx as Exe
 
 export const CODE_RE = ROOM_CODE_RE;
 
-export const json = (data: unknown, status = 200) =>
+export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
   });
 export const error = (status: number, message: string) => json({ error: message }, status);
 export const notFound = () => error(404, "Not found");

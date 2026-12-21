@@ -1,7 +1,6 @@
 // Friends and leaderboards. The player is identified by the device token in lib/identity
 // (sent as a header, never shown); friends see the public 6-character friend code.
-import { ApiError } from "./api";
-import { apiFetch } from "./bookmark";
+import { ApiError, request } from "./api";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "./storage";
 
@@ -21,17 +20,8 @@ const ME_KEY = "initle:me";
 
 export const authHeaders = (): Record<string, string> => ({ "x-initle-token": getIdentity().token });
 
-export async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await apiFetch(path, { ...init, headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) } });
-  } catch {
-    throw new ApiError("You seem to be offline.");
-  }
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`);
-  return body;
-}
+/** `request` as this device's player (its token). */
+export const call = <T>(path: string, init?: RequestInit): Promise<T> => request<T>(path, { ...init, headers: { ...authHeaders(), ...(init?.headers ?? {}) } });
 
 export const cachedMe = () => store.get<Me | null>(ME_KEY, null);
 

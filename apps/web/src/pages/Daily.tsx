@@ -1,4 +1,4 @@
-import { resetText, streakAtRiskText, type BoardTile } from "@initle/core/client";
+import { HOUR_MS, MINUTE_MS, SECOND_MS, resetText, streakAtRiskText, type BoardTile } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -69,9 +69,9 @@ function startState(p: DailyPuzzle, saved: DayState | null): DayState {
 /** Time to the next Daily, at this device's local midnight (#91), as h:mm:ss. */
 function useNextPuzzleCountdown() {
   const left = useMidnight();
-  const h = Math.floor(left / 3_600_000);
-  const m = Math.floor((left % 3_600_000) / 60_000);
-  const s = Math.floor((left % 60_000) / 1000);
+  const h = Math.floor(left / HOUR_MS);
+  const m = Math.floor((left % HOUR_MS) / MINUTE_MS);
+  const s = Math.floor((left % MINUTE_MS) / SECOND_MS);
   return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 

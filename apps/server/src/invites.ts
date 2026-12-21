@@ -1,8 +1,9 @@
 // Room invites: a player invites friends into a live room. D1 keeps the invite (for the invitee's
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
-import { INVITE_TTL_MS, type InviteTarget } from "@initle/core";
+import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex } from "@initle/core";
 import { getServerByName } from "partyserver";
 import { type Pack, getPacks, packName } from "./content";
+import { placeholders } from "./db";
 import { sendPush, validEndpoint } from "./push";
 import { FRIEND_CODE_RE, type Player } from "./social";
 
@@ -14,7 +15,7 @@ const JOINED_TTL_SEC = 120;
  * At most one invite push per inviter and friend in this window. Friending is one-sided, so anyone with a
  * friend code could otherwise buzz someone with room after room. The invite itself still shows in the app.
  */
-const PUSH_GAP_MS = 10 * 60 * 1000;
+const PUSH_GAP_MS = 10 * MINUTE_MS;
 
 export class InviteError extends Error {
   constructor(
@@ -25,7 +26,7 @@ export class InviteError extends Error {
   }
 }
 
-const inviteId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const inviteId = () => randomHex(10);
 export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
 
 /**
@@ -41,7 +42,7 @@ export async function inviteTargets(env: Env, me: Player, raw: unknown): Promise
   const { results } = await db
     .prepare(
       `SELECT p.id, p.account_id, p.friend_code, p.name, p.avatar FROM friends f JOIN players p ON p.id = f.friend_id
-        WHERE f.player_id = ? AND p.friend_code IN (${codes.map(() => "?").join(", ")})`,
+        WHERE f.player_id = ? AND p.friend_code IN (${placeholders(codes.length)})`,
     )
     .bind(me.id, ...codes)
     .all<{ id: number; account_id: string; friend_code: string; name: string; avatar: string }>();
@@ -61,7 +62,7 @@ export async function inviteTargets(env: Env, me: Player, raw: unknown): Promise
  */
 async function willPush(env: Env, me: Player, friendIds: number[]): Promise<Set<number>> {
   if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return new Set();
-  const marks = friendIds.map(() => "?").join(", ");
+  const marks = placeholders(friendIds.length);
   const [subs, recent] = await env.DB.batch<{ id: number; endpoint?: string }>([
     env.DB.prepare(`SELECT player_id AS id, endpoint FROM push_subscriptions WHERE player_id IN (${marks})`).bind(...friendIds),
     env.DB.prepare(`SELECT DISTINCT invitee_id AS id FROM room_invites WHERE inviter_id = ? AND created_at >= ? AND invitee_id IN (${marks})`).bind(
@@ -93,7 +94,7 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
   const now = Date.now();
   // Invites are kept for a day, then purged here (opportunistically, on the next write).
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - 24 * 60 * 60 * 1000),
+    env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - DAY_MS),
     ...added.map((t) =>
       env.DB.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) SELECT ?, ?, ?, id, 'open', ? FROM players WHERE account_id = ?").bind(t.id, room, me.id, now, t.accountId),
     ),

@@ -2,6 +2,7 @@
 // rules they're checked against, and the Daily's calendar.
 import { shuffle } from "./random";
 import { initials, phraseKey, wordKey, wordTokens } from "./text";
+import { DAY_MS } from "./time";
 import type { Item } from "./types";
 
 /** Shuffle `pool` with an injectable random source. */
@@ -37,10 +38,10 @@ export function puzzleProblems(items: readonly Item[]): Map<string, string> {
 export const DAILY_EPOCH = Date.UTC(2026, 10, 1);
 
 export function dayNumber(at: number): number {
-  return Math.floor((at - DAILY_EPOCH) / 86_400_000) + 1;
+  return Math.floor((at - DAILY_EPOCH) / DAY_MS) + 1;
 }
 
 /** A Daily's calendar date (`puzzles.daily_date`). */
 export function dayDate(day: number): string {
-  return new Date(DAILY_EPOCH + (day - 1) * 86_400_000).toISOString().slice(0, 10);
+  return new Date(DAILY_EPOCH + (day - 1) * DAY_MS).toISOString().slice(0, 10);
 }

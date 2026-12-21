@@ -2,6 +2,7 @@
 // SELECTs only; the one write is `apply`, which publish calls only after --remote and a typed confirmation.
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { parseJson } from "@initle/core";
 import type { Existing } from "./pipeline";
 
 const SERVER = join(import.meta.dirname, "..", "..", "..", "apps", "server");
@@ -40,11 +41,8 @@ export function readExisting(pack: string, where: Where): Existing[] {
     rows = select<Row>(`SELECT id, answer, aliases FROM puzzles WHERE pack_id = '${pack}'`, where);
   }
   return rows.map((r) => {
-    let aliases: string[] = [];
-    try {
-      aliases = JSON.parse(r.aliases) as string[];
-    } catch {}
-    return { id: r.id, answer: r.answer, aliases, source: r.source ?? null };
+    const aliases = parseJson(r.aliases);
+    return { id: r.id, answer: r.answer, aliases: aliases === undefined ? [] : (aliases as string[]), source: r.source ?? null };
   });
 }
 

@@ -228,6 +228,11 @@ describe("Solo progress (per player and pack, on the server)", () => {
     expect(await soloKey(SECRET, 1, "idioms", 0)).not.toBe(await soloKey(SECRET, 1, "idioms", 1));
   });
 
+  it("the key is unchanged since #103 (players keep their order): a pinned vector", async () => {
+    // Computed with the original inline HMAC import before #130 moved it to core crypto.ts.
+    expect(await soloKey("test-secret", 42, "idioms", 3)).toBe(1019838858);
+  });
+
   it("remaining counts the puzzles left, not the gaps", async () => {
     const pack = await makePack(6);
     await run("DELETE FROM puzzles WHERE id IN (?, ?)", `${pack}-2`, `${pack}-5`);

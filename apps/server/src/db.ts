@@ -1,4 +1,8 @@
 // Schema lives in migrations/, applied by `wrangler d1 migrations apply` before the Worker deploys (#26).
+import { setBounded } from "@initle/core";
+
+/** `n` bound-parameter marks for an IN list: "?, ?, ?". */
+export const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /**
  * A Daily's ranking (solved first, fewest attempts, fastest), as SQL on the daily_results alias `t`. These are the
@@ -41,9 +45,7 @@ const STATS_TTL_MS = 60_000;
 const statsCache = new Map<string, { at: number; stats: DailyStats }>();
 
 export function rememberDailyStats(puzzleId: string, stats: DailyStats) {
-  statsCache.delete(puzzleId);
-  statsCache.set(puzzleId, { at: Date.now(), stats });
-  if (statsCache.size > 64) statsCache.delete(statsCache.keys().next().value!);
+  setBounded(statsCache, puzzleId, { at: Date.now(), stats }, 64);
 }
 
 export async function getDailyStats(db: D1Database, puzzleId: string): Promise<DailyStats> {

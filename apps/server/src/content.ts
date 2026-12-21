@@ -5,7 +5,8 @@
 // Puzzles are checked when written (the CHECKs and triggers of the migrations; the import pipeline). One that fails
 // the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
 // (a Solo puzzle being played, a scheduled Daily) is still served.
-import { type Item, type PackSummary, dayDate, dayNumber, permute, puzzleProblems } from "@initle/core";
+import { type Item, MINUTE_MS, type PackSummary, chunk, cryptoRandom as random, dayDate, dayNumber, hmacSign, parseJson, permute, puzzleProblems, setBounded, shuffle, utf8 } from "@initle/core";
+import { placeholders } from "./db";
 
 export type Pack = {
   id: string;
@@ -19,7 +20,7 @@ export type Pack = {
 };
 
 /** How long an isolate keeps what it read: a console edit shows within this long. */
-export const CACHE_MS = 5 * 60_000;
+export const CACHE_MS = 5 * MINUTE_MS;
 /** Single puzzles kept per isolate (least recently used go first). */
 export const PUZZLE_CACHE_SIZE = 2_000;
 /** Below this many unused puzzles, the scheduled job warns: time to add puzzles. */
@@ -39,19 +40,18 @@ const SOLO_BATCH = 16;
 const DAILY_PROBES = 16;
 
 const COLS = "id, pack_id, answer, hint, aliases, about, seq";
-const marks = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /** Every catalogue query. Each is an index seek (test/scale.test.ts checks the plans). */
 export const SQL = {
   /** The packs in picker order, with their counts and highest numbers. */
   packs: "SELECT id, name, category, description, puzzle_count AS count, next_seq - 1 AS max_seq FROM packs ORDER BY sort_order",
   byId: `SELECT ${COLS} FROM puzzles WHERE id = ?`,
-  byIds: (n: number) => `SELECT ${COLS} FROM puzzles WHERE id IN (${marks(n)})`,
-  bySeqs: (n: number) => `SELECT ${COLS} FROM puzzles WHERE pack_id = ? AND seq IN (${marks(n)})`,
+  byIds: (n: number) => `SELECT ${COLS} FROM puzzles WHERE id IN (${placeholders(n)})`,
+  bySeqs: (n: number) => `SELECT ${COLS} FROM puzzles WHERE pack_id = ? AND seq IN (${placeholders(n)})`,
   byDate: `SELECT ${COLS} FROM puzzles WHERE daily_date = ?`,
-  byDates: (n: number) => `SELECT ${COLS}, daily_date FROM puzzles WHERE daily_date IN (${marks(n)})`,
+  byDates: (n: number) => `SELECT ${COLS}, daily_date FROM puzzles WHERE daily_date IN (${placeholders(n)})`,
   /** Which of these numbers of a pack are unused puzzles (the Daily pick's probes). */
-  unusedBySeqs: (n: number) => `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ? AND seq IN (${marks(n)}) AND daily_date IS NULL`,
+  unusedBySeqs: (n: number) => `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ? AND seq IN (${placeholders(n)}) AND daily_date IS NULL`,
   /** The first unused puzzle of a pack from a number on, and (wrapping round) the first one before it. */
   unusedFrom: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq >= ?2 ORDER BY seq LIMIT 1`,
   unusedBefore: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq < ?2 ORDER BY seq LIMIT 1`,
@@ -61,9 +61,9 @@ export const SQL = {
   unusedLeft: `SELECT COUNT(*) AS n FROM (SELECT 1 FROM puzzles WHERE daily_date IS NULL LIMIT ${LOW_UNUSED})`,
   /** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
   soloPlaces: (n: number) => `SELECT p.id AS player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
-    FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${marks(n)}) WHERE p.id = ?`,
+    FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${placeholders(n)}) WHERE p.id = ?`,
   soloPlacesByToken: (n: number) => `SELECT d.player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
-    FROM devices d LEFT JOIN solo_progress s ON s.player_id = d.player_id AND s.pack_id IN (${marks(n)}) WHERE d.token_hash = ?`,
+    FROM devices d LEFT JOIN solo_progress s ON s.player_id = d.player_id AND s.pack_id IN (${placeholders(n)}) WHERE d.token_hash = ?`,
   soloSave: `INSERT INTO solo_progress (player_id, pack_id, cycle, cycle_size, position, played, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (player_id, pack_id) DO UPDATE SET cycle = excluded.cycle, cycle_size = excluded.cycle_size,
                position = excluded.position, played = excluded.played, updated_at = excluded.updated_at`,
@@ -74,10 +74,7 @@ type Row = { id: string; pack_id: string; answer: string; hint: string; aliases:
 export type Read = { item: Item; seq: number; problem: string | null };
 
 function toRead(r: Row): Read {
-  let aliases: unknown = null;
-  try {
-    aliases = JSON.parse(r.aliases);
-  } catch {}
+  const aliases = parseJson(r.aliases);
   const ok = Array.isArray(aliases) && aliases.every((a) => typeof a === "string" && a.trim() !== "");
   const item: Item = { id: r.id, pack: r.pack_id, text: r.answer, hint: r.hint, aliases: ok ? (aliases as string[]) : [], ...(r.about ? { about: r.about } : {}) };
   const problem = ok ? (puzzleProblems([item]).get(item.id) ?? null) : "aliases must be a JSON list of answers";
@@ -93,9 +90,6 @@ function playable(r: Read): boolean {
   if (r.problem) console.error(`Puzzle ${r.item.id} skipped: ${r.problem}`);
   return !r.problem;
 }
-
-/** A uniform random number in [0, 1). */
-const random = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 
 /** One of `list`, with chances by `weight`; null if every weight is 0. */
 function weighted<T>(list: readonly T[], weight: (t: T) => number): T | null {
@@ -123,9 +117,7 @@ export const testHooks = {
 };
 
 function remember(item: Item, seq: number, problem: string | null) {
-  puzzleCache.delete(item.id);
-  puzzleCache.set(item.id, { read: { item, seq, problem }, at: Date.now() });
-  if (puzzleCache.size > PUZZLE_CACHE_SIZE) puzzleCache.delete(puzzleCache.keys().next().value!);
+  setBounded(puzzleCache, item.id, { read: { item, seq, problem }, at: Date.now() }, PUZZLE_CACHE_SIZE);
 }
 
 /** The packs in picker order. `fresh`: read now (the scheduled job). D1 down: the copy in memory, if any. */
@@ -168,24 +160,14 @@ export async function getPuzzle(db: D1Database, id: string): Promise<Item | null
 
 /** These puzzles by id (missing ones left out), checked or not. */
 export async function getPuzzles(db: D1Database, ids: readonly string[]): Promise<Item[]> {
-  const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < ids.length; i += IN_MAX) {
-    const part = ids.slice(i, i + IN_MAX);
-    stmts.push(db.prepare(SQL.byIds(part.length)).bind(...part));
-  }
+  const stmts = chunk(ids, IN_MAX).map((part) => db.prepare(SQL.byIds(part.length)).bind(...part));
   if (stmts.length === 0) return [];
   return (await db.batch<Row>(stmts)).flatMap((r) => r.results.map((row) => toRead(row).item));
 }
 
 /** The puzzles at these numbers of each pack (gaps left out; `unused`: only puzzles not yet a Daily), in one trip. */
 async function bySeqs(db: D1Database, probes: Map<string, number[]>, { unused = false } = {}): Promise<Read[]> {
-  const stmts: D1PreparedStatement[] = [];
-  for (const [pack, seqs] of probes) {
-    for (let i = 0; i < seqs.length; i += IN_MAX) {
-      const part = seqs.slice(i, i + IN_MAX);
-      stmts.push(db.prepare((unused ? SQL.unusedBySeqs : SQL.bySeqs)(part.length)).bind(pack, ...part));
-    }
-  }
+  const stmts = [...probes].flatMap(([pack, seqs]) => chunk(seqs, IN_MAX).map((part) => db.prepare((unused ? SQL.unusedBySeqs : SQL.bySeqs)(part.length)).bind(pack, ...part)));
   if (stmts.length === 0) return [];
   return (await db.batch<Row>(stmts)).flatMap((r) => r.results.map(toRead));
 }
@@ -239,12 +221,7 @@ export async function randomPuzzles(
     if (probes.size === 0) break;
     for (const r of await bySeqs(db, probes)) if (!exclude.has(r.item.id) && accept(r.item) && playable(r)) got.set(r.item.id, r.item);
   }
-  const items = [...got.values()];
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [items[i], items[j]] = [items[j]!, items[i]!];
-  }
-  return { names, items: items.slice(0, n) };
+  return { names, items: shuffle([...got.values()], random).slice(0, n) };
 }
 
 // ---------- Solo ----------
@@ -252,18 +229,13 @@ export async function randomPuzzles(
 /** A player's place in one pack's Solo shuffle (a solo_progress row). */
 type Place = { cycle: number; size: number; position: number; played: number };
 
-const signingKeys = new Map<string, Promise<CryptoKey>>();
-const utf8 = (s: string) => new TextEncoder().encode(s);
-
 /**
  * The key of one (player, pack, cycle) shuffle: 32 bits of an HMAC under the server's secret, domain-separated from
  * the progress tokens it also signs, so nobody can work out a player's order.
  */
 export async function soloKey(secret: string, playerId: number, pack: string, cycle: number): Promise<number> {
-  let key = signingKeys.get(secret);
-  if (!key) signingKeys.set(secret, (key = crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])));
-  const mac = await crypto.subtle.sign("HMAC", await key, utf8(`solo-order\0${playerId}\0${pack}\0${cycle}`));
-  return new DataView(mac).getUint32(0);
+  const mac = await hmacSign(secret, utf8(`solo-order\0${playerId}\0${pack}\0${cycle}`));
+  return new DataView(mac.buffer).getUint32(0);
 }
 
 /**
@@ -453,9 +425,8 @@ export async function dailyPuzzle(db: D1Database, date: string): Promise<{ item:
   const { item, problem } = toRead(row);
   if (problem) console.error(`The Daily of ${date} (${item.id}) fails the checks, served anyway: ${problem}`);
   const daily = { item, packName: packName(await getPacks(db), item.pack), at: Date.now() };
-  dailyCache.set(date, daily);
   // A handful of dates are asked for at a time (±1 day of UTC, archive pages): keep the latest few.
-  if (dailyCache.size > 16) dailyCache.delete(dailyCache.keys().next().value!);
+  setBounded(dailyCache, date, daily, 16);
   return daily;
 }
 

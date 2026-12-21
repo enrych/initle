@@ -1,5 +1,5 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
-import { encryptPushPayload, fromB64url, vapidHeaders } from "@initle/core";
+import { encryptPushPayload, fromB64url, utf8, vapidHeaders } from "@initle/core";
 
 export type PushMessage =
   | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
@@ -87,7 +87,7 @@ export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, t
     return;
   }
   const vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
-  const payload = new TextEncoder().encode(JSON.stringify(msg));
+  const payload = utf8(JSON.stringify(msg));
   const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
   await Promise.all(
     subs.map(async (sub) => {

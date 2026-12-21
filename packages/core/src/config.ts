@@ -1,3 +1,4 @@
+import { HOUR_MS } from "./time";
 import type { Phase } from "./types";
 
 export const CONFIG = {
@@ -44,8 +45,8 @@ export const ROOM_CODE_MAX_LENGTH = Math.max(5, ROOM_CODE_LENGTH);
 export const ROOM_CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN_LENGTH},${ROOM_CODE_MAX_LENGTH}}$`);
 
 /** How long a room with nobody connected keeps its code: a game paused mid-way 6 h, a lobby or finished room 1 h. */
-export const IDLE_TTL_PAUSED_MS = 6 * 60 * 60 * 1000;
-export const IDLE_TTL_DONE_MS = 60 * 60 * 1000;
+export const IDLE_TTL_PAUSED_MS = 6 * HOUR_MS;
+export const IDLE_TTL_DONE_MS = HOUR_MS;
 export function idleTtlMs(phase: Phase): number {
   return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
 }

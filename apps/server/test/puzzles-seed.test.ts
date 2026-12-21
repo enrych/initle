@@ -1,11 +1,11 @@
+import { sha256Hex } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { db } from "./helpers";
 
 // The seed (migrations/0009) was checked against the compiled packs and Daily order before packs-data.ts was
 // deleted (#31: every row equal to its compiled entry, every date the compiled dailyItem(day)). These hashes pin
 // what was checked: the migration must keep producing exactly that.
-const sha256 = async (rows: unknown[]) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(rows))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = (rows: unknown[]) => sha256Hex(JSON.stringify(rows));
 
 const PACKS_SHA = "86874eb10d03fd3a4a2082c3c36ec444e8f35a647502804a9a949e5d600dcbd6";
 const PUZZLES_SHA = "490b86ea7b7c6ae09bdf6f95a7278f102191695bbfe5f1ce102cb04f89d4e07f";

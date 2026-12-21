@@ -1,3 +1,5 @@
+import { pick } from "@initle/core/client";
+
 /** Tiny dependency-free confetti burst (tile-shaped pieces in brand colours). */
 const COLORS = ["#3f8cff", "#ff4fa0", "#ffc531", "#3ee07f", "#fff3d6"];
 
@@ -29,7 +31,7 @@ export function confetti(opts: { count?: number; originY?: number; spread?: numb
       h: 10 + Math.random() * 10,
       rot: Math.random() * Math.PI,
       vr: (Math.random() - 0.5) * 0.3,
-      color: COLORS[Math.floor(Math.random() * COLORS.length)]!,
+      color: pick(COLORS),
     };
   });
 

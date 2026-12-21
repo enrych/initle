@@ -1,9 +1,9 @@
 // A new token's first requests (#77): concurrent ones converge on one player, and a 500 always logs its cause.
+import { sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { sha256 } from "../src/social";
 import { count, newToken } from "./helpers";
 
 let n = 0;
@@ -28,7 +28,7 @@ describe("a new token's first requests", () => {
     expect(res.map((r) => r.status)).toEqual(paths.map(() => 200));
     const ids = new Set(await Promise.all(res.filter((_, i) => paths[i] === "/api/me").map(async (r) => ((await r.json()) as { id: string }).id)));
     expect(ids.size).toBe(1);
-    const hash = await sha256(token);
+    const hash = await sha256Hex(token);
     expect(await count("devices", "token_hash = ?", hash)).toBe(1);
     expect(await count("players", "friend_code = ?", [...ids][0])).toBe(1);
   });
