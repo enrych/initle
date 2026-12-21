@@ -26,7 +26,10 @@ export type Phase =
 
 export type Player = {
   id: string;
-  /** Secret rejoin token; never sent to other clients. */
+  /**
+   * What finds this seat again: the server keeps a hash of the device token here, never the token itself. The reducer
+   * only compares these values. Never sent to any client.
+   */
   token: string;
   name: string;
   avatar: string;
@@ -151,7 +154,7 @@ export type Room = {
   /** Scores before the last reveal, for scoreboard deltas. */
   prevScores: Record<string, number>;
   gamesPlayed: number;
-  /** Rejoin tokens of kicked players. */
+  /** Seat tokens (hashes, as `Player.token`) of kicked players. */
   banned: string[];
   /** Kicked accounts, so they can't rejoin from another device. */
   bannedAccounts: string[];
@@ -168,7 +171,7 @@ export type Action =
   | { type: "create"; code: string; ownerAccountId?: string; invites?: InviteTarget[] }
   | { type: "join"; playerId: string; token: string; name: string; avatar: string; account?: SeatAccount | null }
   /**
-   * Server-only (Worker RPC): inviterToken must hold a seat in this room. `inviter` is the account the Worker
+   * Server-only (Worker RPC): inviterToken (a seat token, as `Player.token`) must hold a seat in this room. `inviter` is the account the Worker
    * verified for that token: it refreshes a seat taken before the profile existed.
    */
   | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviter?: SeatAccount }
