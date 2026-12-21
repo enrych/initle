@@ -153,7 +153,7 @@ test("Daily: a double tap counts once, for the guess and for the finish", async 
 
 test("Daily: an archive day is practice, stateless on signed progress", async ({ baseURL }) => {
   const day = await today(baseURL!);
-  test.skip(day <= 1, "no archive day before the first Daily");
+  expect(day, "TEST_NOW's Daily has an archive day before it").toBeGreaterThan(1);
   const tap = await createPlayer(baseURL!, "Tap");
   const old = okBody(await tap.api.post("/api/daily/guess", { day: day - 1, guess: WRONG_GUESS }), "archive guess");
   expect(old).toMatchObject({ stage: 1, progress: expect.any(String) });
