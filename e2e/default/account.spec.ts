@@ -11,7 +11,8 @@ import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
 import { dayStateKey } from "../../apps/web/src/pages/dailyGame";
 import { readStored, storedFriendCode, storedToken, type StoredIdentity } from "../support/storage";
 
-const GUEST_LINE = "Guest · your scores stay on this device";
+const GUEST_LINE = "Guest · sign in to play on any device";
+
 const RESET_LINE = /^New puzzle at midnight · in (\d+ h )?\d+ m$|under a minute$/;
 const guessesLeft = (n: number) => new RegExp(`${n} guesses left`);
 /** After the first wrong guess of a Daily. */

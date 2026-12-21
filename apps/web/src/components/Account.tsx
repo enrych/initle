@@ -248,7 +248,8 @@ export function AccountButton({ className, compact }: { className?: string; comp
 
 /**
  * Home's version: a slim line under the name and avatar (which already are "you"), so the big logo stays clean.
- * Guests are told their scores live on this device; once signed in it confirms how.
+ * Guests are told signing in takes their scores to other devices (the server keeps them either way); once signed in
+ * it confirms how.
  */
 export function AccountLine() {
   const [open, setOpen] = useState(false);
@@ -259,7 +260,7 @@ export function AccountLine() {
   return (
     <div className="flex items-center justify-between gap-3 px-1">
       <p className="text-sm font-bold text-muted">
-        {signedIn ? `✓ Saved with ${providerNames(account.providers)}` : "Guest · your scores stay on this device"}
+        {signedIn ? `✓ Saved with ${providerNames(account.providers)}` : "Guest · sign in to play on any device"}
       </p>
       <button
         type="button"
