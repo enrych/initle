@@ -3,7 +3,7 @@ import { stubBrowser } from "./browser";
 
 type Sent = { path: string; headers: Headers };
 
-/** Load lib/bookmark fresh (it reads the saved bookmark at load) with a fetch that answers `replies` in order. */
+/** Load the HTTP modules fresh (it reads the saved bookmark at load) with a fetch that answers `replies` in order. */
 async function load(replies: { status?: number; bookmark?: string; body?: unknown }[]) {
   const sent: Sent[] = [];
   vi.stubGlobal(
@@ -16,7 +16,8 @@ async function load(replies: { status?: number; bookmark?: string; body?: unknow
     }),
   );
   vi.resetModules();
-  return { sent, bookmark: await import("../src/lib/bookmark"), api: await import("../src/lib/api") };
+  const http = await import("../src/lib/http");
+  return { sent, bookmark: http, api: { ...http, api: (await import("../src/lib/api")).api } };
 }
 
 beforeEach(() => stubBrowser());

@@ -1,139 +1,132 @@
-// Invite notifications (Web Push). The service worker (public/sw.js) shows them; this file turns them
-// on and off, keeps this browser's subscription saved for whoever plays here now, and passes pushes
-// that arrive while the app is open to the page.
-import { DAY_MS, fromB64url } from "@initle/core/client";
+// Invite notifications (Web Push). The service worker (public/sw.js) shows them; this module turns them on and off,
+// keeps this browser's subscription saved for whoever plays here now, and passes pushes that arrive while the app is
+// open to the page.
+import { fromB64url } from "@initle/core/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { createExternalStore } from "./external-store";
+import { isReturningFromGoogle } from "./google-return";
+import { call, callWithBody } from "./http";
 import { getIdentity, mirrorToken } from "./identity";
+import { ensureProfile } from "./player";
+import { isAskDue, recordAsk, stopAsking } from "./push-ask";
 import { isIos, isStandalone } from "./pwa";
-import { call, ensureProfile } from "./social";
 import { store } from "./storage";
 
-/** What the server sends about rooms (apps/server/src/push.ts). Streak reminders (#91) only show as notifications. */
+/** What the server sends about rooms (apps/server/src/push.ts). Streak reminders only show as notifications. */
 export type PushMessage = { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string };
 export type PushState = "on" | "off" | "needs-install" | "unsupported" | "blocked";
 
-/** How often the ask screen has shown: { count, lastAt }. Older builds stored `true` (asked once). */
-const ASKED_KEY = "initle:notifyAsked";
-/** "Not now" isn't forever: the ask screen shows at most this many times, at least ASK_GAP_MS apart. */
-const ASK_MAX = 3;
-const ASK_GAP_MS = 7 * DAY_MS;
-/** "<player id> <endpoint>" last saved to the server, so a page load only re-saves when either changes. */
+/** "<player id> <endpoint>" last saved to the server, so a page load only saves again when either changes. */
 const SYNCED_KEY = "initle:pushSynced";
+const PUSH_PATH = "/api/push";
 
-let subscribed = false;
-/** The server's VAPID public key: undefined until fetched, null when it has none (no pushes can be sent). */
-let serverKey: string | null | undefined;
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((fn) => fn());
+/** `serverKey`: the server's VAPID public key; undefined until fetched, null when it has none (no pushes can be sent). */
+const push = createExternalStore<{ serverKey: string | null | undefined; subscribed: boolean }>({ serverKey: undefined, subscribed: false });
 const inviteListeners = new Set<(m: PushMessage) => void>();
 
-const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 export function pushState(): PushState {
+  const { serverKey, subscribed } = push.get();
   // Until the server's key is known, nothing offers Allow (or Home Screen steps): with no key it would ask for nothing.
   if (!serverKey) return "unsupported";
   // iPhone and iPad only offer push to apps added to the Home Screen.
   if (isIos() && !isStandalone()) return "needs-install";
-  if (!supported()) return "unsupported";
+  if (!isSupported()) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
   return subscribed && Notification.permission === "granted" ? "on" : "off";
 }
 
 /** Whether the server can send pushes at all (false until its key is known). */
-export const pushAvailable = () => !!serverKey;
-
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => void listeners.delete(fn);
-};
+export const pushAvailable = () => !!push.get().serverKey;
 
 /** pushState(), re-rendering when it changes (also between the first render and subscribing: the key can land then). */
-export const usePushState = (): PushState => useSyncExternalStore(subscribe, pushState);
-
-const api = (method: string, path: string, body?: unknown) =>
-  call<{ key?: string | null }>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-
-/** The registered service worker (none in development), once it's active. */
-async function registration(): Promise<ServiceWorkerRegistration | null> {
-  if (!supported() || !(await navigator.serviceWorker.getRegistration())) return null;
-  return navigator.serviceWorker.ready;
-}
-
-/** This browser's push endpoint, if it has a subscription. */
-export async function pushEndpoint(): Promise<string | null> {
-  const reg = await registration().catch(() => null);
-  return (await reg?.pushManager.getSubscription().catch(() => null))?.endpoint ?? null;
-}
-
-async function save(sub: PushSubscription) {
-  const me = await ensureProfile();
-  await api("POST", "/api/push", sub.toJSON());
-  store.set(SYNCED_KEY, `${me.id} ${sub.endpoint}`);
-}
+export const usePushState = (): PushState => useSyncExternalStore(push.subscribe, pushState);
 
 /** Ask for permission, subscribe and save the subscription. False: permission refused or push unavailable. */
 export async function enablePush(): Promise<boolean> {
   // pushState() is only on/off once the key is known, so no fetch runs before the permission prompt.
-  const key = serverKey;
-  if (!key || (pushState() !== "off" && pushState() !== "on")) return false;
+  const key = push.get().serverKey;
+  const state = pushState();
+  if (!key || (state !== "off" && state !== "on")) return false;
   // First, while the tap still counts as a user gesture (Safari only shows the prompt then).
   const permission = await Notification.requestPermission();
-  changed();
+  push.notify();
   if (permission !== "granted") return false;
-  const reg = await registration();
-  if (!reg) return false;
+  const registration = await activeRegistration();
+  if (!registration) return false;
   await ensureProfile();
-  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) }));
-  await save(sub);
-  store.set(ASKED_KEY, { count: ASK_MAX, lastAt: Date.now() }); // turned on (maybe from the account sheet): never ask again
-  subscribed = true;
-  changed();
+  const subscription =
+    (await registration.pushManager.getSubscription()) ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) }));
+  await saveSubscription(subscription);
+  // Turned on, maybe from the account sheet.
+  stopAsking();
+  setSubscribed(true);
   return true;
 }
 
 /** Stop invite notifications on this browser. */
 export async function disablePush(): Promise<void> {
-  const sub = await (await registration())?.pushManager.getSubscription();
-  if (sub) {
-    await api("DELETE", "/api/push", { endpoint: sub.endpoint }).catch(() => {}); // a dead row is dropped on the next send anyway
-    await sub.unsubscribe().catch(() => {});
+  const subscription = await (await activeRegistration())?.pushManager.getSubscription();
+  if (subscription) {
+    // A dead row is dropped on the next send anyway.
+    await callWithBody(PUSH_PATH, "DELETE", { endpoint: subscription.endpoint }).catch(() => {});
+    // Already gone in the browser.
+    await subscription.unsubscribe().catch(() => {});
   }
   store.remove(SYNCED_KEY);
-  subscribed = false;
-  changed();
+  setSubscribed(false);
+}
+
+/** This browser's push endpoint, if it has a subscription. */
+export async function pushEndpoint(): Promise<string | null> {
+  return (await currentSubscription())?.endpoint ?? null;
+}
+
+/** This browser's push subscription, or null (none, no service worker, or push unsupported). */
+export async function currentSubscription(): Promise<PushSubscription | null> {
+  const registration = await activeRegistration().catch(() => null);
+  return (await registration?.pushManager.getSubscription().catch(() => null)) ?? null;
 }
 
 /** Pushes that arrive while the app is open and visible (the system notification shows too). */
-export function onInviteMessage(fn: (m: PushMessage) => void): () => void {
-  inviteListeners.add(fn);
-  return () => void inviteListeners.delete(fn);
+export function onInviteMessage(listener: (m: PushMessage) => void): () => void {
+  inviteListeners.add(listener);
+  return () => void inviteListeners.delete(listener);
 }
 
-/** Call once at startup. */
+/** At startup. */
 export function initPush() {
   // Fetched even where push isn't supported: iPhone Safari outside the Home Screen shows install steps.
-  const key = api("GET", "/api/push/key")
-    .then((r) => {
-      serverKey = r.key ?? null;
-      changed();
-    })
+  const keyLoaded = loadServerKey();
+  if (!isSupported()) return;
+  // Players from before the mirror existed.
+  mirrorToken(getIdentity().token);
+  navigator.serviceWorker.addEventListener("message", (e) => forwardInviteMessage(e.data));
+  // Push stays off until the next page load.
+  void restoreSubscription(keyLoaded).catch(() => {});
+}
+
+function loadServerKey(): Promise<void> {
+  return call<{ key: string | null }>(`${PUSH_PATH}/key`)
+    .then((r) => push.set({ ...push.get(), serverKey: r.key ?? null }))
+    // No key: push is offered as unsupported.
     .catch(() => {});
-  if (!supported()) return;
-  mirrorToken(getIdentity().token); // players from before the mirror existed
-  navigator.serviceWorker.addEventListener("message", (e) => {
-    const m = (e.data as { type?: string; msg?: PushMessage } | null)?.type === "push" ? (e.data as { msg: PushMessage }).msg : null;
-    if (m?.room) inviteListeners.forEach((fn) => fn(m));
-  });
-  void (async () => {
-    const reg = await registration();
-    const sub = await reg?.pushManager.getSubscription();
-    subscribed = !!sub;
-    changed();
-    await key;
-    // Back from Google sign-in: this device may be another player now, and nothing may send the old
-    // profile before finishGoogle adopts the new one. It calls syncPush itself.
-    if (!new URLSearchParams(location.search).has("google")) await syncPush();
-  })().catch(() => {});
+}
+
+function forwardInviteMessage(data: unknown) {
+  const posted = data as { type?: string; msg?: PushMessage } | null;
+  const message = posted?.type === "push" ? posted.msg : null;
+  if (message?.room) inviteListeners.forEach((listener) => listener(message));
+}
+
+async function restoreSubscription(keyLoaded: Promise<void>) {
+  const registration = await activeRegistration();
+  setSubscribed(!!(await registration?.pushManager.getSubscription()));
+  await keyLoaded;
+  // Back from Google sign-in: this device may be another player now, and nothing may send the old
+  // profile before finishGoogle adopts the new one. It calls syncPush itself.
+  if (!isReturningFromGoogle()) await syncPush();
 }
 
 /**
@@ -141,28 +134,28 @@ export function initPush() {
  * for the player this device is now. Does nothing if it's already saved for them.
  */
 export async function syncPush(): Promise<void> {
-  const sub = await (await registration())?.pushManager.getSubscription();
-  if (sub && Notification.permission === "granted" && store.get(SYNCED_KEY, "") !== `${(await ensureProfile()).id} ${sub.endpoint}`) await save(sub);
+  const subscription = await (await activeRegistration())?.pushManager.getSubscription();
+  if (!subscription || Notification.permission !== "granted") return;
+  if (store.get(SYNCED_KEY, "") !== syncedValue((await ensureProfile()).id, subscription.endpoint)) await saveSubscription(subscription);
 }
 
-type Asked = { count: number; lastAt: number };
-
-function asked(): Asked {
-  const v = store.get<unknown>(ASKED_KEY, null);
-  if (v === true) {
-    // Asked once by an older build, when unknown: count it as now, so the next ask waits a week.
-    const a = { count: 1, lastAt: Date.now() };
-    store.set(ASKED_KEY, a);
-    return a;
-  }
-  const a = v as Partial<Asked> | null;
-  return typeof a?.count === "number" && typeof a.lastAt === "number" ? { count: a.count, lastAt: a.lastAt } : { count: 0, lastAt: 0 };
+async function saveSubscription(subscription: PushSubscription) {
+  const me = await ensureProfile();
+  await callWithBody(PUSH_PATH, "POST", subscription.toJSON());
+  store.set(SYNCED_KEY, syncedValue(me.id, subscription.endpoint));
 }
 
-const askDue = () => {
-  const a = asked();
-  return a.count < ASK_MAX && Date.now() - a.lastAt >= ASK_GAP_MS;
-};
+const syncedValue = (playerId: string, endpoint: string) => `${playerId} ${endpoint}`;
+
+/** The registered service worker (none in development), once it's active. */
+async function activeRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (!isSupported() || !(await navigator.serviceWorker.getRegistration())) return null;
+  return navigator.serviceWorker.ready;
+}
+
+function setSubscribed(subscribed: boolean) {
+  push.set({ ...push.get(), subscribed });
+}
 
 /**
  * The "never miss a challenge" sheet: opens where it's mounted when push is off (or needs the Home Screen)
@@ -174,8 +167,8 @@ export function useNotifyPrompt(): { show: boolean; dismiss(): void } {
   const eligible = state === "off" || state === "needs-install";
   useEffect(() => {
     // Re-read storage here: another mounted prompt may have just opened (and counted) this ask.
-    if (open || !eligible || !askDue()) return;
-    store.set(ASKED_KEY, { count: asked().count + 1, lastAt: Date.now() });
+    if (open || !eligible || !isAskDue()) return;
+    recordAsk();
     setOpen(true);
   }, [eligible, open]);
   return { show: open, dismiss: () => setOpen(false) };

@@ -2,44 +2,29 @@ import { AVATARS, pick, randomHex, suggestName } from "@initle/core/client";
 import { store } from "./storage";
 
 export type Identity = { token: string; name: string; avatar: string };
-const KEY = "initle:identity";
 
-/** A new secret device token: 18 random bytes, hex. */
-const randomToken = () => randomHex(18);
+const IDENTITY_KEY = "initle:identity";
+const TOKEN_BYTES = 18;
+const TOKEN_MIN_LENGTH = 16;
+
+// The service worker can't read localStorage but needs the token to decline an invite from a notification, so the
+// token is mirrored into IndexedDB. public/sw.js reads these same names.
+const MIRROR_DB = "initle";
+const MIRROR_DB_VERSION = 1;
+const MIRROR_STORE = "kv";
+const MIRROR_TOKEN_KEY = "token";
+
+const newToken = () => randomHex(TOKEN_BYTES);
 
 export function getIdentity(): Identity {
-  const saved = store.get<Partial<Identity>>(KEY, {});
-  const id: Identity = {
-    token: saved.token && saved.token.length >= 16 ? saved.token : randomToken(),
+  const saved = store.get<Partial<Identity>>(IDENTITY_KEY, {});
+  const identity: Identity = {
+    token: saved.token && saved.token.length >= TOKEN_MIN_LENGTH ? saved.token : newToken(),
     name: saved.name ?? "",
     avatar: saved.avatar && (AVATARS as readonly string[]).includes(saved.avatar) ? saved.avatar : pick(AVATARS),
   };
-  if (!saved.token) save(id);
-  return id;
-}
-
-function save(id: Identity) {
-  store.set(KEY, id);
-  mirrorToken(id.token);
-}
-
-/**
- * The service worker can't read localStorage, but it needs the token to decline an invite from a
- * notification: keep a copy in IndexedDB ("initle" / "kv" / "token"). Best effort.
- */
-export function mirrorToken(token: string) {
-  try {
-    const open = indexedDB.open("initle", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("kv");
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction("kv", "readwrite");
-      tx.objectStore("kv").put(token, "token");
-      tx.oncomplete = tx.onerror = () => db.close();
-    };
-  } catch {
-    /* no IndexedDB (private mode, old browser) */
-  }
+  if (!saved.token) save(identity);
+  return identity;
 }
 
 export function saveIdentity(patch: Partial<Omit<Identity, "token">>): Identity {
@@ -48,11 +33,30 @@ export function saveIdentity(patch: Partial<Omit<Identity, "token">>): Identity 
   return next;
 }
 
-/** A brand-new guest on this device: new secret token, new fun name and avatar. */
+/** A brand-new guest on this device: new secret token, new name and avatar. */
 export function resetIdentity(): Identity {
-  const id: Identity = { token: randomToken(), name: suggestName(), avatar: pick(AVATARS) };
-  save(id);
-  return id;
+  const identity: Identity = { token: newToken(), name: suggestName(), avatar: pick(AVATARS) };
+  save(identity);
+  return identity;
+}
+
+function save(identity: Identity) {
+  store.set(IDENTITY_KEY, identity);
+  mirrorToken(identity.token);
+}
+
+/** Best effort: without IndexedDB (private mode, old browsers) a notification's Decline does nothing. */
+export function mirrorToken(token: string) {
+  try {
+    const open = indexedDB.open(MIRROR_DB, MIRROR_DB_VERSION);
+    open.onupgradeneeded = () => open.result.createObjectStore(MIRROR_STORE);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(MIRROR_STORE, "readwrite");
+      tx.objectStore(MIRROR_STORE).put(token, MIRROR_TOKEN_KEY);
+      tx.oncomplete = tx.onerror = () => db.close();
+    };
+  } catch {}
 }
 
 /** A ready-made nickname (shared with the server, which names players it creates itself). */
