@@ -3,38 +3,59 @@
 // each threshold, and every reject with its reason).
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { qidOfSource } from "./source";
+import { z } from "zod";
+import { isKnownPack } from "./packs";
+import { isSource, qidOfSource } from "./source";
+
+// D1's puzzle ids: '<pack>-<n>' (migration 0008).
+const PUZZLE_ID = /^[a-z]{2,16}-[0-9]+$/;
+
+const packId = z.string().refine(isKnownPack, "not a pack");
+const source = z.string().refine(isSource, "not a 'wikidata:Q<n>' source");
+const sitelinks = z.int().min(0);
+
+const puzzleSchema = z.strictObject({
+  pack: packId,
+  answer: z.string(),
+  hint: z.string(),
+  about: z.string().nullable(),
+  aliases: z.array(z.string()),
+  source,
+  sitelinks,
+  year: z.int().nullable(),
+});
+
+const rejectSchema = z.strictObject({ pack: packId, source, label: z.string(), sitelinks, reason: z.string() });
+
+const packSummarySchema = z.strictObject({
+  threshold: z.int().min(1),
+  limit: z.int().min(1).nullable(),
+  /** New puzzles at each reported threshold, without the limit. */
+  available: z.record(z.string(), z.int().min(0)),
+  /** Items fetched (down to the cache's floor), and when. */
+  fetched: z.int().min(0),
+  fetchedAt: z.string(),
+});
+
+/** A puzzle D1 already has, matched to its Wikidata item (by source, else by answer): its popularity to set. */
+const refreshSchema = z.strictObject({ pack: packId, id: z.string().regex(PUZZLE_ID), source, sitelinks });
+
+const batchSchema = z.strictObject({
+  name: z.string(),
+  createdAt: z.string(),
+  packs: z.record(packId, packSummarySchema),
+  puzzles: z.array(puzzleSchema),
+  rejects: z.array(rejectSchema),
+  refresh: z.array(refreshSchema),
+});
 
 /** A puzzle ready for review and publishing. */
-export type Puzzle = {
-  pack: string;
-  answer: string;
-  hint: string;
-  about: string | null;
-  aliases: string[];
-  /** "wikidata:Q12345" (puzzles.source). */
-  source: string;
-  sitelinks: number;
-  year: number | null;
-};
-
+export type Puzzle = z.infer<typeof puzzleSchema>;
 /** An item that didn't make a puzzle, and why. */
-export type Reject = { pack: string; source: string; label: string; sitelinks: number; reason: string };
-
-export type PackInfo = {
-  threshold: number;
-  limit: number | null;
-  /** New puzzles at each reported threshold, without the limit. */
-  available: Record<string, number>;
-  /** Items fetched (down to the cache's floor), and when. */
-  fetched: number;
-  fetchedAt: string;
-};
-
-/** A puzzle D1 already has, matched to its Wikidata item (by source, else by answer): its popularity to set (#144). */
-export type Refresh = { pack: string; id: string; source: string; sitelinks: number };
-
-export type Batch = { name: string; createdAt: string; packs: Record<string, PackInfo>; puzzles: Puzzle[]; rejects: Reject[]; refresh: Refresh[] };
+export type Reject = z.infer<typeof rejectSchema>;
+export type PackInfo = z.infer<typeof packSummarySchema>;
+export type Refresh = z.infer<typeof refreshSchema>;
+export type Batch = z.infer<typeof batchSchema>;
 
 export const BATCHES_DIR = join(import.meta.dirname, "..", "batches");
 
@@ -46,9 +67,13 @@ export async function writeBatch(dir: string, batch: Batch, nowInD1?: ReadonlySe
   await writeFile(join(dir, "review.md"), reviewMarkdown(batch, nowInD1));
 }
 
+/** The batch as the owner left it, or every way it isn't one: it is edited by hand, and publish writes SQL from it. */
 export async function readBatch(dir: string): Promise<Batch> {
-  const batch = JSON.parse(await readFile(join(dir, "batch.json"), "utf8")) as Batch;
-  return { ...batch, refresh: batch.refresh ?? [] }; // a batch built before #144 has none
+  const file = join(dir, "batch.json");
+  const parsed = batchSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
+  if (parsed.success) return parsed.data;
+  const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  throw new Error(`${file} isn't a batch:\n${problems.join("\n")}`);
 }
 
 function toCsv(puzzles: readonly Puzzle[]): string {
