@@ -1,97 +1,90 @@
+import { ROOM_CODE_RE } from "@initle/core";
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
-import { type AppEnv, CODE_RE, d1Session, error, errorText, json, notFound, today } from "./http";
-import { compactDailyResults, compactAfterDays } from "./compact";
-import { fillInitials, numberAtBar, pickAhead } from "./content";
-import { InviteError } from "./invites";
-import { maintenance, writesPaused } from "./maintenance";
-import { auth } from "./routes/auth";
-import { daily } from "./routes/daily";
-import { invites } from "./routes/invites";
-import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders";
-import { push } from "./routes/push";
-import { rooms } from "./routes/rooms";
-import { social } from "./routes/social";
-import { solo } from "./routes/solo";
+import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
+import { fillInitials, numberAtBar } from "./catalogue/jobs";
+import { compactAfterDays, compactDailyResults } from "./daily/compact";
+import { daily } from "./daily/routes";
+import { pickAhead } from "./daily/schedule";
+import { d1Session } from "./platform/d1-session";
+import { respondToError } from "./platform/errors";
+import { logFailure } from "./platform/log";
+import { maintenance, writesPaused } from "./platform/maintenance";
+import { json, notFound } from "./platform/responses";
+import { today } from "./platform/time-zones";
+import { players } from "./players/routes";
+import { push } from "./push/routes";
+import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders/reminders";
+import { rooms } from "./rooms/routes";
+import { solo } from "./solo/routes";
 
-export { Room } from "./room";
+export { Room } from "./rooms/room";
 
-const api = new Hono<AppEnv>()
+const ROOM_PATH = "/parties/room/";
+
+const api = new Hono<{ Bindings: Env }>()
   .use(maintenance)
-  .use(d1Session)
+  .use(d1Session(AUTH_PRIMARY_ONLY))
   .route("/", rooms)
   .route("/", daily)
   .route("/", solo)
-  .route("/", social)
+  .route("/", players)
   .route("/", auth)
   .route("/", push)
-  .route("/", invites)
   .all("/api/health", () => json({ ok: true, day: today() }))
   .notFound(() => notFound())
-  .onError((e, c) => {
-    if (e instanceof InviteError) return error(e.status, e.message);
-    // Every 500 logs its cause: the stack (and the error's own cause), not just "[Error: ...]".
-    console.error(`500 ${c.req.method} ${c.req.path}:`, errorText(e));
-    return error(500, "Something went wrong.");
+  .onError(respondToError);
+
+/**
+ * The hourly job, in order: keep the next Dailies picked (so requests only read), fill titles' initials, number the
+ * titles a lowered bar let in, queue the streak reminders of the zones where it's evening now, compact old games.
+ * One failing doesn't stop the others.
+ */
+const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknown> }[] = [
+  { name: "Picking the next Dailies", run: (env) => pickAhead(env.DB) },
+  { name: "Filling titles' initials", run: (env) => fillInitials(env.DB) },
+  { name: "Numbering titles a lowered bar let in", run: (env) => numberAtBar(env.DB) },
+  { name: "Queueing streak reminders", run: (env, at) => queueReminders(env, at) },
+  { name: "Compacting old Daily games", run: (env, at) => compactDailyResults(env.DB, at, compactAfterDays(env)) },
+];
+
+async function runHourlyJobs(env: Env, at: number): Promise<void> {
+  let firstFailure: unknown = null;
+  for (const job of HOURLY_JOBS) {
+    try {
+      await job.run(env, at);
+    } catch (e) {
+      logFailure(`${job.name} failed`, e);
+      firstFailure ??= e;
+    }
+  }
+  if (firstFailure) throw firstFailure;
+}
+
+async function routeRoomSocket(req: Request, env: Env, pathname: string): Promise<Response> {
+  // partyserver answers 400 for unknown namespaces (a retired one, say). Only Room exists.
+  if (!pathname.startsWith(ROOM_PATH)) return new Response("Not found", { status: 404 });
+  const res = await routePartykitRequest(req, env, {
+    onBeforeConnect: (_req, lobby) => {
+      if (!ROOM_CODE_RE.test(lobby.name)) return new Response("Invalid room code", { status: 400 });
+    },
   });
+  return res ?? new Response("Not found", { status: 404 });
+}
 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
     const { pathname } = new URL(req.url);
-
-    if (pathname.startsWith("/parties/")) {
-      // partyserver answers 400 for unknown namespaces (the retired Hub, say). Only Room exists.
-      if (!pathname.startsWith("/parties/room/")) return new Response("Not found", { status: 404 });
-      const res = await routePartykitRequest(req, env, {
-        onBeforeConnect: (_req, lobby) => {
-          if (!CODE_RE.test(lobby.name)) return new Response("Invalid room code", { status: 400 });
-        },
-      });
-      return res ?? new Response("Not found", { status: 404 });
-    }
-
+    if (pathname.startsWith("/parties/")) return routeRoomSocket(req, env, pathname);
     if (pathname.startsWith("/api/")) return api.fetch(req, env, ctx);
-
     return env.ASSETS.fetch(req);
   },
 
-  // The hourly Cron Trigger (wrangler.jsonc): keep the next Dailies picked, so requests only read; then queue the
-  // streak reminders of the zones where it's evening now (src/reminders.ts); then compact old games (src/compact.ts).
+  // The hourly Cron Trigger (wrangler.jsonc).
   async scheduled(controller, env) {
     // Writes paused (the database is being copied): skip; 2 dates are kept ahead, so the next run catches up.
     if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies, reminding or compacting this run");
-    let failed: unknown = null;
-    try {
-      await pickAhead(env.DB);
-    } catch (e) {
-      console.error("Picking the next Dailies failed:", errorText(e));
-      failed = e;
-    }
-    try {
-      await fillInitials(env.DB);
-    } catch (e) {
-      console.error("Filling titles' initials failed:", errorText(e));
-      failed ??= e;
-    }
-    try {
-      await numberAtBar(env.DB);
-    } catch (e) {
-      console.error("Numbering titles a lowered bar let in failed:", errorText(e));
-      failed ??= e;
-    }
-    try {
-      await queueReminders(env, controller.scheduledTime);
-    } catch (e) {
-      console.error("Queueing streak reminders failed:", errorText(e));
-      failed ??= e;
-    }
-    try {
-      await compactDailyResults(env.DB, controller.scheduledTime, compactAfterDays(env));
-    } catch (e) {
-      console.error("Compacting old Daily games failed:", errorText(e));
-      failed ??= e;
-    }
-    if (failed) throw failed;
+    await runHourlyJobs(env, controller.scheduledTime);
   },
 
   // The reminders queue's consumer: sends the pushes the scheduled job queued.

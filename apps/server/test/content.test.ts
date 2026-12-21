@@ -1,7 +1,13 @@
 import { dayDate, dayNumber, initials } from "@initle/core";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, fillInitials, getPacks, numberAtBar, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
-import { count, db, explain, makePlayer } from "./helpers";
+import { randomPuzzles } from "../src/catalogue/draw";
+import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
+import { CACHE_MS, getPacks, getPuzzle, packSummaries, PUZZLE_CACHE_SIZE } from "../src/catalogue/puzzles";
+import { LOW_UNUSED, SQL } from "../src/catalogue/queries";
+import { dailyPuzzle, drawUnused, pickAhead, pickDaily, REPEAT_DAYS } from "../src/daily/schedule";
+import { SOLO_SQL, soloKey } from "../src/solo/progress";
+import { soloNext } from "../src/solo/solo";
+import { count, db, explain, forgetCaches, makePlayer } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
 /** The server secret that keys Solo shuffles (PROGRESS_SECRET). */
@@ -12,7 +18,7 @@ const today = dayDate(dayNumber(Date.now()));
 const unused = async (offset = 0) => (await db.prepare("SELECT id FROM puzzles WHERE daily_date IS NULL ORDER BY id LIMIT 1 OFFSET ?").bind(offset).first<{ id: string }>())!.id;
 
 afterEach(() => {
-  testHooks.forget();
+  forgetCaches();
   vi.restoreAllMocks();
 });
 
@@ -135,7 +141,7 @@ async function makePack(size: number): Promise<string> {
   const id = `tiny${"abcdefghijklmnopqrstuvwxyz"[packs++]}`;
   await run("INSERT INTO packs (id, name, category, description, sort_order) VALUES (?, ?, 'general', 'A test pack', ?)", id, `Pack ${id}`, 900 + packs);
   for (let k = 1; k <= size; k++) await addPuzzle(id, k);
-  testHooks.forget();
+  forgetCaches();
   return id;
 }
 const ids = (pack: string, ks: number[]) => ks.map((k) => `${pack}-${k}`);
@@ -158,7 +164,7 @@ describe("caches", () => {
   it("the packs a picker offers: only those with playable titles", async () => {
     const empty = await makePack(0);
     const one = await makePack(1);
-    const offered = packSummaries(await getPacks(db, { fresh: true })).map((p) => p.id);
+    const offered = packSummaries(await getPacks(db, { reload: true })).map((p) => p.id);
     expect(offered).toContain(one);
     expect(offered).toContain("movies");
     for (const id of [empty, "worldmovies", "worldtv"]) expect(offered).not.toContain(id);
@@ -245,7 +251,7 @@ describe("Solo progress (per player and pack, on the server)", () => {
   it("remaining counts the puzzles left, not the gaps", async () => {
     const pack = await makePack(6);
     await run("DELETE FROM puzzles WHERE id IN (?, ?)", `${pack}-2`, `${pack}-5`);
-    testHooks.forget();
+    forgetCaches();
     const who = { playerId: (await makePlayer()).player.id, secret: SECRET };
     const remaining: number[] = [];
     for (let k = 0; k < 4; k++) remaining.push((await soloNext(db, who, [pack]))!.remaining);
@@ -269,7 +275,7 @@ describe("Solo progress (per player and pack, on the server)", () => {
     await run("DELETE FROM puzzles WHERE id = ?", unplayed[0]!);
     await addPuzzle(pack, 6);
     await addPuzzle(pack, 7);
-    testHooks.forget(); // the packs list is cached for CACHE_MS: new puzzles join within that
+    forgetCaches(); // the packs list is cached for CACHE_MS: new puzzles join within that
     const { seen } = await walk(who, [pack]);
     expect([...seen].sort()).toEqual([...unplayed.slice(1), `${pack}-6`, `${pack}-7`].sort());
     expect(seen.slice(-2)).toEqual([`${pack}-6`, `${pack}-7`]);
@@ -382,7 +388,7 @@ describe("picking the Daily", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining("The Daily of 2099-04-01 wasn't picked ahead"));
     expect(await dailyOf("2099-04-01")).toEqual([first.item.id]);
     error.mockClear();
-    testHooks.forget();
+    forgetCaches();
     expect((await dailyPuzzle(db, "2099-04-01")).item.id).toBe(first.item.id);
     expect(error).not.toHaveBeenCalled();
   });
@@ -421,7 +427,7 @@ describe("picking the Daily", () => {
 
 describe("queries", () => {
   it("every catalogue query seeks an index on puzzles (test/scale.test.ts checks them at 600k)", async () => {
-    for (const [name, q] of Object.entries(SQL)) {
+    for (const [name, q] of Object.entries({ ...SQL, ...SOLO_SQL })) {
       const sql = typeof q === "function" ? q(3) : q;
       const plan = (await explain(sql)).join("; ");
       expect(plan, name).not.toMatch(/SCAN puzzles(?! USING (COVERING )?INDEX puzzles_unused)/);
@@ -519,7 +525,7 @@ describe("titles at scale: the popularity bar and initials (#144)", () => {
     const id = await makePack(6);
     await run("UPDATE puzzles SET popularity = 100 WHERE id IN (?, ?, ?)", ...ids(id, [1, 3, 5]));
     await run("UPDATE packs SET min_popularity = 100 WHERE id = ?", id);
-    testHooks.forget();
+    forgetCaches();
     const atBar = ids(id, [1, 3, 5]).sort();
     expect((await randomPuzzles(db, [id], 6))!.items.map((i) => i.id).sort()).toEqual(atBar);
     const player = (await makePlayer()).player;

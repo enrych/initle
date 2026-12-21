@@ -11,7 +11,8 @@
   "dependencies": {
     "@initle/core": "workspace:*",
     "hono": "^5.0.3",
-    "partyserver": "^0.5.10"
+    "partyserver": "^0.5.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.0",

@@ -1,9 +1,17 @@
 import { type Item, dayDate, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
-import { getPuzzle, testHooks } from "../src/content";
-import { type Player, upsertPlayer } from "../src/social";
+import { forgetCatalogue, getPuzzle } from "../src/catalogue/puzzles";
+import { forgetDailies } from "../src/daily/schedule";
+import type { Player } from "../src/players/player";
+import { saveProfile } from "../src/players/players";
 
 export const db = env.DB;
+
+/** Forget what this isolate cached of the catalogue and the Dailies, so each test reads what it set up. */
+export function forgetCaches(): void {
+  forgetCatalogue();
+  forgetDailies();
+}
 
 let n = 0;
 /** A fresh random device token (32 hex chars). */
@@ -12,9 +20,8 @@ export const newToken = () => (++n).toString(16).padStart(8, "0") + crypto.rando
 /** A player with its own device token. Returns the token too (to sign in or link it). */
 export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {}): Promise<{ player: Player; token: string; hash: string }> {
   const token = newToken();
-  const res = await upsertPlayer(db, token, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
-  if ("error" in res) throw new Error(res.error);
-  return { player: res.player, token, hash: await sha256Hex(token) };
+  const player = await saveProfile(db, token, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
+  return { player, token, hash: await sha256Hex(token) };
 }
 
 /**
@@ -27,7 +34,7 @@ export async function dailyItem(day: number): Promise<Item> {
   if (!row) {
     row = await db.prepare("SELECT id FROM puzzles WHERE daily_date IS NULL ORDER BY id LIMIT 1").first<{ id: string }>();
     await db.prepare("UPDATE puzzles SET daily_date = ? WHERE id = ?").bind(date, row!.id).run();
-    testHooks.forget();
+    forgetCaches();
   }
   return (await getPuzzle(db, row!.id))!;
 }

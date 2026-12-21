@@ -15,7 +15,7 @@ interface Env {
   /** PostHog project API key (secret). Unset: no analytics are sent. POSTHOG_HOST (wrangler.jsonc) picks the region. */
   POSTHOG_KEY?: string;
   /**
-   * The maintenance switch (src/maintenance.ts): "writes" pauses every database write; unset or "" = off. A plain
+   * The maintenance switch (platform/maintenance.ts): "writes" pauses every database write; unset or "" = off. A plain
    * dashboard variable, not in wrangler.jsonc, so deploys keep it (keep_vars). Tests set it with --var.
    */
   MAINTENANCE?: string;

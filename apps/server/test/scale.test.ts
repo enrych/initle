@@ -1,9 +1,14 @@
 // The catalogue at scale (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
-// import leaves them. Every catalogue query (content.ts SQL) must seek an index, never scan puzzles, and the hot ones
+// import leaves them. Every catalogue query (catalogue/queries.ts SQL, solo/progress.ts SOLO_SQL) must seek an index, never scan puzzles, and the hot ones
 // stay fast (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
 import { describe, expect, it, vi } from "vitest";
-import { SQL, dailyPuzzle, fillInitials, numberAtBar, pickDaily, randomPuzzles, soloNext, testHooks } from "../src/content";
-import { db, explain, makePlayer } from "./helpers";
+import { randomPuzzles } from "../src/catalogue/draw";
+import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
+import { SQL } from "../src/catalogue/queries";
+import { dailyPuzzle, pickDaily } from "../src/daily/schedule";
+import { SOLO_SQL } from "../src/solo/progress";
+import { soloNext } from "../src/solo/solo";
+import { db, explain, forgetCaches, makePlayer } from "./helpers";
 
 const SECRET = "test-progress-secret";
 
@@ -62,11 +67,11 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     // Only the titles at the bar are numbered and counted.
     for (const id of packs) expect(await packRow(id)).toEqual({ count: PLAYABLE, max: PLAYABLE });
 
-    // The queries of content.ts, then hand-copied ones the schema runs on a write: the triggers' (copies of
+    // The catalogue and Solo queries, then hand-copied ones the schema runs on a write: the triggers' (copies of
     // migrations/0014 and 0020's statements: keep them in step) and the foreign keys' (deleting a puzzle or a pack checks
     // what names it). The timed bar move and fillInitials below cover the triggers' speed end to end.
     const queries: [string, string][] = [
-      ...Object.entries(SQL).map(([name, q]): [string, string] => [name, typeof q === "function" ? q(16) : q]),
+      ...Object.entries({ ...SQL, ...SOLO_SQL }).map(([name, q]): [string, string] => [name, typeof q === "function" ? q(16) : q]),
       ["copy of trigger seq", "SELECT next_seq FROM packs WHERE id = ?"],
       ["copy of trigger count", "UPDATE packs SET next_seq = next_seq + 1, puzzle_count = puzzle_count + 1 WHERE id = ?"],
       ["copy of trigger bar moved: count", "SELECT COUNT(*) FROM puzzles WHERE pack_id = ? AND seq IS NOT NULL AND popularity >= ?"],
@@ -87,12 +92,12 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       }
       // A seek on daily_date for `IS NULL` walks every unused puzzle: only the bounded count (LIMIT 60) may do that;
       // the others use it for a real date.
-      if (!["byDate", "byDates", "setDaily", "unusedLeft"].includes(name)) expect(`${name}: ${plans[name]}`).not.toMatch(/daily_date=\?/);
+      if (!["byDate", "idByDate", "byDates", "setDaily", "unusedLeft"].includes(name)) expect(`${name}: ${plans[name]}`).not.toMatch(/daily_date=\?/);
     }
     // The draws seek their numbers, never walk a pack's playable range by popularity.
     for (const name of ["bySeqs", "unusedBySeqs", "unusedFrom", "unusedBefore"]) expect(`${name}: ${plans[name]}`).toMatch(/^\w+: SEARCH puzzles USING INDEX puzzles_(pack_seq|unused) \(pack_id=\? AND seq[=<>]\?\)/);
 
-    testHooks.forget();
+    forgetCaches();
     const player = (await makePlayer()).player;
     const rand = (max: number) => 1 + Math.floor(Math.random() * max);
     const ms = {
@@ -113,7 +118,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     const pickStart = performance.now();
     await pickDaily(db, "2199-01-01");
     const pickDailyMs = performance.now() - pickStart;
-    testHooks.forget();
+    forgetCaches();
     const dailyStart = performance.now();
     const daily = await dailyPuzzle(db, "2199-01-01");
     const dailyMs = performance.now() - dailyStart;

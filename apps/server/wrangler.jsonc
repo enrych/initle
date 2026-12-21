@@ -5,12 +5,12 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
-  // Hourly: keep yesterday's (UTC) Daily, today's and the next 2 dates picked (src/content.ts pickAhead), before any
+  // Hourly: keep yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts pickAhead), before any
   // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before), and queue the streak reminders of the
-  // zones where it's 20:00 now (src/reminders.ts), and compact Daily games older than COMPACT_AFTER_DAYS (src/compact.ts).
+  // zones where it's 20:00 now (src/reminders/reminders.ts), and compact Daily games older than COMPACT_AFTER_DAYS (src/daily/compact.ts).
   "triggers": { "crons": ["0 * * * *"] },
-  // Streak reminders (#91): the hourly job queues due players, the consumer (this Worker's queue handler) sends the
-  // pushes. One small message per invocation, sized for the Free plan limits too (src/reminders.ts). Create the queue
+  // Streak reminders: the hourly job queues due players, the consumer (this Worker's queue handler) sends the
+  // pushes. One small message per invocation, sized for the Free plan limits too (src/reminders/reminders.ts). Create the queue
   // once per account: `wrangler queues create initle-reminders`.
   "queues": {
     "producers": [{ "binding": "REMINDERS", "queue": "initle-reminders" }],
@@ -34,8 +34,8 @@
     { "tag": "v2", "new_sqlite_classes": ["Hub"] },
     { "tag": "v3", "deleted_classes": ["Hub"] }
   ],
-  // Rate limit budgets (Workers Rate Limiting binding). Which action uses which, and why these numbers: src/limits.ts.
-  // Room sockets are limited inside the Room. New namespace ids: 1001/1002 were per-IP budgets, retired with #20.
+  // Rate limit budgets (Workers Rate Limiting binding). Which action uses which, and why these numbers: src/platform/rate-limits.ts.
+  // Room sockets are limited inside the Room. New namespace ids: 1001/1002 were per-IP budgets, retired.
   "ratelimits": [
     { "name": "IP_LIMITER", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } },
     { "name": "PLAY_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
@@ -47,19 +47,19 @@
     "PRODUCTION_HOST": "initle.enry.ch",
     "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
     "VAPID_SUBJECT": "https://initle.enry.ch",
-    // PostHog region for analytics (src/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
+    // PostHog region for analytics (src/analytics/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
     "POSTHOG_HOST": "https://eu.i.posthog.com",
-    // Daily games older than this many days keep their result, not the guesses typed (src/compact.ts, #107).
+    // Daily games older than this many days keep their result, not the guesses typed (src/daily/compact.ts).
     "COMPACT_AFTER_DAYS": "30"
   },
-  // The maintenance switch MAINTENANCE (src/maintenance.ts: "writes" pauses every database write) is set in the
+  // The maintenance switch MAINTENANCE (src/platform/maintenance.ts: "writes" pauses every database write) is set in the
   // dashboard only (Settings → Variables and Secrets), never here: keep_vars stops a deploy from resetting it, so it
-  // stays on while a release that needs it deploys (#94). Every other var is set here.
+  // stays on while a release that needs it deploys. Every other var is set here.
   "keep_vars": true,
   "d1_databases": [
     {
       "binding": "DB",
-      // The Asia-Pacific database (#94; created with --location apac, read replication on). The US one it was copied
+      // The Asia-Pacific database (created with --location apac, read replication on). The US one it was copied
       // from ("initle", 794f8f1d-…) is no longer used. Tables: migrations/, applied by the deploy command (README).
       "database_name": "initle-apac",
       "database_id": "f23542bc-38cf-47f9-807a-2b758c5aa0d7",

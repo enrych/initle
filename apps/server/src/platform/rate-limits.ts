@@ -1,0 +1,73 @@
+// Rate limits: every limited action in one table, counted on the Workers Rate Limiting binding (counters per
+// Cloudflare location and approximate: fine for abuse protection, not for billing).
+//
+// Every visitor has an account from their first request, so actions are limited per account: two players behind one
+// IP (carrier NAT, college Wi-Fi) never share a budget. IP is a key only where there is no account: creating one, or
+// a request that has none (no token, or its IP is over the new-account backstop). Every IP key runs on the same
+// generous, NAT-sized budget, so an IP is never held to a per-person number.
+//
+// A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
+import { writesPaused } from "./maintenance";
+
+export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER";
+
+/** What each binding allows per key (mirrors wrangler.jsonc; test/limits.test.ts checks they agree). */
+export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
+  // Per IP. Sized for carrier NAT, where thousands of phones share one address: 5 new accounts a second.
+  IP_LIMITER: { limit: 300, period: 60 },
+  // Per account, per action: one a second, 2-3x the fastest human typing guesses.
+  PLAY_LIMITER: { limit: 60, period: 60 },
+  // Per account, per action: a person makes a handful of rooms, friends or invites a minute, not 20.
+  WRITE_LIMITER: { limit: 20, period: 60 },
+};
+
+/**
+ * Every limited action, its key and its binding. `account` is a new player row; the others are named for the routes
+ * that use them: daily (guess), solo (next, guess, giveup), invite-answer, room (create), invite (a room's invites,
+ * or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me), push
+ * (subscribe, unsubscribe), auth (Google start, sign out).
+ */
+export const LIMITS = {
+  account: { key: "ip", binding: "IP_LIMITER" },
+  daily: { key: "account", binding: "PLAY_LIMITER" },
+  solo: { key: "account", binding: "PLAY_LIMITER" },
+  "invite-answer": { key: "account", binding: "PLAY_LIMITER" },
+  room: { key: "account", binding: "WRITE_LIMITER" },
+  invite: { key: "account", binding: "WRITE_LIMITER" },
+  friend: { key: "account", binding: "WRITE_LIMITER" },
+  profile: { key: "account", binding: "WRITE_LIMITER" },
+  "delete-account": { key: "account", binding: "WRITE_LIMITER" },
+  push: { key: "account", binding: "WRITE_LIMITER" },
+  auth: { key: "account", binding: "WRITE_LIMITER" },
+} as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;
+
+export type Action = keyof typeof LIMITS;
+export type AccountAction = { [A in Action]: (typeof LIMITS)[A]["key"] extends "account" ? A : never }[Action];
+
+export const TOO_FAST = "Too many requests. Take a breath and try again in a minute.";
+
+/** Whether this request may create a new player row. Asked only when the token has none. */
+export type MayCreate = () => Promise<boolean>;
+
+/**
+ * Whether `action` by `who` is within budget (and counts it). An account key for an account action; an IP for
+ * `account`, or for an account action by a request without one (then on IP_LIMITER). Fails open if the binding errors.
+ */
+export async function allowed(env: Env, action: Action, who: { account: string } | { ip: string }): Promise<boolean> {
+  const binding: LimiterBinding = "ip" in who ? "IP_LIMITER" : LIMITS[action].binding;
+  const key = `${action}:${"ip" in who ? `ip:${who.ip}` : who.account}`;
+  try {
+    return (await env[binding].limit({ key })).success;
+  } catch (e) {
+    console.warn(`Rate limiter ${binding} failed, allowing ${action}:`, e);
+    return true;
+  }
+}
+
+/** The new-account backstop: may a request from `ip` create a player row? Never while writes are paused. */
+export const newAccountGate =
+  (env: Env, ip: string): MayCreate =>
+  async () =>
+    !writesPaused(env) && allowed(env, "account", { ip });
+
+export const NO_CREATE: MayCreate = async () => false;

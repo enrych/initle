@@ -2,12 +2,14 @@
 import { CONFIG, dateDay, dayDate, dayNumber, localDay } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dailyPuzzle } from "../src/content";
-import { ZONE_HEADER } from "../src/http";
-import { daily } from "../src/routes/daily";
-import { social } from "../src/routes/social";
-import { TOKEN_HEADER, addFriend, forgetBoards, friendsBoard, globalBoard, publicProfile } from "../src/social";
-import { validZone } from "../src/zones";
+import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
+import { daily } from "../src/daily/routes";
+import { dailyPuzzle } from "../src/daily/schedule";
+import { validZone, ZONE_HEADER } from "../src/platform/time-zones";
+import { addFriend } from "../src/players/friends";
+import { TOKEN_HEADER } from "../src/players/player";
+import { publicProfile } from "../src/players/players";
+import { players } from "../src/players/routes";
 import { dailyItem, db, makePlayer } from "./helpers";
 
 const testEnv = { ...env, PROGRESS_SECRET: "test-progress-secret" } as Env;
@@ -59,7 +61,7 @@ describe("the player's today", () => {
     for (const bad of ["", "Mars/Olympus", "../etc/passwd", "x".repeat(65), 5, null]) expect(validZone(bad)).toBeNull();
     // GET /api/me stores it too (the app calls it on open).
     const { player, token } = await makePlayer();
-    await call(social, "/api/me", { token, zone: "America/Sao_Paulo" });
+    await call(players, "/api/me", { token, zone: "America/Sao_Paulo" });
     expect(await zoneOf(player.id)).toBe("America/Sao_Paulo");
   });
 
@@ -88,7 +90,7 @@ async function solveAt(iso: string, zone: string, token: string) {
   const { item } = await dailyPuzzle(db, dayDate(day));
   const res = await call(daily, "/api/daily/guess", { token, zone, body: { day, guess: item.text, made: 0 } });
   expect(res.body).toMatchObject({ done: true, solved: true, counted: true });
-  const me = await call(social, "/api/me", { token, zone });
+  const me = await call(players, "/api/me", { token, zone });
   vi.useRealTimers();
   return { day, streak: me.body.streak as number };
 }
@@ -135,13 +137,13 @@ describe("streaks count consecutive local dates", () => {
     // The 3rd is skipped: on the 4th the streak shows 0 before playing, and restarts at 1.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-04-04T08:00:00Z"));
-    expect((await call(social, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(0);
+    expect((await call(players, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(0);
     vi.useRealTimers();
     expect((await solveAt("2027-04-04T12:00:00Z", "Europe/London", token)).streak).toBe(1);
     await failAt("2027-04-05T12:00:00Z", "Europe/London", token);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-04-05T13:00:00Z"));
-    expect((await call(social, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(0);
+    expect((await call(players, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(0);
     vi.useRealTimers();
     expect((await solveAt("2027-04-06T12:00:00Z", "Europe/London", token)).streak).toBe(1);
   });
@@ -169,12 +171,12 @@ describe("streaks on boards use each player's own date", () => {
       await addFriend(db, viewer, p.friend_code);
     }
     // Both solved the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
-    const rows = await friendsBoard(db, viewer, solved9th, now);
+    const rows = await friendsBoard(db, viewer, "2027-08-09", now);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
     expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);
     expect((await publicProfile(db, behind.friend_code, now))!.streak).toBe(30);
     forgetBoards();
-    const names = (await globalBoard(db, dateDay("2027-08-09"), solved9th, null, now)).streaks.map((r) => r.name);
+    const names = (await globalBoard(db, dateDay("2027-08-09"), null, now)).streaks.map((r) => r.name);
     expect(names).toContain("Behind");
     expect(names).not.toContain("Ahead");
   });
