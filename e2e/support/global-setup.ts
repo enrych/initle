@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { promisify } from "node:util";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
-import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -32,16 +32,17 @@ export default async function globalSetup() {
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
   // Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
-  // TEST_TIME_SCALE divides every room timer; it exists only here, never in wrangler.jsonc.
-  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE) };
+  // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
+  // wrangler.jsonc.
+  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW };
   const full = { ...newVapidKeys(), ...testing };
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
     analytics: { ...full, ...googleSettings(STUB_PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.posthog}`, POSTHOG_KEY },
     // Fail closed: no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't supply one). No POSTHOG_KEY
     // either, but a PostHog host: analytics must send nothing.
-    nosecret: { POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}` },
-    maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret() },
+    nosecret: { POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
+    maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
     // wrangler.jsonc sets the production public key: blanked, the Worker serves none.
     novapid: { ...testing, VAPID_PUBLIC_KEY: "" },
   };
@@ -77,14 +78,14 @@ const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...
 
 /**
  * "About this" blurbs (the seed has none): every puzzle gets one, long enough to fold ("More") in Movies, except
- * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is a Daily of yesterday, today or
- * tomorrow (UTC): every Daily has one.
+ * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is the Daily of TEST_NOW's date or a
+ * day either side (every zone's today): every Daily has one.
  */
 const ABOUT_SEED =
   "UPDATE puzzles SET about = CASE pack_id " +
   "WHEN 'movies' THEN 'Test blurb for ' || id || '. Written in our own words, it tells you a little more about the film once the round is over, folded to two lines on a phone until you tap More.' " +
   "ELSE 'Test blurb for ' || id || '. Shown under the answer once the puzzle ends.' END " +
-  "WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('now', '-1 day') AND date('now', '+1 day');";
+  `WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('${TEST_NOW}', '-1 day') AND date('${TEST_NOW}', '+1 day');`;
 
 /** The maintenance Worker's one existing player, named "Known". `wrangler d1 execute` takes no bound parameters: every
  * value here is made by this function (hex, a UUID, a number), never read from outside. */

@@ -31,6 +31,13 @@ export const STUB_PORTS = {
 
 export const INSPECTOR_PORT_BASE = PORT_BASE + 100;
 
+/**
+ * The instant the test Workers' calendar stands still at (TEST_NOW): every date they compute (today's Daily, streaks,
+ * boards) is this one's, however long the run takes. Noon UTC, so every time zone is within a day of it, on a date
+ * the migrations already scheduled a Daily for, after the first Daily (archive days exist).
+ */
+export const TEST_NOW = "2026-12-15T12:00:00.000Z";
+
 /** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 
