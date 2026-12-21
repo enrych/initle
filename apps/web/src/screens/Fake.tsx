@@ -3,19 +3,19 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { Board } from "../components/Board";
 import { PlayerStrip } from "../components/Players";
+import { SectionTitle } from "../components/SectionTitle";
 import { Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import { useGameEvent, useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
-import { SectionTitle } from "../pages/RoomPage";
 
 function firstChar(word: string): string {
   if (word === "&") return "&";
   return word.replace(/[^\p{L}\p{N}]/gu, "")[0]?.toUpperCase() ?? "";
 }
 
-/** Mirrors the server rule: "&" on the board is matched by "&" or "and". */
-function matches(required: string, word: string): boolean {
+/** Mirrors the server rule (core `fitsInitials`, which needs the answer): "&" on the board is matched by "&" or "and". */
+function fitsInitial(required: string, word: string): boolean {
   if (required === "&") return word === "&" || word.toLowerCase() === "and";
   return firstChar(word) === required;
 }
@@ -27,7 +27,7 @@ export function WriteScreen() {
   const [text, setText] = useState(r.myFake ?? "");
   const [editing, setEditing] = useState(!r.myFake);
   const words = text.trim().split(/\s+/).filter((w) => firstChar(w));
-  const fits = words.length === initials.length && words.every((w, i) => matches(initials[i]!, w));
+  const fits = words.length === initials.length && words.every((w, i) => fitsInitial(initials[i]!, w));
 
   useGameEvent((e) => {
     if (e.type === "accepted" && e.what === "fake") {
@@ -71,7 +71,7 @@ export function WriteScreen() {
           />
           <div className="flex flex-wrap justify-center gap-1" aria-label="Letter check">
             {initials.map((c, i) => {
-              const typed = words[i] ? (matches(c, words[i]!) ? c : firstChar(words[i]!) || "?") : "";
+              const typed = words[i] ? (fitsInitial(c, words[i]!) ? c : firstChar(words[i]!) || "?") : "";
               return (
                 <span
                   key={i}

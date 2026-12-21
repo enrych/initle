@@ -1,8 +1,14 @@
 import { useCountdown } from "../lib/clock";
 import { cn } from "../lib/cn";
+import { NO_ROUND_ACCENT } from "./ui";
 
-/** Circular countdown to a server deadline. `total` is the full phase/stage length in ms. */
-export function TimerRing({ deadline, offset, total, color = "#4f8cff", size = 44, className }: { deadline: number | null; offset: number; total: number; color?: string; size?: number; className?: string }) {
+/** The ring turns red for the last seconds. */
+const LOW_SECONDS = 3;
+/** Rings bigger than this (the stage screen) get a thicker stroke and bigger digits. */
+const LARGE_RING_PX = 60;
+
+/** `total` is the full phase/stage length in ms. */
+export function TimerRing({ deadline, offset, total, color = NO_ROUND_ACCENT, size = 44, className }: { deadline: number | null; offset: number; total: number; color?: string; size?: number; className?: string }) {
   const left = useCountdown(deadline, offset);
   const frac = total > 0 ? Math.min(1, left / total) : 0;
   const r = size / 2 - 4;
@@ -16,8 +22,8 @@ export function TimerRing({ deadline, offset, total, color = "#4f8cff", size = 4
           cx={size / 2}
           cy={size / 2}
           r={r}
-          stroke={secs <= 3 ? "var(--color-bad)" : color}
-          strokeWidth={size > 60 ? 7 : 4.5}
+          stroke={secs <= LOW_SECONDS ? "var(--color-bad)" : color}
+          strokeWidth={size > LARGE_RING_PX ? 7 : 4.5}
           fill="none"
           strokeLinecap="round"
           strokeDasharray={circ}
@@ -25,18 +31,8 @@ export function TimerRing({ deadline, offset, total, color = "#4f8cff", size = 4
           style={{ transition: "stroke-dashoffset 100ms linear" }}
         />
       </svg>
-      <span className={cn("absolute inset-0 flex items-center justify-center font-display tabular-nums", size > 60 ? "text-4xl" : "text-base", secs <= 3 && "text-bad")}>{deadline ? secs : ""}</span>
+      <span className={cn("absolute inset-0 flex items-center justify-center font-display tabular-nums", size > LARGE_RING_PX ? "text-4xl" : "text-base", secs <= LOW_SECONDS && "text-bad")}>{deadline ? secs : ""}</span>
     </div>
   );
 }
 
-/** Thin bar countdown. */
-export function TimerBar({ deadline, offset, total, color = "#4f8cff" }: { deadline: number | null; offset: number; total: number; color?: string }) {
-  const left = useCountdown(deadline, offset);
-  const frac = total > 0 ? Math.min(1, left / total) : 0;
-  return (
-    <div className="h-3 w-full overflow-hidden rounded-full border-2 border-outline bg-bg-deep" aria-hidden>
-      <div className="h-full rounded-full" style={{ width: `${frac * 100}%`, background: color, transition: "width 100ms linear" }} />
-    </div>
-  );
-}

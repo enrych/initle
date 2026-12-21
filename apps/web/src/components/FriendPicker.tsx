@@ -2,13 +2,19 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { cn } from "../lib/cn";
 import { lastSeenLabel, social, type FriendRow } from "../lib/social";
+import { errorMessage } from "./errorMessage";
 import { toast } from "./Toasts";
 import { Button, Spinner } from "./ui";
+
+/** Most recently active first, then by name. */
+export function sortByRecentlySeen(friends: FriendRow[]): FriendRow[] {
+  return friends.sort((a, b) => b.lastSeen - a.lastSeen || a.name.localeCompare(b.name));
+}
 
 /**
  * My friends, most recently active first, each with a tick box. Used by /play ("Start room") and the
  * lobby's invite sheet. `exclude`: friend codes already in the room or invited. Once `max` are ticked the
- * rest grey out (a room holds 10, counting open invites).
+ * rest grey out (a room's places count open invites too).
  */
 export function FriendPicker({
   exclude = [],
@@ -33,12 +39,12 @@ export function FriendPicker({
       .friends()
       .then(({ players }) => {
         const friends = players.filter((p) => !p.me);
-        setRows(friends.sort((a, b) => b.lastSeen - a.lastSeen || a.name.localeCompare(b.name)));
+        setRows(sortByRecentlySeen(friends));
         setPicked(initial.filter((id) => friends.some((f) => f.id === id)).slice(0, max));
       })
       .catch((e) => {
         setRows([]);
-        toast((e as Error).message, "bad");
+        toast(errorMessage(e), "bad");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once; `initial` only seeds the ticks
   }, []);
@@ -69,7 +75,7 @@ export function FriendPicker({
     try {
       await onConfirm(picked);
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setBusy(false);
     }

@@ -1,23 +1,26 @@
 import { CONFIG } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { BuzzNote, liveInvites, useNow, useRoomInvite } from "../components/InviteSheet";
-import { Avatar } from "../components/Players";
+import { formatRaceLength } from "../components/duration";
+import { GameSettings } from "../components/GameSettings";
+import { BuzzNote, useRoomInvite } from "../components/InviteSheet";
+import { isInviteLive, liveInvites, useNow } from "../components/liveInvites";
+import { stagePath } from "../components/paths";
+import { Avatar, YOU } from "../components/Players";
+import { plural } from "../components/plural";
 import { QR } from "../components/QR";
-import { Button, Card } from "../components/ui";
-import { GameSettings, usePacks } from "../components/GameSettings";
+import { MODES, speedSummary } from "../components/settingsLabels";
+import { Button, Card, ROUND_META } from "../components/ui";
+import { usePacks } from "../components/usePacks";
 import { cn } from "../lib/cn";
 import { timeLeft } from "../lib/invites";
 import { useRoom } from "../lib/room";
-import { raceLength } from "./Race";
 import { inviteUrl } from "../lib/share";
 import { sfx } from "../lib/sound";
 
 export function LobbyScreen() {
   const { view, send, offset } = useRoom();
   const isHost = view.hostId === view.me;
-  const [showQr, setShowQr] = useState(false);
-  const host = view.players.find((p) => p.host);
   const connected = view.players.filter((p) => p.connected).length;
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
   const prevCount = useRef(view.players.length);
@@ -32,28 +35,7 @@ export function LobbyScreen() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <Card className="text-center">
-        <p className="text-sm font-medium text-muted">Room code</p>
-        <button onClick={() => setShowQr((s) => !s)} className="font-display text-6xl font-bold tracking-[0.25em]" aria-label="Show QR code">
-          {view.code}
-        </button>
-        {showQr && (
-          <div className="mt-3 flex justify-center">
-            <QR value={inviteUrl(view.code)} />
-          </div>
-        )}
-        <div className="mt-4 flex gap-2">
-          <Button className="flex-1" onClick={invite}>
-            Invite friends
-          </Button>
-          <Button variant="secondary" onClick={() => setShowQr((s) => !s)} aria-label="Toggle QR code">
-            QR
-          </Button>
-        </div>
-        <a href={`/stage/${view.code}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
-          Everyone in one room? Open the TV screen ↗
-        </a>
-      </Card>
+      <RoomCodeCard onInvite={invite} />
 
       <section aria-labelledby="players-h">
         <h2 id="players-h" className="mb-2 flex items-baseline justify-between px-1 font-display text-lg font-bold">
@@ -74,7 +56,7 @@ export function LobbyScreen() {
               <Avatar player={p} dim={!p.connected} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{p.name}</div>
-                <div className="text-xs text-muted">{p.host ? "👑 Host" : p.id === view.me ? "You" : p.connected ? "Ready" : "Away"}</div>
+                <div className="text-xs text-muted">{p.host ? "👑 Host" : p.id === view.me ? YOU : p.connected ? "Ready" : "Away"}</div>
               </div>
               {isHost && p.id !== view.me && (
                 <button
@@ -93,7 +75,7 @@ export function LobbyScreen() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{i.name}</div>
                 <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
-                {i.status === "open" && i.expiresAt > now && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
+                {isInviteLive(i, now) && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
               </div>
             </li>
           ))}
@@ -110,17 +92,7 @@ export function LobbyScreen() {
         {isHost ? <GameSettings view={view} send={send} canEdit /> : <SettingsSummary />}
       </Card>
 
-      <div className="sticky bottom-14 z-10 mt-auto pt-2">
-        {isHost ? (
-          <Button size="lg" className="w-full shadow-2xl" disabled={missing > 0} onClick={() => send({ type: "start" })}>
-            {missing > 0 ? `Need ${missing} more player${missing > 1 ? "s" : ""}` : view.settings.mode === "race" ? "Start race" : "Start game"}
-          </Button>
-        ) : (
-          <div className="panel-sm p-4 text-center font-bold text-muted">
-            Waiting for {host?.name ?? "the host"} to start{missing > 0 ? ` (needs ${missing} more)` : ""}…
-          </div>
-        )}
-      </div>
+      <StartBar missing={missing} />
 
       {sheet}
     </div>
@@ -129,12 +101,11 @@ export function LobbyScreen() {
 
 type LobbyInvite = ReturnType<typeof useRoom>["view"]["invites"][number];
 
-function inviteLabel(i: LobbyInvite, now: number): string {
-  // The view only turns "expired" when something else changes in the room, so check the clock too.
-  if (i.status === "open" && i.expiresAt > now) return `Invited · ${timeLeft(i.expiresAt, now)}`;
-  if (i.status === "accepted") return "On the way";
-  if (i.status === "declined") return "Declined";
-  return "No answer"; // expired
+function inviteLabel(invite: LobbyInvite, now: number): string {
+  if (isInviteLive(invite, now)) return `Invited · ${timeLeft(invite.expiresAt, now)}`;
+  if (invite.status === "accepted") return "On the way";
+  if (invite.status === "declined") return "Declined";
+  return "No answer";
 }
 
 /** What guests see instead of a wall of disabled controls. */
@@ -142,22 +113,21 @@ function SettingsSummary() {
   const { view } = useRoom();
   const st = view.settings;
   const host = view.players.find((p) => p.host);
-  const types = (["crack", "fake"] as const).filter((t) => st[t]).map((t) => ({ crack: "Crack it", fake: "Fake it" })[t]);
-  const speed = st.speed === "untimed" ? "No timer" : st.speed === "custom" ? `${Math.round(st.timers.stageMs / 1000)}s per hint` : st.speed[0]!.toUpperCase() + st.speed.slice(1);
+  const types = (["crack", "fake"] as const).filter((t) => st[t]).map((t) => ROUND_META[t].name);
   const builtIn = usePacks();
   const packs = st.packs.map((id) => view.packNames[id] ?? builtIn.find((p) => p.id === id)?.name ?? id);
   const rows: [string, string][] =
     st.mode === "race"
       ? [
-          ["Mode", "Race"],
-          ["Time", raceLength(st.raceMs)],
+          ["Mode", MODES.race.label],
+          ["Time", formatRaceLength(st.raceMs)],
           ["Packs", packs.join(", ")],
         ]
       : [
-          ["Mode", "Classic"],
+          ["Mode", MODES.classic.label],
           ["Rounds", String(st.rounds)],
           ["Round types", types.join(", ")],
-          ["Speed", speed],
+          ["Speed", speedSummary(st)],
           ["Packs", packs.join(", ")],
         ];
   if (st.family) rows.push(["Family mode", "On"]);
@@ -172,6 +142,56 @@ function SettingsSummary() {
           </div>
         ))}
       </dl>
+    </div>
+  );
+}
+
+/** The room code, its QR code for phones nearby, the invite button and the TV screen link. */
+function RoomCodeCard({ onInvite }: { onInvite: () => void }) {
+  const { view } = useRoom();
+  const [showQr, setShowQr] = useState(false);
+  return (
+    <Card className="text-center">
+      <p className="text-sm font-medium text-muted">Room code</p>
+      <button onClick={() => setShowQr((s) => !s)} className="font-display text-6xl font-bold tracking-[0.25em]" aria-label="Show QR code">
+        {view.code}
+      </button>
+      {showQr && (
+        <div className="mt-3 flex justify-center">
+          <QR value={inviteUrl(view.code)} />
+        </div>
+      )}
+      <div className="mt-4 flex gap-2">
+        <Button className="flex-1" onClick={onInvite}>
+          Invite friends
+        </Button>
+        <Button variant="secondary" onClick={() => setShowQr((s) => !s)} aria-label="Toggle QR code">
+          QR
+        </Button>
+      </div>
+      <a href={stagePath(view.code)} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+        Everyone in one room? Open the TV screen ↗
+      </a>
+    </Card>
+  );
+}
+
+/** The host's Start button, or what everyone else is waiting for. */
+function StartBar({ missing }: { missing: number }) {
+  const { view, send } = useRoom();
+  const isHost = view.hostId === view.me;
+  const host = view.players.find((p) => p.host);
+  return (
+    <div className="sticky bottom-14 z-10 mt-auto pt-2">
+      {isHost ? (
+        <Button size="lg" className="w-full shadow-2xl" disabled={missing > 0} onClick={() => send({ type: "start" })}>
+          {missing > 0 ? `Need ${missing} more ${plural(missing, "player")}` : view.settings.mode === "race" ? "Start race" : "Start game"}
+        </Button>
+      ) : (
+        <div className="panel-sm p-4 text-center font-bold text-muted">
+          Waiting for {host?.name ?? "the host"} to start{missing > 0 ? ` (needs ${missing} more)` : ""}…
+        </div>
+      )}
     </div>
   );
 }

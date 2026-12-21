@@ -2,6 +2,7 @@ import type { RoundType } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn";
+import { useOnStage } from "./screenSize";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | RoundType;
 
@@ -43,10 +44,20 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn("panel p-5", className)}>{children}</div>;
 }
 
-export const ROUND_META: Record<RoundType, { label: string; color: string; text: string; blurb: string; bg: string; border: string; emoji: string }> = {
-  crack: { label: "Crack it!", color: "#3f8cff", text: "text-crack", bg: "bg-crack", border: "border-crack", emoji: "🔓", blurb: "Decode the initials. A new hint every few seconds." },
-  fake: { label: "Fake it!", color: "#ff4fa0", text: "text-fake", bg: "bg-fake", border: "border-fake", emoji: "🎭", blurb: "Write a believable fake that fits the letters. Then sniff out the real one." },
+/** `label` is the shouted title on intros and badges; `name` is the plain name in settings and summaries. */
+export const ROUND_META: Record<RoundType, { label: string; name: string; color: string; text: string; blurb: string; bg: string; emoji: string }> = {
+  crack: { label: "Crack it!", name: "Crack it", color: "#3f8cff", text: "text-crack", bg: "bg-crack", emoji: "🔓", blurb: "Decode the initials. A new hint every few seconds." },
+  fake: { label: "Fake it!", name: "Fake it", color: "#ff4fa0", text: "text-fake", bg: "bg-fake", emoji: "🎭", blurb: "Write a believable fake that fits the letters. Then sniff out the real one." },
 };
+
+/** Timers and hint pips outside a Classic round (Daily, between rounds). */
+export const NO_ROUND_ACCENT = "#4f8cff";
+
+export const FINAL_ROUND_LABEL = "Final round · double points";
+
+export function roundOfTotal(round: { index: number; total: number }): string {
+  return `Round ${round.index + 1} of ${round.total}`;
+}
 
 export function RoundBadge({ type, className }: { type: RoundType; className?: string }) {
   const m = ROUND_META[type];
@@ -119,13 +130,16 @@ export function Spinner({ className }: { className?: string }) {
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Callers pass a new onClose on every render (the room re-renders on each update): focus moves only on opening.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
     window.addEventListener("keydown", onKey);
     ref.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
   return (
     <AnimatePresence>
       {open && (
@@ -161,7 +175,6 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
 const LOGO_COLORS = ["bg-crack text-white", "bg-crack text-white", "bg-fake text-white", "bg-fake text-white", "bg-set text-outline", "bg-set text-outline"];
 const LOGO_TILT = [-8, 5, -4, 7, -6, 4];
 
-/** The Initle wordmark: six tilted, bobbing letter tiles. */
 export function Logo({ size = "md", still }: { size?: "sm" | "md" | "lg"; still?: boolean }) {
   const dims = size === "lg" ? "h-[3.9rem] w-[3.2rem] text-[2.6rem] sm:h-20 sm:w-16 sm:text-5xl" : size === "md" ? "h-12 w-10 text-3xl" : "h-8 w-7 text-xl border-2";
   return (
@@ -196,17 +209,18 @@ export function Logo({ size = "md", still }: { size?: "sm" | "md" | "lg"; still?
 const ABOUT_FOLD = 140;
 
 /**
- * "About this" (#92): a puzzle's short blurb, under its answer, only once the puzzle has ended (the server sends it
- * no sooner). Nothing when the puzzle has none. `big`: the stage screen, nothing to tap, so never folded.
+ * A puzzle's short blurb, under its answer, only once the puzzle has ended (the server sends it no sooner).
+ * On the stage screen there is nothing to tap, so it is never folded.
  */
-export function About({ text, big, className }: { text?: string | null; big?: boolean; className?: string }) {
+export function About({ text, className }: { text?: string | null; className?: string }) {
+  const onStage = useOnStage();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [text]);
   if (!text) return null;
-  const folded = !big && !open && text.length > ABOUT_FOLD;
+  const folded = !onStage && !open && text.length > ABOUT_FOLD;
   return (
-    <div data-testid="about" className={cn("mx-auto text-center", big ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
-      <p className={cn("font-display tracking-wide text-ink", big ? "text-xl" : "text-xs")}>About this</p>
+    <div data-testid="about" className={cn("mx-auto text-center", onStage ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
+      <p className={cn("font-display tracking-wide text-ink", onStage ? "text-xl" : "text-xs")}>About this</p>
       <p className={cn("font-semibold text-muted", folded && "line-clamp-2")}>{text}</p>
       {folded && (
         <button type="button" onClick={() => setOpen(true)} className="mt-0.5 font-bold text-ink underline underline-offset-2">
@@ -217,7 +231,6 @@ export function About({ text, big, className }: { text?: string | null; big?: bo
   );
 }
 
-/** A big rubber-stamp label that slams onto the screen. */
 export function Stamp({ children, color = "bg-good text-outline", className }: { children: ReactNode; color?: string; className?: string }) {
   return (
     <motion.div
@@ -233,7 +246,6 @@ export function Stamp({ children, color = "bg-good text-outline", className }: {
 
 const DRIFT_LETTERS = "INITLEABCKMQRSWZ".split("");
 
-/** Slowly floating translucent tiles behind everything. Purely decorative. */
 export function Backdrop() {
   const tiles = useRef(
     Array.from({ length: 14 }, (_, i) => ({
@@ -269,8 +281,4 @@ export function Backdrop() {
       ))}
     </div>
   );
-}
-
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded-md border-2 border-outline bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{children}</kbd>;
 }

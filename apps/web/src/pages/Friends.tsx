@@ -1,4 +1,8 @@
 import { CONFIG } from "@initle/core/client";
+import { errorMessage } from "../components/errorMessage";
+import { sortByRecentlySeen } from "../components/FriendPicker";
+import { FriendsToday, LeaderboardRow } from "../components/Leaderboard";
+import { NAME_MISSING, NameAvatarPicker } from "../components/NameAvatarPicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { NotifyPrompt } from "../components/NotifyPrompt";
@@ -6,56 +10,18 @@ import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Segmented, Spinner, Toggle } from "../components/ui";
 import { AccountButton } from "../components/Account";
 import { finishGoogle } from "../lib/auth";
-import { cn } from "../lib/cn";
 import { copyText, shareOrCopy } from "../lib/share";
 import { ensureProfile, savePlayerSettings, type Me } from "../lib/player";
-import { friendUrl, lastSeenLabel, rankFriends, resultLabel, social, type FriendRow, type Leaderboard, type Profile } from "../lib/social";
-import { NameAvatarPicker } from "./Home";
+import { friendUrl, lastSeenLabel, resultLabel, social, type FriendRow, type Leaderboard, type Profile } from "../lib/social";
 import { getIdentity, saveIdentity } from "../lib/identity";
 
-const CODE_RE = /[^A-HJ-NP-Z2-9]/g;
+// Friend codes: the server's FRIEND_CODE_RE (apps/server/src/social.ts) allows these characters, 6 or 7 of them.
+const NOT_FRIEND_CODE_CHARS = /[^A-HJ-NP-Z2-9]/g;
+const FRIEND_CODE_MIN = 6;
+const FRIEND_CODE_MAX = 7;
+const STREAK_BOARD_SIZE = 20;
 
-function Row({ rank, avatar, name, me, right, sub }: { rank?: number; avatar: string; name: string; me?: boolean; right: string; sub?: string }) {
-  return (
-    <li className={cn("flex items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2", me ? "bg-set text-outline" : "bg-surface-2")}>
-      {rank !== undefined && <span className="w-6 text-center font-display text-lg">{rank}</span>}
-      <span className="text-2xl" aria-hidden>
-        {avatar}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-extrabold">
-          {name}
-          {me && " (you)"}
-        </span>
-        {sub && <span className={cn("block text-xs", me ? "opacity-70" : "text-muted")}>{sub}</span>}
-      </span>
-      <span className="font-display text-xl">{right}</span>
-    </li>
-  );
-}
-
-/** Today's Daily among me and my friends. Used on the Friends page and under the Daily result. */
-export function FriendsToday({ rows, limit }: { rows: FriendRow[]; limit?: number }) {
-  const ranked = rankFriends(rows);
-  const shown = limit ? ranked.slice(0, limit) : ranked;
-  return (
-    <ol className="space-y-2">
-      {shown.map((r, i) => (
-        <Row
-          key={r.id}
-          rank={r.today?.done ? i + 1 : undefined}
-          avatar={r.avatar}
-          name={r.name}
-          me={r.me}
-          right={resultLabel(r.today, CONFIG.STAGES)}
-          sub={r.streak > 0 ? `🔥 ${r.streak}-day streak` : undefined}
-        />
-      ))}
-    </ol>
-  );
-}
-
-export function inviteText(me: Me) {
+function inviteText(me: Me) {
   return `Add me on Initle and let's see who cracks today's puzzle first. My code: ${me.id}`;
 }
 
@@ -82,7 +48,7 @@ export function FriendsPage() {
       setRows(f.players);
       setBoard(b);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(errorMessage(e));
     }
   };
   useEffect(() => {
@@ -91,16 +57,16 @@ export function FriendsPage() {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 6 || busy) return;
+    if (code.length < FRIEND_CODE_MIN || busy) return;
     setBusy(true);
     try {
       const res = await social.addFriend(code);
       toast(`${res.friend.avatar} ${res.friend.name} added`, "good");
       setCode("");
-      setAdded(true); // a moment invite notifications make sense: ask once
+      setAdded(true);
       setRows((await social.friends()).players);
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setBusy(false);
     }
@@ -108,8 +74,12 @@ export function FriendsPage() {
 
   const remove = async (r: FriendRow) => {
     if (!window.confirm(`Remove ${r.name} from your friends?`)) return;
-    await social.removeFriend(r.id).catch(() => {});
-    setRows((rs) => rs?.filter((x) => x.id !== r.id) ?? null);
+    try {
+      await social.removeFriend(r.id);
+      setRows((rs) => rs?.filter((x) => x.id !== r.id) ?? null);
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't remove that friend. Try again."), "bad");
+    }
   };
 
   const invite = async () => {
@@ -123,7 +93,7 @@ export function FriendsPage() {
       setMe(await savePlayerSettings({ hidden }));
       setBoard(await social.leaderboard());
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     }
   };
 
@@ -135,10 +105,7 @@ export function FriendsPage() {
       </main>
     );
 
-  // Most recently active first ("active 3m ago").
-  const friends = rows?.filter((r) => !r.me).sort((a, b) => b.lastSeen - a.lastSeen || a.name.localeCompare(b.name)) ?? [];
-  const now = Date.now();
-
+  const friends = rows ? sortByRecentlySeen(rows.filter((r) => !r.me)) : [];
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
       <header className="flex items-center justify-between">
@@ -185,85 +152,24 @@ export function FriendsPage() {
             <form onSubmit={add} className="flex gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(CODE_RE, "").slice(0, 7))}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_FRIEND_CODE_CHARS, "").slice(0, FRIEND_CODE_MAX))}
                 placeholder="FRIEND CODE"
                 aria-label="Friend code"
                 autoCapitalize="characters"
                 autoComplete="off"
                 className="h-13 w-full rounded-2xl field px-4 text-center font-display text-xl tracking-[0.25em] placeholder:tracking-[0.1em]"
               />
-              <Button type="submit" variant="secondary" disabled={busy || code.length < 6}>
+              <Button type="submit" variant="secondary" disabled={busy || code.length < FRIEND_CODE_MIN}>
                 {busy ? <Spinner /> : "Add"}
               </Button>
             </form>
           </Card>
 
           {added && <NotifyPrompt />}
-          {friends.length > 0 && (
-            <Card className="space-y-2">
-              <h2 className="font-display text-xl">Friends</h2>
-              <ul className="divide-y divide-white/10">
-                {friends.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 py-2">
-                    <span className="text-2xl">{f.avatar}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-extrabold">{f.name}</span>
-                      {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}
-                    </span>
-                    <span className="text-sm text-muted">{f.streak > 0 ? `🔥 ${f.streak}` : ""} best {f.best}</span>
-                    <Link to={`/play?with=${f.id}`} className="px-1 text-lg" aria-label={`Play with ${f.name}`} title="Play with friends">
-                      ⚔️
-                    </Link>
-                    <button className="px-2 text-muted hover:text-bad" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}>
-                      ✕
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-
+          {friends.length > 0 && <FriendList friends={friends} onRemove={remove} />}
         </>
       ) : (
-        <>
-          <Card className="space-y-3">
-            <div className="flex items-baseline justify-between">
-              <h1 className="font-display text-2xl">Daily #{board.day}</h1>
-              <span className="text-sm text-muted">{board.total} finished</span>
-            </div>
-            {board.me && !board.top.some((t) => t.me) && (
-              <p className="text-sm font-bold">
-                You're #{board.me.rank} of {board.total} today.
-              </p>
-            )}
-            {board.top.length === 0 ? (
-              <p className="text-muted">Nobody has finished today's puzzle yet. Be first.</p>
-            ) : (
-              <ol className="space-y-2">
-                {board.top.map((t) => (
-                  <Row key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
-                ))}
-              </ol>
-            )}
-          </Card>
-
-          <Card className="space-y-3">
-            <h2 className="font-display text-xl">Longest streaks</h2>
-            {board.streaks.length === 0 ? (
-              <p className="text-muted">No streaks yet.</p>
-            ) : (
-              <ol className="space-y-2">
-                {board.streaks.slice(0, 20).map((s) => (
-                  <Row key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
-                ))}
-              </ol>
-            )}
-          </Card>
-
-          <Card>
-            <Toggle checked={!me.hidden} onChange={(v) => setHidden(!v)} label="Show me on global boards" description="Friends always see your results." />
-          </Card>
-        </>
+        <GlobalBoards board={board} me={me} onHiddenChange={setHidden} />
       )}
     </main>
   );
@@ -290,12 +196,14 @@ export function FriendInvitePage() {
       .catch(() => {});
   }, [code, navigate]);
 
+  // This device's name may only arrive with startup (a suggested one), after the first render: take it once, when
+  // the invite has loaded, so a player who clears the field to type a new name isn't refilled.
   useEffect(() => {
-    if (!name) setName(getIdentity().name);
-  }, [friend, name]);
+    if (friend) setName((typed) => typed || getIdentity().name);
+  }, [friend]);
 
   const accept = async () => {
-    if (!name.trim()) return toast("Pick a name first", "bad");
+    if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
     try {
       saveIdentity({ name: name.trim(), avatar });
@@ -304,7 +212,7 @@ export function FriendInvitePage() {
       toast(`You and ${friend?.name ?? "your friend"} are now friends`, "good");
       navigate("/daily");
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
       setBusy(false);
     }
   };
@@ -336,5 +244,78 @@ export function FriendInvitePage() {
         </Card>
       )}
     </main>
+  );
+}
+
+/** My friends, most recently seen first, each with Play and Remove. */
+function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (friend: FriendRow) => void }) {
+  const now = Date.now();
+  return (
+    <Card className="space-y-2">
+      <h2 className="font-display text-xl">Friends</h2>
+      <ul className="divide-y divide-white/10">
+        {friends.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 py-2">
+            <span className="text-2xl">{f.avatar}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-extrabold">{f.name}</span>
+              {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}
+            </span>
+            <span className="text-sm text-muted">{f.streak > 0 ? `🔥 ${f.streak}` : ""} best {f.best}</span>
+            <Link to={`/play?with=${f.id}`} className="px-1 text-lg" aria-label={`Play with ${f.name}`} title="Play with friends">
+              ⚔️
+            </Link>
+            <button className="px-2 text-muted hover:text-bad" aria-label={`Remove ${f.name}`} onClick={() => onRemove(f)}>
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Today's top finishers, the longest streaks, and whether I show up on them. */
+function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: Me; onHiddenChange: (hidden: boolean) => void }) {
+  return (
+    <>
+      <Card className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h1 className="font-display text-2xl">Daily #{board.day}</h1>
+          <span className="text-sm text-muted">{board.total} finished</span>
+        </div>
+        {board.me && !board.top.some((t) => t.me) && (
+          <p className="text-sm font-bold">
+            You're #{board.me.rank} of {board.total} today.
+          </p>
+        )}
+        {board.top.length === 0 ? (
+          <p className="text-muted">Nobody has finished today's puzzle yet. Be first.</p>
+        ) : (
+          <ol className="space-y-2">
+            {board.top.map((t) => (
+              <LeaderboardRow key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
+            ))}
+          </ol>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <h2 className="font-display text-xl">Longest streaks</h2>
+        {board.streaks.length === 0 ? (
+          <p className="text-muted">No streaks yet.</p>
+        ) : (
+          <ol className="space-y-2">
+            {board.streaks.slice(0, STREAK_BOARD_SIZE).map((s) => (
+              <LeaderboardRow key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
+            ))}
+          </ol>
+        )}
+      </Card>
+
+      <Card>
+        <Toggle checked={!me.hidden} onChange={(v) => onHiddenChange(!v)} label="Show me on global boards" description="Friends always see your results." />
+      </Card>
+    </>
   );
 }

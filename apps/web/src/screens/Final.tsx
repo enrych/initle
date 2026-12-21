@@ -1,7 +1,9 @@
 import { motion } from "motion/react";
+import { useOnStage } from "../components/screenSize";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Avatar } from "../components/Players";
+import { errorMessage } from "../components/errorMessage";
+import { Avatar, nameOrYou } from "../components/Players";
 import { toast } from "../components/Toasts";
 import { Button, Spinner } from "../components/ui";
 import { cn } from "../lib/cn";
@@ -10,13 +12,18 @@ import { renderPodiumCard, shareImage } from "../lib/share";
 import { sfx } from "../lib/sound";
 import { confetti } from "../lib/confetti";
 import type { View } from "@initle/core/client";
+import { BIG_WIN_CONFETTI } from "./celebration";
+import { PlayAgain } from "./PlayAgain";
 
-export function Podium({ view, big }: { view: View; big?: boolean }) {
+const PODIUM_ORDER = [1, 0, 2];
+const MEDAL_BG = ["bg-[#ffd54a]", "bg-[#c9d1e8]", "bg-[#e3a06b]"];
+
+export function Podium({ view }: { view: View }) {
+  const onStage = useOnStage();
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const top = (view.standings ?? []).slice(0, 3);
-  const order = [1, 0, 2].filter((i) => top[i]);
-  const heights = big ? ["h-56", "h-40", "h-32"] : ["h-32", "h-24", "h-20"];
-  const medal = ["bg-[#ffd54a]", "bg-[#c9d1e8]", "bg-[#e3a06b]"];
+  const order = PODIUM_ORDER.filter((i) => top[i]);
+  const heights = onStage ? ["h-56", "h-40", "h-32"] : ["h-32", "h-24", "h-20"];
   return (
     <div className="flex items-end justify-center gap-3">
       {order.map((i) => {
@@ -25,10 +32,10 @@ export function Podium({ view, big }: { view: View; big?: boolean }) {
         if (!p) return null;
         return (
           <motion.div key={row.id} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 + (2 - i) * 0.5, type: "spring" }} className="flex w-28 flex-col items-center gap-2">
-            <Avatar player={p} size={big ? "xl" : "lg"} />
-            <span className={cn("max-w-full truncate font-semibold", big && "text-2xl")}>{p.id === view.me ? "You" : p.name}</span>
-            <span className={cn("font-display font-bold tabular-nums text-muted", big && "text-xl")}>{row.score}</span>
-            <div className={cn("flex w-full items-start justify-center rounded-t-2xl border-[3px] border-b-0 border-outline pt-2 font-display text-4xl text-outline", heights[i], medal[i])} aria-label={`Rank ${row.rank}`}>
+            <Avatar player={p} size={onStage ? "xl" : "lg"} />
+            <span className={cn("max-w-full truncate font-semibold", onStage && "text-2xl")}>{nameOrYou(p, view.me)}</span>
+            <span className={cn("font-display font-bold tabular-nums text-muted", onStage && "text-xl")}>{row.score}</span>
+            <div className={cn("flex w-full items-start justify-center rounded-t-2xl border-[3px] border-b-0 border-outline pt-2 font-display text-4xl text-outline", heights[i], MEDAL_BG[i])} aria-label={`Rank ${row.rank}`}>
               {row.rank}
             </div>
           </motion.div>
@@ -38,20 +45,21 @@ export function Podium({ view, big }: { view: View; big?: boolean }) {
   );
 }
 
-export function Awards({ view, big }: { view: View; big?: boolean }) {
+export function Awards({ view }: { view: View }) {
+  const onStage = useOnStage();
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const awards = view.awards ?? [];
   if (!awards.length) return null;
   return (
-    <ul className={cn(big ? "flex flex-wrap justify-center gap-4" : "grid grid-cols-1 gap-2")}>
+    <ul className={cn(onStage ? "flex flex-wrap justify-center gap-4" : "grid grid-cols-1 gap-2")}>
       {awards.map((a, i) => {
         const p = byId.get(a.playerId);
         return (
           <motion.li key={a.title} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 2 + i * 0.25 }} className="panel-sm flex items-center gap-3 bg-set px-4 py-3 text-outline">
-            {p && <Avatar player={p} size={big ? "lg" : "md"} />}
+            {p && <Avatar player={p} size={onStage ? "lg" : "md"} />}
             <div className="min-w-0">
-              <div className={cn("font-display text-xl", big && "text-3xl")}>{a.title}</div>
-              <div className={cn("truncate text-sm font-bold opacity-75", big && "text-lg")}>
+              <div className={cn("font-display text-xl", onStage && "text-3xl")}>{a.title}</div>
+              <div className={cn("truncate text-sm font-bold opacity-75", onStage && "text-lg")}>
                 {p?.name} · {a.detail}
               </div>
             </div>
@@ -63,13 +71,12 @@ export function Awards({ view, big }: { view: View; big?: boolean }) {
 }
 
 export function FinalScreen() {
-  const { view, send } = useRoom();
-  const isHost = view.hostId === view.me;
+  const { view } = useRoom();
   const [sharing, setSharing] = useState(false);
   const me = view.standings?.find((s) => s.id === view.me);
   useEffect(() => {
     sfx.fanfare();
-    const t = setTimeout(() => confetti({ count: 180, originY: 0.45, spread: 1.3 }), 1400);
+    const t = setTimeout(() => confetti(BIG_WIN_CONFETTI), 1400);
     return () => clearTimeout(t);
   }, []);
 
@@ -81,7 +88,7 @@ export function FinalScreen() {
       const res = await shareImage(blob, `initle-${view.code}.png`, `We just played Initle! ${location.origin}`);
       if (res === "downloaded") toast("Card saved", "good");
     } catch (e) {
-      toast((e as Error).message, "bad");
+      toast(errorMessage(e), "bad");
     } finally {
       setSharing(false);
     }
@@ -109,13 +116,7 @@ export function FinalScreen() {
         })}
       </ol>
       <div className="mt-auto space-y-2">
-        {isHost ? (
-          <Button size="lg" className="w-full" onClick={() => send({ type: "again" })}>
-            Play again
-          </Button>
-        ) : (
-          <p className="panel-sm p-3 text-center font-bold text-muted">Waiting for the host to start another game…</p>
-        )}
+        <PlayAgain />
         <div className="flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={share} disabled={sharing}>
             {sharing ? <Spinner /> : "Share results"}

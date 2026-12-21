@@ -1,12 +1,17 @@
-import { REACTIONS, type GameEvent } from "@initle/core/client";
+import { CONFIG, REACTIONS, type GameEvent } from "@initle/core/client";
+import { useOnStage } from "./screenSize";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 type Flying = { id: number; emoji: string; x: number; avatar: string };
-let fid = 1;
+let nextFlyingId = 1;
 
-/** Emoji that float up the screen when anyone reacts. */
-export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string; big?: boolean }) {
+const FLY_MS = 2600;
+const MAX_FLYING = 20;
+
+
+export function ReactionLayer({ subscribe, avatarOf }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string }) {
+  const onStage = useOnStage();
   const [list, setList] = useState<Flying[]>([]);
   const avatarRef = useRef(avatarOf);
   avatarRef.current = avatarOf;
@@ -14,9 +19,9 @@ export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e
     () =>
       subscribe((e) => {
         if (e.type !== "reaction") return;
-        const f = { id: fid++, emoji: e.emoji, x: 10 + Math.random() * 80, avatar: avatarRef.current(e.playerId) };
-        setList((l) => [...l.slice(-20), f]);
-        setTimeout(() => setList((l) => l.filter((x) => x.id !== f.id)), 2600);
+        const flying = { id: nextFlyingId++, emoji: e.emoji, x: 10 + Math.random() * 80, avatar: avatarRef.current(e.playerId) };
+        setList((l) => [...l.slice(-MAX_FLYING), flying]);
+        setTimeout(() => setList((l) => l.filter((x) => x.id !== flying.id)), FLY_MS);
       }),
     [subscribe],
   );
@@ -26,14 +31,14 @@ export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e
         {list.map((f) => (
           <motion.div
             key={f.id}
-            className={big ? "absolute bottom-0 text-7xl" : "absolute bottom-24 text-4xl"}
+            className={onStage ? "absolute bottom-0 text-7xl" : "absolute bottom-24 text-4xl"}
             style={{ left: `${f.x}%` }}
             initial={{ y: 0, opacity: 0, scale: 0.5 }}
-            animate={{ y: big ? -700 : -420, opacity: [0, 1, 1, 0], scale: 1 }}
+            animate={{ y: onStage ? -700 : -420, opacity: [0, 1, 1, 0], scale: 1 }}
             transition={{ duration: 2.4, ease: "easeOut" }}
           >
             {f.emoji}
-            <span className={big ? "ml-1 text-4xl" : "ml-0.5 text-lg"}>{f.avatar}</span>
+            <span className={onStage ? "ml-1 text-4xl" : "ml-0.5 text-lg"}>{f.avatar}</span>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -49,7 +54,7 @@ export function ReactionBar({ onReact }: { onReact: (emoji: (typeof REACTIONS)[n
         <button
           key={r}
           onClick={() => {
-            if (Date.now() - last.current < 700) return;
+            if (Date.now() - last.current < CONFIG.REACT_MIN_MS) return;
             last.current = Date.now();
             onReact(r);
           }}
