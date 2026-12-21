@@ -12,7 +12,7 @@ import { plural } from "../components/plural";
 import { StagePips } from "../components/StagePips";
 import { toast } from "../components/Toasts";
 import { About, Button, Card, Logo, NO_ROUND_ACCENT, Spinner } from "../components/ui";
-import { api, type DailyPuzzle } from "../lib/api";
+import { api, type DailyPuzzle, type DailyStats } from "../lib/api";
 import { cn } from "../lib/cn";
 import { dailyShareText, shareOrCopy } from "../lib/share";
 import { STREAK_MILESTONES, getRecord, streakStatus, updateRecord, type DailyRecord } from "../lib/streak";
@@ -121,27 +121,10 @@ export function DailyPage() {
 
   const record = getRecord();
   const streak = streakStatus();
-  const triesLeft = puzzle.stages - st.stage;
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
-      <header className="flex items-center justify-between">
-        <Link to="/" aria-label="Home">
-          <Logo size="sm" />
-        </Link>
-        <div className="text-right text-sm text-muted">
-          <div className="flex items-center justify-end gap-2">
-            {streak.streak > 0 && (
-              <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline" title="Daily streak">
-                🔥 {streak.streak}
-              </span>
-            )}
-            <span className="whitespace-nowrap font-display text-2xl text-ink text-shadow-hard">Daily #{puzzle.day}</span>
-          </div>
-          {puzzle.date}
-        </div>
-        <AccountButton compact className="ml-2" />
-      </header>
+      <DailyHeader puzzle={puzzle} />
 
       <Card className="flex flex-col items-center gap-4 py-7">
         {!st.done && <StagePips stage={st.stage} color={NO_ROUND_ACCENT} />}
@@ -160,38 +143,14 @@ export function DailyPage() {
               <p className="text-muted">{resetText(msToLocalMidnight())}</p>
             </div>
           )}
-          {st.attempts.length === 0 ? (
-            <div className="panel-sm space-y-1.5 p-4 text-sm">
-              <p className="font-display text-lg">How it works</p>
-              <p className="font-bold text-muted">Guess the phrase from its first letters. You have {puzzle.stages} guesses.</p>
-              <p className="font-bold text-muted">Each miss gives a hint: word lengths, then the clue, then letters. Words you get right stay green, so partial guesses help.</p>
-            </div>
-          ) : (
-            <p className="text-center text-sm text-muted">
-              {triesLeft} {plural(triesLeft, "guess", "guesses")} left. Each miss gives a hint. Correct words stay green.
-            </p>
-          )}
+          <GuessGuide stages={puzzle.stages} stage={st.stage} started={st.attempts.length > 0} />
           <GuessForm text={text} onTextChange={setText} onSend={() => void submit()} placeholder="Your guess" tone="crack" shake={shake} inputRef={inputRef} busy={busy} autoFocus />
         </>
       ) : (
         <DailyResult puzzle={puzzle} st={st} record={record} countdown={countdown} />
       )}
 
-      {st.attempts.length > 0 && (
-        <ol className="space-y-1.5" aria-label="Your guesses">
-          {st.attempts.map((a, i) => (
-            <li key={i} className="panel-sm flex items-center justify-between px-3 py-2 text-sm">
-              <span className="truncate">
-                <span className="mr-2 text-muted">{i + 1}.</span>
-                {a.guess}
-              </span>
-              <span className={cn("shrink-0 font-semibold", a.newlyLocked > 0 ? "text-good" : "text-muted")}>
-                {st.solved && i === st.attempts.length - 1 ? "solved" : a.newlyLocked > 0 ? `+${a.newlyLocked} words` : "no match"}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <DailyAttempts state={st} />
 
       <footer className="mt-auto flex justify-center gap-4 pt-4 text-sm text-muted">
         {puzzle.day > 1 && (
@@ -214,9 +173,6 @@ export function DailyPage() {
 
 function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; st: DayState; record: DailyRecord; countdown: string }) {
   const solvedStage = st.solved ? st.stage : null;
-  const total = st.stats ? st.stats.s0 + st.stats.s1 + st.stats.s2 + st.stats.s3 + st.stats.s4 + st.stats.failed : 0;
-  const dist = st.stats ? [st.stats.s0, st.stats.s1, st.stats.s2, st.stats.s3, st.stats.s4, st.stats.failed] : [];
-  const max = Math.max(1, ...dist);
   const isToday = puzzle.day === puzzle.today;
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
   useEffect(() => {
@@ -252,19 +208,7 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
       </Button>
 
       {puzzle.day === puzzle.today && (
-        <div className="grid grid-cols-4 gap-2 text-center">
-          {[
-            ["Played", record.played],
-            ["Win %", record.played ? Math.round((record.wins / record.played) * 100) : 0],
-            ["Streak", record.streak],
-            ["Best", record.best],
-          ].map(([k, v]) => (
-            <div key={k} className="panel-sm p-3">
-              <div className="font-display text-2xl font-bold">{v}</div>
-              <div className="text-xs text-muted">{k}</div>
-            </div>
-          ))}
-        </div>
+        <RecordTiles record={record} />
       )}
 
       {isToday && account && !isSignedIn(account) && account.available.length > 0 && (
@@ -296,26 +240,113 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
         </Card>
       )}
 
-      {st.stats && total > 0 && (
-        <Card className="space-y-1.5">
-          <p className="mb-2 text-sm text-muted">How {total} {plural(total, "player")} did today</p>
-          {dist.map((n, i) => {
-            const mine = i === (solvedStage ?? 5);
-            return (
-              <div key={i} className="flex items-center gap-2 text-sm">
-                <span className="w-4 text-right text-muted">{i < 5 ? i + 1 : "X"}</span>
-                <div className="h-6 flex-1">
-                  <div className={cn("flex h-full min-w-6 items-center justify-end rounded-md px-2 text-xs font-bold", mine ? "border-2 border-outline bg-crack text-white" : "border-2 border-outline bg-surface-2")} style={{ width: `${(n / max) * 100}%` }}>
-                    {n}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </Card>
-      )}
+      {st.stats && <Distribution stats={st.stats} solvedStage={solvedStage} />}
 
       {puzzle.day === puzzle.today && <p className="text-center text-sm text-muted">Next puzzle in {countdown}</p>}
     </motion.div>
+  );
+}
+
+function DailyHeader({ puzzle }: { puzzle: DailyPuzzle }) {
+  const streak = streakStatus();
+  return (
+    <header className="flex items-center justify-between">
+      <Link to="/" aria-label="Home">
+        <Logo size="sm" />
+      </Link>
+      <div className="text-right text-sm text-muted">
+        <div className="flex items-center justify-end gap-2">
+          {streak.streak > 0 && (
+            <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline" title="Daily streak">
+              🔥 {streak.streak}
+            </span>
+          )}
+          <span className="whitespace-nowrap font-display text-2xl text-ink text-shadow-hard">Daily #{puzzle.day}</span>
+        </div>
+        {puzzle.date}
+      </div>
+      <AccountButton compact className="ml-2" />
+    </header>
+  );
+}
+
+/** How the Daily works before the first guess; guesses left after it. */
+function GuessGuide({ stages, stage, started }: { stages: number; stage: number; started: boolean }) {
+  const triesLeft = stages - stage;
+  if (started)
+    return (
+      <p className="text-center text-sm text-muted">
+        {triesLeft} {plural(triesLeft, "guess", "guesses")} left. Each miss gives a hint. Correct words stay green.
+      </p>
+    );
+  return (
+    <div className="panel-sm space-y-1.5 p-4 text-sm">
+      <p className="font-display text-lg">How it works</p>
+      <p className="font-bold text-muted">Guess the phrase from its first letters. You have {stages} guesses.</p>
+      <p className="font-bold text-muted">Each miss gives a hint: word lengths, then the clue, then letters. Words you get right stay green, so partial guesses help.</p>
+    </div>
+  );
+}
+
+function DailyAttempts({ state: st }: { state: DayState }) {
+  if (st.attempts.length === 0) return null;
+  return (
+    <ol className="space-y-1.5" aria-label="Your guesses">
+      {st.attempts.map((a, i) => (
+        <li key={i} className="panel-sm flex items-center justify-between px-3 py-2 text-sm">
+          <span className="truncate">
+            <span className="mr-2 text-muted">{i + 1}.</span>
+            {a.guess}
+          </span>
+          <span className={cn("shrink-0 font-semibold", a.newlyLocked > 0 ? "text-good" : "text-muted")}>
+            {st.solved && i === st.attempts.length - 1 ? "solved" : a.newlyLocked > 0 ? `+${a.newlyLocked} words` : "no match"}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RecordTiles({ record }: { record: DailyRecord }) {
+  return (
+    <div className="grid grid-cols-4 gap-2 text-center">
+      {[
+        ["Played", record.played],
+        ["Win %", record.played ? Math.round((record.wins / record.played) * 100) : 0],
+        ["Streak", record.streak],
+        ["Best", record.best],
+      ].map(([k, v]) => (
+        <div key={k} className="panel-sm p-3">
+          <div className="font-display text-2xl font-bold">{v}</div>
+          <div className="text-xs text-muted">{k}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** How everyone did today: solves per hint stage, then misses. */
+function Distribution({ stats, solvedStage }: { stats: DailyStats; solvedStage: number | null }) {
+  const counts = [stats.s0, stats.s1, stats.s2, stats.s3, stats.s4, stats.failed];
+  const total = counts.reduce((sum, n) => sum + n, 0);
+  const max = Math.max(1, ...counts);
+  if (total === 0) return null;
+  return (
+    <Card className="space-y-1.5">
+      <p className="mb-2 text-sm text-muted">How {total} {plural(total, "player")} did today</p>
+      {counts.map((n, i) => {
+        const mine = i === (solvedStage ?? 5);
+        return (
+          <div key={i} className="flex items-center gap-2 text-sm">
+            <span className="w-4 text-right text-muted">{i < 5 ? i + 1 : "X"}</span>
+            <div className="h-6 flex-1">
+              <div className={cn("flex h-full min-w-6 items-center justify-end rounded-md px-2 text-xs font-bold", mine ? "border-2 border-outline bg-crack text-white" : "border-2 border-outline bg-surface-2")} style={{ width: `${(n / max) * 100}%` }}>
+                {n}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </Card>
   );
 }
