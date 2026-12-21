@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { b64url, fromB64url, ownerTag, readProgress, signProgress } from "../src";
+import { b64url, fromB64url, hmacSign, ownerTag, readProgress, readSignedJson, signJson, signProgress, utf8 } from "../src";
 
 const SECRET = "test-secret";
 const fresh = { stage: 0, locked: [] };
@@ -36,6 +36,25 @@ describe("signed progress", () => {
   it("rejects signed values out of range", async () => {
     expect(await readProgress(SECRET, "p", await signProgress(SECRET, "p", { stage: 9, locked: [] }), 4)).toEqual(fresh);
     expect(await readProgress(SECRET, "p", await signProgress(SECRET, "p", { stage: 1, locked: [7] }), 4)).toEqual(fresh);
+  });
+});
+
+describe("signed values are scoped to a purpose", () => {
+  it("a progress token is signed for progress, and reads as nothing else", async () => {
+    const t = await signProgress(SECRET, "daily:5", { stage: 1, locked: [0] });
+    expect(await readSignedJson(SECRET, t, "progress")).toEqual({ v: 1, p: "daily:5", s: 1, l: [0] });
+    expect(await readSignedJson(SECRET, t, "google-state")).toBeUndefined();
+  });
+
+  it("another purpose's value with progress's fields is not progress", async () => {
+    const other = await signJson(SECRET, { v: 1, p: "daily:5", s: 3, l: [0, 1] }, "google-state");
+    expect(await readProgress(SECRET, "daily:5", other, 4)).toEqual(fresh);
+  });
+
+  it("a progress token signed before purposes were required still reads, for one release", async () => {
+    const body = utf8(JSON.stringify({ v: 1, p: "daily:5", s: 2, l: [1] }));
+    const unscoped = `${b64url(body)}.${b64url(await hmacSign(SECRET, body))}`;
+    expect(await readProgress(SECRET, "daily:5", unscoped, 4)).toEqual({ stage: 2, locked: [1] });
   });
 });
 
