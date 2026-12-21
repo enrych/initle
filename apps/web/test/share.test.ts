@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { friendUrl } from "../src/lib/social";
-import { dailyShareText, inviteUrl, shareImage } from "../src/lib/share";
+import { friendUrl } from "../src/features/friends/social";
+import { dailyShareText, inviteUrl, shareImage } from "../src/shared/share/share";
 import { stubBrowser } from "./browser";
 
 describe("dailyShareText", () => {

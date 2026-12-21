@@ -7,7 +7,7 @@ import { apiClient, newToken, okBody } from "../support/api";
 import { TOUCH_PHONE, TV } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
-import { SOLO_KEY } from "../../apps/web/src/pages/soloRun";
+import { SOLO_KEY } from "../../apps/web/src/features/solo/soloRun";
 
 /** Longer than two lines on a phone: such a blurb folds. */
 const FOLDING_LENGTH = 140;

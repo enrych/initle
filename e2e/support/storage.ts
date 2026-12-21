@@ -1,7 +1,7 @@
 // Reading what the web app keeps in the browser's localStorage. The keys are the app's own (apps/web/src).
 import type { Page } from "@playwright/test";
-import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
-import { ME_KEY } from "../../apps/web/src/lib/player";
+import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
+import { ME_KEY } from "../../apps/web/src/shared/player/player";
 
 export type StoredIdentity = { token: string; name?: string; avatar?: string };
 export type StoredMe = { id: string; name: string; avatar: string };

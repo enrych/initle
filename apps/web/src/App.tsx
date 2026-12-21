@@ -1,24 +1,24 @@
 import { type ComponentType, type ReactNode, Suspense, lazy, useEffect } from "react";
 import { Link, Navigate, Outlet, createBrowserRouter, useRouteError } from "react-router";
-import { InviteNotice } from "./components/InviteNotice";
-import { Toaster, toast } from "./components/Toasts";
-import { Backdrop, Button, Logo, Spinner } from "./components/ui";
-import { ROUTES } from "./lib/routes";
-import { Home } from "./pages/Home";
+import { InviteNotice } from "./features/invites/InviteNotice";
+import { Toaster, toast } from "./shared/ui/Toasts";
+import { Backdrop, Button, Logo, Spinner } from "./shared/ui/ui";
+import { ROUTES } from "./shared/routing/routes";
+import { Home } from "./features/home/Home";
 
 /** A page loaded on first visit, from a module's named export. */
 function lazyPage<M>(load: () => Promise<M>, name: keyof M) {
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType })));
 }
 
-const RoomPage = lazyPage(() => import("./pages/RoomPage"), "RoomPage");
-const StagePage = lazyPage(() => import("./pages/Stage"), "StagePage");
-const DailyPage = lazyPage(() => import("./pages/Daily"), "DailyPage");
-const SoloPage = lazyPage(() => import("./pages/Solo"), "SoloPage");
-const PlayPage = lazyPage(() => import("./pages/Play"), "PlayPage");
-const FriendsPage = lazyPage(() => import("./pages/Friends"), "FriendsPage");
-const FriendInvitePage = lazyPage(() => import("./pages/Friends"), "FriendInvitePage");
-const PrivacyPage = lazyPage(() => import("./pages/Privacy"), "PrivacyPage");
+const RoomPage = lazyPage(() => import("./features/room/RoomPage"), "RoomPage");
+const StagePage = lazyPage(() => import("./features/room/Stage"), "StagePage");
+const DailyPage = lazyPage(() => import("./features/daily/Daily"), "DailyPage");
+const SoloPage = lazyPage(() => import("./features/solo/Solo"), "SoloPage");
+const PlayPage = lazyPage(() => import("./features/invites/Play"), "PlayPage");
+const FriendsPage = lazyPage(() => import("./features/friends/Friends"), "FriendsPage");
+const FriendInvitePage = lazyPage(() => import("./features/friends/Friends"), "FriendInvitePage");
+const PrivacyPage = lazyPage(() => import("./features/privacy/Privacy"), "PrivacyPage");
 
 /** Old face-off links land on /play, with a one-time heads-up. */
 function FaceoffMoved() {

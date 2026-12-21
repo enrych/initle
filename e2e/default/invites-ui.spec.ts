@@ -20,9 +20,9 @@ import { apiClient, createPlayer, newToken, okBody, type ApiPlayer } from "../su
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { openPushProfile } from "../support/push-browser";
-import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
-import { ME_KEY } from "../../apps/web/src/lib/player";
-import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/lib/push-ask";
+import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
+import { ME_KEY } from "../../apps/web/src/shared/player/player";
+import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/features/notifications/push-ask";
 import { readStored, storedFriendCode, storedToken } from "../support/storage";
 import { newSubscription } from "../support/webpush-receiver";
 import { TIME_SCALE } from "../support/workers";

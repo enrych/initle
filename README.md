@@ -103,11 +103,16 @@ The production PostHog key (`POSTHOG_KEY` secret) lives only on the production W
 ```
 apps/
   web/        React 19 + Vite + Tailwind 4 app: phones, stage screen, Daily, Solo
+    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications, privacy)
+    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, routing, ...)
   server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
+    src/           one folder per feature (daily, solo, rooms, players, auth, push, reminders, catalogue,
+                   analytics), platform/ for what they share
     migrations/   D1 schema, applied in order
     test/         Worker tests (Vitest in workerd)
 packages/
-  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol
+  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol, and the HTTP API's
+              contract (src/api.ts: headers, error codes, response types)
 tools/
   import/     Wikidata → puzzles import tool: fetch, build, review, publish (see its README)
 e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts

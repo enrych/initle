@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { store } from "../src/lib/storage";
+import { store } from "../src/shared/storage/storage";
 import { stubBrowser } from "./browser";
 
 beforeEach(() => stubBrowser());

@@ -1,7 +1,7 @@
 import { DAILY_EPOCH } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
-import { msToLocalMidnight } from "../src/lib/midnight";
-import { todayNumber } from "../src/lib/streak";
+import { msToLocalMidnight } from "../src/shared/time/midnight";
+import { todayNumber } from "../src/features/daily/streak";
 
 // vitest.config.ts runs tests in America/New_York.
 const at = (iso: string) => Date.parse(iso);

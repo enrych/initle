@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createExternalStore } from "../src/lib/external-store";
-import { withQuery } from "../src/lib/http";
-import { friendInvitePath, roomPath } from "../src/lib/routes";
+import { createExternalStore } from "../src/shared/storage/external-store";
+import { withQuery } from "../src/shared/api/http";
+import { friendInvitePath, roomPath } from "../src/shared/routing/routes";
 
 describe("createExternalStore", () => {
   it("tells subscribers when the value is replaced or notified, until they unsubscribe", () => {

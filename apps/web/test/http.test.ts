@@ -16,8 +16,8 @@ async function load(replies: { status?: number; bookmark?: string; body?: unknow
     }),
   );
   vi.resetModules();
-  const http = await import("../src/lib/http");
-  return { sent, bookmark: http, api: { ...http, api: (await import("../src/lib/api")).api } };
+  const http = await import("../src/shared/api/http");
+  return { sent, bookmark: http, api: { ...http, api: (await import("../src/shared/api/api")).api } };
 }
 
 beforeEach(() => stubBrowser());

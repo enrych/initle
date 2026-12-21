@@ -3,10 +3,10 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { router } from "./App";
 import "./index.css";
-import { startPlayer } from "./lib/player";
-import { initPush } from "./lib/push";
-import { registerApp } from "./lib/pwa";
-import { forgetDeviceStreakCopy } from "./lib/streak";
+import { startPlayer } from "./shared/player/player";
+import { initPush } from "./features/notifications/push";
+import { registerApp } from "./shared/pwa/pwa";
+import { forgetDeviceStreakCopy } from "./features/daily/streak";
 
 registerApp();
 forgetDeviceStreakCopy();

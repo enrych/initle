@@ -15,7 +15,7 @@ const record = (r: Partial<{ played: number; wins: number; streak: number; best:
 
 async function load() {
   vi.resetModules();
-  return { streak: await import("../src/lib/streak"), player: await import("../src/lib/player"), api: (await import("../src/lib/api")).api };
+  return { streak: await import("../src/features/daily/streak"), player: await import("../src/shared/player/player"), api: (await import("../src/shared/api/api")).api };
 }
 
 beforeEach(() => stubBrowser());

@@ -7,8 +7,8 @@ import { apiClient, learnTodaysAnswer, newClientIp, newToken, okBody, WRONG_GUES
 import { PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
-import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
-import { dayStateKey } from "../../apps/web/src/pages/dailyGame";
+import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
+import { dayStateKey } from "../../apps/web/src/features/daily/dailyGame";
 import { readStored, storedFriendCode, storedToken, type StoredIdentity } from "../support/storage";
 
 const GUEST_LINE = "Guest · sign in to play on any device";

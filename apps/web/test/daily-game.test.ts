@@ -7,7 +7,7 @@ const savedGame = { day: 40, stage: 4, locked: [], board: [], hint: null, attemp
 
 async function load() {
   vi.resetModules();
-  return import("../src/pages/dailyGame");
+  return import("../src/features/daily/dailyGame");
 }
 
 beforeEach(() => stubBrowser());

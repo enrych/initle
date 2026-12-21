@@ -1,6 +1,6 @@
 import { AVATARS } from "@initle/core/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getIdentity } from "../src/lib/identity";
+import { getIdentity } from "../src/shared/player/identity";
 import { stubBrowser } from "./browser";
 
 const saved = () => JSON.parse(localStorage.getItem("initle:identity")!);

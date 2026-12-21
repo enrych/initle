@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { learnTodaysAnswer } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
+import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 import { storedToken } from "../support/storage";
 
 const streakBadge = (page: Page) => page.getByText(/^🔥 \d+$/);

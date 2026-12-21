@@ -1,6 +1,6 @@
 import { DAY_MS } from "@initle/core/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isAskDue, recordAsk, stopAsking } from "../src/lib/push-ask";
+import { isAskDue, recordAsk, stopAsking } from "../src/features/notifications/push-ask";
 import { stubBrowser } from "./browser";
 
 const now = Date.parse("2026-12-20T12:00:00Z");
