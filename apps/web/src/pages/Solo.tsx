@@ -1,4 +1,4 @@
-import { CONFIG } from "@initle/core/client";
+import { CONFIG, type PackSummary } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -18,7 +18,7 @@ import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { confetti } from "../lib/confetti";
 import { sfx } from "../lib/sound";
-import { emptyRun, finishPuzzle, loadSoloState, newPuzzleState, pointsFor, saveSoloState, type SoloPuzzleState, type SoloState } from "./soloRun";
+import { emptyRun, finishPuzzle, loadSoloState, newPuzzleState, pointsFor, saveSoloState, type Run, type SoloPuzzleState, type SoloState } from "./soloRun";
 
 /** How long the "+points" burst stays on screen. */
 const BURST_MS = 1300;
@@ -142,52 +142,7 @@ export function SoloPage() {
     setSt({ ...st, packs: next });
   };
 
-  if (!st.run) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
-        <header className="flex items-center justify-between">
-          <Link to="/" aria-label="Home">
-            <Logo size="sm" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <span className="font-display text-2xl text-shadow-hard">Solo</span>
-            <AccountButton compact />
-          </div>
-        </header>
-        <div className="text-center">
-          <h1 className="text-4xl text-shadow-hard">Endless solo</h1>
-          <p className="mt-1 font-bold text-muted">Crack puzzle after puzzle, at your own pace. Solve sooner for more points; consecutive solves build a streak bonus.</p>
-        </div>
-        {(st.best.score > 0 || st.best.streak > 0) && (
-          <div className="grid grid-cols-3 gap-2 text-center">
-            {[
-              ["Best score", st.best.score],
-              ["Best streak", st.best.streak],
-              ["Most solved", st.best.solved],
-            ].map(([k, v]) => (
-              <div key={k} className="panel-sm p-3">
-                <div className="font-display text-2xl">{v}</div>
-                <div className="text-xs font-bold text-muted">{k}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        <Card>
-          <h2 className="mb-2 font-display text-xl">Packs</h2>
-          <PackPicker packs={packs} selected={st.packs} onChange={setPacks} />
-        </Card>
-        <Button size="lg" className="w-full" onClick={start} disabled={busy}>
-          {busy ? <Spinner /> : "Start playing"}
-        </Button>
-        <p className="text-center text-sm font-bold text-muted">
-          Want a challenge everyone shares?{" "}
-          <Link to="/daily" className="text-ink underline">
-            Play today's Daily
-          </Link>
-        </p>
-      </main>
-    );
-  }
+  if (!st.run) return <SoloSetup state={st} packs={packs} onPacksChange={setPacks} onStart={start} busy={busy} />;
 
   const run = st.run;
   const p = st.current;
@@ -195,22 +150,7 @@ export function SoloPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
-      <header className="flex items-center gap-2">
-        <Link to="/" aria-label="Home">
-          <Logo size="sm" still />
-        </Link>
-        <div className="ml-auto flex items-center gap-1.5">
-          <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" title="Score">
-            {run.score} pts
-          </span>
-          <span className={cn("rounded-lg border-2 border-outline px-2 font-display tabular-nums", run.streak > 0 ? "bg-set text-outline" : "bg-surface-2")} title="Streak">
-            🔥 {run.streak}
-          </span>
-          <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" title="Solved">
-            ✓ {run.solved} solved
-          </span>
-        </div>
-      </header>
+      <RunHeader run={run} />
 
       {!p ? (
         <div className="flex flex-1 items-center justify-center">
@@ -283,5 +223,75 @@ export function SoloPage() {
         )}
       </AnimatePresence>
     </main>
+  );
+}
+
+/** Before a run: best results so far, the packs to play, and Start. */
+function SoloSetup({ state, packs, onPacksChange, onStart, busy }: { state: SoloState; packs: PackSummary[]; onPacksChange: (next: string[]) => void; onStart: () => void; busy: boolean }) {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
+      <header className="flex items-center justify-between">
+        <Link to="/" aria-label="Home">
+          <Logo size="sm" />
+        </Link>
+        <div className="flex items-center gap-2">
+          <span className="font-display text-2xl text-shadow-hard">Solo</span>
+          <AccountButton compact />
+        </div>
+      </header>
+      <div className="text-center">
+        <h1 className="text-4xl text-shadow-hard">Endless solo</h1>
+        <p className="mt-1 font-bold text-muted">Crack puzzle after puzzle, at your own pace. Solve sooner for more points; consecutive solves build a streak bonus.</p>
+      </div>
+      {(state.best.score > 0 || state.best.streak > 0) && (
+        <div className="grid grid-cols-3 gap-2 text-center">
+          {[
+            ["Best score", state.best.score],
+            ["Best streak", state.best.streak],
+            ["Most solved", state.best.solved],
+          ].map(([k, v]) => (
+            <div key={k} className="panel-sm p-3">
+              <div className="font-display text-2xl">{v}</div>
+              <div className="text-xs font-bold text-muted">{k}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Card>
+        <h2 className="mb-2 font-display text-xl">Packs</h2>
+        <PackPicker packs={packs} selected={state.packs} onChange={onPacksChange} />
+      </Card>
+      <Button size="lg" className="w-full" onClick={onStart} disabled={busy}>
+        {busy ? <Spinner /> : "Start playing"}
+      </Button>
+      <p className="text-center text-sm font-bold text-muted">
+        Want a challenge everyone shares?{" "}
+        <Link to="/daily" className="text-ink underline">
+          Play today's Daily
+        </Link>
+      </p>
+    </main>
+  );
+}
+
+/** The running score, streak and solved count. */
+function RunHeader({ run }: { run: Run }) {
+  return (
+    <header className="flex items-center gap-2">
+      <Link to="/" aria-label="Home">
+        <Logo size="sm" still />
+      </Link>
+      <div className="ml-auto flex items-center gap-1.5">
+        <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" title="Score">
+          {run.score} pts
+        </span>
+        <span className={cn("rounded-lg border-2 border-outline px-2 font-display tabular-nums", run.streak > 0 ? "bg-set text-outline" : "bg-surface-2")} title="Streak">
+          🔥 {run.streak}
+        </span>
+        <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" title="Solved">
+          ✓ {run.solved} solved
+        </span>
+      </div>
+    </header>
   );
 }

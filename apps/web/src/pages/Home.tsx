@@ -51,12 +51,6 @@ export function Home() {
   }
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
-  const [howTo, setHowTo] = useState(false);
-  const install = useInstall();
-  const [installHelp, setInstallHelp] = useState(false);
-  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight.
-  const midnight = useMidnight(30_000);
-  const streak = streakStatus();
   const [lastRoom, setLastRoom] = useState<string | null>(null);
   const [invites, setInvites] = useState<MyInvite[]>([]);
 
@@ -156,22 +150,79 @@ export function Home() {
         </form>
       </section>
 
-      {lastRoom && (
-        <Link to={roomPath(lastRoom)}>
-          <div className="panel flex items-center justify-between bg-good p-5 text-outline transition hover:-translate-y-0.5">
-            <div>
-              <div className="font-display text-2xl">Game in progress!</div>
-              <div className="text-sm font-bold opacity-75">Rejoin room {lastRoom}. Your score is saved.</div>
-            </div>
-            <span className="text-3xl" aria-hidden>
-              →
-            </span>
-          </div>
-        </Link>
-      )}
+      {lastRoom && <RejoinCard code={lastRoom} />}
 
       {invites.length > 0 && <InvitesStrip invites={invites} onDecline={(id) => setInvites((l) => l.filter((i) => i.id !== id))} />}
 
+      <PlayModes />
+
+      <HomeFooter />
+    </main>
+  );
+}
+
+/** Open invites from friends, newest first. Play joins the room, then accepts. */
+function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
+  const [now] = useState(Date.now);
+  return (
+    <section aria-label="Invites" className="panel space-y-2 bg-fake p-4">
+      <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
+      <ul className="space-y-2">
+        {invites.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
+            <span className="text-2xl" aria-hidden>
+              {i.from.avatar}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-extrabold">{i.from.name} invited you</span>
+              <span className="block text-xs text-muted">
+                Room {i.room} · {timeLeft(i.expiresAt, now)}
+              </span>
+            </span>
+            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
+              Play
+            </Link>
+            <button
+              onClick={() =>
+                declineInvite(i.id)
+                  .then(() => onDecline(i.id))
+                  .catch((e) => toast(errorMessage(e, "Couldn't decline that invite. Try again."), "bad"))
+              }
+              className="flex h-10 w-8 items-center justify-center text-muted hover:text-bad"
+              aria-label={`Decline ${i.from.name}'s invite`}
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RejoinCard({ code }: { code: string }) {
+  return (
+    <Link to={roomPath(code)}>
+      <div className="panel flex items-center justify-between bg-good p-5 text-outline transition hover:-translate-y-0.5">
+        <div>
+          <div className="font-display text-2xl">Game in progress!</div>
+          <div className="text-sm font-bold opacity-75">Rejoin room {code}. Your score is saved.</div>
+        </div>
+        <span className="text-3xl" aria-hidden>
+          →
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+/** Daily, Solo, playing with friends and the leaderboards: one card each. */
+function PlayModes() {
+  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight.
+  const midnight = useMidnight(30_000);
+  const streak = streakStatus();
+  return (
+    <>
       <div className="grid grid-cols-2 gap-3">
         <Link to="/daily" className="group">
           <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-crack p-4 transition group-hover:-translate-y-0.5">
@@ -218,7 +269,18 @@ export function Home() {
           </span>
         </motion.div>
       </Link>
+    </>
+  );
+}
 
+/** How to play, hosting on a TV, installing, privacy. */
+function HomeFooter() {
+  const navigate = useNavigate();
+  const [howTo, setHowTo] = useState(false);
+  const install = useInstall();
+  const [installHelp, setInstallHelp] = useState(false);
+  return (
+    <>
       <nav className="mt-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-extrabold text-muted">
         <button onClick={() => setHowTo(true)} className="underline-offset-4 hover:text-ink hover:underline">
           How to play
@@ -257,45 +319,6 @@ export function Home() {
       <Modal open={howTo} onClose={() => setHowTo(false)} title="How to play">
         <HowToPlay />
       </Modal>
-    </main>
-  );
-}
-
-/** Open invites from friends, newest first. Play joins the room, then accepts. */
-function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
-  const [now] = useState(Date.now);
-  return (
-    <section aria-label="Invites" className="panel space-y-2 bg-fake p-4">
-      <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
-      <ul className="space-y-2">
-        {invites.map((i) => (
-          <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
-            <span className="text-2xl" aria-hidden>
-              {i.from.avatar}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-extrabold">{i.from.name} invited you</span>
-              <span className="block text-xs text-muted">
-                Room {i.room} · {timeLeft(i.expiresAt, now)}
-              </span>
-            </span>
-            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
-              Play
-            </Link>
-            <button
-              onClick={() =>
-                declineInvite(i.id)
-                  .then(() => onDecline(i.id))
-                  .catch((e) => toast(errorMessage(e, "Couldn't decline that invite. Try again."), "bad"))
-              }
-              className="flex h-10 w-8 items-center justify-center text-muted hover:text-bad"
-              aria-label={`Decline ${i.from.name}'s invite`}
-            >
-              ✕
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </>
   );
 }
