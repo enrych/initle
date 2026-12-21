@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { PACKS } from "../src/packs";
-import { alreadyInD1, buildPack, hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/pipeline";
-import type { RawItem } from "../src/wikidata";
+import { buildPack } from "../src/build";
+import type { RawItem } from "../src/fetch";
+import { findPack } from "../src/packs";
+import { hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
+import { alreadyInD1 } from "../src/review";
 
 const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem => ({
   sitelinks: 50,
@@ -12,7 +14,7 @@ const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem 
   types: ["Q11424"],
   ...over,
 });
-const movies = PACKS.movies!;
+const movies = findPack("movies");
 
 describe("normaliseTitle", () => {
   it("tidies quotes, spacing and disambiguations", () => {
@@ -46,11 +48,11 @@ describe("hints", () => {
   it("names the year, kind and creator", () => {
     expect(makeHint(movies, item({ qid: "Q134773", label: "Forrest Gump" }), "Forrest Gump")).toEqual({ ok: true, value: "1994 film by Robert Zemeckis" });
     const sholay = item({ qid: "Q1", label: "Sholay Two", year: 1975, creators: ["Ramesh Sippy"] });
-    expect(makeHint(PACKS.bollywood!, sholay, "Sholay Two")).toEqual({ ok: true, value: "1975 Hindi film by Ramesh Sippy" });
+    expect(makeHint(findPack("bollywood"), sholay, "Sholay Two")).toEqual({ ok: true, value: "1975 Hindi film by Ramesh Sippy" });
     const twoDirectors = item({ qid: "Q2", label: "The Matrix", year: 1999, creators: ["Lana Wachowski", "Lilly Wachowski"] });
     expect(makeHint(movies, twoDirectors, "The Matrix")).toEqual({ ok: true, value: "1999 film by Lana Wachowski and Lilly Wachowski" });
     const book = item({ qid: "Q3", label: "To Kill a Mockingbird", year: 1960, creators: ["Harper Lee"], types: ["Q7725634", "Q8261"] });
-    expect(makeHint(PACKS.books!, book, "To Kill a Mockingbird")).toEqual({ ok: true, value: "1960 novel by Harper Lee" });
+    expect(makeHint(findPack("books"), book, "To Kill a Mockingbird")).toEqual({ ok: true, value: "1960 novel by Harper Lee" });
   });
 
   it("never gives an answer word away: tries the next creator, then the fallback, then rejects", () => {
@@ -59,7 +61,7 @@ describe("hints", () => {
     const two = item({ qid: "Q5", label: "Spike Story", creators: ["Ann Lee", "Spike Jonze"] });
     expect(makeHint(movies, two, "Spike Story")).toEqual({ ok: true, value: "1994 film by Ann Lee" });
     const tv = item({ qid: "Q6", label: "Gilligan Island", creators: ["Vince Gilligan"], fallback: ["CBS"] });
-    expect(makeHint(PACKS.tv!, tv, "Gilligan Island")).toEqual({ ok: true, value: "1994 TV series on CBS" });
+    expect(makeHint(findPack("tv"), tv, "Gilligan Island")).toEqual({ ok: true, value: "1994 TV series on CBS" });
     const film = item({ qid: "Q7", label: "Film Stars Forever", creators: ["Paul McGuigan"] });
     expect(makeHint(movies, film, "Film Stars Forever").ok).toBe(false); // "film" is in the answer
     expect(makeHint(movies, item({ qid: "Q8", label: "No One", creators: [] }), "No One")).toEqual({ ok: false, reason: "no creator to name in the hint" });
@@ -67,7 +69,7 @@ describe("hints", () => {
 
   it("skips non-romanised creator names and every generated hint passes the game's check", () => {
     const it2 = item({ qid: "Q9", label: "Mother India", creators: ["महबूब ख़ान", "Mehboob Khan"] });
-    const hint = makeHint(PACKS.bollywood!, it2, "Mother India");
+    const hint = makeHint(findPack("bollywood"), it2, "Mother India");
     expect(hint).toEqual({ ok: true, value: "1994 Hindi film by Mehboob Khan" });
     if (hint.ok) expect(hintProblem("bollywood", "Mother India", hint.value)).toBeNull();
   });

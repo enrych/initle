@@ -1,102 +1,123 @@
-// What each pack imports from Wikidata (#104): which items, how popular they must be, and how their hint reads.
-// Popularity is the item's sitelinks count: how many Wikipedias (and sister sites) have a page on it.
+// What each pack imports from Wikidata: which items, how popular they must be, and how the hint reads.
+// Popularity is an item's sitelinks count: how many Wikipedias (and sister sites) have a page on it.
 
-export type PackSpec = {
-  /** The pack in D1 (packs.id). */
+// Wikidata items
+const FILM = "Q11424";
+const TV_SERIES = "Q5398426"; // television series
+const SONG = "Q7366";
+const SINGLE = "Q134556";
+const NOVEL = "Q8261";
+const NOVELLA = "Q149537";
+const ENGLISH = "Q1860";
+const HINDI = "Q1568";
+const USA = "Q30";
+const UK = "Q145";
+const CANADA = "Q16";
+const AUSTRALIA = "Q408";
+const NEW_ZEALAND = "Q664";
+const IRELAND = "Q27";
+const INDIA = "Q668";
+
+// Wikidata properties
+export const INSTANCE_OF = "P31";
+export const FORM_OF_WORK = "P7937"; // e.g. novel, novella
+const COUNTRY_OF_ORIGIN = "P495";
+const ORIGINAL_LANGUAGE = "P364"; // of a film or TV show
+const LANGUAGE = "P407"; // language of a work, e.g. a song's
+const AUTHOR = "P50";
+const DIRECTOR = "P57";
+const CREATOR = "P170";
+const PERFORMER = "P175";
+const ORIGINAL_BROADCASTER = "P449"; // e.g. a TV network
+const PUBLICATION_DATE = "P577";
+const START_TIME = "P580";
+const INCEPTION = "P571";
+
+export type Pack = {
+  /** The pack's id in D1 (packs.id). */
   id: string;
-  /** SPARQL pattern that binds ?item to the pack's items. */
-  where: string;
-  /** Lowest sitelinks fetched (the cache holds everything from here up); thresholds can only be at or above it. */
+  /** SPARQL that binds ?item to the pack's items. */
+  items: string;
+  /** Fewest sitelinks fetched: the cache holds everything from here up, so a threshold can't go below it. */
   floor: number;
-  /** Default threshold for `build`: an item needs at least this many sitelinks. */
+  /** Fewest sitelinks for a puzzle, unless `build --threshold` says otherwise. */
   threshold: number;
-  /** Thresholds whose counts `build` reports, so the owner can pick one. */
+  /** Thresholds `build` reports counts for, so the owner can pick one. */
   thresholds: number[];
-  /** Date properties, best first: the item's year is the earliest year of the first one it has. */
-  dateProps: string[];
-  /** Property for the people named in the hint ("by …"). */
-  creatorProp: string;
-  /** Optional property named when there's no creator ("on …", e.g. a TV network). */
-  fallbackProp?: string;
-  /** What the hint calls the item, from its classes and forms (P31, P7937). */
-  noun: (types: readonly string[]) => string;
-  /** How the fallback reads: "2008 TV series on AMC". */
-  fallbackWord?: string;
+  hint: {
+    /** What the hint calls the item, from its classes and forms: "film", "novel". */
+    noun: (types: readonly string[]) => string;
+    /** Date properties, best first: the year is the earliest date of the first one the item has. */
+    dates: string[];
+    /** The property naming the people in "film by …". */
+    by: string;
+    /** Named when no one can be: "TV series on AMC". */
+    fallback?: { property: string; word: string };
+  };
 };
 
-const ENGLISH = "wd:Q1860";
+const wd = (...ids: string[]) => ids.map((id) => `wd:${id}`).join(" ");
 
-export const PACKS: Record<string, PackSpec> = {
-  // Hollywood: films (Q11424) from the US (Q30) in English.
-  movies: {
-    id: "movies",
-    where: `?item wdt:P31 wd:Q11424; wdt:P495 wd:Q30; wdt:P364 ${ENGLISH}.`,
+export const PACKS: Pack[] = [
+  {
+    id: "movies", // Hollywood
+    items: `?item wdt:${INSTANCE_OF} ${wd(FILM)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(USA)}; wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}.`,
     floor: 20,
     threshold: 40,
     thresholds: [30, 40, 60],
-    dateProps: ["P577"],
-    creatorProp: "P57",
-    noun: () => "film",
+    hint: { noun: () => "film", dates: [PUBLICATION_DATE], by: DIRECTOR },
   },
-  // Bollywood: Indian (Q668) films whose original language is Hindi (Q1568) and not also English (which brings in
-  // foreign films shot partly in Hindi: "Slumdog Millionaire", "Bend It Like Beckham"). Titles are romanised (D19).
-  bollywood: {
+  {
     id: "bollywood",
-    where: `?item wdt:P31 wd:Q11424; wdt:P364 wd:Q1568; wdt:P495 wd:Q668. FILTER NOT EXISTS { ?item wdt:P364 ${ENGLISH} }`,
+    // Not also English: that brings in foreign films shot partly in Hindi ("Slumdog Millionaire"). Titles are
+    // romanised (#82 D19).
+    items: `?item wdt:${INSTANCE_OF} ${wd(FILM)}; wdt:${ORIGINAL_LANGUAGE} ${wd(HINDI)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(INDIA)}. FILTER NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} }`,
     floor: 8,
     threshold: 10,
     thresholds: [8, 10, 15],
-    dateProps: ["P577"],
-    creatorProp: "P57",
-    noun: () => "Hindi film",
+    hint: { noun: () => "Hindi film", dates: [PUBLICATION_DATE], by: DIRECTOR },
   },
-  // English-language TV series (Q5398426) from the US, UK, Canada, Australia, New Zealand or Ireland: English alone also
-  // brings in dubbed or partly English shows from elsewhere ("The Heirs").
-  tv: {
+  {
     id: "tv",
-    where: `VALUES ?country { wd:Q30 wd:Q145 wd:Q16 wd:Q408 wd:Q664 wd:Q27 } ?item wdt:P31 wd:Q5398426; wdt:P364 ${ENGLISH}; wdt:P495 ?country.`,
+    // Only from English-speaking countries: English alone also brings in dubbed or partly English shows ("The Heirs").
+    items: `VALUES ?country { ${wd(USA, UK, CANADA, AUSTRALIA, NEW_ZEALAND, IRELAND)} } ?item wdt:${INSTANCE_OF} ${wd(TV_SERIES)}; wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}; wdt:${COUNTRY_OF_ORIGIN} ?country.`,
     floor: 15,
     threshold: 30,
     thresholds: [20, 30, 45],
-    dateProps: ["P580", "P577"],
-    creatorProp: "P170",
-    fallbackProp: "P449",
-    fallbackWord: "on",
-    noun: () => "TV series",
+    hint: { noun: () => "TV series", dates: [START_TIME, PUBLICATION_DATE], by: CREATOR, fallback: { property: ORIGINAL_BROADCASTER, word: "on" } },
   },
-  // English-language songs (Q7366) and singles (Q134556).
-  songs: {
+  {
     id: "songs",
-    where: `VALUES ?type { wd:Q7366 wd:Q134556 } ?item wdt:P31 ?type; wdt:P407 ${ENGLISH}.`,
+    items: `VALUES ?type { ${wd(SONG, SINGLE)} } ?item wdt:${INSTANCE_OF} ?type; wdt:${LANGUAGE} ${wd(ENGLISH)}.`,
     floor: 10,
     threshold: 20,
     thresholds: [15, 20, 30],
-    dateProps: ["P577"],
-    creatorProp: "P175",
-    noun: () => "song",
+    hint: { noun: () => "song", dates: [PUBLICATION_DATE], by: PERFORMER },
   },
-  // Novels and novellas (form of creative work, P7937) with an author, any original language: classics travel by their
-  // English titles. Starting from the form keeps the query fast; all literary works (Q7725634) outrun the 60 s limit.
-  books: {
+  {
     id: "books",
-    where: 'hint:Query hint:optimizer "None". VALUES ?form { wd:Q8261 wd:Q149537 } ?item wdt:P7937 ?form. ?item wdt:P50 [].',
+    // Novels and novellas with an author, in any original language: classics travel by their English titles.
+    // Starting from the form keeps the query fast; all literary works (Q7725634) outrun the service's 60 s limit.
+    items: `hint:Query hint:optimizer "None". VALUES ?form { ${wd(NOVEL, NOVELLA)} } ?item wdt:${FORM_OF_WORK} ?form. ?item wdt:${AUTHOR} [].`,
     floor: 15,
     threshold: 30,
     thresholds: [20, 30, 45],
-    dateProps: ["P577", "P571"],
-    creatorProp: "P50",
-    noun: (types) => (types.includes("Q8261") ? "novel" : types.includes("Q149537") ? "novella" : "book"),
+    hint: {
+      noun: (types) => (types.includes(NOVEL) ? "novel" : types.includes(NOVELLA) ? "novella" : "book"),
+      dates: [PUBLICATION_DATE, INCEPTION],
+      by: AUTHOR,
+    },
   },
-};
+];
 
-export function packSpec(id: string): PackSpec {
-  const spec = PACKS[id];
-  if (!spec) throw new Error(`Unknown pack "${id}". Packs: ${Object.keys(PACKS).join(", ")}`);
-  return spec;
+export function findPack(id: string): Pack {
+  const pack = PACKS.find((p) => p.id === id);
+  if (!pack) throw new Error(`Unknown pack "${id}". Packs: ${PACKS.map((p) => p.id).join(", ")}.`);
+  return pack;
 }
 
-/** `all` or a list of pack ids → their specs. */
-export function packList(args: readonly string[]): PackSpec[] {
-  if (!args.length) throw new Error("Name a pack (or all).");
-  return args.includes("all") ? Object.values(PACKS) : args.map(packSpec);
+/** The packs named on the command line, or all of them for "all". */
+export function choosePacks(names: readonly string[]): Pack[] {
+  if (!names.length) throw new Error("Name a pack, or all.");
+  return names.includes("all") ? PACKS : names.map(findPack);
 }

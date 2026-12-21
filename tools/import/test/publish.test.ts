@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { Puzzle } from "../src/pipeline";
-import { batchProblems, publishSql } from "../src/sql";
+import type { Puzzle } from "../src/batch";
+import { batchProblems, publishSql } from "../src/publish";
 
 const puzzle = (over: Partial<Puzzle> = {}): Puzzle => ({
   pack: "movies",
