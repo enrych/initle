@@ -2,9 +2,10 @@ import { type ClientMessage, type GameEvent, type ServerMessage, type View, pars
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "./identity";
-import { playerReady } from "./social";
+import { playerReady } from "./player";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
+type RoomError = { code: string; message: string };
 
 export type RoomApi = {
   view: View | null;
@@ -12,8 +13,18 @@ export type RoomApi = {
   offset: number;
   send: (msg: ClientMessage) => void;
   onEvent: (fn: (e: GameEvent) => void) => () => void;
-  onError: (fn: (e: { code: string; message: string }) => void) => () => void;
+  onError: (fn: (e: RoomError) => void) => () => void;
 };
+
+const PING_INTERVAL_MS = 15_000;
+/** Shown until the player picks a name. */
+const UNNAMED_PLAYER = "Player";
+/** Close codes the room server ends a socket with (apps/server/src/room.ts); the socket then stays closed. */
+const FINAL_CLOSE_STATUS: Record<number, ConnStatus> = { 4004: "not-found", 4003: "kicked", 4001: "replaced" };
+
+function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
 
 /** Connect to a room as a player (role "player") or as the read-only stage screen. */
 export function useRoomConnection(code: string, role: "player" | "stage"): RoomApi {
@@ -21,69 +32,47 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [offset, setOffset] = useState(0);
   const socketRef = useRef<PartySocket | null>(null);
-  const eventSubs = useRef(new Set<(e: GameEvent) => void>());
-  const errorSubs = useRef(new Set<(e: { code: string; message: string }) => void>());
+  const eventListeners = useRef(new Set<(e: GameEvent) => void>());
+  const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
-    const ws = new PartySocket({
-      host: window.location.host,
-      party: "room",
-      room: code,
-      query: role === "stage" ? { role: "stage" } : {},
-    });
+    const ws = new PartySocket({ host: window.location.host, party: "room", room: code, query: role === "stage" ? { role: "stage" } : {} });
     socketRef.current = ws;
     let stopped = false;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
 
-    const sendRaw = (msg: ClientMessage) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    const ping = () => sendIfOpen(ws, { type: "ping", t: Date.now() });
+    const stop = (final: ConnStatus) => {
+      stopped = true;
+      setStatus(final);
+      ws.close();
     };
 
     ws.addEventListener("open", () => {
       setStatus("open");
-      if (role === "player")
-        void playerReady().then(() => {
-          const id = getIdentity();
-          sendRaw({ type: "join", token: id.token, name: id.name || "Player", avatar: id.avatar });
-        });
-      sendRaw({ type: "ping", t: Date.now() });
+      if (role === "player") void playerReady().then(() => sendIfOpen(ws, joinMessage()));
+      ping();
       clearInterval(pingTimer);
-      pingTimer = setInterval(() => sendRaw({ type: "ping", t: Date.now() }), 15_000);
+      pingTimer = setInterval(ping, PING_INTERVAL_MS);
     });
 
     ws.addEventListener("message", (e: MessageEvent) => {
       const msg = parseJson(e.data as string) as ServerMessage | undefined;
       if (msg === undefined) return;
       if (msg.type === "view") setView(msg.view);
-      else if (msg.type === "pong") {
-        const rtt = Date.now() - msg.t;
-        setOffset(msg.serverNow + rtt / 2 - Date.now());
-      } else if (msg.type === "event") eventSubs.current.forEach((fn) => fn(msg.event));
+      else if (msg.type === "pong") setOffset(clockOffset(msg.t, msg.serverNow));
+      else if (msg.type === "event") eventListeners.current.forEach((fn) => fn(msg.event));
       else if (msg.type === "error") {
-        if (msg.code === "ROOM_NOT_FOUND") {
-          stopped = true;
-          setStatus("not-found");
-          ws.close();
-        }
-        errorSubs.current.forEach((fn) => fn(msg));
+        if (msg.code === "ROOM_NOT_FOUND") stop("not-found");
+        errorListeners.current.forEach((fn) => fn(msg));
       }
     });
 
     ws.addEventListener("close", (e: CloseEvent) => {
       if (stopped) return;
-      if (e.code === 4004) {
-        stopped = true;
-        setStatus("not-found");
-        ws.close();
-      } else if (e.code === 4003) {
-        stopped = true;
-        setStatus("kicked");
-        ws.close();
-      } else if (e.code === 4001) {
-        stopped = true;
-        setStatus("replaced");
-        ws.close();
-      } else setStatus("reconnecting");
+      const final = FINAL_CLOSE_STATUS[e.code];
+      if (final) stop(final);
+      else setStatus("reconnecting");
     });
 
     return () => {
@@ -94,20 +83,28 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     };
   }, [code, role]);
 
-  const send = useCallback((msg: ClientMessage) => {
-    const ws = socketRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
-  }, []);
+  const send = useCallback((msg: ClientMessage) => sendIfOpen(socketRef.current, msg), []);
   const onEvent = useCallback((fn: (e: GameEvent) => void) => {
-    eventSubs.current.add(fn);
-    return () => void eventSubs.current.delete(fn);
+    eventListeners.current.add(fn);
+    return () => void eventListeners.current.delete(fn);
   }, []);
-  const onError = useCallback((fn: (e: { code: string; message: string }) => void) => {
-    errorSubs.current.add(fn);
-    return () => void errorSubs.current.delete(fn);
+  const onError = useCallback((fn: (e: RoomError) => void) => {
+    errorListeners.current.add(fn);
+    return () => void errorListeners.current.delete(fn);
   }, []);
 
   return useMemo(() => ({ view, status, offset, send, onEvent, onError }), [view, status, offset, send, onEvent, onError]);
+}
+
+function joinMessage(): ClientMessage {
+  const identity = getIdentity();
+  return { type: "join", token: identity.token, name: identity.name || UNNAMED_PLAYER, avatar: identity.avatar };
+}
+
+/** How far the server's clock is ahead of this one, from a ping sent at `sentAt` (half the round trip each way). */
+function clockOffset(sentAt: number, serverNow: number): number {
+  const now = Date.now();
+  return serverNow + (now - sentAt) / 2 - now;
 }
 
 export const RoomContext = createContext<RoomApi | null>(null);
@@ -124,9 +121,4 @@ export function useGameEvent(fn: (e: GameEvent) => void) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => onEvent((e) => ref.current(e)), [onEvent]);
-}
-
-export function usePlayer(id: string | null | undefined) {
-  const { view } = useRoom();
-  return view.players.find((p) => p.id === id) ?? null;
 }

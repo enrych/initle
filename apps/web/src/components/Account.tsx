@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "../lib/auth";
 import { getIdentity } from "../lib/identity";
 import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../lib/push";
-import { cachedMe, ensureProfile } from "../lib/social";
+import { cachedMe, ensureProfile, savePlayerSettings } from "../lib/player";
 import { cn } from "../lib/cn";
 import { toast } from "./Toasts";
 import { Button, Modal, Spinner, Toggle } from "./ui";
@@ -36,7 +36,7 @@ function NotifyRow() {
   const setRemind = async (on: boolean) => {
     setBusy(true);
     try {
-      setReminders((await ensureProfile({ reminders: on })).reminders);
+      setReminders((await savePlayerSettings({ reminders: on })).reminders);
     } catch (e) {
       toast((e as Error).message || "Couldn't save that.", "bad");
     } finally {

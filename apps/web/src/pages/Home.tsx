@@ -9,11 +9,11 @@ import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { declineInvite, myInvites, timeLeft, type MyInvite } from "../lib/invites";
 import { onInviteMessage } from "../lib/push";
-import { cachedMe, ensureProfile } from "../lib/social";
+import { cachedMe, ensureProfile } from "../lib/player";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { store } from "../lib/storage";
-import { streakStatus } from "../lib/streak";
+import { useStreakStatus } from "../lib/streak";
 import { useMidnight } from "../lib/midnight";
 
 export function NameAvatarPicker({
@@ -130,7 +130,7 @@ export function Home() {
   const [installHelp, setInstallHelp] = useState(false);
   // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight (#91).
   const midnight = useMidnight(30_000);
-  const streak = streakStatus();
+  const streak = useStreakStatus();
   const [lastRoom, setLastRoom] = useState<string | null>(null);
   const [invites, setInvites] = useState<MyInvite[]>([]);
 

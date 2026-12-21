@@ -1,31 +1,32 @@
+import { createExternalStore } from "./external-store";
 import { store } from "./storage";
 
-let ctx: AudioContext | null = null;
-let muted = store.get<boolean>("initle:muted", false);
-const listeners = new Set<(m: boolean) => void>();
+const MUTED_KEY = "initle:muted";
+
+const muted = createExternalStore(store.get<boolean>(MUTED_KEY, false));
+let context: AudioContext | null = null;
 
 export const sound = {
   get muted() {
-    return muted;
+    return muted.get();
   },
-  setMuted(m: boolean) {
-    muted = m;
-    store.set("initle:muted", m);
-    listeners.forEach((l) => l(m));
+  setMuted(value: boolean) {
+    store.set(MUTED_KEY, value);
+    muted.set(value);
   },
-  subscribe(l: (m: boolean) => void) {
-    listeners.add(l);
-    return () => listeners.delete(l);
+  subscribe(listener: (muted: boolean) => void) {
+    return muted.subscribe(() => listener(muted.get()));
   },
 };
 
 function audio(): AudioContext | null {
-  if (muted || typeof window === "undefined") return null;
+  if (muted.get()) return null;
   try {
-    ctx ??= new AudioContext();
-    if (ctx.state === "suspended") void ctx.resume();
-    return ctx;
+    context ??= new AudioContext();
+    if (context.state === "suspended") void context.resume();
+    return context;
   } catch {
+    // No Web Audio here: play silently.
     return null;
   }
 }
@@ -47,14 +48,15 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = "
 }
 
 function vibrate(pattern: number | number[]) {
+  if (muted.get()) return;
   try {
-    if (!muted) navigator.vibrate?.(pattern);
+    navigator.vibrate?.(pattern);
   } catch {
-    /* ignore */
+    // Some browsers throw before the first user gesture: no buzz then.
   }
 }
 
-/** Synthesized sound effects: no audio files to load. */
+/** Synthesised sound effects: no audio files to load. */
 export const sfx = {
   tap: () => tone(660, 0, 0.06, "triangle", 0.06),
   lock: () => {

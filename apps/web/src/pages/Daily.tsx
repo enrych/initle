@@ -9,12 +9,13 @@ import { StagePips } from "../screens/Play";
 import { api, type DailyPuzzle, type DailyStats } from "../lib/api";
 import { cn } from "../lib/cn";
 import { dailyShareText, shareOrCopy } from "../lib/share";
-import { STREAK_MILESTONES, getRecord, streakStatus, updateRecord, type DailyRecord } from "../lib/streak";
+import { STREAK_MILESTONES, useDailyRecord, useStreakStatus, type DailyRecord } from "../lib/streak";
 import { msToLocalMidnight, useMidnight } from "../lib/midnight";
 import { sfx } from "../lib/sound";
 import { confetti } from "../lib/confetti";
 import { store } from "../lib/storage";
-import { cachedMe, ensureProfile, friendUrl, social, type FriendRow } from "../lib/social";
+import { cachedMe, ensureProfile } from "../lib/player";
+import { friendUrl, social, type FriendRow } from "../lib/social";
 import { FriendsToday } from "./Friends";
 import { AccountButton, AccountSheet } from "../components/Account";
 import { isSignedIn, useAccount } from "../lib/auth";
@@ -86,6 +87,8 @@ export function DailyPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const countdown = useNextPuzzleCountdown();
+  const record = useDailyRecord();
+  const streak = useStreakStatus();
 
   useEffect(() => {
     api
@@ -96,8 +99,6 @@ export function DailyPage() {
         setSt(start);
         if (p.day === p.today) {
           store.set("initle:daily:last", { day: p.day, done: start.done });
-          // Finished on another device: this one's record counts it too (once a day).
-          if (p.game?.done) updateRecord(p.day, start.solved ? start.stage : null);
         }
       })
       .catch((e) => setLoadError((e as Error).message));
@@ -149,15 +150,14 @@ export function DailyPage() {
       setSt(next);
       if (res.done) {
         if (puzzle.day === puzzle.today) {
-          const rec = updateRecord(puzzle.day, res.solved ? res.stage : null);
-          // Streak news only for the guess that finished it here.
-          const news = counted && res.solved;
-          if (news && STREAK_MILESTONES.includes(rec.streak)) {
+          // Streak news only for the guess that finished it here, with the streak the server counted.
+          const streakNow = counted && res.solved ? (res.record?.streak ?? 0) : 0;
+          if (STREAK_MILESTONES.includes(streakNow)) {
             setTimeout(() => {
               confetti({ count: 200, spread: 1.4 });
-              toast(`🔥 ${rec.streak}-day streak! Keep it going tomorrow.`, "good", 4500);
+              toast(`🔥 ${streakNow}-day streak! Keep it going tomorrow.`, "good", 4500);
             }, 900);
-          } else if (news && rec.streak > 1) toast(`🔥 ${rec.streak}-day streak!`, "good", 3000);
+          } else if (streakNow > 1) toast(`🔥 ${streakNow}-day streak!`, "good", 3000);
           store.set("initle:daily:last", { day: puzzle.day, done: true });
         }
       } else inputRef.current?.focus();
@@ -182,8 +182,6 @@ export function DailyPage() {
       </main>
     );
 
-  const record = getRecord();
-  const streak = streakStatus();
   const triesLeft = puzzle.stages - st.stage;
 
   return (

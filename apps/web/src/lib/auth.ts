@@ -1,11 +1,12 @@
-// Signing in: keep your Initle player (name, avatar, friends, streaks, scores) on any device.
-// Providers: Google today. Adding one = a server module + an entry in PROVIDERS below.
-import { useEffect, useState } from "react";
-import { ApiError } from "./api";
-import { apiFetch } from "./bookmark";
+// Signing in keeps an Initle player (name, avatar, friends, streaks, scores) on any device. Google is the only
+// provider today; adding one is a server module plus an entry in PROVIDERS.
+import { useEffect } from "react";
+import { createExternalStore, useExternalStore } from "./external-store";
+import { GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult } from "./google-return";
+import { ApiError, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, call } from "./http";
 import { resetIdentity, saveIdentity } from "./identity";
-import { pushEndpoint, syncPush } from "./push";
-import { authHeaders, call, ensureProfile, type Me } from "./social";
+import { type Me, ensureProfile, forgetPlayer, rememberPlayer } from "./player";
+import { currentSubscription, pushEndpoint, syncPush } from "./push";
 import { store } from "./storage";
 
 export type Provider = "google";
@@ -16,57 +17,41 @@ export const PROVIDERS: Record<Provider, { label: string }> = {
 };
 
 const ACCOUNT_KEY = "initle:account";
+/** sessionStorage: the page sign-in started from. */
 const RETURN_KEY = "initle:auth-return";
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((fn) => fn());
-
-/** POST as this player, with the page's host and protocol (the server builds sign-in redirects from them). */
-const post = <T>(path: string, body: unknown = {}): Promise<T> =>
-  call<T>(path, { method: "POST", headers: { "x-initle-host": location.host, "x-initle-proto": location.protocol }, body: JSON.stringify(body) });
 
 /** Last known status, so the profile button can show it at once. */
-export const cachedAccount = () => store.get<AccountStatus | null>(ACCOUNT_KEY, null);
+const account = createExternalStore<AccountStatus | null>(store.get<AccountStatus | null>(ACCOUNT_KEY, null));
 
-export async function accountStatus(): Promise<AccountStatus> {
+async function loadAccountStatus(): Promise<AccountStatus> {
   await ensureProfile();
-  const res = await apiFetch("/api/account", { headers: authHeaders() }).catch(() => null);
-  if (!res?.ok) throw new ApiError("Couldn't load your account.");
-  const status = (await res.json()) as AccountStatus;
+  const status = await call<AccountStatus>("/api/account").catch(() => {
+    throw new ApiError("Couldn't load your account.");
+  });
   store.set(ACCOUNT_KEY, status);
-  changed();
+  account.set(status);
   return status;
 }
 
 /** The account status, refreshed in the background; re-renders when it changes anywhere. */
 export function useAccount(): AccountStatus | null {
-  const [status, setStatus] = useState(cachedAccount);
   useEffect(() => {
-    const fn = () => setStatus(cachedAccount());
-    listeners.add(fn);
-    accountStatus().catch(() => {});
-    return () => void listeners.delete(fn);
+    // The cached status stays on screen.
+    loadAccountStatus().catch(() => {});
   }, []);
-  return status;
+  return useExternalStore(account);
 }
 
 /** The user dismissed a browser prompt: not an error worth showing. */
 export const isCancel = (e: unknown) => e instanceof Error && (e.name === "NotAllowedError" || e.name === "AbortError");
 
-export const isSignedIn = (s: AccountStatus | null) => (s?.providers.length ?? 0) > 0;
-
-/** This device now plays as `me`: adopt their name and avatar so nothing overwrites them. */
-function adopt(me: Me): Me {
-  saveIdentity({ name: me.name, avatar: me.avatar });
-  store.set("initle:me", me);
-  return me;
-}
-
-// ---------- Google ----------
+export const isSignedIn = (status: AccountStatus | null) => (status?.providers.length ?? 0) > 0;
 
 /** Google refuses to sign people in inside the browsers built into apps like Instagram or TikTok. */
-const inAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|Line\/|Snapchat|; wv\)/i.test(navigator.userAgent);
+const isInAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|Line\/|Snapchat|; wv\)/i.test(navigator.userAgent);
 
-const GOOGLE_ERRORS: Record<string, string> = {
+type GoogleFailure = "denied" | "expired" | "failed";
+const GOOGLE_ERRORS: Record<GoogleFailure, string> = {
   denied: "Google sign-in was cancelled.",
   expired: "That took too long. Try again.",
   failed: "Couldn't sign in with Google. Try again.",
@@ -77,78 +62,102 @@ const GOOGLE_ERRORS: Record<string, string> = {
  * to the player this device has now. Comes back to the current page.
  */
 export async function startGoogle(): Promise<void> {
-  if (inAppBrowser()) throw new ApiError("Open Initle in Safari or Chrome to use Google.");
+  if (isInAppBrowser()) throw new ApiError("Open Initle in Safari or Chrome to use Google.");
   await ensureProfile();
   sessionStorage.setItem(RETURN_KEY, location.pathname + location.search);
-  const { url } = await post<{ url: string }>("/api/auth/google/start");
+  const { url } = await postWithPageOrigin<{ url: string }>("/api/auth/google/start");
   location.assign(url);
-  await new Promise(() => {}); // the page is navigating away: keep the button busy
+  // The page is navigating away: keep the button busy.
+  await new Promise(() => {});
 }
+
+type GoogleOutcome = { ok: true; me: Me; returnTo: string | null } | { ok: false; message: string };
 
 /**
  * Back from Google? Reads (and removes) the `?google=` result. On success this device's player is fetched
  * and adopted, so call this before anything that sends the local name to the server.
  * `returnTo` is the page sign-in started from.
  */
-export async function finishGoogle(): Promise<{ ok: true; me: Me; returnTo: string | null } | { ok: false; message: string } | null> {
-  const url = new URL(location.href);
-  const result = url.searchParams.get("google");
+export async function finishGoogle(): Promise<GoogleOutcome | null> {
+  const result = readGoogleResult();
   if (!result) return null;
-  const strip = () => {
-    url.searchParams.delete("google");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  };
-  if (result !== "ok") {
-    strip();
-    sessionStorage.removeItem(RETURN_KEY);
-    return { ok: false, message: GOOGLE_ERRORS[result] ?? GOOGLE_ERRORS.failed! };
-  }
+  if (result !== GOOGLE_SIGNED_IN) return failGoogle(result);
   // The server has already switched this device. Until we have the new player, nothing may send this
   // device's old name, so on failure keep `?google=ok` and stop: "Try again" (a reload) retries.
-  const res = await apiFetch("/api/me", { headers: authHeaders() }).catch(() => null);
-  if (!res?.ok) throw new ApiError("Signed in with Google, but couldn't load your profile. Check your connection and try again.");
-  const me = adopt((await res.json()) as Me);
-  strip();
+  const me = adoptPlayer(await loadSignedInPlayer());
+  clearGoogleResult();
+  // The next page load saves the subscription again.
   syncPush().catch(() => {});
-  const returnTo = sessionStorage.getItem(RETURN_KEY);
-  sessionStorage.removeItem(RETURN_KEY);
-  accountStatus().catch(() => {});
-  return { ok: true, me, returnTo: returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : null };
+  const returnTo = takeReturnPath();
+  // The cached status stays on screen.
+  loadAccountStatus().catch(() => {});
+  return { ok: true, me, returnTo };
 }
 
-// ---------- Sign out ----------
+function failGoogle(result: string): GoogleOutcome {
+  clearGoogleResult();
+  sessionStorage.removeItem(RETURN_KEY);
+  return { ok: false, message: GOOGLE_ERRORS[result as GoogleFailure] ?? GOOGLE_ERRORS.failed };
+}
+
+function loadSignedInPlayer(): Promise<Me> {
+  return call<Me>("/api/me").catch(() => {
+    throw new ApiError("Signed in with Google, but couldn't load your profile. Check your connection and try again.");
+  });
+}
+
+/** This device now plays as `me`: adopt their name and avatar so nothing overwrites them. */
+function adoptPlayer(me: Me): Me {
+  saveIdentity({ name: me.name, avatar: me.avatar });
+  rememberPlayer(me);
+  return me;
+}
+
+/** The page sign-in started from, once; only a path on this site (never another origin). */
+function takeReturnPath(): string | null {
+  const returnTo = sessionStorage.getItem(RETURN_KEY);
+  sessionStorage.removeItem(RETURN_KEY);
+  return returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : null;
+}
 
 /**
  * This device forgets the player and starts again as a new guest. The player stays saved.
  * The server drops this browser's push subscription from the player; if notifications are on, the next
- * page load saves it again for the new guest (lib/push initPush).
+ * page load saves it again for the new guest (initPush).
  */
 export async function signOut(): Promise<void> {
   const endpoint = await pushEndpoint();
-  await post("/api/auth/signout", endpoint ? { endpoint } : {});
+  await postWithPageOrigin("/api/auth/signout", endpoint ? { endpoint } : {});
   resetIdentity();
-  store.remove("initle:me");
+  forgetPlayer();
   store.remove(ACCOUNT_KEY);
-  changed();
+  account.set(null);
 }
 
-// ---------- Delete ----------
-
 /**
- * Delete this account and everything the server keeps for it (#105), then wipe this device: every `initle:` key
- * (name, streak, Solo and Daily copies, settings), the push subscription and the D1 bookmark, and a brand-new token.
- * The caller reloads, so the app (and any room socket in this tab) starts again as a new guest.
+ * Delete this account and everything the server keeps for it, then wipe this device: every key of this app
+ * (name, streak, Solo and Daily copies, settings), the push subscription, the tab's D1 bookmark, and a brand-new
+ * token. The caller reloads, so the app (and any room socket in this tab) starts again as a new guest.
  */
 export async function deleteAccount(): Promise<void> {
   await call("/api/me", { method: "DELETE" });
-  const sub = await (await navigator.serviceWorker?.getRegistration().catch(() => undefined))?.pushManager?.getSubscription().catch(() => null);
-  await sub?.unsubscribe().catch(() => {});
+  // The server already dropped it.
+  await (await currentSubscription())?.unsubscribe().catch(() => {});
+  store.removeAll();
+  clearSessionStorage();
+  forgetPlayer();
+  resetIdentity();
+  account.set(null);
+}
+
+function clearSessionStorage() {
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith("initle:")) localStorage.removeItem(key);
     sessionStorage.clear();
   } catch {
-    // Storage blocked: nothing kept there anyway.
+    // Storage blocked: nothing kept there.
   }
-  resetIdentity();
-  changed();
 }
+
+/** POST as this player, with the page's host and protocol (the server builds sign-in redirects from them). */
+const postWithPageOrigin = <T>(path: string, body: unknown = {}): Promise<T> =>
+  call<T>(path, { method: "POST", headers: { [PAGE_HOST_HEADER]: location.host, [PAGE_PROTO_HEADER]: location.protocol }, body: JSON.stringify(body) });

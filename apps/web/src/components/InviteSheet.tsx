@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { inviteToRoom } from "../lib/invites";
 import { useRoom } from "../lib/room";
 import { inviteUrl, shareOrCopy } from "../lib/share";
-import { cachedMe } from "../lib/social";
+import { cachedMe } from "../lib/player";
 import { FriendPicker } from "./FriendPicker";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { toast } from "./Toasts";

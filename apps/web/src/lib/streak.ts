@@ -1,47 +1,46 @@
-import { DAILY_EPOCH, DAY_MS } from "@initle/core/client";
+// The Daily streak and totals belong to the player, signed in or not: the server keeps them, and this device shows the
+// copy it was last sent (with the player, and with the guess that finishes a Daily).
+import { CONFIG, localDay } from "@initle/core/client";
+import { useCachedMe } from "./player";
 import { store } from "./storage";
+import { browserTimeZone } from "./time";
 
-/** Daily streak record, kept on this device. */
 export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
-
-export const RECORD_KEY = "initle:daily:record";
-
-export const emptyRecord = (): DailyRecord => ({ played: 0, wins: 0, streak: 0, best: 0, lastDay: 0, dist: [0, 0, 0, 0, 0] });
-
-/** Today's Daily number (day 1 = 2026-11-01): this device's local date's (#91: the Daily resets at local midnight). */
-export function todayNumber(now = Date.now()): number {
-  const d = new Date(now);
-  return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAILY_EPOCH) / DAY_MS) + 1;
-}
-
-export function getRecord(): DailyRecord {
-  return { ...emptyRecord(), ...store.get<Partial<DailyRecord>>(RECORD_KEY, {}) };
-}
-
 export type StreakStatus = { streak: number; best: number; playedToday: boolean; atRisk: boolean };
 
-/** A streak survives if yesterday's (or today's) puzzle was solved. */
-export function streakStatus(now = Date.now()): StreakStatus {
-  const rec = getRecord();
-  const today = todayNumber(now);
-  const alive = rec.lastDay >= today - 1 && rec.streak > 0;
-  const playedToday = rec.lastDay >= today;
-  return { streak: alive ? rec.streak : 0, best: rec.best, playedToday, atRisk: alive && !playedToday };
-}
+/** Where builds before the server owned the streak kept a device copy of it. */
+const DEVICE_RECORD_KEY = "initle:daily:record";
 
 export const STREAK_MILESTONES = [3, 7, 14, 30, 50, 100, 365];
 
-export function updateRecord(day: number, solvedStage: number | null): DailyRecord {
-  const rec = getRecord();
-  if (rec.lastDay >= day) return rec;
-  rec.played++;
-  if (solvedStage !== null) {
-    rec.wins++;
-    rec.streak = rec.lastDay === day - 1 ? rec.streak + 1 : 1;
-    rec.best = Math.max(rec.best, rec.streak);
-    rec.dist[solvedStage] = (rec.dist[solvedStage] ?? 0) + 1;
-  } else rec.streak = 0;
-  rec.lastDay = day;
-  store.set(RECORD_KEY, rec);
-  return rec;
+const emptyRecord = (): DailyRecord => ({ played: 0, wins: 0, streak: 0, best: 0, lastDay: 0, dist: Array(CONFIG.STAGES).fill(0) });
+
+/** Today's Daily number on this device's local date (the Daily resets at local midnight). */
+export function todayNumber(now = Date.now()): number {
+  return localDay(browserTimeZone(), now);
+}
+
+/** The player's record as last sent by the server, re-rendering when a new one arrives; empty without a player. */
+export function useDailyRecord(): DailyRecord {
+  return useCachedMe()?.daily ?? emptyRecord();
+}
+
+/** Where the player's streak stands today, re-rendering when a new record arrives. */
+export function useStreakStatus(now = Date.now()): StreakStatus {
+  return streakStatusOf(useDailyRecord(), todayNumber(now));
+}
+
+/** A streak survives if yesterday's (or today's) puzzle was solved. */
+export function streakStatusOf(record: DailyRecord, today: number): StreakStatus {
+  const alive = record.lastDay >= today - 1 && record.streak > 0;
+  const playedToday = record.lastDay >= today;
+  return { streak: alive ? record.streak : 0, best: record.best, playedToday, atRisk: alive && !playedToday };
+}
+
+/**
+ * At startup: drop the device copy of the streak older builds kept, now that the server owns it. Nothing reads it;
+ * this can go once every device has opened a build that has it.
+ */
+export function forgetDeviceStreakCopy() {
+  store.remove(DEVICE_RECORD_KEY);
 }
