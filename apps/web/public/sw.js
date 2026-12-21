@@ -5,6 +5,8 @@ const CACHE = "initle-v2";
 const SHELL = "/";
 const NOTIFICATION_ICON = "/icon-192.png";
 const TOKEN_HEADER = "x-initle-token";
+/** How long declining an invite from a notification may take. */
+const DECLINE_TIMEOUT_MS = 15_000;
 // The token mirror src/lib/identity.ts writes: database, version, object store and key.
 const MIRROR_DB = "initle";
 const MIRROR_DB_VERSION = 1;
@@ -64,6 +66,13 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+/** `fetch` that gives up after DECLINE_TIMEOUT_MS (a controller and a timer: AbortSignal.timeout is missing on iOS 15). */
+function fetchWithTimeout(url, init) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DECLINE_TIMEOUT_MS);
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 /** The player's token, which the page mirrors into IndexedDB (a service worker can't read localStorage). */
 function token() {
   return new Promise((resolve) => {
@@ -112,7 +121,7 @@ self.addEventListener("notificationclick", (event) => {
     if (!msg?.room) return;
     event.waitUntil(
       token()
-        .then((t) => t && fetch(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { [TOKEN_HEADER]: t } }))
+        .then((t) => t && fetchWithTimeout(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { [TOKEN_HEADER]: t } }))
         // Offline: the invite simply expires.
         .catch(() => {}),
     );

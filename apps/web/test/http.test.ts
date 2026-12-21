@@ -61,6 +61,16 @@ describe("request", () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("network")));
     await expect(api.request("/api/x")).rejects.toThrow("You seem to be offline.");
   });
+  it("gives up on a request that takes too long", async () => {
+    const { api } = await load([]);
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", (_path: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
+    const pending = api.request("/api/x");
+    const failed = expect(pending).rejects.toThrow("The server is taking too long. Try again.");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await failed;
+    vi.useRealTimers();
+  });
   it("sends this device's token on calls made as the player", async () => {
     const { sent, api } = await load([{ body: { code: "BCDF" } }]);
     await api.api.createRoom();

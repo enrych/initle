@@ -13,8 +13,11 @@ export const PAGE_HOST_HEADER = "x-initle-host";
 export const PAGE_PROTO_HEADER = "x-initle-proto";
 
 const OFFLINE_MESSAGE = "You seem to be offline.";
+const TIMEOUT_MESSAGE = "The server is taking too long. Try again.";
+/** How long a request may take before it fails: long enough for a slow phone network, short enough not to hang a button. */
+const API_TIMEOUT_MS = 15_000;
 
-/** A failed API call. `status` is null when the request never got an answer (offline). */
+/** A failed API call. `status` is null when the request never got an answer (offline, or too slow). */
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -24,11 +27,21 @@ export class ApiError extends Error {
   }
 }
 
-/** `fetch` for /api, with the bookmark, time zone and platform headers; keeps the newest bookmark it is sent. */
+/**
+ * `fetch` for /api, with the bookmark, time zone and platform headers, failing after API_TIMEOUT_MS (a TimeoutError);
+ * keeps the newest bookmark it is sent.
+ */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const res = await fetch(path, { ...init, headers: buildHeaders(init.headers) });
-  rememberBookmark(res.headers.get(BOOKMARK_HEADER));
-  return res;
+  // A controller and a timer rather than AbortSignal.timeout, which iOS before 16 lacks.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("The request timed out.", "TimeoutError")), API_TIMEOUT_MS);
+  try {
+    const res = await fetch(path, { ...init, headers: buildHeaders(init.headers), signal: controller.signal });
+    rememberBookmark(res.headers.get(BOOKMARK_HEADER));
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function buildHeaders(given: HeadersInit | undefined): Headers {
@@ -53,8 +66,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 async function send(path: string, init: RequestInit | undefined): Promise<Response> {
   try {
     return await apiFetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  } catch {
-    throw new ApiError(OFFLINE_MESSAGE);
+  } catch (e) {
+    throw new ApiError(e instanceof Error && e.name === "TimeoutError" ? TIMEOUT_MESSAGE : OFFLINE_MESSAGE);
   }
 }
 
