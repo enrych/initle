@@ -9,7 +9,7 @@ import { Button, Logo, Modal, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { declineInvite, myInvites, timeLeft, type MyInvite } from "../lib/invites";
 import { onInviteMessage } from "../lib/push";
-import { cachedMe, ensureProfile } from "../lib/social";
+import { cachedMe, ensureProfile } from "../lib/player";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
 import { store } from "../lib/storage";

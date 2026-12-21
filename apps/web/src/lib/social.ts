@@ -3,8 +3,6 @@ import { CONFIG, MINUTE_MS } from "@initle/core/client";
 import { call, callWithBody, withQuery } from "./http";
 import { friendInvitePath } from "./routes";
 
-export { cachedMe, ensureProfile, type Me } from "./player";
-
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
 export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen: number; streak: number; best: number; today: TodayResult | null };
 export type Leaderboard = {

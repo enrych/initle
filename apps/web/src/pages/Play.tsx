@@ -7,7 +7,7 @@ import { toast } from "../components/Toasts";
 import { Button, Card, Logo, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { startRoom } from "../lib/invites";
-import { cachedMe } from "../lib/social";
+import { cachedMe } from "../lib/player";
 import { store } from "../lib/storage";
 
 /**
