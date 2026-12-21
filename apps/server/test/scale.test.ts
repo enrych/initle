@@ -1,10 +1,11 @@
-// The catalogue at scale (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
+// At scale: a player's Daily record after years of play, and the catalogue (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
 // import leaves them. Every catalogue query (catalogue/queries.ts SQL, solo/progress.ts SOLO_SQL) must seek an index, never scan puzzles, and the hot ones
 // stay fast (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
 import { describe, expect, it, vi } from "vitest";
 import { randomPuzzles } from "../src/catalogue/draw";
 import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
 import { SQL } from "../src/catalogue/queries";
+import { DAILY_RECORD_SQL, readDailyRecord } from "../src/daily/record";
 import { dailyPuzzle, pickDaily } from "../src/daily/schedule";
 import { SOLO_SQL } from "../src/solo/progress";
 import { soloNext } from "../src/solo/solo";
@@ -55,6 +56,35 @@ async function time(n: number, f: (k: number) => Promise<unknown>): Promise<numb
 }
 
 const packRow = (id: string) => db.prepare("SELECT puzzle_count AS count, next_seq - 1 AS max FROM packs WHERE id = ?").bind(id).first();
+
+describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
+  /** Ten years of Dailies, every one finished. */
+  const GAMES = 3_650;
+
+  it("reads only that player's games, through their index, and stays fast after years of play", { timeout: 60_000 }, async () => {
+    const plan = (await explain(DAILY_RECORD_SQL)).join("; ");
+    expect(plan).toMatch(/SEARCH p USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    // Either index led by player_id serves it: the one by puzzle stays until the old Worker's indexes are dropped.
+    expect(plan).toMatch(/SEARCH r USING INDEX daily_results_player_(date|puzzle) \(player_id=\?\)/);
+    expect(plan).not.toMatch(/SCAN r\b/);
+
+    const { player } = await makePlayer();
+    const puzzle = (await db.prepare("SELECT id FROM puzzles LIMIT 1").first<{ id: string }>())!.id;
+    await db
+      .prepare(
+        `WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?3)
+         INSERT INTO daily_results (player_id, puzzle_id, daily_date, attempts, started_at, solved_at)
+         SELECT ?1, ?2, date('2010-01-01', '+' || k || ' days'), '[1]', k * 1000, k * 1000 + 500 FROM n`,
+      )
+      .bind(player.id, puzzle, GAMES)
+      .run();
+    const today = 100_000;
+    expect((await readDailyRecord(db, player.id, today)).played).toBe(GAMES);
+    const ms = await time(50, () => readDailyRecord(db, player.id, today));
+    console.info(JSON.stringify({ dailyRecord: { games: GAMES, plan, avgMs: ms } }));
+    expect(ms).toBeLessThan(10);
+  });
+});
 
 describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
   it("seeds, then every catalogue query seeks an index (EXPLAIN QUERY PLAN), and the hot ones are fast", { timeout: 600_000 }, async () => {

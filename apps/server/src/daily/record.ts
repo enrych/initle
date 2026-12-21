@@ -9,18 +9,17 @@ type DailyRecordRow = { cur_streak: number; best_streak: number; last_solved_dat
 /** Solves by stage, as SQL: one column per stage, `s0` solved at the first attempt. */
 const SOLVES_BY_STAGE = Array.from({ length: CONFIG.STAGES }, (_, stage) => `COALESCE(SUM(r.solved_at IS NOT NULL AND ${RANK.attempts("r")} = ${stage + 1}), 0) AS s${stage}`).join(", ");
 
+/** One player's record: their finished games, found through daily_results_player_date (player_id first). */
+export const DAILY_RECORD_SQL = `SELECT p.cur_streak, p.best_streak, p.last_solved_date, COUNT(r.daily_date) AS played,
+    COALESCE(SUM(r.solved_at IS NOT NULL), 0) AS wins, MAX(r.daily_date) AS last_played_date, ${SOLVES_BY_STAGE}
+  FROM players p
+  LEFT JOIN daily_results r ON r.player_id = p.id AND ${finished("r")}
+  WHERE p.id = ?
+  GROUP BY p.id`;
+
 /** The statement that reads player `playerId`'s record (toDailyRecord turns its row into one), for a batch of its own. */
 export function dailyRecordQuery(db: D1Database, playerId: number): D1PreparedStatement {
-  return db
-    .prepare(
-      `SELECT p.cur_streak, p.best_streak, p.last_solved_date, COUNT(r.daily_date) AS played,
-          COALESCE(SUM(r.solved_at IS NOT NULL), 0) AS wins, MAX(r.daily_date) AS last_played_date, ${SOLVES_BY_STAGE}
-        FROM players p
-        LEFT JOIN daily_results r ON r.player_id = p.id AND ${finished("r")}
-        WHERE p.id = ?
-        GROUP BY p.id`,
-    )
-    .bind(playerId);
+  return db.prepare(DAILY_RECORD_SQL).bind(playerId);
 }
 
 /** The record as it stands on day `today` (the player's own today). No row (no such player): an empty record. */
