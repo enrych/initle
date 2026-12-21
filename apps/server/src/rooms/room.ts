@@ -6,7 +6,6 @@ import {
   parseClientMessage,
   RACE,
   containsBlocked,
-  racePool,
   randomUint32,
   reduce,
   restoreRoom,
@@ -24,7 +23,6 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { randomPuzzles } from "../catalogue/draw";
-import { getPuzzles } from "../catalogue/puzzles";
 import { isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { seatToken, withHashedSeatTokens } from "./seat-tokens";
@@ -70,7 +68,6 @@ export class Room extends Server<Env> {
     }
     this.state = room ?? initialRoom(this.name);
     await this.hashSavedTokens();
-    await this.fillRaceItems();
   }
 
   /** A room saved with raw device tokens keeps only their hashes from now on. */
@@ -79,25 +76,6 @@ export class Room extends Server<Env> {
     if (!hashed) return;
     this.state = hashed;
     await this.persist();
-  }
-
-  /**
-   * A race saved before it kept its puzzles looked each one up in the catalogue: fetch its pool's puzzles once, by
-   * id. (Saved before its pool was frozen: a fresh draw from its packs.) D1 trouble: logged, and tried
-   * again on the next action, so the room stays up.
-   */
-  private async fillRaceItems() {
-    const race = this.state.race;
-    if (!race || race.items) return;
-    try {
-      const items = race.pool
-        ? await getPuzzles(this.env.DB, race.pool)
-        : ((await randomPuzzles(this.env.DB, race.packs, RACE.POOL_SIZE))?.items ?? []);
-      race.pool ??= racePool(items, this.state.settings.family);
-      race.items = items;
-    } catch (e) {
-      console.error("Loading an older race's puzzles failed", e);
-    }
   }
 
   /**
@@ -295,9 +273,7 @@ export class Room extends Server<Env> {
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
-    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue,
-    // but for an older race whose puzzles couldn't be loaded when the room woke up.
-    await this.fillRaceItems();
+    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue.
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
     const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
