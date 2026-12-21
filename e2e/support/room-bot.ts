@@ -1,7 +1,7 @@
 // A room seat over a plain WebSocket: a bot that joins a room and reads the views the Room sends it.
 import type { ClientMessage, GameEvent, ServerMessage, View } from "@initle/core";
 import { expect } from "@playwright/test";
-import { AVATAR, CLIENT_IP_HEADER, newClientIp } from "./api";
+import { apiClient, AVATAR, CLIENT_IP_HEADER, newClientIp, newToken, okBody } from "./api";
 
 type ServerError = Extract<ServerMessage, { type: "error" }>;
 
@@ -29,10 +29,17 @@ export type RoomBot = {
 };
 
 const roomUrl = (baseURL: string, code: string) => `${baseURL.replace(/^http/, "ws")}/parties/room/${code}`;
+/** The query a stage screen (TV) connects with: it sees every view, as no seat. */
+const STAGE_QUERY = "?role=stage";
 
-/** Opens a socket to room `code` without joining: the seat a stage screen or a watcher has. */
-export async function openRoom(baseURL: string, code: string, name: string): Promise<RoomBot> {
-  const socket = new ClientSocket(roomUrl(baseURL, code));
+/** Opens a socket to room `code` without joining: a player who hasn't taken a seat yet. */
+export const openRoom = (baseURL: string, code: string, name: string) => openSocket(roomUrl(baseURL, code), name);
+
+/** The room's stage screen: no seat, every view and event the room shows everyone. */
+export const openStage = (baseURL: string, code: string) => openSocket(roomUrl(baseURL, code) + STAGE_QUERY, "stage");
+
+async function openSocket(url: string, name: string): Promise<RoomBot> {
+  const socket = new ClientSocket(url);
   let latest: View | null = null;
   const bot: RoomBot = {
     name,
@@ -69,6 +76,14 @@ export async function joinRoom(baseURL: string, code: string, { name, token, ava
   bot.send({ type: "join", token, name, avatar });
   await bot.waitForView((view) => view.me, `join ${code}`);
   return bot;
+}
+
+/** Bots seated in a new room, in order: the first is the host. */
+export async function seatBots(baseURL: string, names: string[]) {
+  const { code } = okBody(await apiClient(baseURL).post("/api/rooms"), "create a room");
+  const bots: RoomBot[] = [];
+  for (const name of names) bots.push(await joinRoom(baseURL, code, { name, token: newToken() }));
+  return bots;
 }
 
 /** The seat of the bot itself in its latest view. */

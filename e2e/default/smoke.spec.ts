@@ -3,7 +3,7 @@
 import { ROOM_CODE_RE } from "@initle/core";
 import { apiClient, createPlayer, newToken, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
-import { joinRoom, openRoom, ownSeat, type RoomBot } from "../support/room-bot";
+import { joinRoom, openRoom, ownSeat, seatBots, type RoomBot } from "../support/room-bot";
 import { TIME_SCALE } from "../support/workers";
 
 /** A pack id of the shape custom packs had: they are gone, so nothing may accept one. */
@@ -70,14 +70,6 @@ test("3 bots play a full Classic game", async ({ baseURL }) => {
   await host.waitForView((view) => view.phase === "lobby", "again: back to the lobby");
   for (const bot of bots) bot.close();
 });
-
-/** Bots seated in a new room, in order: the first is the host. */
-async function seatBots(baseURL: string, names: string[]) {
-  const { code } = okBody(await apiClient(baseURL).post("/api/rooms"), "create a room");
-  const bots: RoomBot[] = [];
-  for (const name of names) bots.push(await joinRoom(baseURL, code, { name, token: newToken() }));
-  return bots;
-}
 
 async function expectCustomPackRejected(host: RoomBot) {
   host.send({ type: "settings", packs: [CUSTOM_PACK_ID] });
