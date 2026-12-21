@@ -33,6 +33,16 @@ export function readExisting(pack: string, db: Database): Existing[] {
   return rows.map((row) => ({ id: row.id, answer: row.answer, aliases: (parseJson(row.aliases) as string[] | undefined) ?? [], source: row.source ?? null }));
 }
 
+/** Each pack's bar (packs.min_popularity, migration 0020): only titles at it are played. */
+export function readBars(db: Database): Map<string, number> {
+  try {
+    return new Map(select<{ id: string; min_popularity: number }>("SELECT id, min_popularity FROM packs", db).map((row) => [row.id, row.min_popularity]));
+  } catch (e) {
+    if (/no such column/.test(String(e))) throw new Error("D1 has no packs.min_popularity yet: deploy migration 0020 first.");
+    throw e;
+  }
+}
+
 /** Apply a SQL file. Only publish calls this, after a typed confirmation. */
 export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", `--${db}`, "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });

@@ -1,38 +1,55 @@
-// Step 4, publish: a reviewed batch → publish.sql, applied only on --remote (or --local) and a typed confirmation.
-// The SQL goes through the guards of migrations 0010/0014/0017/0018: plain INSERTs (never OR REPLACE / OR IGNORE,
-// which would bypass or hide them), no seq (puzzles_seq_assign gives it), no daily_date (the scheduled job picks
-// Dailies), and each id from its pack's next_seq at insert time, so ids and numbers stay in step and a missing pack
-// fails the foreign key instead of inserting nothing.
+// Step 4, publish: a reviewed batch → publish.sql (publish-1.sql, publish-2.sql, … for a big one), applied only on
+// --remote (or --local) and a typed confirmation. The SQL goes through the guards of migrations 0010-0020:
+//   - INSERTs, never OR REPLACE / OR IGNORE (which would bypass or hide the guards), each skipped if D1 has its source
+//     already, so a file applied twice, or a run stopped halfway and started again, adds nothing twice.
+//   - Each with its popularity (sitelinks) and initials (core initials(), the board's rule). No seq: the triggers number
+//     the titles at their pack's bar (packs.min_popularity), so only those are played. No daily_date: the scheduled
+//     job picks Dailies. The id is '<pack>-<item number>' ('movies-134773' for wikidata:Q134773): permanent, and the
+//     same on every run.
+//   - Then the popularity of the puzzles D1 already has, by id (matched at build).
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { phraseKey } from "@initle/core";
-import { readBatch, type Puzzle } from "./batch";
-import { applySql, type Database } from "./d1";
+import { chunk, initials, phraseKey } from "@initle/core";
+import { readBatch, type Puzzle, type Refresh } from "./batch";
+import { applySql, readBars, type Database } from "./d1";
 import { ABOUT_MAX, hintProblem, normaliseTitle } from "./puzzle";
 import { describeFound, recheck } from "./review";
 
 const SOURCE = /^wikidata:Q[1-9][0-9]*$/;
 const PACK_ID = /^[a-z]{2,16}$/;
+/** INSERTs per file: a big import goes in several files, applied in order (each re-runnable). */
+export const PART_SIZE = 10_000;
 
-/** `target`: the database to apply it to, after confirmation; null writes the file only. */
+/** `target`: the database to apply it to, after confirmation; null writes the files only. */
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
   const batch = await readBatch(dir);
   const found = recheck(batch, db);
-  if (found.size) throw new Error(`Already in D1, remove them from batch.json first: ${describeFound(found)}.`);
-  const file = join(dir, "publish.sql");
-  await writeFile(file, publishSql(batch.puzzles, `Batch ${batch.name}`));
-  console.log(`Wrote ${file}: ${batch.puzzles.length} INSERTs.`);
+  if (found.size) console.log(`Skipped, already in D1: ${describeFound(found)}.`);
+  const puzzles = batch.puzzles.filter((p) => !found.has(p.source));
+  const problems = barProblems(puzzles, readBars(db));
+  if (problems.length) throw new Error(problems.join("\n"));
+  const parts = chunk(puzzles, PART_SIZE);
+  if (!parts.length) parts.push([]);
+  const files: string[] = [];
+  for (const [n, part] of parts.entries()) {
+    const file = join(dir, parts.length === 1 ? "publish.sql" : `publish-${n + 1}.sql`);
+    await writeFile(file, publishSql(part, `Batch ${batch.name}${parts.length === 1 ? "" : `, part ${n + 1} of ${parts.length}`}`, n === 0 ? batch.refresh : []));
+    files.push(file);
+  }
+  console.log(`Wrote ${files.join(", ")}: ${puzzles.length} INSERTs, ${batch.refresh.length} popularity updates.`);
   if (!target) {
-    console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the file yourself.");
+    console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the files yourself, in order.");
     return;
   }
-  if (!(await confirmed(`publish ${batch.puzzles.length}`, `Apply ${batch.puzzles.length} puzzles to the ${target.toUpperCase()} database?`))) {
+  if (!(await confirmed(`publish ${puzzles.length}`, `Apply ${puzzles.length} puzzles to the ${target.toUpperCase()} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }
-  applySql(file, target);
-  console.log("Applied.");
+  for (const file of files) {
+    applySql(file, target);
+    console.log(`Applied ${file}.`);
+  }
 }
 
 async function confirmed(word: string, question: string): Promise<boolean> {
@@ -42,22 +59,44 @@ async function confirmed(word: string, question: string): Promise<boolean> {
   return answer.trim() === word;
 }
 
-/** One plain INSERT per puzzle, in batch order. Throws if the batch has problems. */
-export function publishSql(puzzles: readonly Puzzle[], title: string): string {
+/**
+ * Packs the batch can't go into: one with no bar (0) would make every title imported playable, hundreds of thousands
+ * of them; one D1 doesn't have would fail the foreign key.
+ */
+export function barProblems(puzzles: readonly Puzzle[], bars: ReadonlyMap<string, number>): string[] {
+  return [...new Set(puzzles.map((p) => p.pack))].flatMap((pack) => {
+    const bar = bars.get(pack);
+    if (bar === undefined) return [`Pack "${pack}" isn't in D1.`];
+    if (bar <= 0) return [`Pack "${pack}" has no bar (packs.min_popularity is 0): every title imported would be played. Set it first: UPDATE packs SET min_popularity = <sitelinks> WHERE id = '${pack}'`];
+    return [];
+  });
+}
+
+/** The INSERTs, in batch order, then the popularity updates. Throws if the batch has problems. */
+export function publishSql(puzzles: readonly Puzzle[], title: string, refresh: readonly Refresh[] = []): string {
   const problems = batchProblems(puzzles);
   if (problems.length) throw new Error(`The batch can't be published:\n${problems.join("\n")}`);
   return [
-    `-- ${title}: ${puzzles.length} puzzles from Wikidata (CC0), generated by tools/import publish (#104).`,
-    "-- Plain INSERTs through the guards: ids from packs.next_seq, seq and daily_date left to the triggers and the job.",
+    `-- ${title}: ${puzzles.length} puzzles from Wikidata (CC0), generated by tools/import publish (#104, #144).`,
+    "-- Guarded INSERTs (skipped if D1 has the source): seq and daily_date left to the triggers and the job.",
     ...puzzles.map(insert),
+    ...(refresh.length ? [`-- The popularity of ${refresh.length} puzzles D1 has.`, ...refresh.map(update)] : []),
   ].join("\n") + "\n";
 }
 
+/** The puzzle's permanent id: its pack and its Wikidata item number. */
+export const idOf = (p: Puzzle) => `${p.pack}-${p.source.slice("wikidata:Q".length)}`;
+
 function insert(p: Puzzle): string {
-  const id = `(SELECT ${quote(`${p.pack}-`)} || next_seq FROM packs WHERE id = ${quote(p.pack)})`;
-  const values = [id, quote(p.pack), quote(p.answer), quote(p.hint), quote(JSON.stringify(p.aliases)), p.about === null ? "NULL" : quote(p.about), quote(p.source)];
-  return `INSERT INTO puzzles (id, pack_id, answer, hint, aliases, about, source) VALUES (${values.join(", ")});`;
+  const values = [idOf(p), p.pack, p.answer, p.hint, JSON.stringify(p.aliases)].map(quote);
+  values.push(p.about === null ? "NULL" : quote(p.about), quote(p.source), String(p.sitelinks), quote(initials(p.answer)));
+  return (
+    `INSERT INTO puzzles (id, pack_id, answer, hint, aliases, about, source, popularity, initials) SELECT ${values.join(", ")} ` +
+    `WHERE NOT EXISTS (SELECT 1 FROM puzzles WHERE source = ${quote(p.source)});`
+  );
 }
+
+const update = (r: Refresh) => `UPDATE puzzles SET popularity = ${r.sitelinks} WHERE id = ${quote(r.id)} AND popularity <> ${r.sitelinks};`;
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
@@ -73,12 +112,15 @@ export function batchProblems(puzzles: readonly Puzzle[]): string[] {
     const answer = normaliseTitle(p.answer);
     if (!answer.ok) problem(answer.reason);
     else if (answer.value !== p.answer) problem("not normalised");
+    // The database's rule for an answer's initials (migration 0020): a letter or digit it can see.
+    if (!/[A-Za-z0-9&]/.test(p.answer)) problem("no plain letter or digit (no initials)");
     const hint = hintProblem(p.pack, p.answer, p.hint);
     if (hint) problem(hint);
     if (!p.hint.trim()) problem("empty hint");
     if (p.about !== null && !p.about.trim()) problem("empty about");
     if (p.about !== null && p.about.length > ABOUT_MAX) problem(`about over ${ABOUT_MAX} characters`);
     if (!Array.isArray(p.aliases) || p.aliases.some((a) => typeof a !== "string" || !a.trim())) problem("bad aliases");
+    if (!Number.isInteger(p.sitelinks) || p.sitelinks < 0) problem("bad sitelinks");
     const key = `${p.pack}:${phraseKey(p.answer)}`;
     if (sources.has(p.source)) problem("source twice in the batch");
     if (answers.has(key)) problem("answer twice in its pack");

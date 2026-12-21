@@ -37,9 +37,10 @@ const CACHE_DIR = join(import.meta.dirname, "..", ".cache");
 /** Most sitelinks first; ties by item number, so the order is stable. */
 export const byPopularity = (a: RawItem, b: RawItem) => b.sitelinks - a.sitelinks || Number(a.qid.slice(1)) - Number(b.qid.slice(1));
 
-export async function fetchStep(packs: Pack[], { refresh = false, bulk = false } = {}): Promise<void> {
+/** `floor`: fetch down to this many sitelinks instead of the pack's floor (the full import, #144). */
+export async function fetchStep(packs: Pack[], { refresh = false, bulk = false, floor }: { refresh?: boolean; bulk?: boolean; floor?: number } = {}): Promise<void> {
   for (const pack of packs) {
-    const cached = await loadPack(pack, { refresh, bulk });
+    const cached = await loadPack(pack, { floor: floor ?? pack.floor, refresh, bulk });
     const counts = pack.thresholds.map((t) => `≥${t}: ${cached.items.filter((i) => i.sitelinks >= t).length}`).join(", ");
     console.log(`${pack.id}: ${cached.items.length} items (≥${cached.floor} sitelinks, fetched ${cached.fetchedAt}); ${counts}`);
   }

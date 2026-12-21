@@ -4,13 +4,13 @@ Built 2026-12-22T09:30:00.000Z from Wikidata (CC0). Nothing here is published: `
 
 ## Counts
 
-| Pack | New in batch | Rejected (looked at) |
-|---|---|---|
-| movies | 4 | 8 |
-| bollywood | 1 | 1 |
-| tv | 3 | 1 |
-| songs | 2 | 0 |
-| books | 3 | 0 |
+| Pack | New in batch | Rejected (looked at) | In D1, popularity refreshed |
+|---|---|---|---|
+| movies | 4 | 8 | 2 |
+| bollywood | 1 | 1 | 0 |
+| tv | 3 | 1 | 0 |
+| songs | 2 | 0 | 0 |
+| books | 3 | 0 | 0 |
 
 ## Thresholds
 

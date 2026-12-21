@@ -2,7 +2,7 @@
 // Writes a batch for review; nothing is published.
 import { basename, join, resolve } from "node:path";
 import { phraseKey } from "@initle/core";
-import { BATCHES_DIR, thresholdsTable, writeBatch, type Batch, type Puzzle, type Reject } from "./batch";
+import { BATCHES_DIR, thresholdsTable, writeBatch, type Batch, type Puzzle, type Refresh, type Reject } from "./batch";
 import { announceReads, readExisting, type Database, type Existing } from "./d1";
 import { byPopularity, loadPack, type CachedPack, type RawItem } from "./fetch";
 import type { Pack } from "./packs";
@@ -24,7 +24,8 @@ export async function buildStep(packs: Pack[], { threshold, limit, out, db }: Bu
   for (const { pack, existing } of inputs) {
     const puzzles = batch.puzzles.filter((p) => p.pack === pack.id).length;
     const rejects = batch.rejects.filter((r) => r.pack === pack.id).length;
-    console.log(`${pack.id}: ${existing.length} in D1; ${puzzles} new in batch, ${rejects} rejected`);
+    const refreshed = batch.refresh.filter((r) => r.pack === pack.id).length;
+    console.log(`${pack.id}: ${existing.length} in D1 (${refreshed} matched, popularity refreshed); ${puzzles} new in batch, ${rejects} rejected`);
   }
   await writeBatch(dir, batch);
   console.log(`\n${thresholdsTable(batch.packs)}\n\nBatch: ${dir} (review.md, batch.csv, batch.json)`);
@@ -32,7 +33,7 @@ export async function buildStep(packs: Pack[], { threshold, limit, out, db }: Bu
 
 /** A batch from each pack's cached items and what D1 has. Pure: the same input gives the same batch. */
 export function buildBatch(name: string, createdAt: Date, inputs: PackInput[], { threshold, limit }: BuildOptions = {}): Batch {
-  const batch: Batch = { name, createdAt: createdAt.toISOString(), packs: {}, puzzles: [], rejects: [] };
+  const batch: Batch = { name, createdAt: createdAt.toISOString(), packs: {}, puzzles: [], rejects: [], refresh: [] };
   const thisYear = createdAt.getUTCFullYear();
   for (const { pack, cached, existing } of inputs) {
     const packThreshold = threshold ?? pack.threshold;
@@ -44,8 +45,28 @@ export function buildBatch(name: string, createdAt: Date, inputs: PackInput[], {
     batch.packs[pack.id] = { threshold: packThreshold, limit: limit ?? null, available, fetched: cached.items.length, fetchedAt: cached.fetchedAt };
     batch.puzzles.push(...puzzles);
     batch.rejects.push(...rejects);
+    batch.refresh.push(...popularityRefresh(pack, cached.items, existing));
   }
   return batch;
+}
+
+/**
+ * The popularity (sitelinks) of the puzzles D1 has, from the cached items: matched by source, else (a puzzle written
+ * by hand has none) by answer or alias in the pack, the most popular item first. A puzzle with no match keeps the
+ * popularity it has (1000000 for the ones before #144, which keeps them playable).
+ */
+export function popularityRefresh(pack: Pack, items: readonly RawItem[], existing: readonly Existing[]): Refresh[] {
+  const bySource = new Map<string, RawItem>();
+  const byAnswer = new Map<string, RawItem>();
+  for (const item of [...items].sort(byPopularity)) {
+    bySource.set(sourceOf(item), item);
+    const answer = normaliseTitle(item.label);
+    if (answer.ok && !byAnswer.has(phraseKey(answer.value))) byAnswer.set(phraseKey(answer.value), item);
+  }
+  return existing.flatMap((e) => {
+    const item = e.source ? bySource.get(e.source) : answerKeys(e.answer, e.aliases).map((key) => byAnswer.get(key)).find(Boolean);
+    return item ? [{ pack: pack.id, id: e.id, source: sourceOf(item), sitelinks: item.sitelinks }] : [];
+  });
 }
 
 /** The pack's new puzzles from items with at least `threshold` sitelinks, most popular first, stopping at `limit`. */

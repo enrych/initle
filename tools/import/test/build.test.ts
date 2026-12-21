@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPack } from "../src/build";
+import { buildPack, popularityRefresh } from "../src/build";
 import type { RawItem } from "../src/fetch";
 import { findPack } from "../src/packs";
 import { hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
@@ -131,6 +131,20 @@ describe("buildPack", () => {
     expect(puzzles.map((p) => p.answer)).toEqual(["The Godfather"]);
     expect(rejects.find((r) => r.source === "wikidata:Q102")?.reason).toBe("not out yet");
     expect(buildPack(movies, items, [], { threshold: 1, limit: 2 }).puzzles.map((p) => p.answer)).toEqual(["The Godfather", "Forrest Gump"]);
+  });
+
+  it("refreshes the popularity of what D1 has: by source, else (no source) by answer or alias, the most popular item", () => {
+    const now = [
+      ...existing,
+      { id: "movies-3", answer: "A Star Is Born", aliases: [], source: null },
+      { id: "movies-4", answer: "Not On Wikidata", aliases: [], source: null },
+      { id: "movies-5", answer: "Forrest Gump", aliases: [], source: "wikidata:Q999" },
+    ];
+    expect(popularityRefresh(movies, items, now)).toEqual([
+      { pack: "movies", id: "movies-1", source: "wikidata:Q103", sitelinks: 95 },
+      { pack: "movies", id: "movies-2", source: "wikidata:Q106", sitelinks: 80 },
+      { pack: "movies", id: "movies-3", source: "wikidata:Q100", sitelinks: 40 },
+    ]);
   });
 
   it("finds a batch's puzzles that D1 has since (publish recheck)", () => {
