@@ -7,8 +7,8 @@ import { parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
 import { validEndpoint } from "../push/push";
 import { Endpoint } from "../push/requests";
-import { TOO_MANY, ensurePlayer } from "../players/players";
-import { type PlayerEnv, limit, mayCreate, player, requireToken } from "../players/resolve-player";
+import { TOO_MANY } from "../players/players";
+import { type PlayerEnv, limit, player, requireToken, resolvePlayer } from "../players/resolve-player";
 import { googleCallback, googleEnabled, googleStart } from "./google";
 import { linkedProviders, signOut } from "./sign-in";
 
@@ -33,7 +33,7 @@ export const auth = new Hono<PlayerEnv>()
   .post("/api/auth/google/start", limit("auth"), async (c) => {
     const token = requireToken(c.req.raw);
     // Signing in saves to the player this device has.
-    const me = c.var.player !== undefined ? c.var.player : await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
+    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
     if (!me) return error(429, TOO_MANY);
     // The sign-in's state cookie is signed with the same secret as progress tokens.
     const secret = requireProgressSecret(c.env, "Sign-in");

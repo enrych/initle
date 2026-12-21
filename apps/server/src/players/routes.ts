@@ -7,9 +7,9 @@ import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import { addFriend, removeFriend } from "./friends";
 import { FRIEND_CODE_RE, type Player, liveStreak, playerToday } from "./player";
-import { deleteAccount, ensurePlayer, publicProfile, rememberOpened, saveProfile } from "./players";
+import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
-import { type PlayerEnv, limit, mayCreate, player, requireToken } from "./resolve-player";
+import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
 /** The player as the app keeps it, with their Daily record. */
 const meResponse = async (db: D1Database, p: Player, today: number) => ({
@@ -39,9 +39,9 @@ export const players = new Hono<PlayerEnv>()
     return json({ ok: true, deleted, forgetToken: true });
   })
   .get("/api/me", async (c) => {
-    const token = requireToken(c.req.raw);
+    requireToken(c.req.raw);
     // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
-    const me = await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
+    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
     if (!me) return json(null);
     // The app calls this once per open: a game_opened for analytics, and presence for the friends list.
     ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));

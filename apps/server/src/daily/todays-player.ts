@@ -3,8 +3,7 @@ import { type Item, dayDate } from "@initle/core";
 import { createMiddleware } from "hono/factory";
 import { requestZone, today } from "../platform/time-zones";
 import { type Player, playerToday, readToken, requestedDay } from "../players/player";
-import { ensurePlayer } from "../players/players";
-import { type PlayerEnv, mayCreate } from "../players/resolve-player";
+import { type PlayerEnv, resolvePlayer } from "../players/resolve-player";
 import type { DailyGame } from "./game";
 import { findPlayerGame, readGame } from "./results-repo";
 import { dailyPuzzle } from "./schedule";
@@ -47,7 +46,7 @@ async function loadPlayerAndTodaysGame(c: DailyContext, token: string, day: numb
   const found = await findPlayerGame(db, token, day, item);
   if (!found) {
     // New: make it (a parallel request may have made it first, and played: its game is read).
-    const made = await ensurePlayer(db, token, mayCreate(c.env, c.req.raw));
+    const made = await resolvePlayer(c.env, c.req.raw);
     c.set("player", made);
     if (made) c.set("today", { day, game: await readGame(db, made.id, day, item) });
     return;
@@ -65,10 +64,8 @@ async function loadPlayerAndTodaysGame(c: DailyContext, token: string, day: numb
  * a guest. `known`: already looked up (c.var.player).
  */
 export async function todaysPlayer(env: Env, req: Request, day: number, todayNumber: number, known?: Player | null): Promise<Player | null> {
-  const token = readToken(req);
-  if (!token || day !== todayNumber) return null;
-  if (known !== undefined) return known;
-  return ensurePlayer(env.DB, token, mayCreate(env, req)).catch((e) => (console.error("ensurePlayer", e), null));
+  if (!readToken(req) || day !== todayNumber) return null;
+  return resolvePlayer(env, req, known).catch((e: unknown) => (console.error("resolvePlayer", e), null));
 }
 
 /** The game read with the player (withToday) if it's for `day`, else from D1. */

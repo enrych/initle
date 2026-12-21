@@ -25,19 +25,27 @@ export function requireToken(req: Request): string {
 }
 
 /**
- * The player for this request's token (made on its first request, within the per-IP limit), or a 401.
- * `known`: already looked up for this request (c.var.player): no second lookup, no second ask of the backstop.
+ * The one rule for who a request is: `known`, the player already looked up for it (c.var.player; null: none), else
+ * its token's player, made on its first request within the per-IP limit. Null: no token, or over that limit.
+ * Every route resolves its player here, so a request never looks up its token twice nor asks the backstop twice.
  */
+export async function resolvePlayer(env: Env, req: Request, known?: Player | null): Promise<Player | null> {
+  if (known !== undefined) return known;
+  const token = readToken(req);
+  return token ? ensurePlayer(env.DB, token, mayCreate(env, req)) : null;
+}
+
+/** The player for this request's token (see resolvePlayer), or a 401. */
 export async function requirePlayer(env: Env, req: Request, known?: Player | null): Promise<Player> {
-  const token = requireToken(req);
-  const player = known !== undefined ? known : await ensurePlayer(env.DB, token, mayCreate(env, req));
+  requireToken(req);
+  const player = await resolvePlayer(env, req, known);
   if (!player) throw new HttpError(401, TOO_MANY);
   return player;
 }
 
 /** Needs a player token: sets `player` on the context, or answers 401 (no token, or over the new-account backstop). */
 export const player = createMiddleware<PlayerEnv & { Variables: { player: Player } }>(async (c, next) => {
-  c.set("player", await requirePlayer(c.env, c.req.raw));
+  c.set("player", await requirePlayer(c.env, c.req.raw, c.var.player));
   await next();
 });
 

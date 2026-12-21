@@ -3,9 +3,8 @@ import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
 import { readJson } from "../platform/request";
 import { ctxOf, json } from "../platform/responses";
-import { playerToday, readToken, requestedDay } from "../players/player";
-import { ensurePlayer } from "../players/players";
-import { limit, mayCreate, player } from "../players/resolve-player";
+import { playerToday, requestedDay } from "../players/player";
+import { limit, player, resolvePlayer } from "../players/resolve-player";
 import { friendsBoard, globalBoard } from "./boards";
 import { guessDaily, openDaily } from "./daily";
 import { type DailyEnv, withToday } from "./todays-player";
@@ -26,8 +25,7 @@ export const daily = new Hono<DailyEnv>()
     return json({ day, players });
   })
   .get("/api/leaderboard", async (c) => {
-    const token = readToken(c.req.raw);
-    const me = token ? await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw)) : null;
+    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
     const day = requestedDay(new URL(c.req.url), playerToday(c.req.raw, me));
     return json(await globalBoard(c.env.DB, day, me));
   });
