@@ -27,6 +27,7 @@ import { randomPuzzles } from "../catalogue/draw";
 import { getPuzzles } from "../catalogue/puzzles";
 import { isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
+import { seatToken, withHashedSeatTokens } from "./seat-tokens";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -68,7 +69,16 @@ export class Room extends Server<Env> {
       await this.ctx.storage.deleteAlarm();
     }
     this.state = room ?? initialRoom(this.name);
+    await this.hashSavedTokens();
     await this.fillRaceItems();
+  }
+
+  /** A room saved with raw device tokens keeps only their hashes from now on. */
+  private async hashSavedTokens() {
+    const hashed = await withHashedSeatTokens(this.state);
+    if (!hashed) return;
+    this.state = hashed;
+    await this.persist();
   }
 
   /**
@@ -106,7 +116,7 @@ export class Room extends Server<Env> {
    */
   async addInvites(inviterToken: string, list: InviteTarget[], inviter?: SeatAccount): Promise<{ added: string[]; error?: string }> {
     const before = new Set(this.state.invites.map((i) => i.id));
-    const err = await this.apply({ type: "invite", inviterToken, list, inviter });
+    const err = await this.apply({ type: "invite", inviterToken: await seatToken(inviterToken), list, inviter });
     if (err) return { added: [], error: err.message };
     const ids = new Set(list.map((t) => t.id));
     return { added: this.state.invites.filter((i) => ids.has(i.id) && !before.has(i.id)).map((i) => i.id) };
@@ -203,22 +213,24 @@ export class Room extends Server<Env> {
   private async join(conn: Connection<ConnState>, msg: JoinMessage) {
     // The seat's account comes only from our own lookup of the token, never from the message.
     const account = await this.findSeatAccount(msg.token);
-    const existing = this.seatOf(msg.token);
+    const token = await seatToken(msg.token);
+    const existing = this.seatOf(token);
     const current = conn.state?.role === "player" ? conn.state.playerId : null;
     // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
     if (current && current !== existing) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
     const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
     const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
-    const err = await this.apply({ type: "join", playerId: offeredId, token: msg.token, name: msg.name, avatar, account }, conn);
+    const err = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
     if (err) return;
     // The reducer may seat an account on its existing seat (another device), not the id we offered.
-    const playerId = this.seatOf(msg.token);
+    const playerId = this.seatOf(token);
     if (!playerId) return;
     this.closeOtherSockets(conn, playerId);
     conn.setState({ role: "player", playerId });
     this.broadcastViews();
   }
 
+  /** The seat holding this (hashed) token. */
   private seatOf(token: string): string | undefined {
     return this.state.order.find((id) => this.state.players[id]!.token === token);
   }
