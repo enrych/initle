@@ -42,8 +42,8 @@ export type Player = {
   joinedAt: number;
   /** Timestamps of recent guesses, for rate limiting. */
   guessTimes: number[];
-  /** When the player last reacted, for rate limiting; 0 for never. */
-  lastReact: number;
+  /** When the player last reacted, for rate limiting; null for never. */
+  lastReact: number | null;
   /** Award counters for end-of-game titles. */
   stats: { solves: number; firstSolves: number; fooled: number; foundReal: number; fastest: number | null };
 };
@@ -120,7 +120,8 @@ export type RoomInvite = {
   avatar: string;
   at: number;
   status: InviteStatus;
-  inviterAccountId: string;
+  /** Null when the inviting seat has no account (a guest). */
+  inviterAccountId: string | null;
   /** The Worker sent (or is sending) a push to at least one of the friend's browsers. */
   notified: boolean;
 };
@@ -231,7 +232,8 @@ export type ErrorCode =
   /** The server couldn't load puzzles (D1 trouble): nothing changed, try again. */
   | "TRY_AGAIN";
 
-export type ReduceError = { to: string; code: ErrorCode; message: string };
+/** `to`: the player to tell; null when the action came from no seat (a Worker call). */
+export type ReduceError = { to: string | null; code: ErrorCode; message: string };
 
 export type ReduceResult = { state: Room; events: GameEvent[]; error?: ReduceError };
 

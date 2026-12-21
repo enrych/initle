@@ -293,3 +293,16 @@ describe("invites", () => {
     expect(sim.s.invites[0]!.status).toBe("declined");
   });
 });
+
+describe("reactions", () => {
+  it("a new seat has never reacted; a reaction at time 0 is kept as 0 and still limits the next", () => {
+    const sim = lobby();
+    expect(sim.s.players.p2!.lastReact).toBeNull();
+    sim.act({ type: "react", playerId: "p2", emoji: "🔥" });
+    expect(sim.s.players.p2!.lastReact).toBe(0);
+    sim.t = CONFIG.REACT_MIN_MS - 1;
+    expect(sim.act({ type: "react", playerId: "p2", emoji: "🔥" }).events).toEqual([]);
+    sim.t = CONFIG.REACT_MIN_MS;
+    expect(sim.act({ type: "react", playerId: "p2", emoji: "🔥" }).events).toHaveLength(1);
+  });
+});

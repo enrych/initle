@@ -157,3 +157,19 @@ describe("restoreRoom", () => {
     expect(restoreRoom(structuredClone(sim.s), "BCDF")).toEqual(sim.s);
   });
 });
+
+describe("no stand-in values", () => {
+  it("an invite from a seat without an account has no inviter account", () => {
+    const sim = new Sim();
+    sim.act({ type: "create", code: "BCDF", invites: [friend(1)] });
+    expect(sim.s.invites[0]!.inviterAccountId).toBeNull();
+    sim.act({ type: "join", playerId: "p1", token: "tok-gus-xxxx", name: "Gus", avatar: "🐼" });
+    sim.act({ type: "invite", inviterToken: "tok-gus-xxxx", list: [friend(2)] });
+    expect(sim.s.invites.find((i) => i.id === "inv2")!.inviterAccountId).toBeNull();
+  });
+
+  it("an invite from a token with no seat is refused to nobody in particular", () => {
+    const sim = room();
+    expect(sim.act({ type: "invite", inviterToken: "nope", list: [friend(1)] }).error?.to).toBeNull();
+  });
+});

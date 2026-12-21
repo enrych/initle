@@ -75,7 +75,7 @@ export class Room extends Server<Env> {
   /** RPC: an invitee answered. Tells the Worker who invited them and whether that seat is online (for the "X is in" push). */
   async setInviteStatus(inviteId: string, status: "accepted" | "declined"): Promise<{ inviterAccountId: string | null; inviterConnected: boolean }> {
     await this.apply({ type: "invite-status", inviteId, status });
-    const inviterAccountId = this.state.invites.find((i) => i.id === inviteId)?.inviterAccountId || null;
+    const inviterAccountId = this.state.invites.find((i) => i.id === inviteId)?.inviterAccountId ?? null;
     const seat = inviterAccountId ? this.state.order.map((id) => this.state.players[id]!).find((p) => p.accountId === inviterAccountId) : undefined;
     return { inviterAccountId, inviterConnected: !!seat?.connected };
   }

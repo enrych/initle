@@ -17,7 +17,7 @@ export type ActionContext<A extends Action = Action> = {
 export type ActionHandler<T extends Action["type"]> = (context: ActionContext<ActionOf<T>>) => ReduceResult;
 
 /** The action is refused: the room stays as it was and only `to` hears why. */
-export function rejected(prev: Room, to: string, code: ErrorCode, message: string): ReduceResult {
+export function rejected(prev: Room, to: string | null, code: ErrorCode, message: string): ReduceResult {
   return { state: prev, events: [], error: { to, code, message } };
 }
 
@@ -34,7 +34,7 @@ export function notHost(prev: Room, playerId: string, what: string): ReduceResul
   return rejected(prev, playerId, "NOT_HOST", `Only the host can ${what}.`);
 }
 
-export function notSeated(prev: Room, playerId: string): ReduceResult {
+export function notSeated(prev: Room, playerId: string | null): ReduceResult {
   return rejected(prev, playerId, "UNKNOWN_PLAYER", "Join the room first.");
 }
 

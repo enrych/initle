@@ -9,9 +9,9 @@ import type { InviteTarget, Player, Room, RoomInvite, SeatAccount } from "../typ
  */
 export const inviteFriends: ActionHandler<"invite"> = ({ prev, room, action, now }) => {
   const inviter = findSeatByToken(room, action.inviterToken);
-  if (!inviter) return notSeated(prev, "");
+  if (!inviter) return notSeated(prev, null);
   if (action.inviter) adoptVerifiedAccount(room, inviter, action.inviter);
-  const added = addInvites(room, inviter.accountId ?? "", action.list, now);
+  const added = addInvites(room, inviter.accountId, action.list, now);
   if (added === 0 && isRoomFull(room, now)) return rejected(prev, inviter.id, "ROOM_FULL", "This room is full.");
   return changed(room);
 };
@@ -37,7 +37,7 @@ function adoptVerifiedAccount(room: Room, inviter: Player, verified: SeatAccount
  * Record invites, skipping friends already seated or holding an open invite. Seats plus open invites never pass
  * MAX_PLAYERS. Returns how many were added.
  */
-export function addInvites(room: Room, inviterAccountId: string, targets: InviteTarget[], now: number): number {
+export function addInvites(room: Room, inviterAccountId: string | null, targets: InviteTarget[], now: number): number {
   let added = 0;
   for (const target of targets) {
     if (isRoomFull(room, now)) break;
@@ -61,7 +61,7 @@ const hasOpenInvite = (room: Room, accountId: string, now: number): boolean =>
 /** An invite holds a place while unanswered and younger than INVITE_TTL_MS. */
 const isInviteOpen = (invite: RoomInvite, now: number): boolean => invite.status === "open" && now - invite.at <= INVITE_TTL_MS;
 
-function newInvite(target: InviteTarget, inviterAccountId: string, now: number): RoomInvite {
+function newInvite(target: InviteTarget, inviterAccountId: string | null, now: number): RoomInvite {
   return {
     id: target.id,
     accountId: target.accountId,

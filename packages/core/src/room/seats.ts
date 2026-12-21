@@ -20,7 +20,7 @@ export const createRoom: ActionHandler<"create"> = ({ prev, room, action, now })
   const fresh = initialRoom(action.code);
   fresh.created = true;
   fresh.ownerAccountId = action.ownerAccountId ?? null;
-  if (action.invites) addInvites(fresh, fresh.ownerAccountId ?? "", action.invites, now);
+  if (action.invites) addInvites(fresh, fresh.ownerAccountId, action.invites, now);
   return changed(fresh);
 };
 
@@ -73,7 +73,7 @@ function takeNewSeat(room: Room, action: Join, name: string, now: number): void 
     connected: true,
     joinedAt: now,
     guessTimes: [],
-    lastReact: 0,
+    lastReact: null,
     stats: emptyStats(),
   };
   room.order.push(action.playerId);
@@ -140,9 +140,8 @@ function forgetRoundEntries(room: Room, playerId: string): void {
 /** A reaction everyone sees, at most one per REACT_MIN_MS per player. */
 export const react: ActionHandler<"react"> = ({ prev, room, action, now }) => {
   const player = room.players[action.playerId];
-  if (!player || (player.lastReact > 0 && now - player.lastReact < CONFIG.REACT_MIN_MS)) return unchanged(prev);
-  // 0 means "never reacted", so a reaction at time 0 is stored as 1.
-  player.lastReact = now || 1;
+  if (!player || (player.lastReact !== null && now - player.lastReact < CONFIG.REACT_MIN_MS)) return unchanged(prev);
+  player.lastReact = now;
   return changed(room, [{ type: "reaction", playerId: action.playerId, emoji: action.emoji }]);
 };
 
