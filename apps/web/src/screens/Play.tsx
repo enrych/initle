@@ -1,7 +1,7 @@
-import { CONFIG } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Board } from "../components/Board";
+import { GuessForm } from "../components/GuessForm";
 import { GuessHistory } from "../components/GuessHistory";
 import { PlayerStrip } from "../components/Players";
 import { plural } from "../components/plural";
@@ -10,7 +10,6 @@ import { toast } from "../components/Toasts";
 import { Button, ROUND_META, Stamp } from "../components/ui";
 import { confetti } from "../lib/confetti";
 import { useCountdown } from "../lib/clock";
-import { cn } from "../lib/cn";
 import { useGameEvent, useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
 
@@ -68,8 +67,7 @@ export function PlayScreen() {
     }
   });
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     const t = text.trim();
     if (!t) return;
     if (mine.some((h) => h.text.toLowerCase() === t.toLowerCase())) {
@@ -127,22 +125,7 @@ export function PlayScreen() {
           <p className="mt-1 text-sm font-bold opacity-75">Solved at stage {r.mySolve!.stage + 1}. Watch the others sweat.</p>
         </motion.div>
       ) : (
-        <form onSubmit={submit} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value.slice(0, CONFIG.GUESS_MAX))}
-            placeholder="Type a guess or any words you know"
-            aria-label="Your guess"
-            autoComplete="off"
-            autoCorrect="on"
-            enterKeyHint="send"
-            className="field h-16 w-full px-4 text-lg"
-          />
-          <Button type="submit" variant={r.type} size="lg" disabled={!text.trim()} aria-label="Send guess">
-            ↵
-          </Button>
-        </form>
+        <GuessForm text={text} onTextChange={setText} onSend={submit} placeholder="Type a guess or any words you know" tone={r.type} shake={shake} inputRef={inputRef} size="lg" />
       )}
 
       <GuessHistory guesses={mine} label="Your guesses this round" />

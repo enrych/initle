@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Board } from "../components/Board";
+import { GuessForm } from "../components/GuessForm";
 import { ClueChip } from "../components/ClueChip";
 import { errorMessage } from "../components/errorMessage";
 import { GuessHistory } from "../components/GuessHistory";
@@ -68,10 +69,7 @@ export function SoloPage() {
     } else toast(`Run over: ${r.score} points, ${r.solved} solved`, "info", 3500);
   };
 
-  const submitGuess = (e: React.FormEvent) => {
-    e.preventDefault();
-    void playTurn(text.trim(), false);
-  };
+  const submitGuess = () => void playTurn(text.trim(), false);
 
   const askForHint = () => void playTurn("", true);
 
@@ -249,21 +247,7 @@ export function SoloPage() {
               <p className="text-center text-sm font-bold text-muted">
                 {triesLeft} {plural(triesLeft, "guess", "guesses")} left · worth {pointsFor(p.stage, run.streak)} now
               </p>
-              <form onSubmit={submitGuess} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
-                <input
-                  ref={inputRef}
-                  value={text}
-                  onChange={(e) => setText(e.target.value.slice(0, CONFIG.GUESS_MAX))}
-                  placeholder="Your guess, or any words you know"
-                  aria-label="Your guess"
-                  autoComplete="off"
-                  enterKeyHint="send"
-                  className="field h-14 w-full px-4 text-lg"
-                />
-                <Button type="submit" variant="crack" size="lg" disabled={busy || !text.trim()} aria-label="Send guess">
-                  {busy ? <Spinner /> : "↵"}
-                </Button>
-              </form>
+              <GuessForm text={text} onTextChange={setText} onSend={submitGuess} placeholder="Your guess, or any words you know" tone="crack" shake={shake} inputRef={inputRef} busy={busy} />
               <div className="flex items-center justify-center gap-5">
                 <button onClick={askForHint} disabled={busy || isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
                   {isLastStage(p.stage) ? "No hints left" : "Get a hint"}

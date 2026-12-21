@@ -1,9 +1,10 @@
-import { CONFIG, racePoints, type View } from "@initle/core/client";
+import { racePoints, type View } from "@initle/core/client";
 import { useOnStage } from "../components/screenSize";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Board } from "../components/Board";
+import { GuessForm } from "../components/GuessForm";
 import { ClueChip } from "../components/ClueChip";
 import { formatClock, formatRaceLength } from "../components/duration";
 import { Avatar, nameOrYou } from "../components/Players";
@@ -131,28 +132,7 @@ export function RaceScreen() {
               #{p.index + 1} · {p.wordCount} words · {p.pack} · worth {racePoints(p.stage)}
             </p>
           </Card>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text.trim()) turn({ guess: text.trim() });
-            }}
-            className={cn("flex gap-2", shake && "animate-shake")}
-            key={shake}
-          >
-            <input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value.slice(0, CONFIG.GUESS_MAX))}
-              placeholder="Your guess"
-              aria-label="Your guess"
-              autoComplete="off"
-              enterKeyHint="send"
-              className="field h-14 w-full px-4 text-lg"
-            />
-            <Button type="submit" variant="crack" size="lg" disabled={!text.trim()} aria-label="Send guess">
-              ↵
-            </Button>
-          </form>
+          <GuessForm text={text} onTextChange={setText} onSend={() => text.trim() && turn({ guess: text.trim() })} placeholder="Your guess" tone={RACE_ROUND} shake={shake} inputRef={inputRef} />
           <div className="flex items-center justify-center gap-5">
             <button onClick={() => turn({ reveal: true })} disabled={isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">
               Get a hint

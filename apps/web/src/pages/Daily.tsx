@@ -1,8 +1,9 @@
-import { CONFIG, resetText, streakAtRiskText } from "@initle/core/client";
+import { resetText, streakAtRiskText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Board } from "../components/Board";
+import { GuessForm } from "../components/GuessForm";
 import { ClueChip } from "../components/ClueChip";
 import { formatCountdown } from "../components/duration";
 import { errorMessage } from "../components/errorMessage";
@@ -59,8 +60,7 @@ export function DailyPage() {
     if (st) saveDayState(st);
   }, [st]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (!st || !puzzle || busy || !text.trim()) return;
     const sent = text.trim();
     setBusy(true);
@@ -171,22 +171,7 @@ export function DailyPage() {
               {triesLeft} {plural(triesLeft, "guess", "guesses")} left. Each miss gives a hint. Correct words stay green.
             </p>
           )}
-          <form onSubmit={submit} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
-            <input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value.slice(0, CONFIG.GUESS_MAX))}
-              placeholder="Your guess"
-              aria-label="Your guess"
-              autoComplete="off"
-              enterKeyHint="send"
-              autoFocus
-              className="h-14 w-full rounded-2xl field px-4 text-lg"
-            />
-            <Button type="submit" variant="crack" size="lg" disabled={busy || !text.trim()} aria-label="Send guess">
-              {busy ? <Spinner /> : "↵"}
-            </Button>
-          </form>
+          <GuessForm text={text} onTextChange={setText} onSend={() => void submit()} placeholder="Your guess" tone="crack" shake={shake} inputRef={inputRef} busy={busy} autoFocus />
         </>
       ) : (
         <DailyResult puzzle={puzzle} st={st} record={record} countdown={countdown} />
