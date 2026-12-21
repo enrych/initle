@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { useOnStage } from "../components/screenSize";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { errorMessage } from "../components/errorMessage";
@@ -17,11 +18,12 @@ import { PlayAgain } from "./PlayAgain";
 const PODIUM_ORDER = [1, 0, 2];
 const MEDAL_BG = ["bg-[#ffd54a]", "bg-[#c9d1e8]", "bg-[#e3a06b]"];
 
-export function Podium({ view, big }: { view: View; big?: boolean }) {
+export function Podium({ view }: { view: View }) {
+  const onStage = useOnStage();
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const top = (view.standings ?? []).slice(0, 3);
   const order = PODIUM_ORDER.filter((i) => top[i]);
-  const heights = big ? ["h-56", "h-40", "h-32"] : ["h-32", "h-24", "h-20"];
+  const heights = onStage ? ["h-56", "h-40", "h-32"] : ["h-32", "h-24", "h-20"];
   return (
     <div className="flex items-end justify-center gap-3">
       {order.map((i) => {
@@ -30,9 +32,9 @@ export function Podium({ view, big }: { view: View; big?: boolean }) {
         if (!p) return null;
         return (
           <motion.div key={row.id} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 + (2 - i) * 0.5, type: "spring" }} className="flex w-28 flex-col items-center gap-2">
-            <Avatar player={p} size={big ? "xl" : "lg"} />
-            <span className={cn("max-w-full truncate font-semibold", big && "text-2xl")}>{nameOrYou(p, view.me)}</span>
-            <span className={cn("font-display font-bold tabular-nums text-muted", big && "text-xl")}>{row.score}</span>
+            <Avatar player={p} size={onStage ? "xl" : "lg"} />
+            <span className={cn("max-w-full truncate font-semibold", onStage && "text-2xl")}>{nameOrYou(p, view.me)}</span>
+            <span className={cn("font-display font-bold tabular-nums text-muted", onStage && "text-xl")}>{row.score}</span>
             <div className={cn("flex w-full items-start justify-center rounded-t-2xl border-[3px] border-b-0 border-outline pt-2 font-display text-4xl text-outline", heights[i], MEDAL_BG[i])} aria-label={`Rank ${row.rank}`}>
               {row.rank}
             </div>
@@ -43,20 +45,21 @@ export function Podium({ view, big }: { view: View; big?: boolean }) {
   );
 }
 
-export function Awards({ view, big }: { view: View; big?: boolean }) {
+export function Awards({ view }: { view: View }) {
+  const onStage = useOnStage();
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const awards = view.awards ?? [];
   if (!awards.length) return null;
   return (
-    <ul className={cn(big ? "flex flex-wrap justify-center gap-4" : "grid grid-cols-1 gap-2")}>
+    <ul className={cn(onStage ? "flex flex-wrap justify-center gap-4" : "grid grid-cols-1 gap-2")}>
       {awards.map((a, i) => {
         const p = byId.get(a.playerId);
         return (
           <motion.li key={a.title} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 2 + i * 0.25 }} className="panel-sm flex items-center gap-3 bg-set px-4 py-3 text-outline">
-            {p && <Avatar player={p} size={big ? "lg" : "md"} />}
+            {p && <Avatar player={p} size={onStage ? "lg" : "md"} />}
             <div className="min-w-0">
-              <div className={cn("font-display text-xl", big && "text-3xl")}>{a.title}</div>
-              <div className={cn("truncate text-sm font-bold opacity-75", big && "text-lg")}>
+              <div className={cn("font-display text-xl", onStage && "text-3xl")}>{a.title}</div>
+              <div className={cn("truncate text-sm font-bold opacity-75", onStage && "text-lg")}>
                 {p?.name} · {a.detail}
               </div>
             </div>

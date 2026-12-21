@@ -1,4 +1,5 @@
 import type { View } from "@initle/core/client";
+import { useOnStage } from "../components/screenSize";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Avatar, nameOrYou } from "../components/Players";
@@ -10,7 +11,8 @@ import { useRoom } from "../lib/room";
 const COUNT_UP_DELAY_MS = 900;
 
 /** Standings that start in the previous order and slide into the new one. */
-export function Standings({ view, big }: { view: View; big?: boolean }) {
+export function Standings({ view }: { view: View }) {
+  const onStage = useOnStage();
   const rows = view.standings ?? [];
   const byId = new Map(view.players.map((p) => [p.id, p]));
   const prevOrder = [...rows].sort((a, b) => b.score - b.delta - (a.score - a.delta)).map((r) => r.id);
@@ -35,12 +37,12 @@ export function Standings({ view, big }: { view: View; big?: boolean }) {
         if (!row || !p) return null;
         const score = counted ? row.score : row.score - row.delta;
         return (
-          <motion.li layout transition={{ type: "spring", stiffness: 300, damping: 30 }} key={id} className={cn("panel-sm flex items-center gap-3 px-3 py-2.5", row.rank === 1 && row.score > 0 && "bg-set text-outline", id === view.me && "ring-4 ring-cream/70", big && "py-4")}>
-            <span className={cn("w-8 text-center font-display text-2xl", big && "text-4xl")}>{row.rank === 1 && row.score > 0 ? "👑" : row.rank}</span>
-            <Avatar player={p} size={big ? "lg" : "md"} dim={!p.connected} />
-            <span className={cn("flex-1 truncate font-semibold", big && "text-2xl")}>{nameOrYou(p, view.me)}</span>
-            {row.delta > 0 && <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline", big ? "text-2xl" : "text-sm")}>+{row.delta}</span>}
-            <span className={cn("w-16 text-right font-display tabular-nums", big ? "text-4xl" : "text-2xl")}>{score}</span>
+          <motion.li layout transition={{ type: "spring", stiffness: 300, damping: 30 }} key={id} className={cn("panel-sm flex items-center gap-3 px-3 py-2.5", row.rank === 1 && row.score > 0 && "bg-set text-outline", id === view.me && "ring-4 ring-cream/70", onStage && "py-4")}>
+            <span className={cn("w-8 text-center font-display text-2xl", onStage && "text-4xl")}>{row.rank === 1 && row.score > 0 ? "👑" : row.rank}</span>
+            <Avatar player={p} size={onStage ? "lg" : "md"} dim={!p.connected} />
+            <span className={cn("flex-1 truncate font-semibold", onStage && "text-2xl")}>{nameOrYou(p, view.me)}</span>
+            {row.delta > 0 && <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline", onStage ? "text-2xl" : "text-sm")}>+{row.delta}</span>}
+            <span className={cn("w-16 text-right font-display tabular-nums", onStage ? "text-4xl" : "text-2xl")}>{score}</span>
           </motion.li>
         );
       })}

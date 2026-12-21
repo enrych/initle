@@ -18,6 +18,7 @@ import { Standings } from "../screens/Scoreboard";
 import { PausedOverlay } from "../screens/PausedOverlay";
 import { phaseDurationMs } from "../screens/phaseDuration";
 import { RoomContext } from "../lib/room";
+import { StageScreen } from "../components/screenSize";
 
 /** How long the "cracked it" banner stays on the TV. */
 const SOLVE_BANNER_MS = 2400;
@@ -100,7 +101,7 @@ export function StagePage() {
           </div>
         );
       case "intro":
-        if (view.race) return <RaceIntro view={view} big />;
+        if (view.race) return <RaceIntro view={view} />;
         return (
           <div className="flex flex-col items-center gap-8 text-center">
             <p className="font-display text-4xl text-muted">
@@ -148,21 +149,21 @@ export function StagePage() {
       case "reveal":
         return view.reveal ? (
           <div className="w-full max-w-6xl">
-            <RevealBody view={view} big />
+            <RevealBody view={view} />
           </div>
         ) : null;
       case "scoreboard":
         return (
           <div className="w-full max-w-4xl">
             <h1 className="mb-8 text-center font-display text-6xl font-bold">Leaderboard</h1>
-            <Standings view={view} big />
+            <Standings view={view} />
           </div>
         );
       case "race":
         return (
           <div className="w-full max-w-4xl">
             <h1 className="mb-8 text-center font-display text-6xl font-bold">Race!</h1>
-            <RaceStandings view={view} big />
+            <RaceStandings view={view} />
           </div>
         );
       case "final":
@@ -170,73 +171,75 @@ export function StagePage() {
           return (
             <div className="w-full max-w-4xl">
               <h1 className="mb-8 text-center font-display text-7xl font-bold">Time's up!</h1>
-              <RaceStandings view={view} big />
+              <RaceStandings view={view} />
             </div>
           );
         return (
           <div className="flex w-full max-w-6xl flex-col gap-12">
             <h1 className="text-center font-display text-7xl font-bold">Game over!</h1>
-            <Podium view={view} big />
-            <Awards view={view} big />
+            <Podium view={view} />
+            <Awards view={view} />
           </div>
         );
     }
   })();
 
   return (
-    <div className="flex min-h-dvh flex-col p-8">
-      <header className="flex items-center gap-6">
-        <Logo size="md" />
-        {r && view.phase !== "lobby" && view.phase !== "final" && (
-          <div className="flex items-center gap-4 text-2xl">
-            <span className="text-muted">
-              Round {r.index + 1}/{r.total}
-            </span>
-            <RoundBadge type={r.type} className="px-5 py-1.5 text-2xl" />
-          </div>
-        )}
-        <div className="ml-auto flex items-center gap-6">
-          {view.phase === "race" && view.race ? (
-            <RaceClock view={view} offset={conn.offset} big />
-          ) : (
-            view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseDurationMs(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
+    <StageScreen>
+      <div className="flex min-h-dvh flex-col p-8">
+        <header className="flex items-center gap-6">
+          <Logo size="md" />
+          {r && view.phase !== "lobby" && view.phase !== "final" && (
+            <div className="flex items-center gap-4 text-2xl">
+              <span className="text-muted">
+                Round {r.index + 1}/{r.total}
+              </span>
+              <RoundBadge type={r.type} className="px-5 py-1.5 text-2xl" />
+            </div>
           )}
-          {view.phase !== "lobby" && (
-            <div className="panel-sm flex items-center gap-3 p-2 pr-4">
-              <QR value={url} size={72} className="rounded-lg" />
-              <div className="text-lg leading-tight text-muted">
-                {host}
-                <div className="font-display text-3xl font-bold tracking-widest text-ink">{view.code}</div>
+          <div className="ml-auto flex items-center gap-6">
+            {view.phase === "race" && view.race ? (
+              <RaceClock view={view} offset={conn.offset} />
+            ) : (
+              view.deadline && <TimerRing deadline={view.deadline} offset={conn.offset} total={phaseDurationMs(view)} color={r ? ROUND_META[r.type].color : undefined} size={96} />
+            )}
+            {view.phase !== "lobby" && (
+              <div className="panel-sm flex items-center gap-3 p-2 pr-4">
+                <QR value={url} size={72} className="rounded-lg" />
+                <div className="text-lg leading-tight text-muted">
+                  {host}
+                  <div className="font-display text-3xl font-bold tracking-widest text-ink">{view.code}</div>
+                </div>
               </div>
-            </div>
+            )}
+          </div>
+        </header>
+        <main className="flex flex-1 items-center justify-center py-8">{content}</main>
+        {conn.status !== "open" && <p className="text-center text-xl text-set">Reconnecting…</p>}
+        <ReactionLayer subscribe={conn.onEvent} avatarOf={(id) => view.players.find((p) => p.id === id)?.avatar ?? ""} />
+        <AnimatePresence>
+          {banner && (
+            <motion.div
+              key={banner.id}
+              initial={{ y: 120, opacity: 0, rotate: -6 }}
+              animate={{ y: 0, opacity: 1, rotate: -3 }}
+              exit={{ y: 120, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 400, damping: 20 }}
+              className="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center"
+            >
+              <div className="flex items-center gap-4 rounded-3xl border-4 border-outline bg-good px-8 py-4 font-display text-5xl text-outline shadow-[0_8px_0_var(--color-outline)]">
+                <span className="text-6xl">{banner.avatar}</span>
+                {banner.name} cracked it{banner.first ? " first!" : "!"}
+              </div>
+            </motion.div>
           )}
-        </div>
-      </header>
-      <main className="flex flex-1 items-center justify-center py-8">{content}</main>
-      {conn.status !== "open" && <p className="text-center text-xl text-set">Reconnecting…</p>}
-      <ReactionLayer subscribe={conn.onEvent} avatarOf={(id) => view.players.find((p) => p.id === id)?.avatar ?? ""} big />
-      <AnimatePresence>
-        {banner && (
-          <motion.div
-            key={banner.id}
-            initial={{ y: 120, opacity: 0, rotate: -6 }}
-            animate={{ y: 0, opacity: 1, rotate: -3 }}
-            exit={{ y: 120, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 400, damping: 20 }}
-            className="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center"
-          >
-            <div className="flex items-center gap-4 rounded-3xl border-4 border-outline bg-good px-8 py-4 font-display text-5xl text-outline shadow-[0_8px_0_var(--color-outline)]">
-              <span className="text-6xl">{banner.avatar}</span>
-              {banner.name} cracked it{banner.first ? " first!" : "!"}
-            </div>
-          </motion.div>
+        </AnimatePresence>
+        {view.paused && (
+          <RoomContext.Provider value={conn}>
+            <PausedOverlay />
+          </RoomContext.Provider>
         )}
-      </AnimatePresence>
-      {view.paused && (
-        <RoomContext.Provider value={conn}>
-          <PausedOverlay big />
-        </RoomContext.Provider>
-      )}
-    </div>
+      </div>
+    </StageScreen>
   );
 }

@@ -1,4 +1,5 @@
 import { CONFIG, REACTIONS, type GameEvent } from "@initle/core/client";
+import { useOnStage } from "./screenSize";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,7 +10,8 @@ const FLY_MS = 2600;
 const MAX_FLYING = 20;
 
 
-export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string; big?: boolean }) {
+export function ReactionLayer({ subscribe, avatarOf }: { subscribe: (fn: (e: GameEvent) => void) => () => void; avatarOf: (id: string) => string }) {
+  const onStage = useOnStage();
   const [list, setList] = useState<Flying[]>([]);
   const avatarRef = useRef(avatarOf);
   avatarRef.current = avatarOf;
@@ -29,14 +31,14 @@ export function ReactionLayer({ subscribe, avatarOf, big }: { subscribe: (fn: (e
         {list.map((f) => (
           <motion.div
             key={f.id}
-            className={big ? "absolute bottom-0 text-7xl" : "absolute bottom-24 text-4xl"}
+            className={onStage ? "absolute bottom-0 text-7xl" : "absolute bottom-24 text-4xl"}
             style={{ left: `${f.x}%` }}
             initial={{ y: 0, opacity: 0, scale: 0.5 }}
-            animate={{ y: big ? -700 : -420, opacity: [0, 1, 1, 0], scale: 1 }}
+            animate={{ y: onStage ? -700 : -420, opacity: [0, 1, 1, 0], scale: 1 }}
             transition={{ duration: 2.4, ease: "easeOut" }}
           >
             {f.emoji}
-            <span className={big ? "ml-1 text-4xl" : "ml-0.5 text-lg"}>{f.avatar}</span>
+            <span className={onStage ? "ml-1 text-4xl" : "ml-0.5 text-lg"}>{f.avatar}</span>
           </motion.div>
         ))}
       </AnimatePresence>

@@ -2,6 +2,7 @@ import type { RoundType } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn";
+import { useOnStage } from "./screenSize";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | RoundType;
 
@@ -209,16 +210,17 @@ const ABOUT_FOLD = 140;
 
 /**
  * A puzzle's short blurb, under its answer, only once the puzzle has ended (the server sends it no sooner).
- * `big`: the stage screen has nothing to tap, so it is never folded.
+ * On the stage screen there is nothing to tap, so it is never folded.
  */
-export function About({ text, big, className }: { text?: string | null; big?: boolean; className?: string }) {
+export function About({ text, className }: { text?: string | null; className?: string }) {
+  const onStage = useOnStage();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [text]);
   if (!text) return null;
-  const folded = !big && !open && text.length > ABOUT_FOLD;
+  const folded = !onStage && !open && text.length > ABOUT_FOLD;
   return (
-    <div data-testid="about" className={cn("mx-auto text-center", big ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
-      <p className={cn("font-display tracking-wide text-ink", big ? "text-xl" : "text-xs")}>About this</p>
+    <div data-testid="about" className={cn("mx-auto text-center", onStage ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
+      <p className={cn("font-display tracking-wide text-ink", onStage ? "text-xl" : "text-xs")}>About this</p>
       <p className={cn("font-semibold text-muted", folded && "line-clamp-2")}>{text}</p>
       {folded && (
         <button type="button" onClick={() => setOpen(true)} className="mt-0.5 font-bold text-ink underline underline-offset-2">

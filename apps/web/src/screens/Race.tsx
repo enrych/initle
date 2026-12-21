@@ -1,4 +1,5 @@
 import { CONFIG, racePoints, type View } from "@initle/core/client";
+import { useOnStage } from "../components/screenSize";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -23,7 +24,8 @@ const RACE_LOW_TIME_MS = 10_000;
 const ANSWER_FLASH_MS = 1600;
 
 /** Time left in the race: counts to `race.endsAt` (the room's deadline adds a grace period), frozen while paused. */
-export function RaceClock({ view, offset, big }: { view: View; offset: number; big?: boolean }) {
+export function RaceClock({ view, offset }: { view: View; offset: number }) {
+  const onStage = useOnStage();
   const race = view.race!;
   const ticking = useCountdown(view.paused ? null : race.endsAt, offset);
   const left = view.paused ? Math.max(0, race.endsAt - view.paused.since) : ticking;
@@ -33,7 +35,7 @@ export function RaceClock({ view, offset, big }: { view: View; offset: number; b
       aria-label="Time left"
       className={cn(
         "rounded-xl border-[3px] border-outline font-display tabular-nums",
-        big ? "px-6 py-1 text-6xl" : "px-3 text-2xl",
+        onStage ? "px-6 py-1 text-6xl" : "px-3 text-2xl",
         left < RACE_LOW_TIME_MS ? "bg-bad text-white" : "bg-surface-2",
       )}
     >
@@ -189,10 +191,11 @@ export function RaceScreen() {
 }
 
 /** Ranked list: rank, avatar, name, solved, points. */
-export function RaceStandings({ view, big }: { view: View; big?: boolean }) {
+export function RaceStandings({ view }: { view: View }) {
+  const onStage = useOnStage();
   const byId = new Map(view.players.map((p) => [p.id, p]));
   return (
-    <ol className={cn("space-y-2", big && "space-y-3")} aria-label="Race results">
+    <ol className={cn("space-y-2", onStage && "space-y-3")} aria-label="Race results">
       {view.race!.scores.map((s: Score, i) => {
         const p = byId.get(s.id);
         if (!p) return null;
@@ -202,15 +205,15 @@ export function RaceStandings({ view, big }: { view: View; big?: boolean }) {
             layout
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: big ? 0 : i * 0.08 }}
-            className={cn("panel-sm flex items-center gap-3 px-3 py-2", s.rank === 1 && "bg-set text-outline", s.id === view.me && s.rank !== 1 && "bg-surface-2", big && "gap-5 px-6 py-4")}
+            transition={{ delay: onStage ? 0 : i * 0.08 }}
+            className={cn("panel-sm flex items-center gap-3 px-3 py-2", s.rank === 1 && "bg-set text-outline", s.id === view.me && s.rank !== 1 && "bg-surface-2", onStage && "gap-5 px-6 py-4")}
           >
-            <span className={cn("w-7 text-center font-display text-2xl", big && "w-12 text-5xl")}>{s.rank}</span>
-            <Avatar player={p} size={big ? "lg" : "md"} />
-            <span className={cn("min-w-0 flex-1 truncate font-extrabold", big && "text-4xl")}>{nameOrYou(p, view.me)}</span>
+            <span className={cn("w-7 text-center font-display text-2xl", onStage && "w-12 text-5xl")}>{s.rank}</span>
+            <Avatar player={p} size={onStage ? "lg" : "md"} />
+            <span className={cn("min-w-0 flex-1 truncate font-extrabold", onStage && "text-4xl")}>{nameOrYou(p, view.me)}</span>
             <span className="text-right leading-tight">
-              <span className={cn("block font-display text-2xl tabular-nums", big && "text-5xl")}>{s.solved}</span>
-              <span className={cn("block text-xs font-bold opacity-70", big && "text-xl")}>solved · {s.points} pts</span>
+              <span className={cn("block font-display text-2xl tabular-nums", onStage && "text-5xl")}>{s.solved}</span>
+              <span className={cn("block text-xs font-bold opacity-70", onStage && "text-xl")}>solved · {s.points} pts</span>
             </span>
           </motion.li>
         );
@@ -253,22 +256,23 @@ export function RaceResults() {
 }
 
 /** The race's intro card (no round to announce). */
-export function RaceIntro({ view, big }: { view: View; big?: boolean }) {
+export function RaceIntro({ view }: { view: View }) {
+  const onStage = useOnStage();
   useEffect(() => sfx.reveal(), []);
   return (
-    <div className={cn("flex flex-1 flex-col items-center justify-center text-center", big ? "gap-10" : "gap-6")}>
-      <motion.div initial={{ scale: 0, rotate: 30 }} animate={{ scale: 1, rotate: -8 }} transition={{ type: "spring", stiffness: 300, damping: 12 }} className={big ? "text-9xl" : "text-7xl"} aria-hidden>
+    <div className={cn("flex flex-1 flex-col items-center justify-center text-center", onStage ? "gap-10" : "gap-6")}>
+      <motion.div initial={{ scale: 0, rotate: 30 }} animate={{ scale: 1, rotate: -8 }} transition={{ type: "spring", stiffness: 300, damping: 12 }} className={onStage ? "text-9xl" : "text-7xl"} aria-hidden>
         🏁
       </motion.div>
       <motion.h1
         initial={{ scale: 2.6, rotate: -16, opacity: 0 }}
         animate={{ scale: 1, rotate: -4, opacity: 1 }}
         transition={{ type: "spring", stiffness: 480, damping: 16, delay: 0.1 }}
-        className={cn("rounded-3xl border-4 border-outline bg-crack text-white shadow-[0_8px_0_var(--color-outline)]", big ? "px-12 py-5 text-[8rem]" : "px-7 py-3 text-6xl")}
+        className={cn("rounded-3xl border-4 border-outline bg-crack text-white shadow-[0_8px_0_var(--color-outline)]", onStage ? "px-12 py-5 text-[8rem]" : "px-7 py-3 text-6xl")}
       >
         Race!
       </motion.h1>
-      <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className={cn("max-w-md font-bold", big ? "text-4xl" : "max-w-xs text-lg")}>
+      <motion.p initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className={cn("max-w-md font-bold", onStage ? "text-4xl" : "max-w-xs text-lg")}>
         Same puzzles for everyone, {formatRaceLength(view.settings.raceMs)} on the clock. Most solved wins.
       </motion.p>
     </div>
