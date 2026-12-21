@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { track } from "../analytics/analytics";
+import { readDailyRecord } from "../daily/record";
 import { whoOf } from "../analytics/who";
 import { HttpError, respondToError } from "../platform/errors";
 import { readJson } from "../platform/request";
@@ -9,8 +10,8 @@ import { FRIEND_CODE_RE, type Player, liveStreak, playerToday } from "./player";
 import { type ProfileInput, deleteAccount, ensurePlayer, publicProfile, rememberOpened, saveProfile } from "./players";
 import { type PlayerEnv, limit, mayCreate, player, requireToken } from "./resolve-player";
 
-/** The player as they see themselves. */
-const meResponse = (p: Player, today: number) => ({
+/** The player as the app keeps it, with their Daily record. */
+const meResponse = async (db: D1Database, p: Player, today: number) => ({
   id: p.friend_code,
   name: p.name,
   avatar: p.avatar,
@@ -18,6 +19,7 @@ const meResponse = (p: Player, today: number) => ({
   reminders: p.streak_reminders === 1,
   streak: liveStreak(p, today),
   best: p.best_streak,
+  daily: await readDailyRecord(db, p.id, today),
 });
 
 function parseProfile(body: unknown): ProfileInput {
@@ -41,7 +43,7 @@ export const players = new Hono<PlayerEnv>()
     const token = requireToken(c.req.raw);
     const input = parseProfile(await readJson(c.req.raw));
     const me = await saveProfile(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
-    return json(meResponse(me, playerToday(c.req.raw, me)));
+    return json(await meResponse(c.env.DB, me, playerToday(c.req.raw, me)));
   })
   // Delete my account and everything kept for it. create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -57,7 +59,7 @@ export const players = new Hono<PlayerEnv>()
     // The app calls this once per open: a game_opened for analytics, and presence for the friends list.
     ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
     rememberOpened(c.env, ctxOf(c), c.req.raw, me);
-    return json(meResponse(me, playerToday(c.req.raw, me)));
+    return json(await meResponse(c.env.DB, me, playerToday(c.req.raw, me)));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
     const code = c.req.param("code");

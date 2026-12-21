@@ -3,6 +3,7 @@ import { type Item, dayDate, sha256Hex } from "@initle/core";
 import { LAST_SOLVED, PLAYER_COLUMNS, type Player } from "../players/player";
 import { forgetBoards } from "./boards";
 import { type DailyGame, type GameRow, toGame } from "./game";
+import { type DailyRecord, dailyRecordQuery, toDailyRecordFromBatch } from "./record";
 import { type DailyStatsRow, dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
 
 /** The account's game of the Daily `item`, or null before its first guess. */
@@ -27,25 +28,29 @@ export async function findPlayerGame(db: D1Database, token: string, item: Item):
   return { player, game: attempts === null ? null : toGame({ attempts, solved_at, failed_at }, item) };
 }
 
+/** `saved`: false when another request got there first. `record`: the player's Daily record once this guess finished the game. */
+export type SavedGuess = { saved: boolean; record: DailyRecord | null };
+
 /**
  * Save one guess at the Daily of `day` (puzzle `item`), moving the game from `from` to `to`, but only if the stored
  * game is still `from` (same attempt count, not finished). False when another request got there first (a double tap,
  * a re-sent request, another device): then nothing changed. Finishing updates the player's streak in the same
  * transaction, guarded by the finished row and the date of the last solve, so a finish counts once.
  */
-export async function saveGuess(db: D1Database, player: Player, day: number, item: Item, from: DailyGame | null, to: DailyGame): Promise<boolean> {
+export async function saveGuess(db: D1Database, player: Player, day: number, item: Item, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
   const now = Date.now();
   const start = from ? null : startGame(db, player.id, item.id, now);
   const move = moveGame(db, player.id, item.id, from, to, now);
-  const finish = to.done ? [finishStreak(db, player.id, item.id, day, to.solved, now), dailyStatsQuery(db, item.id)] : [];
+  // In the same trip, after this game: the player's record with the new streak, and the day's stats counted again, so
+  // this isolate's copy stays fresh.
+  const finish = to.done ? [finishStreak(db, player.id, item.id, day, to.solved, now), dailyRecordQuery(db, player.id), dailyStatsQuery(db, item.id)] : [];
   const results = await db.batch([...(start ? [start] : []), move, ...finish]);
-  if (to.done) {
-    // The day's stats were counted again in the same trip, after this game: this isolate's copy stays fresh.
-    rememberDailyStats(item.id, toDailyStats((results.at(-1)?.results ?? []) as DailyStatsRow[]));
-    forgetBoards();
-  }
-  const moved = results[start ? 1 : 0];
-  return (moved?.meta.changes ?? 0) > 0;
+  const saved = (results[start ? 1 : 0]?.meta.changes ?? 0) > 0;
+  if (!to.done) return { saved, record: null };
+  const [record, stats] = results.slice(-2);
+  rememberDailyStats(item.id, toDailyStats((stats?.results ?? []) as DailyStatsRow[]));
+  forgetBoards();
+  return { saved, record: toDailyRecordFromBatch(record?.results?.[0], day) };
 }
 
 const startGame = (db: D1Database, playerId: number, puzzleId: string, now: number) =>

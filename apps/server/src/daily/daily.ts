@@ -11,6 +11,7 @@ import { type Player, readToken } from "../players/player";
 import { type DailyGame, FRESH_GAME, playGuess, stageOf } from "./game";
 import { readGame, saveGuess } from "./results-repo";
 import { dailyPuzzle } from "./schedule";
+import { type DailyRecord, readDailyRecord } from "./record";
 import { getDailyStatsOrNull } from "./stats";
 import { type TodaysGame, todaysGameOf, todaysPlayer } from "./todays-player";
 
@@ -89,19 +90,23 @@ async function guessAsAccount(db: D1Database, secret: string, guess: AccountGues
 async function playAccountGuess(db: D1Database, secret: string, { player, item, body, todaysGame }: AccountGuess) {
   const puzzle = progressPuzzle(body.day, await ownerTag(secret, player.account_id));
   const from = await todaysGameOf(db, player, body.day, item, todaysGame);
-  const reply = (game: DailyGame, newlyLocked: number, counted: boolean) => accountGuessResult(db, secret, { item, puzzle, game, newlyLocked, counted });
+  const reply = (game: DailyGame, newlyLocked: number, counted: boolean, record: DailyRecord | null = null) =>
+    accountGuessResult(db, secret, { player, day: body.day, item, puzzle, game, newlyLocked, counted, record });
   if (from?.done || (body.made !== undefined && body.made !== (from?.guesses ?? 0))) return reply(from ?? FRESH_GAME, 0, false);
   const start = from ?? FRESH_GAME;
   const { game, newlyLocked } = playGuess(item, start, body.guess);
-  if (await saveGuess(db, player, body.day, item, from, game)) return reply(game, newlyLocked.length, true);
+  const { saved, record } = await saveGuess(db, player, body.day, item, from, game);
+  if (saved) return reply(game, newlyLocked.length, true, record);
   // Another request moved the game first.
   return reply((await readGame(db, player.id, item)) ?? start, 0, false);
 }
 
-async function accountGuessResult(db: D1Database, secret: string, r: { item: Item; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean }) {
+type AccountGuessResult = { player: Player; day: number; item: Item; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean; record: DailyRecord | null };
+
+async function accountGuessResult(db: D1Database, secret: string, r: AccountGuessResult) {
   const view = gameView(r.item, r.game);
   const rest = r.game.done
-    ? { stats: await getDailyStatsOrNull(db, r.item.id) }
+    ? { stats: await getDailyStatsOrNull(db, r.item.id), record: r.record ?? (await readDailyRecord(db, r.player.id, r.day)) }
     : { progress: await signProgress(secret, r.puzzle, { stage: view.stage, locked: r.game.locked }) };
   return { ...view, newlyLocked: r.newlyLocked, counted: r.counted, ...rest };
 }
