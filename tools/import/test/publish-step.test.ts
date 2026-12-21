@@ -3,7 +3,8 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { writeBatch, type Batch, type Puzzle } from "../src/batch";
+import type { Batch, Puzzle } from "../src/batch";
+import { writeBatch } from "../src/batch-files";
 
 const d1 = vi.hoisted(() => ({ rows: [] as { pack_id: string; id: string; answer: string; aliases: string; source: string | null }[] }));
 

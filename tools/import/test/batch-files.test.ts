@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readBatch } from "../src/batch";
+import { readBatch } from "../src/batch-files";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "same-batch", "expected", "built", "batch.json");
 const fixture = () => JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown> & { puzzles: Record<string, unknown>[]; refresh?: Record<string, unknown>[] };

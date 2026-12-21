@@ -1,7 +1,8 @@
 // Review: check a batch against D1 again (it may have changed since the build) and rewrite review.md, marking what D1
 // has now. The owner reads review.md and edits batch.json if needed.
 import { join } from "node:path";
-import { countOfPack, readBatch, writeBatch, type Batch, type Puzzle } from "./batch";
+import { countOfPack, type Batch, type Puzzle } from "./batch";
+import { readBatch, writeBatch } from "./batch-files";
 import { announceReads, readPuzzles, type Database } from "./d1";
 import { indexPuzzlesInD1, type PuzzlesInD1 } from "./in-d1";
 

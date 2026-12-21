@@ -2,12 +2,14 @@
 // batch for review; nothing is published.
 import { basename, join, resolve } from "node:path";
 import { phraseKey } from "@initle/core";
-import { BATCHES_DIR, countOfPack, thresholdsTable, writeBatch, type Batch, type PackInfo, type Puzzle, type Refresh, type Reject } from "./batch";
+import { countOfPack, type Batch, type PackSummary, type Puzzle, type Refresh, type Reject } from "./batch";
+import { BATCHES_DIR, writeBatch } from "./batch-files";
 import { announceReads, readPuzzles, type Database, type PuzzleInD1 } from "./d1";
 import { byPopularity, loadPack, type CachedPack, type RawItem } from "./fetch";
 import { answerKeys, indexPuzzlesInD1, type PuzzlesInD1 } from "./in-d1";
 import { FLOOR, type Pack } from "./packs";
 import { makeAbout, makeHint, normaliseTitle, type Result } from "./puzzle";
+import { thresholdsTable } from "./review-markdown";
 import { sourceOf } from "./source";
 import { createWikidataClient } from "./wikidata";
 
@@ -71,7 +73,7 @@ export function buildBatch(name: string, createdAt: Date, { packs, inD1 }: Build
 
 /** What is taken already: the puzzles D1 has, and the sources earlier packs of this batch took (→ which pack). */
 type Taken = { inD1: PuzzlesInD1; sourcesInBatch: ReadonlyMap<string, string> };
-type PackBuilt = { pack: string; summary: PackInfo; puzzles: Puzzle[]; rejects: Reject[]; refresh: Refresh[] };
+type PackBuilt = { pack: string; summary: PackSummary; puzzles: Puzzle[]; rejects: Reject[]; refresh: Refresh[] };
 type BuildLimits = { threshold: number; limit: number | undefined; thisYear: number };
 
 /**
@@ -83,7 +85,7 @@ function buildPack(pack: Pack, cached: CachedPack, taken: Taken, { threshold, li
   const decisions = decideItems(pack, cached.items, taken, { from: reported[0]!, thisYear });
   const { puzzles, rejects } = cutDecisions(pack, decisions, threshold, limit ?? Infinity);
   const available = Object.fromEntries(reported.map((t) => [t, countPuzzlesFrom(decisions, t)]));
-  const summary: PackInfo = { threshold, limit: limit ?? null, available, fetched: cached.items.length, fetchedAt: cached.fetchedAt };
+  const summary: PackSummary = { threshold, limit: limit ?? null, available, fetched: cached.items.length, fetchedAt: cached.fetchedAt };
   return { pack: pack.id, summary, puzzles, rejects, refresh: popularityRefresh(pack, cached.items, taken.inD1.inPack(pack.id)) };
 }
 
