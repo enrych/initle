@@ -3,35 +3,27 @@ import { cn } from "../lib/cn";
 
 const chip = (on: boolean) => cn("rounded-xl px-3.5 py-2 text-sm font-extrabold transition", on ? "btn3d bg-set text-outline" : "border-[3px] border-outline bg-bg-deep text-muted hover:text-ink");
 
+/** The chosen packs, for players who can't change them. */
+export function SelectedPacks({ packs, selected }: { packs: PackSummary[]; selected: string[] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {packs
+        .filter((p) => selected.includes(p.id))
+        .map((p) => (
+          <span key={p.id} className={chip(true)}>
+            {p.name}
+          </span>
+        ))}
+    </div>
+  );
+}
+
 /**
  * Pick packs by region first (General, Hollywood & English, India...), then by kind (Movies, Songs...).
  * Tapping a region's "All" picks everything from that region. `onChange` gets the new selection;
  * the caller enforces its own limits.
  */
-export function PackPicker({
-  packs,
-  selected,
-  onChange,
-  readOnly,
-}: {
-  packs: PackSummary[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  readOnly?: boolean;
-}) {
-  if (readOnly)
-    return (
-      <div className="flex flex-wrap gap-2">
-        {packs
-          .filter((p) => selected.includes(p.id))
-          .map((p) => (
-            <span key={p.id} className={chip(true)}>
-              {p.name}
-            </span>
-          ))}
-      </div>
-    );
-
+export function PackPicker({ packs, selected, onChange }: { packs: PackSummary[]; selected: string[]; onChange: (next: string[]) => void }) {
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   const known = new Set<string>(PACK_REGIONS.map((r) => r.id));
   const groups = [

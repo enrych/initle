@@ -2,7 +2,7 @@ import { CONFIG, RACE, SPEED_PRESETS, TIMER_LIMITS, type ClientMessage, type Set
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import { formatRaceLength, formatSeconds } from "./duration";
-import { PackPicker } from "./PackPicker";
+import { PackPicker, SelectedPacks } from "./PackPicker";
 import { MODES, SPEEDS } from "./settingsLabels";
 import { toast } from "./Toasts";
 import { Toggle, ROUND_META } from "./ui";
@@ -239,7 +239,7 @@ export function GameSettings({ view, send, canEdit }: { view: View; send: Send; 
       )}
 
       <Section title="Packs" note={inGame ? "New packs are used for the rounds still to come." : undefined}>
-        <PackPicker packs={builtIn} selected={st.packs} onChange={setPacks} readOnly={!canEdit} />
+        {canEdit ? <PackPicker packs={builtIn} selected={st.packs} onChange={setPacks} /> : <SelectedPacks packs={builtIn} selected={st.packs} />}
       </Section>
 
       <Toggle label="Family mode" description="Filter rude words in answers" checked={st.family} disabled={!canEdit} onChange={(family) => send({ type: "settings", family })} />

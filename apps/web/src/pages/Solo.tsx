@@ -68,10 +68,16 @@ export function SoloPage() {
     } else toast(`Run over: ${r.score} points, ${r.solved} solved`, "info", 3500);
   };
 
-  const guess = async (e: React.FormEvent | null, reveal = false) => {
-    e?.preventDefault();
+  const submitGuess = (e: React.FormEvent) => {
+    e.preventDefault();
+    void playTurn(text.trim(), false);
+  };
+
+  const askForHint = () => void playTurn("", true);
+
+  /** Sends one turn: a typed guess, or (`reveal`) a request for the next hint. */
+  const playTurn = async (t: string, reveal: boolean) => {
     const p = st.current;
-    const t = reveal ? "" : text.trim();
     if (!p || p.done || (!t && !reveal) || busy) return;
     if (!reveal && p.attempts.some((a) => a.text.toLowerCase() === t.toLowerCase())) return toast("You already tried that one", "info", 1500);
     setBusy(true);
@@ -243,7 +249,7 @@ export function SoloPage() {
               <p className="text-center text-sm font-bold text-muted">
                 {triesLeft} {plural(triesLeft, "guess", "guesses")} left · worth {pointsFor(p.stage, run.streak)} now
               </p>
-              <form onSubmit={guess} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
+              <form onSubmit={submitGuess} className={cn("flex gap-2", shake && "animate-shake")} key={shake}>
                 <input
                   ref={inputRef}
                   value={text}
@@ -259,7 +265,7 @@ export function SoloPage() {
                 </Button>
               </form>
               <div className="flex items-center justify-center gap-5">
-                <button onClick={() => guess(null, true)} disabled={busy || isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
+                <button onClick={askForHint} disabled={busy || isLastStage(p.stage)} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
                   {isLastStage(p.stage) ? "No hints left" : "Get a hint"}
                 </button>
                 <button onClick={giveUp} disabled={busy} className="text-sm font-extrabold text-muted underline-offset-4 hover:text-ink hover:underline">
