@@ -1,6 +1,6 @@
-import { dayDate, dayNumber } from "@initle/core";
+import { dayDate, dayNumber, initials } from "@initle/core";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, getPacks, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
+import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, fillInitials, getPacks, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
 import { count, db, explain, makePlayer } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
@@ -411,11 +411,94 @@ describe("picking the Daily", () => {
 });
 
 describe("queries", () => {
-  it("every catalogue query seeks an index on puzzles (test/scale.test.ts checks them at 500k)", async () => {
+  it("every catalogue query seeks an index on puzzles (test/scale.test.ts checks them at 600k)", async () => {
     for (const [name, q] of Object.entries(SQL)) {
       const sql = typeof q === "function" ? q(3) : q;
       const plan = (await explain(sql)).join("; ");
-      expect(plan, name).not.toMatch(/SCAN puzzles(?! USING COVERING INDEX puzzles_unused)/);
+      expect(plan, name).not.toMatch(/SCAN puzzles(?! USING (COVERING )?INDEX puzzles_unused)/);
     }
+  });
+});
+
+describe("titles at scale: the popularity bar and initials (#144)", () => {
+  const packRow = (id: string) => db.prepare("SELECT puzzle_count AS count, next_seq AS next FROM packs WHERE id = ?").bind(id).first();
+  const seqOf = async (id: string) => (await db.prepare("SELECT seq FROM puzzles WHERE id = ?").bind(id).first<{ seq: number | null }>())!.seq;
+  const initialsOf = async (id: string) => (await db.prepare("SELECT initials FROM puzzles WHERE id = ?").bind(id).first<{ initials: string }>())!.initials;
+  const add = (pack: string, k: number, popularity: number) =>
+    run("INSERT INTO puzzles (id, pack_id, answer, hint, popularity) VALUES (?, ?, ?, ?, ?)", `${pack}-${k}`, pack, `${WORDS[k % 16]} ${WORDS[(k * 7 + 3) % 16]} ${k}`, `Clue number ${k}`, popularity);
+
+  it("the titles before it stay playable: a popularity no bar reaches, every bar at 0", async () => {
+    expect(await count("puzzles", "pack_id IN ('movies', 'books') AND popularity <> 1000000")).toBe(0);
+    expect(await count("packs", "id NOT LIKE 'tiny%' AND min_popularity <> 0")).toBe(0);
+  });
+
+  it("only titles at their pack's bar are numbered and counted; moving a popularity or the bar keeps both right", async () => {
+    const id = await makePack(0);
+    await run("UPDATE packs SET min_popularity = 50 WHERE id = ?", id);
+    await add(id, 1, 80);
+    await add(id, 2, 10);
+    await add(id, 3, 50);
+    expect([await seqOf(`${id}-1`), await seqOf(`${id}-2`), await seqOf(`${id}-3`)]).toEqual([1, null, 2]);
+    expect(await packRow(id)).toEqual({ count: 2, next: 3 });
+    // Reaches the bar: numbered next, counted.
+    await run("UPDATE puzzles SET popularity = 60 WHERE id = ?", `${id}-2`);
+    expect(await seqOf(`${id}-2`)).toBe(3);
+    expect(await packRow(id)).toEqual({ count: 3, next: 4 });
+    // Drops below it: keeps its number (a gap), uncounted; back at it: counted, same number.
+    await run("UPDATE puzzles SET popularity = 5 WHERE id = ?", `${id}-1`);
+    expect(await packRow(id)).toEqual({ count: 2, next: 4 });
+    await run("UPDATE puzzles SET popularity = 55 WHERE id = ?", `${id}-1`);
+    expect(await seqOf(`${id}-1`)).toBe(1);
+    expect(await packRow(id)).toEqual({ count: 3, next: 4 });
+    // The bar raised: counted again. Lowered: a title that never reached it is numbered.
+    await add(id, 4, 20);
+    await run("UPDATE packs SET min_popularity = 58 WHERE id = ?", id);
+    expect(await packRow(id)).toEqual({ count: 1, next: 4 });
+    await run("UPDATE packs SET min_popularity = 0 WHERE id = ?", id);
+    expect(await seqOf(`${id}-4`)).toBe(4);
+    expect(await packRow(id)).toEqual({ count: 4, next: 5 });
+    // Deleted: a counted title is uncounted; one below the bar changes nothing.
+    await run("UPDATE packs SET min_popularity = 50 WHERE id = ?", id);
+    expect(await packRow(id)).toEqual({ count: 3, next: 5 });
+    await run("DELETE FROM puzzles WHERE id = ?", `${id}-4`);
+    expect(await packRow(id)).toEqual({ count: 3, next: 5 });
+    await run("DELETE FROM puzzles WHERE id = ?", `${id}-3`);
+    expect(await packRow(id)).toEqual({ count: 2, next: 5 });
+  });
+
+  it("Solo, rooms and the Daily draw only titles at the bar", async () => {
+    const id = await makePack(6);
+    await run("UPDATE puzzles SET popularity = 100 WHERE id IN (?, ?, ?)", ...ids(id, [1, 3, 5]));
+    await run("UPDATE packs SET min_popularity = 100 WHERE id = ?", id);
+    testHooks.forget();
+    const atBar = ids(id, [1, 3, 5]).sort();
+    expect((await randomPuzzles(db, [id], 6))!.items.map((i) => i.id).sort()).toEqual(atBar);
+    const player = (await makePlayer()).player;
+    const solo = [];
+    for (let k = 0; k < 3; k++) solo.push((await soloNext(db, { playerId: player.id, secret: SECRET }, [id]))!);
+    expect(solo.map((s) => s.item.id).sort()).toEqual(atBar);
+    expect(solo.map((s) => s.remaining)).toEqual([2, 1, 0]);
+    const packList = (await getPacks(db)).filter((p) => p.id === id);
+    expect(packList[0]!.count).toBe(3);
+    for (let k = 0; k < 50; k++) expect(atBar).toContain((await drawUnused(db, packList))!.item.id);
+  });
+
+  it("initials are the board's (core initials()), filled by the scheduled job; an answer edit refills them", async () => {
+    const id = await makePack(0);
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, 'The Lord of the Rings: The Two Towers', 'A clue')", `${id}-1`, id);
+    expect(await initialsOf(`${id}-1`)).toBe("");
+    expect(await fillInitials(db)).toBeGreaterThan(0);
+    expect(await initialsOf(`${id}-1`)).toBe("T L O T R : T T T");
+    expect(await count("puzzles", "initials = ''")).toBe(0);
+    expect(await fillInitials(db)).toBe(0);
+    // An answer edit leaves them to refill; '&', numbers and punctuation as on the board.
+    await run("UPDATE puzzles SET answer = 'Ocean''s 11 & Friends!' WHERE id = ?", `${id}-1`);
+    expect(await initialsOf(`${id}-1`)).toBe("");
+    await fillInitials(db);
+    expect(await initialsOf(`${id}-1`)).toBe(initials("Ocean's 11 & Friends!"));
+    expect(await initialsOf(`${id}-1`)).toBe("O 11 & F");
+    // Written with the answer (as the import does): kept.
+    await run("UPDATE puzzles SET answer = 'Brand New Day', initials = 'B N D' WHERE id = ?", `${id}-1`);
+    expect(await initialsOf(`${id}-1`)).toBe("B N D");
   });
 });

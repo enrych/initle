@@ -1,11 +1,11 @@
-// Puzzle content (#31), at scale (#103, #82 D18): packs and puzzles live in D1 (migrations/0008-0014) and are edited in
+// Puzzle content (#31), at scale (#103, #82 D18): packs and puzzles live in D1 (migrations/0008-0020) and are edited in
 // the D1 console. Nothing loads the catalogue: every read is an indexed query (SQL below; test/scale.test.ts explains
-// each one against 500k puzzles). An isolate caches only small things, for CACHE_MS (a console edit shows within that):
+// each one against 600k titles). An isolate caches only small things, for CACHE_MS (a console edit shows within that):
 // the packs list, the Daily of a date and single puzzles by id (a bounded LRU).
 // Puzzles are checked when written (the CHECKs and triggers of the migrations; the import pipeline). One that fails
 // the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
 // (a Solo puzzle being played, a scheduled Daily) is still served.
-import { type Item, MINUTE_MS, type PackSummary, chunk, cryptoRandom as random, dayDate, dayNumber, hmacSign, parseJson, permute, puzzleProblems, setBounded, shuffle, utf8 } from "@initle/core";
+import { type Item, MINUTE_MS, type PackSummary, chunk, cryptoRandom as random, dayDate, dayNumber, hmacSign, initials, parseJson, permute, puzzleProblems, setBounded, shuffle, utf8 } from "@initle/core";
 import { placeholders } from "./db";
 
 export type Pack = {
@@ -13,9 +13,9 @@ export type Pack = {
   name: string;
   category: string;
   description: string;
-  /** Puzzles in the pack (packs.puzzle_count). */
+  /** Playable titles in the pack, the ones at its bar (packs.puzzle_count). */
   count: number;
-  /** Its highest puzzle number given (packs.next_seq - 1): numbers run 1..maxSeq, with gaps where puzzles were deleted. */
+  /** Its highest number given (packs.next_seq - 1): numbers run 1..maxSeq, with gaps (deleted, or dropped below the bar). */
   maxSeq: number;
 };
 
@@ -40,6 +40,11 @@ const SOLO_BATCH = 16;
 const DAILY_PROBES = 16;
 
 const COLS = "id, pack_id, answer, hint, aliases, about, seq";
+/** Only titles at their pack's bar are drawn (#144, migrations/0020); the others are gaps, like deleted ones. */
+const AT_BAR = "popularity >= (SELECT min_popularity FROM packs WHERE id = puzzles.pack_id)";
+/** Titles whose initials the scheduled job fills per round (fillInitials), and rounds per run. */
+const INITIALS_BATCH = 500;
+const INITIALS_ROUNDS = 10;
 
 /** Every catalogue query. Each is an index seek (test/scale.test.ts checks the plans). */
 export const SQL = {
@@ -47,18 +52,23 @@ export const SQL = {
   packs: "SELECT id, name, category, description, puzzle_count AS count, next_seq - 1 AS max_seq FROM packs ORDER BY sort_order",
   byId: `SELECT ${COLS} FROM puzzles WHERE id = ?`,
   byIds: (n: number) => `SELECT ${COLS} FROM puzzles WHERE id IN (${placeholders(n)})`,
-  bySeqs: (n: number) => `SELECT ${COLS} FROM puzzles WHERE pack_id = ? AND seq IN (${placeholders(n)})`,
+  bySeqs: (n: number) => `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_pack_seq WHERE pack_id = ? AND seq IN (${placeholders(n)}) AND ${AT_BAR}`,
   byDate: `SELECT ${COLS} FROM puzzles WHERE daily_date = ?`,
   byDates: (n: number) => `SELECT ${COLS}, daily_date FROM puzzles WHERE daily_date IN (${placeholders(n)})`,
   /** Which of these numbers of a pack are unused puzzles (the Daily pick's probes). */
-  unusedBySeqs: (n: number) => `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ? AND seq IN (${placeholders(n)}) AND daily_date IS NULL`,
+  unusedBySeqs: (n: number) => `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ? AND seq IN (${placeholders(n)}) AND daily_date IS NULL AND ${AT_BAR}`,
   /** The first unused puzzle of a pack from a number on, and (wrapping round) the first one before it. */
-  unusedFrom: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq >= ?2 ORDER BY seq LIMIT 1`,
-  unusedBefore: `SELECT ${COLS} FROM puzzles WHERE pack_id = ?1 AND daily_date IS NULL AND seq < ?2 ORDER BY seq LIMIT 1`,
+  unusedFrom: `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ?1 AND daily_date IS NULL AND seq >= ?2 AND ${AT_BAR} ORDER BY seq LIMIT 1`,
+  unusedBefore: `SELECT ${COLS} FROM puzzles INDEXED BY puzzles_unused WHERE pack_id = ?1 AND daily_date IS NULL AND seq < ?2 AND ${AT_BAR} ORDER BY seq LIMIT 1`,
   /** UNIQUE daily_date and this guard make one winner per date. */
   setDaily: "UPDATE puzzles SET daily_date = ?1 WHERE id = ?2 AND daily_date IS NULL AND NOT EXISTS (SELECT 1 FROM puzzles WHERE daily_date = ?1)",
-  /** Unused puzzles, counted up to LOW_UNUSED only. */
-  unusedLeft: `SELECT COUNT(*) AS n FROM (SELECT 1 FROM puzzles WHERE daily_date IS NULL LIMIT ${LOW_UNUSED})`,
+  /** Unused playable puzzles, counted up to LOW_UNUSED only. */
+  unusedLeft: `SELECT COUNT(*) AS n FROM (SELECT 1 FROM puzzles INDEXED BY puzzles_unused WHERE daily_date IS NULL AND seq IS NOT NULL AND ${AT_BAR} LIMIT ${LOW_UNUSED})`,
+  /** Titles whose initials are still to compute ('': inserted without them, or their answer changed). */
+  initialsMissing: "SELECT id, answer FROM puzzles WHERE initials = '' LIMIT ?",
+  /** Sets them from a JSON list of {id, answer, initials}, unless the answer changed meanwhile. */
+  setInitials:
+    "UPDATE puzzles SET initials = j.value ->> 'initials' FROM json_each(?) AS j WHERE puzzles.id = j.value ->> 'id' AND puzzles.answer = j.value ->> 'answer'",
   /** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
   soloPlaces: (n: number) => `SELECT p.id AS player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
     FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${placeholders(n)}) WHERE p.id = ?`,
@@ -440,4 +450,22 @@ export async function pickAhead(db: D1Database, now = Date.now()): Promise<void>
   }
   const left = (await db.prepare(SQL.unusedLeft).first<{ n: number }>())!.n;
   if (left < LOW_UNUSED) console.warn(`Only ${left} unused puzzles left for the Daily: add more`);
+}
+
+/**
+ * The scheduled job: the initials (core initials(), the board's rule, which SQL can't express) of the titles that have
+ * none yet (migrations/0020: a console insert or an answer edit leaves them ''), a batch per round, a few rounds per
+ * run. Returns how many it set.
+ */
+export async function fillInitials(db: D1Database): Promise<number> {
+  let filled = 0;
+  for (let round = 0; round < INITIALS_ROUNDS; round++) {
+    const rows = (await db.prepare(SQL.initialsMissing).bind(INITIALS_BATCH).all<{ id: string; answer: string }>()).results;
+    const set = rows.map((r) => ({ ...r, initials: initials(r.answer) }));
+    for (const r of set) if (!r.initials) console.error(`Puzzle ${r.id} has no initials: its answer has no words`);
+    const ok = set.filter((r) => r.initials);
+    if (ok.length > 0) filled += (await db.prepare(SQL.setInitials).bind(JSON.stringify(ok)).run()).meta.changes;
+    if (rows.length < INITIALS_BATCH || ok.length === 0) break;
+  }
+  return filled;
 }

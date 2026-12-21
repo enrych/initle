@@ -92,6 +92,8 @@ After copying or restoring the database (rowids are renumbered), reset the Daily
 
 Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
 
+Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= packs.min_popularity` (#144). Moving the bar is one edit (`UPDATE packs SET min_popularity = … WHERE id = …`); lowering it far writes a row per title newly in. Leave `seq` and `initials` out of an insert: the database numbers the titles at the bar, and the scheduled job computes initials (within the hour).
+
 ### Analytics
 
 The production PostHog key (`POSTHOG_KEY` secret) lives only on the production Worker. Every other environment uses its own PostHog project key or none: local dev and CI have none (CI uses a stub), and a future staging environment gets a separate project. Never copy the production key into `.dev.vars` or another environment.
