@@ -219,10 +219,10 @@ test("analytics: one game_opened per GET /api/me, keyed by a private account id,
         q.is_signed_in === false && q.is_installed_app === p.app && q.$os === want.$os && q.$browser === want.$browser && q.$device_type === want.$device_type,
         `${p.name}'s common properties (expected ${JSON.stringify(want)}) ` + JSON.stringify(e),
       );
-      assert(q.$process_person_profile === false, "event properties " + JSON.stringify(e));
+      assert(!("$process_person_profile" in q), "event properties " + JSON.stringify(e));
       assert(q.$ip === null && q.$geoip_disable === true, "event keeps IP/geo " + JSON.stringify(e));
       const keys = Object.keys(q).sort().join(",");
-      assert(keys === "$browser,$device_type,$geoip_disable,$ip,$os,$process_person_profile,distinct_id,is_installed_app,is_signed_in", "unexpected properties " + keys);
+      assert(keys === "$browser,$device_type,$geoip_disable,$ip,$os,distinct_id,is_installed_app,is_signed_in", "unexpected properties " + keys);
       const raw = JSON.stringify(e);
       assert(typeof e.timestamp === "string" && !raw.includes(p.token) && !raw.includes(p.name) && !raw.includes("Mozilla"), "event leaks identity or the User-Agent " + raw);
     }

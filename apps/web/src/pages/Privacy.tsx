@@ -54,6 +54,7 @@ export function PrivacyPage() {
           not kept or sent. Nothing about your games or
           what you type, no nickname, email or IP address, and no location; no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
           earlier guest ID belongs to that account, so you are counted as one person.
+          PostHog keeps a profile for each player that holds only these same details, so we can see how often players come back.
         </p>
 
         <h2 className="font-display text-xl">Deleting your account</h2>
