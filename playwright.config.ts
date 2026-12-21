@@ -10,7 +10,7 @@
 // each Worker a fresh local D1 and its settings. Each project's webServer then starts its Worker; its log is
 // e2e/.workers/<name>/worker.log. Any 5xx in a Worker's log fails the run (global teardown), unless 503s are that
 // Worker's point. Env: E2E_PORT_BASE (default 8800; every port derives from it), SHOTS=1 (attach review screenshots
-// to the report), SHOTS_DIR=<dir> (save them there too). The push opt-in test needs Google Chrome installed.
+// to the report), SHOTS_DIR=<dir> (save them there too).
 import { defineConfig } from "@playwright/test";
 import type { TestOptions } from "./e2e/support/fixtures";
 import { INSPECTOR_PORT_BASE, STUB_PORTS, WORKER_NAMES, WORKER_PORTS, workerDir, workerUrl, type WorkerName } from "./e2e/support/workers";
