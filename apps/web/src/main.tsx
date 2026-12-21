@@ -6,8 +6,10 @@ import "./index.css";
 import { startPlayer } from "./lib/player";
 import { initPush } from "./lib/push";
 import { registerApp } from "./lib/pwa";
+import { forgetDeviceStreakCopy } from "./lib/streak";
 
 registerApp();
+forgetDeviceStreakCopy();
 startPlayer();
 initPush();
 

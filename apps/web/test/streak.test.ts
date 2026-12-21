@@ -42,4 +42,11 @@ describe("streak", () => {
     expect(player.cachedMe()?.daily).toEqual(finished);
     expect(JSON.parse(localStorage.getItem("initle:me")!).daily).toEqual(finished);
   });
+
+  it("drops the device copy older builds kept", async () => {
+    localStorage.setItem("initle:daily:record", JSON.stringify(record({ streak: 4 })));
+    const { streak } = await load();
+    streak.forgetDeviceStreakCopy();
+    expect(localStorage.getItem("initle:daily:record")).toBeNull();
+  });
 });
