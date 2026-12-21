@@ -18,7 +18,8 @@ export const startGame: ActionHandler<"start"> = ({ prev, room, action, now, clo
     return rejected(prev, action.playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
   const isRace = room.settings.mode === "race";
   const raceIds = isRace ? racePool(action.items, room.settings.family) : [];
-  if (isRace ? raceIds.length === 0 : action.items.length === 0) return rejected(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
+  const classicPool = isRace ? [] : playablePuzzles(action.items, room.settings.family);
+  if ((isRace ? raceIds : classicPool).length === 0) return rejected(prev, action.playerId, "NO_ITEMS", "No puzzles in the selected packs.");
 
   resetPlayersForNewGame(room);
   room.seed = action.seed >>> 0;
@@ -28,12 +29,17 @@ export const startGame: ActionHandler<"start"> = ({ prev, room, action, now, clo
   room.paused = null;
   room.race = null;
   if (isRace) beginRace(room, action.items, raceIds, now, clock);
-  else beginClassic(room, action.items, now, clock);
+  else beginClassic(room, classicPool, now, clock);
   return changed(room);
 };
 
-function beginClassic(room: Room, items: Item[], now: number, clock: PhaseClock): void {
-  room.pool = room.settings.family ? items.filter((item) => !containsBlocked(item.text)) : [...items];
+/** The puzzles a Classic game can play: in a family game, only family-safe ones. */
+function playablePuzzles(items: Item[], family: boolean): Item[] {
+  return family ? items.filter((item) => !containsBlocked(item.text)) : [...items];
+}
+
+function beginClassic(room: Room, pool: Item[], now: number, clock: PhaseClock): void {
+  room.pool = pool;
   beginRounds(room, now, clock);
 }
 

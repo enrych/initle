@@ -306,3 +306,15 @@ describe("reactions", () => {
     expect(sim.act({ type: "react", playerId: "p2", emoji: "🔥" }).events).toHaveLength(1);
   });
 });
+
+describe("start with no playable puzzles", () => {
+  it("a family game whose puzzles are all blocked is refused, like a race, and nothing changes", () => {
+    const blocked = PUZZLES.filter((i) => i.id === "movies-7");
+    for (const mode of ["classic", "race"] as const) {
+      const sim = lobby({ mode, family: true });
+      const before = sim.s;
+      expect(sim.act({ type: "start", playerId: "p1", items: blocked, seed: 1 }).error).toEqual({ to: "p1", code: "NO_ITEMS", message: "No puzzles in the selected packs." });
+      expect(sim.s).toBe(before);
+    }
+  });
+});
