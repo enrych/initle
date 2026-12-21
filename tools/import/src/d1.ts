@@ -3,10 +3,12 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseJson } from "@initle/core";
+import { pause } from "./pause";
 
 const SERVER_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server");
 const WRANGLER = join(SERVER_DIR, "node_modules", ".bin", "wrangler");
 const READ_ATTEMPTS = 3;
+const READ_RETRY_PAUSE_MS = 2_000;
 const ERROR_TEXT_SHOWN = 500;
 // Every puzzle of every pack comes back in one answer: hundreds of thousands of rows since the full import.
 const READ_BUFFER_BYTES = 1 << 30;
@@ -36,7 +38,9 @@ export function toPuzzlesInD1(rows: readonly PuzzleRow[]): PuzzleInD1[] {
 }
 
 function parseAliases(row: PuzzleRow): string[] {
-  return (parseJson(row.aliases) as string[] | undefined) ?? [];
+  const aliases = parseJson(row.aliases);
+  if (!Array.isArray(aliases) || !aliases.every((alias) => typeof alias === "string")) throw new Error(`D1 puzzle ${row.id}: aliases aren't a JSON list of text.`);
+  return aliases;
 }
 
 /** Each pack's bar (packs.min_popularity): only titles at it are played. */
@@ -50,7 +54,7 @@ export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", `--${db}`, "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });
 }
 
-/** Run one SELECT and return its rows, retrying failures that may pass. */
+/** Run one SELECT and return its rows, retrying failures that may pass, after a pause that grows. */
 async function select<T>(sql: string, db: Database): Promise<T[]> {
   if (!/^\s*SELECT\b/i.test(sql) || sql.includes(";")) throw new Error("select() runs a single SELECT only.");
   for (let attempt = 1; ; attempt++) {
@@ -61,6 +65,7 @@ async function select<T>(sql: string, db: Database): Promise<T[]> {
     } catch (e) {
       const text = String((e as { stdout?: string }).stdout ?? e);
       if (attempt >= READ_ATTEMPTS || /no such column/.test(text)) throw new Error(`D1 read failed: ${text.slice(0, ERROR_TEXT_SHOWN)}`);
+      await pause(READ_RETRY_PAUSE_MS * attempt);
     }
   }
 }

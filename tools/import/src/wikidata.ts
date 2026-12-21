@@ -1,5 +1,6 @@
 // The Wikidata Query Service (CC0 data), used politely: a descriptive User-Agent with the project's public contact,
 // one request at a time with a pause between, and Retry-After honoured.
+import { pause } from "./pause";
 
 const USER_AGENT = "Initle importer (https://github.com/enrych/initle)";
 const ENDPOINT = "https://query.wikidata.org/sparql";
@@ -16,20 +17,19 @@ export type Query = (sparql: string) => Promise<Row[]>;
 
 type Failure = { status: string; retryable: boolean; retryAfterMs: number };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let lastRequestAt = 0;
 
 /** Run a SPARQL query, retrying what may pass on a later try. */
 export const query: Query = async (sparql) => {
   for (let attempt = 1; ; attempt++) {
-    await sleep(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
+    await pause(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
     lastRequestAt = Date.now();
     const result = await requestOnce(sparql);
     if (Array.isArray(result)) return result;
     if (!result.retryable || attempt >= ATTEMPTS) throw new Error(`Wikidata query failed (${result.status}).${advice(result)}`);
     const wait = Math.max(result.retryAfterMs, 10_000 * attempt);
     console.error(`  Wikidata: ${result.status}; retrying in ${Math.round(wait / 1000)} s`);
-    await sleep(wait);
+    await pause(wait);
   }
 };
 
