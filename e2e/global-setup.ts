@@ -112,7 +112,7 @@ export default async function globalSetup() {
   rmSync(WORKERS_DIR, { recursive: true, force: true });
   const env = settings();
   await Promise.all([
-    process.env.E2E_SKIP_BUILD ? null : sh("apps/web", "npx", ["vite", "build"], { ...process.env, VITE_ADSENSE_CLIENT: "off" }),
+    process.env.E2E_SKIP_BUILD ? null : sh("apps/web", "npx", ["vite", "build"], process.env),
     prepare(env),
   ]);
   console.log(`e2e setup: build and ${Object.keys(env).length} databases in ${((Date.now() - started) / 1000).toFixed(1)} s`);

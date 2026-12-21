@@ -81,18 +81,7 @@ export function PrivacyPage() {
         </ul>
 
         <h2 className="font-display text-xl">Ads</h2>
-        <p>
-          Solo mode may show ads from Google. Rooms and the TV screen never show ads. Google and its partners may use cookies to serve and measure ads, and may personalize them based on
-          your visits to this and other sites. You can turn off personalized ads at{" "}
-          <a className="underline" href="https://adssettings.google.com" target="_blank" rel="noreferrer">
-            Google Ad Settings
-          </a>{" "}
-          and read how Google uses data at{" "}
-          <a className="underline" href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noreferrer">
-            policies.google.com
-          </a>
-          . Visitors in the EU, UK and Switzerland are asked for consent first.
-        </p>
+        <p>Initle shows no ads.</p>
 
         <h2 className="font-display text-xl">Children</h2>
         <p>Initle is a general-audience game and is not directed at children under 13.</p>
