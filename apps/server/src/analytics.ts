@@ -67,7 +67,7 @@ async function capture(env: PostHogEnv, event: string, properties: Record<string
 export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | null | undefined, event: E, properties: Events[E]): Promise<void> {
   if (!env.POSTHOG_KEY || !who) return;
   try {
-    // Personless events ($process_person_profile: false): the cheap kind. Unique users still count by distinct_id.
+    // With a person profile (PostHog Persons and cohorts, #82 owner decision): it holds only these properties.
     await capture(env, event, {
       ...properties,
       distinct_id: who.accountId,
@@ -76,7 +76,6 @@ export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | 
       $os: who.os,
       $browser: who.browser,
       $device_type: who.deviceType,
-      $process_person_profile: false,
     });
   } catch (e) {
     console.error("posthog capture failed", e);
@@ -85,8 +84,8 @@ export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | 
 
 /**
  * A guest signed in on a device whose sign-in already belonged to another account: the guest account is gone,
- * so its history joins the account's. PostHog merges two distinct ids only through a person, so this is the
- * one event sent with a person profile: `$create_alias` makes `into` a person and attaches `from` to it.
+ * so its history joins the account's. PostHog merges two distinct ids only through a person, so
+ * `$create_alias` makes `into` a person and attaches `from` to it.
  * Never throws.
  */
 export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
