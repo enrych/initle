@@ -2,6 +2,7 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ROOM_CODE_RE, localDay } from "@initle/core";
+import { calendarNow } from "./clock";
 import { PLATFORM_HEADER, type Who, isInstalledApp } from "./analytics";
 import { newAccountGate } from "./limits";
 import { writesPaused } from "./maintenance";
@@ -73,7 +74,7 @@ export const requestZone = (req: Request) => validZone(req.headers.get(ZONE_HEAD
  * Computed per request, never stored.
  */
 export function today(zone?: string | null): number {
-  return localDay(zone, Date.now());
+  return localDay(zone, calendarNow());
 }
 
 /** The player's today: the zone this request names, else the one stored for them, else UTC. */

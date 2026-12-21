@@ -5,6 +5,7 @@
 // key (#94): it never leaves this layer. No emails.
 // Every visitor gets a player on their first request that carries a token (ensurePlayer).
 import { AVATARS, HOUR_MS, MINUTE_MS, checkName, dayDate, dayNumber, localDay, pick, randomString, setBounded, sha256Hex, suggestName, uuidv7 } from "@initle/core";
+import { calendarNow } from "./clock";
 import { RANK, finished } from "./db";
 
 export const TOKEN_HEADER = "x-initle-token";
@@ -224,7 +225,7 @@ export async function deleteAccount(db: D1Database, token: string): Promise<stri
 /** A player's streak as it stands at `now` on their own date (#91: their time zone, not the viewer's). */
 const ownStreak = (p: Pick<Player, "cur_streak" | "last_solved_date" | "time_zone">, now: number) => liveStreak(p, localDay(p.time_zone, now));
 
-export async function publicProfile(db: D1Database, code: string, now = Date.now()) {
+export async function publicProfile(db: D1Database, code: string, now = calendarNow()) {
   const p = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p ${LAST_SOLVED} WHERE p.friend_code = ?`).bind(code).first<Player>();
   return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: ownStreak(p, now), best: p.best_streak } : null;
 }
@@ -274,7 +275,7 @@ const resultColumns = (t: string) => `${RANK.attempts(t)} AS guesses, ${t}.solve
 const toResult = (r: Pick<BoardRow, "guesses" | "solved" | "done" | "ms">): TodayResult => ({ guesses: r.guesses ?? 0, solved: !!r.solved, done: !!r.done, ms: r.ms });
 
 /** Me plus my friends, each with the Daily `puzzleId`'s result (if played) and streaks as of `now`, each on their own date. */
-export async function friendsBoard(db: D1Database, me: Player, puzzleId: string, now = Date.now()) {
+export async function friendsBoard(db: D1Database, me: Player, puzzleId: string, now = calendarNow()) {
   const { results } = await db
     .prepare(
       `SELECT p.friend_code, p.name, p.avatar, p.cur_streak, p.best_streak, z.daily_date AS last_solved_date, p.time_zone, p.last_seen_at, ${resultColumns("r")}
@@ -360,7 +361,7 @@ async function myRank(db: D1Database, puzzleId: string, me: Player): Promise<{ r
 }
 
 /** Global ranking for the Daily of `day` (puzzle `puzzleId`): solved first, then fewest guesses, then fastest. Hidden players are left out. */
-export async function globalBoard(db: D1Database, day: number, puzzleId: string, me: Player | null, now = Date.now()) {
+export async function globalBoard(db: D1Database, day: number, puzzleId: string, me: Player | null, now = calendarNow()) {
   const [boards, mine] = await Promise.all([readBoards(db, puzzleId, now), me ? myRank(db, puzzleId, me) : null]);
   const streaks = boards.streaks.filter((r) => ownStreak(r, now) > 0).slice(0, BOARD_SIZE);
   return {
