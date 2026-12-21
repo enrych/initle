@@ -1,6 +1,5 @@
 import type { Action, ErrorCode, GameEvent, ReduceResult, Room } from "../types";
 import type { PhaseClock } from "./phase-clock";
-import type { PuzzleLookup } from "./puzzle-lookup";
 
 export type ActionOf<T extends Action["type"]> = Extract<Action, { type: T }>;
 
@@ -11,7 +10,6 @@ export type ActionContext<A extends Action = Action> = {
   action: A;
   now: number;
   clock: PhaseClock;
-  puzzles: PuzzleLookup;
 };
 
 export type ActionHandler<T extends Action["type"]> = (context: ActionContext<ActionOf<T>>) => ReduceResult;

@@ -8,7 +8,7 @@ import { racePoints } from "./rules";
 import { newRun, raceDeadline } from "./runs";
 
 /** One move on the player's current race puzzle: a guess, a reveal (next stage) or a skip. */
-export const playRaceTurn: ActionHandler<"race"> = ({ prev, room, action, now, clock, puzzles }) => {
+export const playRaceTurn: ActionHandler<"race"> = ({ prev, room, action, now, clock }) => {
   const player = room.players[action.playerId];
   if (!player) return notSeated(prev, action.playerId);
   const race = room.race;
@@ -27,7 +27,7 @@ export const playRaceTurn: ActionHandler<"race"> = ({ prev, room, action, now, c
 
   const result: GuessResult = guess ? evaluateGuess(run.item.text, run.item.aliases, guess, run.locked) : { newlyLocked: [], solved: false };
   const ended = endedPuzzle(run, result, action.skip === true);
-  if (ended) race.runs[player.id] = { ...newRun(race, run.idx + 1, puzzles, ended), solved: run.solved, points: run.points, guesses: run.guesses };
+  if (ended) race.runs[player.id] = { ...newRun(race, run.idx + 1, ended), solved: run.solved, points: run.points, guesses: run.guesses };
   else showNextStage(run, result);
 
   const events = turnEvents(player.id, run, result, ended, guess);

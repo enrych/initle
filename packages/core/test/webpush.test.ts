@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { b64url, encryptPushPayload, fromB64url, vapidHeaders } from "../src";
+import { encryptForSubscription } from "../src/push-encryption";
 
 /** Imports a P-256 key pair from base64url `d` + uncompressed public point (JWK needs x/y). */
 async function keyPair(d: string, pub: string, usages: KeyUsage[], alg: EcKeyImportParams): Promise<CryptoKeyPair> {
@@ -25,7 +26,7 @@ describe("encryptPushPayload", () => {
       ["deriveBits"],
       { name: "ECDH", namedCurve: "P-256" },
     );
-    const body = await encryptPushPayload(plaintext, sub, { salt, serverKeys });
+    const body = await encryptForSubscription(plaintext, sub, salt, serverKeys);
     expect(b64url(body)).toBe(
       "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml" +
         "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT" +

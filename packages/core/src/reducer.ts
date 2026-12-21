@@ -10,13 +10,11 @@ import { changeSettings } from "./room/settings";
 import { startGame } from "./room/start";
 import type { ActionContext, ActionHandler } from "./room-state/action-handler";
 import { phaseClock } from "./room-state/phase-clock";
-import type { PuzzleLookup } from "./room-state/puzzle-lookup";
 import type { Action, ReduceResult, Room } from "./types";
 
 export { buildPlan, type RoundTypes } from "./classic/plan";
 export { optionDisplay } from "./classic/rounds";
 export { initialRoom } from "./room-state/initial-room";
-export type { PuzzleLookup } from "./room-state/puzzle-lookup";
 export { connectedIds } from "./room-state/seats";
 
 const HANDLERS: { [T in Action["type"]]: ActionHandler<T> } = {
@@ -47,10 +45,9 @@ const HANDLERS: { [T in Action["type"]]: ActionHandler<T> } = {
 /**
  * Apply `action` at `now`. `prev` is never changed: an unchanged or refused action returns `prev` itself.
  * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides every room timer: intro,
- * hint stages, writing/voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
- * `puzzle` looks a race's puzzles up; by default in the race's own `items`.
+ * hint stages, voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
  */
-export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number; puzzle?: PuzzleLookup } = {}): ReduceResult {
+export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number } = {}): ReduceResult {
   const handler = HANDLERS[action.type] as ActionHandler<Action["type"]> | undefined;
   if (!handler) throw new Error(`reduce: unknown action ${String(action.type)}`);
   const room = structuredClone(prev);
@@ -60,7 +57,6 @@ export function reduce(prev: Room, action: Action, now: number, opts: { timeScal
     action,
     now,
     clock: phaseClock(opts.timeScale),
-    puzzles: opts.puzzle ?? ((id) => room.race?.items.find((item) => item.id === id)),
   };
   return handler(context);
 }
