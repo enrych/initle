@@ -88,7 +88,7 @@ pnpm e2e         # Playwright Test: builds once, starts local Workers, runs ever
 
 Schema lives in numbered SQL files in `apps/server/migrations/`. `pnpm dev` and `pnpm test` apply them locally. A new one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. Deploys apply migrations before the new Worker serves, so each one must also work with the Worker it replaces (add first, drop in a later deploy).
 
-After copying or restoring the database (rowids are renumbered), reset the Daily compaction cursor (`src/compact.ts`, #107): `UPDATE job_cursors SET value = 0 WHERE name = 'compact_daily_results'`. Safe at any time: compacted rows aren't written again.
+After copying or restoring the database (rowids are renumbered), reset the Daily compaction cursor (`apps/server/src/daily/compact.ts`): `UPDATE job_cursors SET value = 0 WHERE name = 'compact_daily_results'`. Safe at any time: compacted rows aren't written again.
 
 Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
 
