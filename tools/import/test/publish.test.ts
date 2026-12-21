@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { Puzzle } from "../src/batch";
-import { batchProblems, publishSql } from "../src/publish";
+import { barProblems, batchProblems, publishSql } from "../src/publish";
 
 const puzzle = (over: Partial<Puzzle> = {}): Puzzle => ({
   pack: "movies",
@@ -32,38 +32,62 @@ function freshDb(): DatabaseSync {
 }
 
 describe("publishSql", () => {
-  it("is plain INSERTs only: no OR REPLACE/IGNORE, no seq, no daily_date", () => {
-    const sql = publishSql(batch, "Batch test");
+  it("is guarded INSERTs, then popularity updates by id: no OR REPLACE/IGNORE, no seq, no daily_date, no DELETE", () => {
+    const sql = publishSql(batch, "Batch test", [{ pack: "movies", id: "movies-1", source: "wikidata:Q1000", sitelinks: 75 }]);
     const statements = sql.split("\n").filter((l) => l && !l.startsWith("--"));
-    expect(statements).toHaveLength(3);
-    for (const s of statements) {
-      expect(s).toMatch(/^INSERT INTO puzzles \(id, pack_id, answer, hint, aliases, about, source\) VALUES \(/);
-      expect(s).not.toMatch(/\b(OR\s+(REPLACE|IGNORE)|REPLACE\s+INTO|UPDATE|DELETE|seq\b|daily_date)/i);
+    expect(statements).toHaveLength(4);
+    for (const s of statements.slice(0, 3)) {
+      expect(s).toMatch(/^INSERT INTO puzzles \(id, pack_id, answer, hint, aliases, about, source, popularity, initials\) SELECT .* WHERE NOT EXISTS \(SELECT 1 FROM puzzles WHERE source = 'wikidata:Q\d+'\);$/);
     }
+    for (const s of statements) expect(s).not.toMatch(/\b(OR\s+(REPLACE|IGNORE)|REPLACE\s+INTO|DELETE|seq\b|daily_date)/i);
+    expect(statements[0]).toContain("SELECT 'movies-134773', 'movies', 'Forrest Gump',");
+    expect(statements[0]).toContain(", 'wikidata:Q134773', 90, 'F G' WHERE");
     expect(statements[2]).toContain("'Schindler''s List'");
-    expect(statements[1]).toContain(", NULL, 'wikidata:Q900001');");
+    expect(statements[1]).toContain(", NULL, 'wikidata:Q900001', 90, 'D C H A' WHERE");
+    expect(statements[3]).toBe("UPDATE puzzles SET popularity = 75 WHERE id = 'movies-1' AND popularity <> 75;");
   });
 
-  it("applies cleanly on the production schema: ids from next_seq, seq given, guards intact", () => {
+  it("applies on the production schema: ids from the item, popularity and initials kept, only titles at the bar numbered; re-runs add nothing", () => {
     const db = freshDb();
-    const before = db.prepare("SELECT id, next_seq, puzzle_count FROM packs WHERE id IN ('movies', 'bollywood') ORDER BY id").all() as {
-      id: string;
-      next_seq: number;
-      puzzle_count: number;
-    }[];
-    db.exec(publishSql(batch, "Batch test"));
-    const rows = db.prepare("SELECT id, pack_id, seq, answer, about, source, daily_date FROM puzzles WHERE source IS NOT NULL ORDER BY pack_id, seq").all();
-    const [bolly, movies] = before;
+    const packRow = (id: string) => db.prepare("SELECT next_seq, puzzle_count FROM packs WHERE id = ?").get(id) as { next_seq: number; puzzle_count: number };
+    const before = packRow("movies");
+    const curated = db.prepare("SELECT id FROM puzzles WHERE pack_id = 'movies' ORDER BY seq LIMIT 2").all() as { id: string }[];
+    const lowly = puzzle({ answer: "Quiet Little Picture", hint: "2010 film by Somebody Else", about: null, source: "wikidata:Q777", sitelinks: 12 });
+    const refresh = [
+      { pack: "movies", id: curated[0]!.id, source: "wikidata:Q1001", sitelinks: 75 },
+      { pack: "movies", id: curated[1]!.id, source: "wikidata:Q1002", sitelinks: 5 },
+    ];
+    const sql = publishSql([...batch, lowly], "Batch test", refresh);
+    db.exec(sql);
+    const rows = db.prepare("SELECT id, pack_id, seq, answer, source, popularity, initials, daily_date FROM puzzles WHERE source IS NOT NULL ORDER BY pack_id, id").all();
     expect(rows).toEqual([
-      { id: `bollywood-${bolly!.next_seq}`, pack_id: "bollywood", seq: bolly!.next_seq, answer: "Dil Chahta Hai Again", about: null, source: "wikidata:Q900001", daily_date: null },
-      { id: `movies-${movies!.next_seq}`, pack_id: "movies", seq: movies!.next_seq, answer: "Forrest Gump", about: batch[0]!.about, source: "wikidata:Q134773", daily_date: null },
-      { id: `movies-${movies!.next_seq + 1}`, pack_id: "movies", seq: movies!.next_seq + 1, answer: "Schindler's List", about: 'Film about O\'Brien\'s "list".', source: "wikidata:Q483941", daily_date: null },
+      { id: "bollywood-900001", pack_id: "bollywood", seq: expect.any(Number), answer: "Dil Chahta Hai Again", source: "wikidata:Q900001", popularity: 90, initials: "D C H A", daily_date: null },
+      { id: "movies-134773", pack_id: "movies", seq: before.next_seq, answer: "Forrest Gump", source: "wikidata:Q134773", popularity: 90, initials: "F G", daily_date: null },
+      { id: "movies-483941", pack_id: "movies", seq: before.next_seq + 1, answer: "Schindler's List", source: "wikidata:Q483941", popularity: 90, initials: "S L", daily_date: null },
+      // Below the movies bar (40): in the table (Daily 2.0's answers, #135), never drawn.
+      { id: "movies-777", pack_id: "movies", seq: null, answer: "Quiet Little Picture", source: "wikidata:Q777", popularity: 12, initials: "Q L P", daily_date: null },
     ]);
-    expect(db.prepare("SELECT puzzle_count FROM packs WHERE id = 'movies'").get()).toEqual({ puzzle_count: movies!.puzzle_count + 2 });
-    // Publishing the same batch again is refused by the unique source index, not silently skipped.
-    expect(() => db.exec(publishSql([batch[0]!], "again"))).toThrow(/UNIQUE/);
+    // The curated ones get their sitelinks: one stays at the bar, one drops below it (uncounted, its number kept).
+    const popularity = (id: string) => (db.prepare("SELECT popularity FROM puzzles WHERE id = ?").get(id) as { popularity: number }).popularity;
+    expect([popularity(curated[0]!.id), popularity(curated[1]!.id)]).toEqual([75, 5]);
+    expect(packRow("movies")).toEqual({ next_seq: before.next_seq + 2, puzzle_count: before.puzzle_count + 2 - 1 });
+    // The same file again (a re-run, or a part applied twice) changes nothing.
+    const count = () => (db.prepare("SELECT COUNT(*) AS n FROM puzzles").get() as { n: number }).n;
+    const n = count();
+    db.exec(sql);
+    expect(count()).toBe(n);
+    expect(packRow("movies")).toEqual({ next_seq: before.next_seq + 2, puzzle_count: before.puzzle_count + 1 });
     // A pack that doesn't exist fails the foreign key instead of inserting nothing.
     expect(() => db.exec(publishSql([puzzle({ pack: "nopack", source: "wikidata:Q5" })], "x"))).toThrow();
+  });
+
+  it("refuses a pack with no bar (every title would be played) or one D1 doesn't have", () => {
+    const bars = new Map([["movies", 40], ["idioms", 0]]);
+    expect(barProblems(batch.slice(0, 1), bars)).toEqual([]);
+    expect(barProblems([puzzle({ pack: "idioms" }), puzzle({ pack: "bollywood" })], bars)).toEqual([
+      `Pack "idioms" has no bar (packs.min_popularity is 0): every title imported would be played. Set it first: UPDATE packs SET min_popularity = <sitelinks> WHERE id = 'idioms'`,
+      `Pack "bollywood" isn't in D1.`,
+    ]);
   });
 
   it("puzzles.source (migration 0018) takes only 'wikidata:Q<n>' or NULL", () => {

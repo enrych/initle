@@ -30,7 +30,10 @@ export type PackInfo = {
   fetchedAt: string;
 };
 
-export type Batch = { name: string; createdAt: string; packs: Record<string, PackInfo>; puzzles: Puzzle[]; rejects: Reject[] };
+/** A puzzle D1 already has, matched to its Wikidata item (by source, else by answer): its popularity to set (#144). */
+export type Refresh = { pack: string; id: string; source: string; sitelinks: number };
+
+export type Batch = { name: string; createdAt: string; packs: Record<string, PackInfo>; puzzles: Puzzle[]; rejects: Reject[]; refresh: Refresh[] };
 
 export const BATCHES_DIR = join(import.meta.dirname, "..", "batches");
 
@@ -43,7 +46,8 @@ export async function writeBatch(dir: string, batch: Batch, nowInD1?: ReadonlySe
 }
 
 export async function readBatch(dir: string): Promise<Batch> {
-  return JSON.parse(await readFile(join(dir, "batch.json"), "utf8")) as Batch;
+  const batch = JSON.parse(await readFile(join(dir, "batch.json"), "utf8")) as Batch;
+  return { ...batch, refresh: batch.refresh ?? [] }; // a batch built before #144 has none
 }
 
 function toCsv(puzzles: readonly Puzzle[]): string {
@@ -65,9 +69,11 @@ export function reviewMarkdown(batch: Batch, nowInD1: ReadonlySet<string> = new 
     "",
     "## Counts",
     "",
-    "| Pack | New in batch | Rejected (looked at) |",
-    "|---|---|---|",
-    ...Object.keys(batch.packs).map((pack) => `| ${pack} | ${ofPack(batch.puzzles, pack).length} | ${ofPack(batch.rejects, pack).length} |`),
+    "| Pack | New in batch | Rejected (looked at) | In D1, popularity refreshed |",
+    "|---|---|---|---|",
+    ...Object.keys(batch.packs).map(
+      (pack) => `| ${pack} | ${ofPack(batch.puzzles, pack).length} | ${ofPack(batch.rejects, pack).length} | ${ofPack(batch.refresh, pack).length} |`,
+    ),
     "",
     "## Thresholds",
     "",

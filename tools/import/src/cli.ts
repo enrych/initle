@@ -9,7 +9,7 @@ import { publishStep } from "./publish";
 import { reviewStep } from "./review";
 
 const USAGE = `Usage: pnpm --filter @initle/import import <step>
-  fetch   <pack…|all> [--refresh] [--bulk]
+  fetch   <pack…|all> [--refresh] [--bulk] [--floor N]
   build   <pack…|all> [--threshold N] [--limit N] [--out DIR] [--local]
   review  <batch dir> [--local]
   publish <batch dir> [--remote | --local]`;
@@ -19,6 +19,7 @@ const { positionals, values: flags } = parseArgs({
   options: {
     refresh: { type: "boolean" },
     bulk: { type: "boolean" },
+    floor: { type: "string" },
     threshold: { type: "string" },
     limit: { type: "string" },
     out: { type: "string" },
@@ -33,7 +34,7 @@ const db: Database = flags.local ? "local" : "remote";
 async function main(): Promise<void> {
   switch (step) {
     case "fetch":
-      return fetchStep(choosePacks(args), { refresh: flags.refresh, bulk: flags.bulk });
+      return fetchStep(choosePacks(args), { refresh: flags.refresh, bulk: flags.bulk, floor: atLeastOne(flags.floor) });
     case "build":
       return buildStep(choosePacks(args), { threshold: atLeastOne(flags.threshold), limit: atLeastOne(flags.limit), out: flags.out, db });
     case "review":

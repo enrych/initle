@@ -261,5 +261,19 @@
       "sitelinks": 33,
       "reason": "no creator to name in the hint"
     }
+  ],
+  "refresh": [
+    {
+      "pack": "movies",
+      "id": "movies-3",
+      "source": "wikidata:Q9000006",
+      "sitelinks": 70
+    },
+    {
+      "pack": "movies",
+      "id": "movies-7",
+      "source": "wikidata:Q9000007",
+      "sitelinks": 65
+    }
   ]
 }

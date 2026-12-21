@@ -1,5 +1,6 @@
 // The same cached input must give the same batch, byte for byte. fixtures/same-batch/expected was recorded with the
-// tool before its rewrite (#143); the titles and names are made up.
+// tool before its rewrite (#143), then publish.sql, the counts table and batch.json's refresh again for #144 (popularity,
+// initials, ids from the item, guarded INSERTs); the titles and names are made up.
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ describe("the same cache gives the same batch", () => {
 
   it("publish: publish.sql", () => {
     const batch = build();
-    expect(publishSql(batch.puzzles, `Batch ${batch.name}`)).toBe(read("expected/built/publish.sql"));
+    expect(publishSql(batch.puzzles, `Batch ${batch.name}`, batch.refresh)).toBe(read("expected/built/publish.sql"));
   });
 
   it("review, once D1 has some of them: review.md", () => {
