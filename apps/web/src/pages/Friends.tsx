@@ -1,4 +1,4 @@
-import { CONFIG } from "@initle/core/client";
+import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH } from "@initle/core/client";
 import { errorMessage } from "../components/errorMessage";
 import { sortByRecentlySeen } from "../components/FriendPicker";
 import { FriendsToday, LeaderboardRow } from "../components/Leaderboard";
@@ -15,10 +15,7 @@ import { ensureProfile, savePlayerSettings, type Me } from "../lib/player";
 import { friendUrl, lastSeenLabel, resultLabel, social, type FriendRow, type Leaderboard, type Profile } from "../lib/social";
 import { getIdentity, saveIdentity } from "../lib/identity";
 
-// Friend codes: the server's FRIEND_CODE_RE (apps/server/src/social.ts) allows these characters, 6 or 7 of them.
-const NOT_FRIEND_CODE_CHARS = /[^A-HJ-NP-Z2-9]/g;
-const FRIEND_CODE_MIN = 6;
-const FRIEND_CODE_MAX = 7;
+const NOT_FRIEND_CODE_CHARS = new RegExp(`[^${FRIEND_CODE_ALPHABET}]`, "g");
 const STREAK_BOARD_SIZE = 20;
 
 function inviteText(me: Me) {
@@ -57,7 +54,7 @@ export function FriendsPage() {
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < FRIEND_CODE_MIN || busy) return;
+    if (code.length < FRIEND_CODE_SHORT_LENGTH || busy) return;
     setBusy(true);
     try {
       const res = await social.addFriend(code);
@@ -152,14 +149,14 @@ export function FriendsPage() {
             <form onSubmit={add} className="flex gap-2">
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_FRIEND_CODE_CHARS, "").slice(0, FRIEND_CODE_MAX))}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_FRIEND_CODE_CHARS, "").slice(0, FRIEND_CODE_LONG_LENGTH))}
                 placeholder="FRIEND CODE"
                 aria-label="Friend code"
                 autoCapitalize="characters"
                 autoComplete="off"
                 className="h-13 w-full rounded-2xl field px-4 text-center font-display text-xl tracking-[0.25em] placeholder:tracking-[0.1em]"
               />
-              <Button type="submit" variant="secondary" disabled={busy || code.length < FRIEND_CODE_MIN}>
+              <Button type="submit" variant="secondary" disabled={busy || code.length < FRIEND_CODE_SHORT_LENGTH}>
                 {busy ? <Spinner /> : "Add"}
               </Button>
             </form>

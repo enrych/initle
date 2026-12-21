@@ -2,9 +2,9 @@
 // the Worker sends PostHog events server-side keyed by that account id. One event, game_opened, every time the app
 // calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
 // events: not the Daily, Solo, profile or room actions. Runs on the analytics Worker, one test at a time.
-import { CONFIG } from "@initle/core";
+import { CONFIG, FRIEND_CODE_RE } from "@initle/core";
 import { execFileSync } from "node:child_process";
-import { AVATAR, FRIEND_CODE_RE, newToken, okBody, PLATFORM_HEADER, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
+import { AVATAR, newToken, okBody, PLATFORM_HEADER, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";

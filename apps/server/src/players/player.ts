@@ -7,8 +7,6 @@ import { requestZone, today } from "../platform/time-zones";
 
 export const TOKEN_HEADER = "x-initle-token";
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
-/** Friend codes are 6 characters, 7 once 6-character codes fill up (player-repo.ts friendCodeLength). */
-export const FRIEND_CODE_RE = /^[A-HJ-NP-Z2-9]{6,7}$/;
 
 export type Player = {
   /** Internal: never in a response, a room or analytics. */

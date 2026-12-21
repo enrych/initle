@@ -1,6 +1,6 @@
 // The bodies the room routes take: friend codes to invite.
+import { FRIEND_CODE_RE } from "@initle/core";
 import { z } from "zod";
-import { FRIEND_CODE_RE } from "../players/player";
 import { MAX_INVITES } from "./invites";
 
 const FriendCodes = z.array(z.string().regex(FRIEND_CODE_RE)).max(MAX_INVITES);

@@ -1,7 +1,6 @@
 // The bodies the player routes take.
-import { AVATARS } from "@initle/core";
+import { AVATARS, FRIEND_CODE_RE } from "@initle/core";
 import { z } from "zod";
-import { FRIEND_CODE_RE } from "./player";
 
 /** Room for spaces and accents around a name; checkName trims it to its real limit. */
 const MAX_NAME_INPUT = 64;

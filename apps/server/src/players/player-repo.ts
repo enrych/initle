@@ -1,11 +1,8 @@
-import { HOUR_MS, randomString, sha256Hex, uuidv7 } from "@initle/core";
+import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, HOUR_MS, randomString, sha256Hex, uuidv7 } from "@initle/core";
 import { PLAYER_COLUMNS, type Player } from "./player";
 
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const SHORT_CODE_LENGTH = 6;
-const LONG_CODE_LENGTH = 7;
 /** Codes grow to 7 characters once players reach 30% of the 32^6 six-character codes, so random picks rarely clash. */
-const CODE_GROW_AT = 0.3 * CODE_ALPHABET.length ** SHORT_CODE_LENGTH;
+const CODE_GROW_AT = 0.3 * FRIEND_CODE_ALPHABET.length ** FRIEND_CODE_SHORT_LENGTH;
 const CODE_CHECK_MS = HOUR_MS;
 /** Friend-code clashes retried before giving up. */
 const MAX_CREATE_ATTEMPTS = 6;
@@ -33,7 +30,7 @@ export async function insertPlayer(db: D1Database, token: string, fields: NewPla
   const length = await friendCodeLength(db);
   const now = Date.now();
   for (let attempt = 1; ; attempt++) {
-    const code = randomString(CODE_ALPHABET, length);
+    const code = randomString(FRIEND_CODE_ALPHABET, length);
     const accountId = uuidv7(now);
     try {
       const id = await insertPlayerWithDevice(db, { hash, code, accountId, now, fields });
@@ -82,7 +79,7 @@ function newPlayerRow(id: number, accountId: string, code: string, fields: NewPl
   };
 }
 
-let codeLength = { length: SHORT_CODE_LENGTH, checkedAt: 0 };
+let codeLength = { length: FRIEND_CODE_SHORT_LENGTH, checkedAt: 0 };
 
 /**
  * MAX(id) instead of COUNT(*): one index lookup, not a scan of every player (D1 bills rows read). It counts players
@@ -90,9 +87,9 @@ let codeLength = { length: SHORT_CODE_LENGTH, checkedAt: 0 };
  * never again once codes are long.
  */
 async function friendCodeLength(db: D1Database): Promise<number> {
-  if (codeLength.length === LONG_CODE_LENGTH || Date.now() - codeLength.checkedAt < CODE_CHECK_MS) return codeLength.length;
+  if (codeLength.length === FRIEND_CODE_LONG_LENGTH || Date.now() - codeLength.checkedAt < CODE_CHECK_MS) return codeLength.length;
   const row = await db.prepare("SELECT MAX(id) AS n FROM players").first<{ n: number | null }>();
-  codeLength = { length: (row?.n ?? 0) >= CODE_GROW_AT ? LONG_CODE_LENGTH : SHORT_CODE_LENGTH, checkedAt: Date.now() };
+  codeLength = { length: (row?.n ?? 0) >= CODE_GROW_AT ? FRIEND_CODE_LONG_LENGTH : FRIEND_CODE_SHORT_LENGTH, checkedAt: Date.now() };
   return codeLength.length;
 }
 

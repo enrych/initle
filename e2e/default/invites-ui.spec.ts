@@ -13,10 +13,10 @@
 // - The ask screen's wording and when it asks again, "Turn on" in the in-app invite pop-up, the unblock steps when the
 //   browser blocks notifications, and the lobby's "Notified ✓" / "Won't get a buzz" per invite.
 // - On an iPhone outside the Home Screen, install steps show only when the Worker has a VAPID key.
-import { DAY_MS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE } from "@initle/core";
+import { DAY_MS, FRIEND_CODE_RE, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { apiClient, createPlayer, FRIEND_CODE_RE, newToken, okBody, type ApiPlayer } from "../support/api";
+import { apiClient, createPlayer, newToken, okBody, type ApiPlayer } from "../support/api";
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { openPushProfile } from "../support/push-browser";

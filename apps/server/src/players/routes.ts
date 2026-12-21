@@ -1,3 +1,4 @@
+import { FRIEND_CODE_RE } from "@initle/core";
 import { Hono } from "hono";
 import { track } from "../analytics/analytics";
 import { readDailyRecord } from "../daily/record";
@@ -6,7 +7,7 @@ import { respondToError } from "../platform/errors";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import { addFriend, removeFriend } from "./friends";
-import { FRIEND_CODE_RE, type Player, liveStreak, playerToday } from "./player";
+import { type Player, liveStreak, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
 import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";

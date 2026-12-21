@@ -3,7 +3,7 @@
 // Each e2e person is a client of their own, as on the real site: a distinct CF-Connecting-IP. Without it every test
 // shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts. Cloudflare's
 // edge always sets this header itself; wrangler dev passes a client's value through.
-import { AVATARS, CONFIG } from "@initle/core";
+import { AVATARS, CONFIG, FRIEND_CODE_RE } from "@initle/core";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 
@@ -12,7 +12,6 @@ export const TOKEN_HEADER = "x-initle-token";
 export const PLATFORM_HEADER = "x-initle-platform";
 export const CLIENT_IP_HEADER = "cf-connecting-ip";
 
-export const FRIEND_CODE_RE = /^[A-Z0-9]{6,7}$/;
 export const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const AVATAR = AVATARS[0];
 /** A guess that matches no word of any puzzle. */
