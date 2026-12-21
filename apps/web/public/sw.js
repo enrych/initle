@@ -1,7 +1,8 @@
 // Initle service worker: makes the site installable, lets the app open while offline, and shows invite
 // notifications (Web Push, see src/lib/push.ts).
 // Only the page shell and its static files are cached. Game data (/api, /parties) always goes to the network.
-const CACHE = "initle-v2";
+// One cache per build (the build writes its id here, vite.config.ts): activating a new build deletes the old one.
+const CACHE = "initle-__BUILD_ID__";
 const SHELL = "/";
 const NOTIFICATION_ICON = "/icon-192.png";
 const TOKEN_HEADER = "x-initle-token";
