@@ -1,5 +1,5 @@
 import { type ComponentType, type ReactNode, Suspense, lazy, useEffect } from "react";
-import { Link, Navigate, Outlet, createBrowserRouter } from "react-router";
+import { Link, Navigate, Outlet, createBrowserRouter, useRouteError } from "react-router";
 import { InviteNotice } from "./components/InviteNotice";
 import { Toaster, toast } from "./components/Toasts";
 import { Backdrop, Button, Logo, Spinner } from "./components/ui";
@@ -71,6 +71,10 @@ function NotFound() {
 }
 
 function ErrorPage() {
+  const error = useRouteError();
+  useEffect(() => {
+    console.error("Page crashed", error);
+  }, [error]);
   return (
     <CenteredMessage>
       <h1 className="font-display text-2xl font-bold">Something broke</h1>
