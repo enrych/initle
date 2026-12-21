@@ -1,10 +1,11 @@
 // Step 1, fetch: a pack's items from Wikidata, cached in tools/import/.cache (gitignored) so that building and tuning
-// never query again. Ids come first, then the details in small batches.
+// never query again. Ids come first (in pages), then the details in small batches.
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chunk } from "@initle/core";
-import { fetchIdsInPages } from "./bulk";
-import { FORM_OF_WORK, INSTANCE_OF, type Pack } from "./packs";
+import { fetchIds } from "./ids";
+import { FLOOR, FORM_OF_WORK, INSTANCE_OF, type Pack } from "./packs";
 import { englishName, qidOf, query as wikidataQuery, type Query, type Row } from "./wikidata";
 
 /** One Wikidata item, as fetched. */
@@ -29,7 +30,8 @@ export type RawItem = {
   types: string[];
 };
 
-export type CachedPack = { pack: string; floor: number; fetchedAt: string; items: RawItem[] };
+/** `definition`: what the items were fetched with (definitionOf), so a changed pack is fetched again. */
+export type CachedPack = { pack: string; definition: string; floor: number; fetchedAt: string; items: RawItem[] };
 
 const DETAILS_PER_QUERY = 250;
 const CACHE_DIR = join(import.meta.dirname, "..", ".cache");
@@ -37,31 +39,38 @@ const CACHE_DIR = join(import.meta.dirname, "..", ".cache");
 /** Most sitelinks first; ties by item number, so the order is stable. */
 export const byPopularity = (a: RawItem, b: RawItem) => b.sitelinks - a.sitelinks || Number(a.qid.slice(1)) - Number(b.qid.slice(1));
 
-/** `floor`: fetch down to this many sitelinks instead of the pack's floor (the full import, #144). */
-export async function fetchStep(packs: Pack[], { refresh = false, bulk = false, floor }: { refresh?: boolean; bulk?: boolean; floor?: number } = {}): Promise<void> {
+/** `floor`: fetch down to this many sitelinks instead of FLOOR, for a quicker, smaller try. */
+export async function fetchStep(packs: Pack[], { refresh = false, floor = FLOOR }: { refresh?: boolean; floor?: number } = {}): Promise<void> {
   for (const pack of packs) {
-    const cached = await loadPack(pack, { floor: floor ?? pack.floor, refresh, bulk });
+    const cached = await loadPack(pack, { floor, refresh });
     const counts = pack.thresholds.map((t) => `≥${t}: ${cached.items.filter((i) => i.sitelinks >= t).length}`).join(", ");
     console.log(`${pack.id}: ${cached.items.length} items (≥${cached.floor} sitelinks, fetched ${cached.fetchedAt}); ${counts}`);
   }
 }
 
-/** The pack's items from the cache, if it reaches down to `floor`; else from Wikidata, cached for next time. */
-export async function loadPack(pack: Pack, { floor = pack.floor, refresh = false, bulk = false } = {}): Promise<CachedPack> {
+/**
+ * The pack's items from the cache, if it was fetched as the pack is now and reaches down to `floor`; else from
+ * Wikidata, cached for next time.
+ */
+export async function loadPack(pack: Pack, { floor = FLOOR, refresh = false } = {}): Promise<CachedPack> {
+  const definition = definitionOf(pack);
   const cached = await readCache(pack.id);
-  if (cached && !refresh && cached.floor <= floor) return cached;
-  const fresh: CachedPack = { pack: pack.id, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor, { bulk }) };
+  if (cached && !refresh && cached.definition === definition && cached.floor <= floor) return cached;
+  const fresh: CachedPack = { pack: pack.id, definition, floor, fetchedAt: new Date().toISOString(), items: await fetchPack(pack, floor) };
   await mkdir(CACHE_DIR, { recursive: true });
   await writeFile(cachePath(pack.id), JSON.stringify(fresh));
   return fresh;
 }
 
-/** `bulk`: fetch the ids in pages, for lists too big for one answer. `query` and `pageSize` are for tests. */
-type FetchOptions = { bulk?: boolean; query?: Query; pageSize?: number };
+/** A fingerprint of the queries a pack's items are fetched with: its items, and the details its hint needs. */
+export function definitionOf(pack: Pack): string {
+  const { dates, by, fallback } = pack.hint;
+  return createHash("sha256").update(JSON.stringify({ items: pack.items, dates, by, fallback })).digest("hex");
+}
 
-/** The pack's items with at least `floor` sitelinks and an English name, most popular first. */
-export async function fetchPack(pack: Pack, floor: number, { bulk = false, query = wikidataQuery, pageSize }: FetchOptions = {}): Promise<RawItem[]> {
-  const sitelinks = bulk ? await fetchIdsInPages(pack, floor, query, pageSize) : await fetchIds(pack, floor, query);
+/** The pack's items with at least `floor` sitelinks and an English name, most popular first. `query` is for tests. */
+export async function fetchPack(pack: Pack, floor: number, query: Query = wikidataQuery): Promise<RawItem[]> {
+  const sitelinks = await fetchIds(pack, floor, query);
   console.error(`  ${pack.id}: ${sitelinks.size} items with ${floor}+ sitelinks; fetching details`);
   const items: RawItem[] = [];
   const qids = [...sitelinks.keys()];
@@ -74,15 +83,6 @@ export async function fetchPack(pack: Pack, floor: number, { bulk = false, query
     console.error(`  ${pack.id}: details ${Math.min((n + 1) * DETAILS_PER_QUERY, qids.length)}/${qids.length}`);
   }
   return items.filter((i) => i.label).sort(byPopularity);
-}
-
-/** Item id → sitelinks, in one query. Ids only: joining labels here would outrun the 60 s limit for big packs. */
-async function fetchIds(pack: Pack, floor: number, query: Query): Promise<Map<string, number>> {
-  const rows = await query(`SELECT ?item ?links WHERE {
-  ${pack.items}
-  ?item wikibase:sitelinks ?links. FILTER(?links >= ${floor})
-}`);
-  return new Map(rows.map((row) => [qidOf(row.item!.value), Number(row.links!.value)]));
 }
 
 function detailsQuery(pack: Pack, qids: string[]): string {

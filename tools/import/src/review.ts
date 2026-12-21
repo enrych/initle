@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { phraseKey } from "@initle/core";
 import { readBatch, writeBatch, type Batch, type Puzzle } from "./batch";
 import { answerKeys } from "./build";
-import { announceReads, readExisting, type Database, type Existing } from "./d1";
+import { announceReads, readExisting, readSources, type Database, type Existing } from "./d1";
 import { findPack } from "./packs";
 
 export async function reviewStep(dir: string, db: Database): Promise<void> {
@@ -24,16 +24,15 @@ export async function reviewStep(dir: string, db: Database): Promise<void> {
 export function recheck(batch: Batch, db: Database): Map<string, string> {
   announceReads(db);
   const existing = Object.keys(batch.packs).flatMap((pack) => readExisting(findPack(pack).id, db).map((e) => ({ ...e, pack })));
-  return alreadyInD1(batch.puzzles, existing);
+  return alreadyInD1(batch.puzzles, existing, readSources(db));
 }
 
-/** Puzzles D1 has now: the same source, or the same answer in the pack. */
-export function alreadyInD1(puzzles: readonly Puzzle[], existing: readonly (Existing & { pack: string })[]): Map<string, string> {
-  const idBySource = new Map(existing.filter((e) => e.source).map((e) => [e.source!, e.id]));
+/** Puzzles D1 has now: the same source in any pack (`sourcesInD1`: source → puzzle id), or the same answer in the pack. */
+export function alreadyInD1(puzzles: readonly Puzzle[], existing: readonly (Existing & { pack: string })[], sourcesInD1: ReadonlyMap<string, string>): Map<string, string> {
   const idByAnswer = new Map(existing.flatMap((e) => answerKeys(e.answer, e.aliases).map((key) => [`${e.pack}:${key}`, e.id] as const)));
   const found = new Map<string, string>();
   for (const p of puzzles) {
-    const id = idBySource.get(p.source) ?? idByAnswer.get(`${p.pack}:${phraseKey(p.answer)}`);
+    const id = sourcesInD1.get(p.source) ?? idByAnswer.get(`${p.pack}:${phraseKey(p.answer)}`);
     if (id) found.set(p.source, id);
   }
   return found;

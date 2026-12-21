@@ -145,7 +145,7 @@ const breakHint = (id: string) => run("UPDATE puzzles SET hint = 'It is ' || sub
 describe("caches", () => {
   it("the packs list: in picker order with counts, read again after CACHE_MS", async () => {
     const list = await getPacks(db);
-    expect(list.slice(0, 9).map((p) => p.id)).toEqual(["idioms", "movies", "tv", "songs", "books", "bollywood", "quotes", "places", "hindisongs"]);
+    expect(list.slice(0, 11).map((p) => p.id)).toEqual(["idioms", "movies", "tv", "songs", "books", "bollywood", "quotes", "places", "hindisongs", "worldmovies", "worldtv"]);
     expect(packSummaries(list)[1]).toEqual({ id: "movies", name: "Hollywood Movies", region: "hollywood", description: "Hollywood classics and hits", count: await count("puzzles", "pack_id = 'movies'") });
     await run("UPDATE packs SET name = 'Movies!' WHERE id = 'movies'");
     onTestFinished(() => run("UPDATE packs SET name = 'Hollywood Movies' WHERE id = 'movies'").then(() => {}));
@@ -430,7 +430,7 @@ describe("titles at scale: the popularity bar and initials (#144)", () => {
   it("the titles before it stay playable (a popularity no bar reaches); the packs an import fills have #104's bars", async () => {
     expect(await count("puzzles", "pack_id IN ('movies', 'books') AND popularity <> 1000000")).toBe(0);
     const bars = await db.prepare("SELECT id, min_popularity AS bar FROM packs WHERE id NOT LIKE 'tiny%' ORDER BY sort_order").all();
-    expect(Object.fromEntries(bars.results.map((r) => [r.id, r.bar]))).toEqual({ idioms: 0, movies: 40, tv: 30, songs: 20, books: 30, bollywood: 10, quotes: 0, places: 0, hindisongs: 0 });
+    expect(Object.fromEntries(bars.results.map((r) => [r.id, r.bar]))).toEqual({ idioms: 0, movies: 40, tv: 30, songs: 20, books: 30, bollywood: 10, quotes: 0, places: 0, hindisongs: 0, worldmovies: 25, worldtv: 12 });
     expect(await count("packs", "id NOT LIKE 'tiny%' AND puzzle_count <> (SELECT COUNT(*) FROM puzzles WHERE pack_id = packs.id)")).toBe(0);
   });
 

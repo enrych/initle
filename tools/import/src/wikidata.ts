@@ -21,7 +21,7 @@ let lastRequestAt = 0;
 /** Run a SPARQL query, retrying what may pass on a later try. */
 export const query: Query = async (sparql) => {
   for (let attempt = 1; ; attempt++) {
-    await sleep(lastRequestAt + PAUSE_MS - Date.now());
+    await sleep(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
     lastRequestAt = Date.now();
     const result = await requestOnce(sparql);
     if (Array.isArray(result)) return result;
