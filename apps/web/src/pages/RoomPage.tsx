@@ -1,3 +1,4 @@
+import type { View } from "@initle/core/client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ReactionBar, ReactionLayer } from "../components/Reactions";
@@ -200,28 +201,13 @@ function RoomShell() {
   const [howTo, setHowTo] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hostPicker, setHostPicker] = useState(false);
-  const [muted, setMuted] = useState(sound.muted);
   // The room code in the header invites friends, in the lobby and mid-game (same sheet as the lobby button).
   const { invite, sheet } = useRoomInvite();
-  const navigate = useNavigate();
-  const isHost = view.hostId === view.me;
+  const { isHost, inGame, race, canPause } = roomRoles(view);
   const r = view.round;
   const color = r ? ROUND_META[r.type].color : NO_ROUND_ACCENT;
-  const inGame = view.phase !== "lobby" && view.phase !== "final";
-  const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   const untimed = view.settings.speed === "untimed";
-  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
-  const race = !!view.race;
   const canNext = isHost && !race && !view.paused && (SKIPPABLE_PHASES.includes(view.phase) || (untimed && HOST_PACED_PHASES.includes(view.phase)));
-  const closeMenu = (fn: () => void) => () => {
-    setMenu(false);
-    fn();
-  };
-
-  useEffect(() => {
-    const off = sound.subscribe(setMuted);
-    return () => void off();
-  }, []);
 
   useEffect(() => {
     rememberLastRoom(view.code);
@@ -336,69 +322,7 @@ function RoomShell() {
 
       <ReactionLayer subscribe={room.onEvent} avatarOf={(id) => view.players.find((p) => p.id === id)?.avatar ?? ""} />
 
-      <Modal open={menu} onClose={() => setMenu(false)} title="Menu">
-        <div className="space-y-2">
-          <Button variant="secondary" className="w-full" onClick={() => sound.setMuted(!muted)}>
-            {muted ? "🔇 Sound off: turn on" : "🔊 Sound on: turn off"}
-          </Button>
-          <Button variant="secondary" className="w-full" onClick={() => window.open(stagePath(view.code), "_blank")}>
-            Open stage screen (TV)
-          </Button>
-          <Button
-            variant="secondary"
-            className="w-full"
-            onClick={() => {
-              setMenu(false);
-              setHowTo(true);
-            }}
-          >
-            How to play
-          </Button>
-          {view.phase !== "final" && !(race && inGame) && (
-            <Button variant="secondary" className="w-full" onClick={closeMenu(() => setSettingsOpen(true))}>
-              {isHost ? "Game settings" : "View game settings"}
-            </Button>
-          )}
-          {isHost && inGame && (
-            <div className="space-y-2 rounded-2xl border-[3px] border-dashed border-cream/25 p-3">
-              <p className="text-xs font-extrabold tracking-wide text-muted uppercase">Host controls</p>
-              {canPause && (
-                <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: view.paused ? "resume" : "pause" }))}>
-                  {view.paused ? "▶ Resume game" : "⏸ Pause game"}
-                </Button>
-              )}
-              {!race && ROUND_SKIP_PHASES.includes(view.phase) && (
-                <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
-                  Skip this round
-                </Button>
-              )}
-              <Button variant="secondary" className="w-full" onClick={closeMenu(() => setHostPicker(true))}>
-                Make someone else host
-              </Button>
-              <Button variant="danger" className="w-full" onClick={closeMenu(() => confirm("End the game now and show the final scores?") && send({ type: "end" }))}>
-                End game now
-              </Button>
-            </div>
-          )}
-          {isHost && view.phase === "lobby" && (
-            <Button variant="secondary" className="w-full" onClick={closeMenu(() => setHostPicker(true))}>
-              Make someone else host
-            </Button>
-          )}
-          <Button
-            variant="danger"
-            className="w-full"
-            onClick={() => {
-              if (inGame && !confirm("Leave the game? Your score is kept if you come back with the room code.")) return;
-              forgetLastRoom();
-              navigate("/");
-            }}
-          >
-            Leave room
-          </Button>
-          <p className="pt-2 text-center text-xs text-muted">Signed in as {getIdentity().name}. Your seat is saved if you come back.</p>
-        </div>
-      </Modal>
+      <RoomMenu open={menu} onClose={() => setMenu(false)} onHowTo={() => setHowTo(true)} onSettings={() => setSettingsOpen(true)} onHostPicker={() => setHostPicker(true)} />
       <Modal open={howTo} onClose={() => setHowTo(false)} title="How to play">
         <HowToPlay />
       </Modal>
@@ -406,30 +330,128 @@ function RoomShell() {
         <GameSettings view={view} send={send} canEdit={isHost} />
         {!isHost && <p className="mt-4 text-center text-sm font-bold text-muted">Only the host can change these.</p>}
       </Modal>
-      <Modal open={hostPicker} onClose={() => setHostPicker(false)} title="Make someone host">
-        <ul className="space-y-2">
-          {view.players
-            .filter((p) => p.id !== view.me && p.connected)
-            .map((p) => (
-              <li key={p.id}>
-                <button
-                  onClick={() => {
-                    send({ type: "host", target: p.id });
-                    setHostPicker(false);
-                    toast(`${p.name} is now the host`, "good");
-                  }}
-                  className="panel-sm flex w-full items-center gap-3 p-2.5 text-left font-extrabold hover:bg-surface-2"
-                >
-                  <span className="text-2xl">{p.avatar}</span>
-                  {p.name}
-                </button>
-              </li>
-            ))}
-          {view.players.filter((p) => p.id !== view.me && p.connected).length === 0 && <p className="text-muted">Nobody else is connected right now.</p>}
-        </ul>
-      </Modal>
+      <HostPicker open={hostPicker} onClose={() => setHostPicker(false)} />
       {sheet}
       {view.paused && <PausedOverlay />}
     </div>
+  );
+}
+
+/** What this player may do in the room right now. */
+function roomRoles(view: View) {
+  const isHost = view.hostId === view.me;
+  const inGame = view.phase !== "lobby" && view.phase !== "final";
+  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
+  const race = !!view.race;
+  const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
+  return { isHost, inGame, race, canPause };
+}
+
+type RoomMenuProps = { open: boolean; onClose: () => void; onHowTo: () => void; onSettings: () => void; onHostPicker: () => void };
+
+/** Sound, the TV screen, how to play, settings, the host's controls and leaving. */
+function RoomMenu({ open, onClose, onHowTo, onSettings, onHostPicker }: RoomMenuProps) {
+  const { view, send } = useRoom();
+  const { isHost, inGame, race, canPause } = roomRoles(view);
+  const [muted, setMuted] = useState(sound.muted);
+  const navigate = useNavigate();
+  const closeMenu = (then: () => void) => () => {
+    onClose();
+    then();
+  };
+
+  useEffect(() => {
+    const off = sound.subscribe(setMuted);
+    return () => void off();
+  }, []);
+
+  return (
+    <Modal open={open} onClose={onClose} title="Menu">
+      <div className="space-y-2">
+        <Button variant="secondary" className="w-full" onClick={() => sound.setMuted(!muted)}>
+          {muted ? "🔇 Sound off: turn on" : "🔊 Sound on: turn off"}
+        </Button>
+        <Button variant="secondary" className="w-full" onClick={() => window.open(stagePath(view.code), "_blank")}>
+          Open stage screen (TV)
+        </Button>
+        <Button
+          variant="secondary"
+          className="w-full"
+          onClick={closeMenu(onHowTo)}
+        >
+          How to play
+        </Button>
+        {view.phase !== "final" && !(race && inGame) && (
+          <Button variant="secondary" className="w-full" onClick={closeMenu(onSettings)}>
+            {isHost ? "Game settings" : "View game settings"}
+          </Button>
+        )}
+        {isHost && inGame && (
+          <div className="space-y-2 rounded-2xl border-[3px] border-dashed border-cream/25 p-3">
+            <p className="text-xs font-extrabold tracking-wide text-muted uppercase">Host controls</p>
+            {canPause && (
+              <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: view.paused ? "resume" : "pause" }))}>
+                {view.paused ? "▶ Resume game" : "⏸ Pause game"}
+              </Button>
+            )}
+            {!race && ROUND_SKIP_PHASES.includes(view.phase) && (
+              <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
+                Skip this round
+              </Button>
+            )}
+            <Button variant="secondary" className="w-full" onClick={closeMenu(onHostPicker)}>
+              Make someone else host
+            </Button>
+            <Button variant="danger" className="w-full" onClick={closeMenu(() => confirm("End the game now and show the final scores?") && send({ type: "end" }))}>
+              End game now
+            </Button>
+          </div>
+        )}
+        {isHost && view.phase === "lobby" && (
+          <Button variant="secondary" className="w-full" onClick={closeMenu(onHostPicker)}>
+            Make someone else host
+          </Button>
+        )}
+        <Button
+          variant="danger"
+          className="w-full"
+          onClick={() => {
+            if (inGame && !confirm("Leave the game? Your score is kept if you come back with the room code.")) return;
+            forgetLastRoom();
+            navigate("/");
+          }}
+        >
+          Leave room
+        </Button>
+        <p className="pt-2 text-center text-xs text-muted">Signed in as {getIdentity().name}. Your seat is saved if you come back.</p>
+      </div>
+    </Modal>
+  );
+}
+
+function HostPicker({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { view, send } = useRoom();
+  const others = view.players.filter((p) => p.id !== view.me && p.connected);
+  return (
+    <Modal open={open} onClose={onClose} title="Make someone host">
+      <ul className="space-y-2">
+        {others.map((p) => (
+            <li key={p.id}>
+              <button
+                onClick={() => {
+                  send({ type: "host", target: p.id });
+                  onClose();
+                  toast(`${p.name} is now the host`, "good");
+                }}
+                className="panel-sm flex w-full items-center gap-3 p-2.5 text-left font-extrabold hover:bg-surface-2"
+              >
+                <span className="text-2xl">{p.avatar}</span>
+                {p.name}
+              </button>
+            </li>
+          ))}
+        {others.length === 0 && <p className="text-muted">Nobody else is connected right now.</p>}
+      </ul>
+    </Modal>
   );
 }
