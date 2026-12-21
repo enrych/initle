@@ -176,14 +176,22 @@ function matchesWholeAnswer(answers: string[], guess: string): boolean {
   });
 }
 
+/** The character a word stands for on an initials board, uppercased ("&" stays "&"). */
+export const wordInitial = (word: WordToken): string => word.letters[0]!.toUpperCase();
+
+/** Does `word` fit the board's `initial`? An "&" is matched by "&" or "and". */
+export function fitsInitial(initial: string, word: WordToken): boolean {
+  if (initial === "&") return word.key === "and" || word.letters === "&";
+  return wordInitial(word) === initial;
+}
+
+/** Does a fake expansion fit these initials: one word per initial, each starting with it? */
+export function fakeMatchesInitials(initials: readonly string[], fake: string): boolean {
+  const words = wordTokens(fake);
+  return words.length === initials.length && words.every((word, i) => fitsInitial(initials[i]!, word));
+}
+
 /** Does a fake expansion fit the answer's initials (same word count, same first characters)? */
 export function fitsInitials(answer: string, fake: string): boolean {
-  const a = wordTokens(answer);
-  const f = wordTokens(fake);
-  if (a.length !== f.length) return false;
-  return a.every((w, i) => {
-    const g = f[i]!;
-    if (w.letters === "&") return g.key === "and" || g.letters === "&";
-    return w.letters[0]!.toLowerCase() === g.letters[0]!.toLowerCase();
-  });
+  return fakeMatchesInitials(wordTokens(answer).map(wordInitial), fake);
 }

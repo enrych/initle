@@ -1,4 +1,4 @@
-import { CONFIG } from "@initle/core/client";
+import { CONFIG, fakeMatchesInitials, fitsInitial, wordInitial, wordTokens } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { Board } from "../components/Board";
@@ -9,25 +9,14 @@ import { cn } from "../lib/cn";
 import { useGameEvent, useRoom } from "../lib/room";
 import { sfx } from "../lib/sound";
 
-function firstChar(word: string): string {
-  if (word === "&") return "&";
-  return word.replace(/[^\p{L}\p{N}]/gu, "")[0]?.toUpperCase() ?? "";
-}
-
-/** Mirrors the server rule (core `fitsInitials`, which needs the answer): "&" on the board is matched by "&" or "and". */
-function fitsInitial(required: string, word: string): boolean {
-  if (required === "&") return word === "&" || word.toLowerCase() === "and";
-  return firstChar(word) === required;
-}
-
 export function WriteScreen() {
   const { view, send } = useRoom();
   const r = view.round!;
   const initials = r.board.flatMap((t) => (t.kind === "word" ? [t.initial[0]!.toUpperCase()] : []));
   const [text, setText] = useState(r.myFake ?? "");
   const [editing, setEditing] = useState(!r.myFake);
-  const words = text.trim().split(/\s+/).filter((w) => firstChar(w));
-  const fits = words.length === initials.length && words.every((w, i) => fitsInitial(initials[i]!, w));
+  const words = wordTokens(text);
+  const fits = fakeMatchesInitials(initials, text);
 
   useGameEvent((e) => {
     if (e.type === "accepted" && e.what === "fake") {
@@ -71,7 +60,8 @@ export function WriteScreen() {
           />
           <div className="flex flex-wrap justify-center gap-1" aria-label="Letter check">
             {initials.map((c, i) => {
-              const typed = words[i] ? (fitsInitial(c, words[i]!) ? c : firstChar(words[i]!) || "?") : "";
+              const word = words[i];
+              const typed = word ? (fitsInitial(c, word) ? c : wordInitial(word)) : "";
               return (
                 <span
                   key={i}

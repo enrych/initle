@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fitsInitials, initials, osaDistance, phraseKey, puzzleProblems, wordsMatch, type Item } from "../src";
+import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblems, wordsMatch, type Item } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -55,6 +55,14 @@ describe("fake initials", () => {
     expect(fitsInitials("Piece of cake", "pizza or crumble")).toBe(true);
     expect(fitsInitials("Piece of cake", "pizza crumble")).toBe(false);
     expect(fitsInitials("The Lord of the Rings: The Two Towers", "Tiny Lamps on Tall Rocks: Ten Tiny Toads")).toBe(true);
+  });
+
+  it("matches the board's initials as the client sees them: one word each, \"&\" by \"&\" or \"and\"", () => {
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock and jazz")).toBe(true);
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock & jazz")).toBe(true);
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock or jazz")).toBe(false);
+    expect(fakeMatchesInitials(["R", "J"], "rock jazz blues")).toBe(false);
+    expect(fitsInitials("Rock & Jazz", "rock and jazz")).toBe(true);
   });
 });
 
