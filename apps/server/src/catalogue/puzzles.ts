@@ -5,8 +5,9 @@
 // the core checks when read (a console edit) is skipped by every pick, with an error logged; a puzzle already in play
 // (a Solo puzzle being played, a scheduled Daily) is still served.
 import { type Puzzle, MINUTE_MS, type PackSummary, type PuzzleProblem, chunk, parseJson, puzzleProblem, puzzleProblemText } from "@initle/core";
+import { database } from "@initle/db/d1";
 import { TtlCache } from "../platform/ttl-cache";
-import { IN_MAX, SQL } from "./queries";
+import { CATALOGUE, IN_MAX, type PuzzleRow } from "./queries";
 
 export type Pack = {
   id: string;
@@ -19,10 +20,9 @@ export type Pack = {
   maxSeq: number;
 };
 
-/** A puzzles row as the catalogue queries read it. */
-export type PuzzleRow = { id: string; pack_id: string; answer: string; hint: string; aliases: string; about: string | null; seq: number };
-/** A puzzle as read, with why it can't be played (null: it can). */
-export type CheckedPuzzle = { item: Puzzle; seq: number; problem: string | null };
+export type { PuzzleRow };
+/** A puzzle as read, with its number (null: below its pack's bar), and why it can't be played (null: it can). */
+export type CheckedPuzzle = { item: Puzzle; seq: number | null; problem: string | null };
 
 /** How long an isolate keeps what it read: a console edit shows within this long. */
 export const CACHE_MS = 5 * MINUTE_MS;
@@ -51,10 +51,7 @@ export async function getPacks(db: D1Database, { reload = false } = {}): Promise
   }
 }
 
-async function readPacks(db: D1Database): Promise<Pack[]> {
-  const rows = (await db.prepare(SQL.packs).all<Omit<Pack, "maxSeq"> & { max_seq: number }>()).results;
-  return rows.map(({ max_seq, ...p }) => ({ ...p, maxSeq: max_seq }));
-}
+const readPacks = (db: D1Database): Promise<Pack[]> => CATALOGUE.packs(database(db));
 
 export const packName = (packs: Pack[], id: string) => packs.find((p) => p.id === id)?.name ?? id;
 
@@ -89,25 +86,27 @@ export function isPlayable(r: CheckedPuzzle): boolean {
 export async function getPuzzle(db: D1Database, id: string): Promise<Puzzle | null> {
   const cached = puzzleCache.get(id);
   if (cached) return cached.item;
-  const row = await db.prepare(SQL.byId).bind(id).first<PuzzleRow>();
+  const [row] = await CATALOGUE.byId(database(db), id);
   return row ? checkPuzzle(row).item : null;
 }
 
 /** These puzzles by id (missing ones left out), checked or not. */
 export async function getPuzzles(db: D1Database, ids: readonly string[]): Promise<Puzzle[]> {
-  const stmts = chunk(ids, IN_MAX).map((part) => db.prepare(SQL.byIds(part.length)).bind(...part));
-  if (stmts.length === 0) return [];
-  return (await db.batch<PuzzleRow>(stmts)).flatMap((r) => r.results.map((row) => checkPuzzle(row).item));
+  const orm = database(db);
+  const [first, ...rest] = chunk(ids, IN_MAX).map((part) => CATALOGUE.byIds(orm, part));
+  if (!first) return [];
+  return (await orm.batch([first, ...rest])).flatMap((rows) => rows.map((row) => checkPuzzle(row).item));
 }
 
 /** The puzzles at these numbers of each pack (gaps left out), in one trip. */
-export const puzzlesAtNumbers = (db: D1Database, numbersByPack: Map<string, number[]>) => readByNumbers(db, numbersByPack, SQL.bySeqs);
+export const puzzlesAtNumbers = (db: D1Database, numbersByPack: Map<string, number[]>) => readByNumbers(db, numbersByPack, CATALOGUE.bySeqs);
 
 /** The puzzles at these numbers of each pack that are not yet a Daily, in one trip. */
-export const unusedPuzzlesAtNumbers = (db: D1Database, numbersByPack: Map<string, number[]>) => readByNumbers(db, numbersByPack, SQL.unusedBySeqs);
+export const unusedPuzzlesAtNumbers = (db: D1Database, numbersByPack: Map<string, number[]>) => readByNumbers(db, numbersByPack, CATALOGUE.unusedBySeqs);
 
-async function readByNumbers(db: D1Database, numbersByPack: Map<string, number[]>, query: (n: number) => string): Promise<CheckedPuzzle[]> {
-  const stmts = [...numbersByPack].flatMap(([pack, seqs]) => chunk(seqs, IN_MAX).map((part) => db.prepare(query(part.length)).bind(pack, ...part)));
-  if (stmts.length === 0) return [];
-  return (await db.batch<PuzzleRow>(stmts)).flatMap((r) => r.results.map(checkPuzzle));
+async function readByNumbers(db: D1Database, numbersByPack: Map<string, number[]>, query: typeof CATALOGUE.bySeqs): Promise<CheckedPuzzle[]> {
+  const orm = database(db);
+  const [first, ...rest] = [...numbersByPack].flatMap(([pack, seqs]) => chunk(seqs, IN_MAX).map((part) => query(orm, pack, part)));
+  if (!first) return [];
+  return (await orm.batch([first, ...rest])).flatMap((rows) => rows.map(checkPuzzle));
 }

@@ -1,15 +1,14 @@
 // At scale: a player's Daily record after years of play, and the catalogue (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
-// import leaves them. Every catalogue query (catalogue/queries.ts SQL, solo/progress.ts SOLO_SQL) must seek an index, never scan puzzles, and the hot ones
+// import leaves them. Every catalogue query (catalogue/queries.ts CATALOGUE, solo/progress.ts SOLO_QUERIES) must seek an index, never scan puzzles, and the hot ones
 // stay fast (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
 import { describe, expect, it, vi } from "vitest";
 import { randomPuzzles } from "../src/catalogue/draw";
 import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
-import { SQL } from "../src/catalogue/queries";
-import { DAILY_RECORD_SQL, readDailyRecord } from "../src/daily/record";
+import { CATALOGUE } from "../src/catalogue/queries";
+import { dailyRecordQuery, readDailyRecord } from "../src/daily/record";
 import { dailyPuzzle, pickDaily } from "../src/daily/schedule";
-import { SOLO_SQL } from "../src/solo/progress";
 import { soloNext } from "../src/solo/solo";
-import { db, explain, forgetCaches, makePlayer } from "./helpers";
+import { catalogueQueries, db, explain, forgetCaches, makePlayer, orm, sqlOf } from "./helpers";
 
 const SECRET = "test-progress-secret";
 
@@ -62,7 +61,7 @@ describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
   const GAMES = 3_650;
 
   it("reads only that player's games, through their index, and stays fast after years of play", { timeout: 60_000 }, async () => {
-    const plan = (await explain(DAILY_RECORD_SQL)).join("; ");
+    const plan = (await explain(sqlOf(dailyRecordQuery(orm, 1)))).join("; ");
     expect(plan).toMatch(/SEARCH p USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // Either index led by player_id serves it: the one by puzzle stays until the old Worker's indexes are dropped.
     expect(plan).toMatch(/SEARCH r USING INDEX daily_results_player_(date|puzzle) \(player_id=\?\)/);
@@ -101,7 +100,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     // migrations/0014 and 0020's statements: keep them in step) and the foreign keys' (deleting a puzzle or a pack checks
     // what names it). The timed bar move and fillInitials below cover the triggers' speed end to end.
     const queries: [string, string][] = [
-      ...Object.entries({ ...SQL, ...SOLO_SQL }).map(([name, q]): [string, string] => [name, typeof q === "function" ? q(16) : q]),
+      ...catalogueQueries(16),
       ["copy of trigger seq", "SELECT next_seq FROM packs WHERE id = ?"],
       ["copy of trigger count", "UPDATE packs SET next_seq = next_seq + 1, puzzle_count = puzzle_count + 1 WHERE id = ?"],
       ["copy of trigger bar moved: count", "SELECT COUNT(*) FROM puzzles WHERE pack_id = ? AND seq IS NOT NULL AND popularity >= ?"],
@@ -131,14 +130,14 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     const player = (await makePlayer()).player;
     const rand = (max: number) => 1 + Math.floor(Math.random() * max);
     const ms = {
-      byId: await time(200, () => db.prepare(SQL.byId).bind(`${packs[rand(PACKS) - 1]}-${rand(PER_PACK)}`).first()),
-      bySeqs16: await time(200, () => db.prepare(SQL.bySeqs(16)).bind(packs[rand(PACKS) - 1], ...Array.from({ length: 16 }, () => rand(PLAYABLE))).all()),
-      byDate: await time(200, (k) => db.prepare(SQL.byDate).bind(`2030-01-${String((k % 28) + 1).padStart(2, "0")}`).first()),
-      unusedFrom: await time(200, () => db.prepare(SQL.unusedFrom).bind(packs[rand(PACKS) - 1], rand(PLAYABLE)).first()),
-      packs: await time(50, () => db.prepare(SQL.packs).all()),
-      unusedLeft: await time(50, () => db.prepare(SQL.unusedLeft).first()),
-      initialsMissing: await time(50, () => db.prepare(SQL.initialsMissing).bind(500, "[]").all()),
-      unnumbered: await time(50, () => db.prepare(SQL.unnumbered).bind(1000).all()),
+      byId: await time(200, () => CATALOGUE.byId(orm, `${packs[rand(PACKS) - 1]}-${rand(PER_PACK)}`)),
+      bySeqs16: await time(200, () => CATALOGUE.bySeqs(orm, packs[rand(PACKS) - 1]!, Array.from({ length: 16 }, () => rand(PLAYABLE)))),
+      byDate: await time(200, (k) => CATALOGUE.byDate(orm, `2030-01-${String((k % 28) + 1).padStart(2, "0")}`)),
+      unusedFrom: await time(200, () => CATALOGUE.unusedFrom(orm, packs[rand(PACKS) - 1]!, rand(PLAYABLE))),
+      packs: await time(50, () => CATALOGUE.packs(orm)),
+      unusedLeft: await time(50, () => CATALOGUE.unusedLeft(orm)),
+      initialsMissing: await time(50, () => CATALOGUE.initialsMissing(orm, 500, [])),
+      unnumbered: await time(50, () => CATALOGUE.unnumbered(orm, 1000)),
       soloNext: await time(100, () => soloNext(db, { playerId: player.id, secret: SECRET }, packs.slice(0, 3))),
       roomDraw120: await time(20, () => randomPuzzles(db, packs, 120)),
       // For comparison only: what one full scan of the table costs.

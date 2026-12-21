@@ -1,8 +1,11 @@
-// D1 through wrangler in apps/server (its wrangler.jsonc names the database). Reads are SELECTs only; the one write
-// is `applySql`, which publish calls only after --remote (or --local) and a typed confirmation.
+// D1 through wrangler in apps/server (its wrangler.jsonc names the database). Reads are SELECTs only, built with
+// Drizzle (@initle/db); the one write is `applySql`, which publish calls only after --remote (or --local) and a typed
+// confirmation.
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseJson } from "@initle/core";
+import { packs, puzzles } from "@initle/db";
+import { type ProxyDatabase, proxyDatabase } from "@initle/db/proxy";
 import { pause } from "./pause";
 
 const SERVER_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server");
@@ -30,7 +33,8 @@ export function announceReads(db: Database): void {
  * a source is unique across all packs, so an import needs every pack's sources anyway.
  */
 export async function readPuzzles(db: Database): Promise<PuzzleInD1[]> {
-  return toPuzzlesInD1(await select<PuzzleRow>("SELECT pack_id, id, answer, aliases, source FROM puzzles", db));
+  const rows = await readsOf(db).select({ pack_id: puzzles.pack_id, id: puzzles.id, answer: puzzles.answer, aliases: puzzles.aliases, source: puzzles.source }).from(puzzles);
+  return toPuzzlesInD1(rows);
 }
 
 export function toPuzzlesInD1(rows: readonly PuzzleRow[]): PuzzleInD1[] {
@@ -45,7 +49,7 @@ function parseAliases(row: PuzzleRow): string[] {
 
 /** Each pack's bar (packs.min_popularity): only titles at it are played. */
 export async function readBars(db: Database): Promise<Map<string, number>> {
-  const rows = await select<{ id: string; min_popularity: number }>("SELECT id, min_popularity FROM packs", db);
+  const rows = await readsOf(db).select({ id: packs.id, min_popularity: packs.min_popularity }).from(packs);
   return new Map(rows.map((row) => [row.id, row.min_popularity]));
 }
 
@@ -54,14 +58,22 @@ export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", `--${db}`, "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });
 }
 
+/** Drizzle on `db`, each query run as one wrangler SELECT. Its rows go back in column order, as Drizzle reads them. */
+function readsOf(db: Database): ProxyDatabase {
+  return proxyDatabase(async (sql, params) => {
+    if (params.length > 0) throw new Error("wrangler's --command can't bind parameters: read without values in the query.");
+    return { rows: (await select(sql, db)).map((row) => Object.values(row)) };
+  });
+}
+
 /** Run one SELECT and return its rows, retrying failures that may pass, after a pause that grows. */
-async function select<T>(sql: string, db: Database): Promise<T[]> {
+async function select(sql: string, db: Database): Promise<Record<string, unknown>[]> {
   if (!/^\s*SELECT\b/i.test(sql) || sql.includes(";")) throw new Error("select() runs a single SELECT only.");
   for (let attempt = 1; ; attempt++) {
     try {
       const out = JSON.parse(wrangler(["d1", "execute", "DB", `--${db}`, "--json", "--command", sql])) as unknown;
       if (!Array.isArray(out)) throw new Error(JSON.stringify(out));
-      return (out as { results: T[] }[]).flatMap((result) => result.results);
+      return (out as { results: Record<string, unknown>[] }[]).flatMap((result) => result.results);
     } catch (e) {
       const text = String((e as { stdout?: string }).stdout ?? e);
       if (attempt >= READ_ATTEMPTS || /no such column/.test(text)) throw new Error(`D1 read failed: ${text.slice(0, ERROR_TEXT_SHOWN)}`);

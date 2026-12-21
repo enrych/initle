@@ -1,5 +1,7 @@
 // Web Push: browser subscriptions and sending (RFC 8291 encryption + VAPID, from @initle/core).
 import { encryptPushPayload, fromB64url, utf8, vapidHeaders, type PushMessage } from "@initle/core";
+import { QueryBuilder, and, desc, eq, notInArray, players, pushSubscriptions, sql } from "@initle/db";
+import { database } from "@initle/db/d1";
 import type { SubscribeRequest } from "./requests";
 
 
@@ -50,24 +52,31 @@ export function validEndpoint(env: Env, endpoint: unknown): endpoint is string {
 
 /** Save this browser's subscription for `playerId`. Upserts by endpoint, so it follows whoever signed in last. */
 export async function saveSubscription(db: D1Database, playerId: number, sub: Subscription) {
+  const orm = database(db);
   const now = Date.now();
-  await db.batch([
-    db
-      .prepare(
-        "INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET player_id = excluded.player_id, p256dh = excluded.p256dh, auth = excluded.auth, updated_at = excluded.updated_at",
-      )
-      .bind(sub.endpoint, playerId, sub.p256dh, sub.auth, now),
-    db
-      .prepare(
-        "DELETE FROM push_subscriptions WHERE player_id = ?1 AND endpoint NOT IN (SELECT endpoint FROM push_subscriptions WHERE player_id = ?1 ORDER BY updated_at DESC LIMIT ?2)",
-      )
-      .bind(playerId, MAX_SUBSCRIPTIONS),
+  const newest = new QueryBuilder()
+    .select({ endpoint: pushSubscriptions.endpoint })
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.player_id, playerId))
+    .orderBy(desc(pushSubscriptions.updated_at))
+    .limit(MAX_SUBSCRIPTIONS);
+  await orm.batch([
+    orm
+      .insert(pushSubscriptions)
+      .values({ endpoint: sub.endpoint, player_id: playerId, p256dh: sub.p256dh, auth: sub.auth, updated_at: now })
+      .onConflictDoUpdate({
+        target: pushSubscriptions.endpoint,
+        set: { player_id: sql`excluded.player_id`, p256dh: sql`excluded.p256dh`, auth: sql`excluded.auth`, updated_at: sql`excluded.updated_at` },
+      }),
+    orm.delete(pushSubscriptions).where(and(eq(pushSubscriptions.player_id, playerId), notInArray(pushSubscriptions.endpoint, newest))),
   ]);
 }
 
 /** Remove a subscription, only if it belongs to this player. */
 export async function deleteSubscription(db: D1Database, playerId: number, endpoint: string) {
-  await db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND player_id = ?").bind(endpoint, playerId).run();
+  await database(db)
+    .delete(pushSubscriptions)
+    .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.player_id, playerId)));
 }
 
 /**
@@ -76,8 +85,12 @@ export async function deleteSubscription(db: D1Database, playerId: number, endpo
  */
 export async function sendPush(env: Env, accountId: string, msg: PushMessage, ttlSec: number): Promise<void> {
   try {
-    const { results } = await env.DB.prepare("SELECT s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN players p ON p.id = s.player_id WHERE p.account_id = ?").bind(accountId).all<Subscription>();
-    await sendTo(env, results ?? [], msg, ttlSec, "high");
+    const subs = await database(env.DB)
+      .select({ endpoint: pushSubscriptions.endpoint, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
+      .from(pushSubscriptions)
+      .innerJoin(players, eq(players.id, pushSubscriptions.player_id))
+      .where(eq(players.account_id, accountId));
+    await sendTo(env, subs, msg, ttlSec, "high");
   } catch (e) {
     console.error("push: loading subscriptions failed", e);
   }
@@ -91,7 +104,7 @@ export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, t
   }
   const vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
   const payload = utf8(JSON.stringify(msg));
-  const drop = (endpoint: string) => env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(endpoint).run();
+  const drop = (endpoint: string) => database(env.DB).delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
   await Promise.all(
     subs.map(async (sub) => {
       try {

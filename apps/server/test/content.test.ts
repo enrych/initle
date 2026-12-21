@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { randomPuzzles } from "../src/catalogue/draw";
 import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
 import { CACHE_MS, getPacks, getPuzzle, packSummaries, PUZZLE_CACHE_SIZE } from "../src/catalogue/puzzles";
-import { LOW_UNUSED, SQL } from "../src/catalogue/queries";
+import { LOW_UNUSED } from "../src/catalogue/queries";
 import { dailyPuzzle, drawUnused, pickAhead, pickDaily, REPEAT_DAYS } from "../src/daily/schedule";
-import { SOLO_SQL, soloKey } from "../src/solo/progress";
+import { soloKey } from "../src/solo/progress";
 import { soloNext } from "../src/solo/solo";
-import { count, db, explain, forgetCaches, makePlayer } from "./helpers";
+import { catalogueQueries, count, db, explain, forgetCaches, makePlayer } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
 /** The server secret that keys Solo shuffles (PROGRESS_SECRET). */
@@ -427,8 +427,7 @@ describe("picking the Daily", () => {
 
 describe("queries", () => {
   it("every catalogue query seeks an index on puzzles (test/scale.test.ts checks them at 600k)", async () => {
-    for (const [name, q] of Object.entries({ ...SQL, ...SOLO_SQL })) {
-      const sql = typeof q === "function" ? q(3) : q;
+    for (const [name, sql] of catalogueQueries(3)) {
       const plan = (await explain(sql)).join("; ");
       expect(plan, name).not.toMatch(/SCAN puzzles(?! USING (COVERING )?INDEX puzzles_unused)/);
     }

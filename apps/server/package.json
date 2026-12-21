@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@initle/core": "workspace:*",
+    "@initle/db": "workspace:*",
     "hono": "^5.0.3",
     "partyserver": "^0.5.10",
     "zod": "^4.6.7"

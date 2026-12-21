@@ -2,11 +2,12 @@
 import { dayDate, dayNumber } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
-import { ADVANCE, CHUNK, COMPACT_CHUNK, compactAfterDays, compactDailyResults, MAX_CHUNKS } from "../src/daily/compact";
+import { alias, and, dailyResults, eq } from "@initle/db";
+import { advanceCursor, CHUNK, compactAfterDays, compactChunk, compactDailyResults, MAX_CHUNKS } from "../src/daily/compact";
 import { finished, RANK } from "../src/daily/ranking";
 import { dailyStatsQuery, toDailyStats } from "../src/daily/stats";
 import { addFriend } from "../src/players/friends";
-import { count, countingDb, dailyItem, db, explain, makePlayer, setStreak } from "./helpers";
+import { count, countingDb, dailyItem, db, explain, makePlayer, orm, setStreak, sqlOf } from "./helpers";
 
 const DAY_MS = 86_400_000;
 const NOW = Date.now();
@@ -33,7 +34,7 @@ const cursor = async () => (await db.prepare("SELECT value FROM job_cursors WHER
 async function views(day: number, me: Awaited<ReturnType<typeof makePlayer>>["player"]) {
   forgetBoards();
   const date = dayDate(day);
-  const stats = toDailyStats((await dailyStatsQuery(db, date).all<{ solved: number; guesses: number; n: number }>()).results);
+  const stats = toDailyStats(await dailyStatsQuery(orm, date));
   const streaks = (await db.prepare("SELECT id, cur_streak, best_streak, last_solved_puzzle_id FROM players ORDER BY id").all()).results;
   return { global: await globalBoard(db, day, me, NOW), friends: await friendsBoard(db, me, date, NOW), stats, streaks };
 }
@@ -138,9 +139,9 @@ describe("compacting old Daily games (#107)", () => {
     // A day of hourly runs: 24 × 500 rows, each written to the table and daily_results_rank only.
     await reset();
     await put(players[0]!.player.id, OLD, { attempts: att(1, 1), started: NOW - 40 * DAY_MS, solved: true });
-    const [one] = await db.batch([db.prepare(COMPACT_CHUNK).bind(0, NOW - 30 * DAY_MS, CHUNK)]);
-    expect(one!.meta.changes).toBe(1);
-    expect(one!.meta.rows_written).toBeLessThanOrEqual(2);
+    const [one] = await orm.batch([compactChunk(orm, { cursor: 0, cutoff: NOW - 30 * DAY_MS, chunk: CHUNK })]);
+    expect(one.meta.changes).toBe(1);
+    expect(one.meta.rows_written).toBeLessThanOrEqual(2);
     expect(24 * (MAX_CHUNKS * CHUNK * 2 + MAX_CHUNKS)).toBeLessThanOrEqual(25_000);
   });
 
@@ -161,7 +162,8 @@ describe("compacting old Daily games (#107)", () => {
   });
 
   it("reads one rowid range of the table per chunk, never a scan", async () => {
-    for (const sql of [COMPACT_CHUNK, ADVANCE]) {
+    const at = { cursor: 0, cutoff: NOW, chunk: CHUNK };
+    for (const sql of [sqlOf(compactChunk(orm, at)), sqlOf(advanceCursor(orm, at))]) {
       const plan = await explain(sql);
       expect(plan.filter((s) => /daily_results/.test(s)).length).toBeGreaterThan(0);
       for (const step of plan.filter((s) => /daily_results/.test(s))) expect(step, sql).toMatch(/USING INTEGER PRIMARY KEY \(rowid>\?( AND rowid<\?)?\)/);
@@ -170,8 +172,16 @@ describe("compacting old Daily games (#107)", () => {
   });
 
   it("leaves the board and histogram on the daily_results_date_rank index (the attempt count is still json_array_length)", async () => {
-    const histogram = `SELECT r.solved_at IS NOT NULL AS solved, ${RANK.attempts("r")} AS guesses, COUNT(*) AS n FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} GROUP BY 1, 2`;
-    const board = `SELECT r.player_id FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} ORDER BY ${RANK.order("r")} LIMIT 50`;
+    const r = alias(dailyResults, "r");
+    const histogram = sqlOf(dailyStatsQuery(orm, "2030-01-01"));
+    const board = sqlOf(
+      orm
+        .select({ player_id: r.player_id })
+        .from(r)
+        .where(and(eq(r.daily_date, "2030-01-01"), finished(r)))
+        .orderBy(...RANK.order(r))
+        .limit(50),
+    );
     for (const sql of [histogram, board]) {
       const plan = (await explain(sql)).join("\n");
       expect(plan, sql).toMatch(/USING (COVERING )?INDEX daily_results_date_rank \(daily_date=\?\)/);

@@ -1,31 +1,37 @@
 // daily_results: each account's game of each Daily, and the streak a finish moves on.
 import { type DailyRecord, type Puzzle, dayDate, sha256Hex } from "@initle/core";
-import { PLAYER_COLUMNS, type Player } from "../players/player";
+import { QueryBuilder, and, dailyResults, devices, eq, isNotNull, isNull, lt, or, players, sql } from "@initle/db";
+import { type Database, database } from "@initle/db/d1";
+import { PLAYER_COLUMNS, type Player, playersAsP } from "../players/player";
 import { forgetBoards } from "./boards";
-import { type DailyGame, type GameRow, toGame } from "./game";
-import { dailyRecordQuery, toDailyRecordFromBatch } from "./record";
-import { type DailyStatsRow, dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
+import { type DailyGame, toGame } from "./game";
+import { dailyRecordQuery, toDailyRecord } from "./record";
+import { dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
+
+const GAME_COLUMNS = { attempts: dailyResults.attempts, solved_at: dailyResults.solved_at, failed_at: dailyResults.failed_at };
 
 /** The account's game of the Daily of `day` (puzzle `item`), or null before its first guess. */
 export async function readGame(db: D1Database, playerId: number, day: number, item: Puzzle): Promise<DailyGame | null> {
-  const r = await db.prepare("SELECT attempts, solved_at, failed_at FROM daily_results WHERE player_id = ? AND daily_date = ?").bind(playerId, dayDate(day)).first<GameRow>();
+  const r = await database(db)
+    .select(GAME_COLUMNS)
+    .from(dailyResults)
+    .where(and(eq(dailyResults.player_id, playerId), eq(dailyResults.daily_date, dayDate(day))))
+    .get();
   return r ? toGame(r, item) : null;
 }
 
 /** The token's player and their game of the Daily of `day` (null before its first guess), in one trip. Null when the token has no player yet. */
 export async function findPlayerGame(db: D1Database, token: string, day: number, item: Puzzle): Promise<{ player: Player; game: DailyGame | null } | null> {
-  const r = await db
-    .prepare(
-      `SELECT ${PLAYER_COLUMNS}, r.attempts, r.solved_at, r.failed_at
-         FROM devices t JOIN players p ON p.id = t.player_id
-         LEFT JOIN daily_results r ON r.player_id = p.id AND r.daily_date = ?
-        WHERE t.token_hash = ?`,
-    )
-    .bind(dayDate(day), await sha256Hex(token))
-    .first<Player & { attempts: string | null; solved_at: number | null; failed_at: number | null }>();
+  const hash = await sha256Hex(token);
+  const r = await database(db)
+    .select({ player: PLAYER_COLUMNS, game: GAME_COLUMNS })
+    .from(devices)
+    .innerJoin(playersAsP, eq(playersAsP.id, devices.player_id))
+    .leftJoin(dailyResults, and(eq(dailyResults.player_id, playersAsP.id), eq(dailyResults.daily_date, dayDate(day))))
+    .where(eq(devices.token_hash, hash))
+    .get();
   if (!r) return null;
-  const { attempts, solved_at, failed_at, ...player } = r;
-  return { player, game: attempts === null ? null : toGame({ attempts, solved_at, failed_at }, item) };
+  return { player: r.player, game: r.game ? toGame(r.game, item) : null };
 }
 
 /** `saved`: false when another request got there first. `record`: the player's Daily record once this guess finished the game. */
@@ -38,42 +44,62 @@ export type SavedGuess = { saved: boolean; record: DailyRecord | null };
  * transaction, guarded by the finished row and the date of the last solve, so a finish counts once.
  */
 export async function saveGuess(db: D1Database, player: Player, day: number, item: Puzzle, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
+  const orm = database(db);
   const now = Date.now();
   const date = dayDate(day);
-  const start = from ? null : startGame(db, player.id, item.id, date, now);
-  const move = moveGame(db, player.id, date, from, to, now);
+  const start = startGame(orm, player.id, item.id, date, now);
+  const move = moveGame(orm, player.id, date, from, to, now);
+  if (!to.done) {
+    const moved = from ? await move : (await orm.batch([start, move]))[1];
+    return { saved: moved.meta.changes > 0, record: null };
+  }
   // In the same trip, after this game: the player's record with the new streak, and the day's stats counted again, so
   // this isolate's copy stays fresh.
-  const finish = to.done ? [finishStreak(db, player.id, item.id, day, to.solved, now), dailyRecordQuery(db, player.id), dailyStatsQuery(db, date)] : [];
-  const results = await db.batch([...(start ? [start] : []), move, ...finish]);
-  const saved = (results[start ? 1 : 0]?.meta.changes ?? 0) > 0;
-  if (!to.done) return { saved, record: null };
-  const [record, stats] = results.slice(-2);
-  rememberDailyStats(date, toDailyStats((stats?.results ?? []) as DailyStatsRow[]));
+  const streak = finishStreak(orm, player.id, item.id, day, to.solved, now);
+  const recordQuery = dailyRecordQuery(orm, player.id);
+  const statsQuery = dailyStatsQuery(orm, date);
+  const [moved, , record, stats] = from
+    ? await orm.batch([move, streak, recordQuery, statsQuery])
+    : await orm.batch([start, move, streak, recordQuery, statsQuery]).then(([, ...afterStart]) => afterStart);
+  rememberDailyStats(date, toDailyStats(stats));
   forgetBoards();
-  return { saved, record: toDailyRecordFromBatch(record?.results?.[0], day) };
+  return { saved: moved.meta.changes > 0, record: toDailyRecord(record[0], day) };
 }
 
-const startGame = (db: D1Database, playerId: number, puzzleId: string, date: string, now: number) =>
-  db.prepare("INSERT OR IGNORE INTO daily_results (player_id, puzzle_id, daily_date, attempts, started_at) VALUES (?, ?, ?, '[]', ?)").bind(playerId, puzzleId, date, now);
+const startGame = (orm: Database, playerId: number, puzzleId: string, date: string, now: number) =>
+  orm.insert(dailyResults).values({ player_id: playerId, puzzle_id: puzzleId, daily_date: date, attempts: "[]", started_at: now }).onConflictDoNothing();
 
-function moveGame(db: D1Database, playerId: number, date: string, from: DailyGame | null, to: DailyGame, now: number) {
-  return db
-    .prepare(
-      `UPDATE daily_results SET attempts = ?, solved_at = ?, failed_at = ?
-        WHERE player_id = ? AND daily_date = ? AND json_array_length(attempts) = ? AND solved_at IS NULL AND failed_at IS NULL`,
-    )
-    .bind(JSON.stringify(to.attempts), to.done && to.solved ? now : null, to.done && !to.solved ? now : null, playerId, date, from?.guesses ?? 0);
+/** The game moves from `from` to `to` only while it is still `from`: same attempt count, not finished. */
+function moveGame(orm: Database, playerId: number, date: string, from: DailyGame | null, to: DailyGame, now: number) {
+  return orm
+    .update(dailyResults)
+    .set({ attempts: JSON.stringify(to.attempts), solved_at: to.done && to.solved ? now : null, failed_at: to.done && !to.solved ? now : null })
+    .where(
+      and(
+        eq(dailyResults.player_id, playerId),
+        eq(dailyResults.daily_date, date),
+        eq(sql`json_array_length(${dailyResults.attempts})`, from?.guesses ?? 0),
+        isNull(dailyResults.solved_at),
+        isNull(dailyResults.failed_at),
+      ),
+    );
 }
 
-/** ?1 player, ?2 puzzle, ?3 the Daily's date, ?4 the day before, ?5 now. A streak goes on from a solve of the day before. */
-function finishStreak(db: D1Database, playerId: number, puzzleId: string, day: number, solved: boolean, now: number) {
-  const notYet = "(last_solved_date IS NULL OR last_solved_date < ?3)";
-  const finishedAs = (col: string) => `EXISTS (SELECT 1 FROM daily_results WHERE player_id = ?1 AND daily_date = ?3 AND ${col} IS NOT NULL)`;
-  const streak = "CASE WHEN last_solved_date = ?4 THEN cur_streak + 1 ELSE 1 END";
-  const sql = solved
-    ? `UPDATE players SET cur_streak = ${streak}, best_streak = MAX(best_streak, ${streak}), last_solved_puzzle_id = ?2, last_solved_date = ?3, last_seen_at = ?5
-        WHERE id = ?1 AND ${notYet} AND ${finishedAs("solved_at")}`
-    : `UPDATE players SET cur_streak = 0, last_seen_at = ?5 WHERE id = ?1 AND ${notYet} AND ${finishedAs("failed_at")}`;
-  return db.prepare(sql).bind(playerId, puzzleId, dayDate(day), dayDate(day - 1), now);
+/** Moves the streak on, once, after the game finished: guarded by the finished row and the date of the last solve. */
+function finishStreak(orm: Database, playerId: number, puzzleId: string, day: number, solved: boolean, now: number) {
+  const date = dayDate(day);
+  const notYet = or(isNull(players.last_solved_date), lt(players.last_solved_date, date));
+  const outcome = solved ? dailyResults.solved_at : dailyResults.failed_at;
+  const finishedAs = new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(dailyResults)
+    .where(and(eq(dailyResults.player_id, playerId), eq(dailyResults.daily_date, date), isNotNull(outcome)));
+  const guard = and(eq(players.id, playerId), notYet, sql`EXISTS ${finishedAs}`);
+  if (!solved) return orm.update(players).set({ cur_streak: 0, last_seen_at: now }).where(guard);
+  // A streak goes on from a solve of the day before.
+  const streak = sql<number>`CASE WHEN ${players.last_solved_date} = ${dayDate(day - 1)} THEN ${players.cur_streak} + 1 ELSE 1 END`;
+  return orm
+    .update(players)
+    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_solved_puzzle_id: puzzleId, last_solved_date: date, last_seen_at: now })
+    .where(guard);
 }

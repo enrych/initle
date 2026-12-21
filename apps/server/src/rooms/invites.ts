@@ -3,8 +3,9 @@
 import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex, type Settings, type MyInvite } from "@initle/core";
 import { getServerByName } from "partyserver";
 import { type Pack, getPacks, packName } from "../catalogue/puzzles";
+import { INVITE_STATUSES, and, desc, eq, friends, gte, inArray, lt, players, pushSubscriptions, roomInvites, sql } from "@initle/db";
+import { database } from "@initle/db/d1";
 import { HttpError } from "../platform/errors";
-import { placeholders } from "../platform/sql";
 import type { Player } from "../players/player";
 import { sendPush, validEndpoint } from "../push/push";
 
@@ -21,9 +22,10 @@ const PUSH_GAP_MS = 10 * MINUTE_MS;
 const KEEP_INVITES_MS = DAY_MS;
 /** Open invites listed at most. */
 const MAX_LISTED = 20;
-const OPEN = "open";
+type InviteStatus = (typeof INVITE_STATUSES)[number];
+const OPEN = "open" satisfies InviteStatus;
 /** The invite's answer as stored. */
-export type InviteAnswer = "accepted" | "declined";
+export type InviteAnswer = Exclude<InviteStatus, typeof OPEN>;
 
 const inviteId = () => randomHex(10);
 export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
@@ -33,17 +35,14 @@ export const INVITE_ID_RE = /^[0-9a-f]{20}$/;
  * Throws unless every one is my friend.
  */
 export async function inviteTargets(env: Env, me: Player, friendCodes: string[]): Promise<InviteTarget[]> {
-  const db = env.DB;
   const codes = [...new Set(friendCodes)];
   if (codes.length === 0) return [];
-  const { results } = await db
-    .prepare(
-      `SELECT p.id, p.account_id, p.friend_code, p.name, p.avatar FROM friends f JOIN players p ON p.id = f.friend_id
-        WHERE f.player_id = ? AND p.friend_code IN (${placeholders(codes.length)})`,
-    )
-    .bind(me.id, ...codes)
-    .all<{ id: number; account_id: string; friend_code: string; name: string; avatar: string }>();
-  const byCode = new Map((results ?? []).map((r) => [r.friend_code, r]));
+  const rows = await database(env.DB)
+    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, avatar: players.avatar })
+    .from(friends)
+    .innerJoin(players, eq(players.id, friends.friend_id))
+    .where(and(eq(friends.player_id, me.id), inArray(players.friend_code, codes)));
+  const byCode = new Map(rows.map((r) => [r.friend_code, r]));
   if (codes.some((c) => !byCode.has(c))) throw new HttpError(400, "You can only invite friends.");
   const notify = await willPush(env, me, [...byCode.values()].map((f) => f.id));
   return codes.map((c) => {
@@ -59,18 +58,17 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
  */
 async function willPush(env: Env, me: Player, friendIds: number[]): Promise<Set<number>> {
   if (!env.VAPID_PRIVATE_KEY || !env.VAPID_PUBLIC_KEY) return new Set();
-  const marks = placeholders(friendIds.length);
-  const [subs, recent] = await env.DB.batch<{ id: number; endpoint?: string }>([
-    env.DB.prepare(`SELECT player_id AS id, endpoint FROM push_subscriptions WHERE player_id IN (${marks})`).bind(...friendIds),
-    env.DB.prepare(`SELECT DISTINCT invitee_id AS id FROM room_invites WHERE inviter_id = ? AND created_at >= ? AND invitee_id IN (${marks})`).bind(
-      me.id,
-      Date.now() - PUSH_GAP_MS,
-      ...friendIds,
-    ),
+  const orm = database(env.DB);
+  const [subs, recent] = await orm.batch([
+    orm.select({ id: pushSubscriptions.player_id, endpoint: pushSubscriptions.endpoint }).from(pushSubscriptions).where(inArray(pushSubscriptions.player_id, friendIds)),
+    orm
+      .selectDistinct({ id: roomInvites.invitee_id })
+      .from(roomInvites)
+      .where(and(eq(roomInvites.inviter_id, me.id), gte(roomInvites.created_at, Date.now() - PUSH_GAP_MS), inArray(roomInvites.invitee_id, friendIds))),
   ]);
-  const capped = new Set((recent!.results ?? []).map((r) => r.id));
+  const capped = new Set(recent.map((r) => r.id));
   // sendPush never sends to (and drops) an endpoint outside the allowlist, so it doesn't count.
-  return new Set((subs!.results ?? []).filter((r) => validEndpoint(env, r.endpoint) && !capped.has(r.id)).map((r) => r.id));
+  return new Set(subs.filter((r) => validEndpoint(env, r.endpoint) && !capped.has(r.id)).map((r) => r.id));
 }
 
 /** "Race · 2 min · Idioms" or "Classic · 8 rounds". */
@@ -88,13 +86,23 @@ function gameLine(s: Pick<Settings, "mode" | "raceMs" | "rounds" | "packs">, all
  */
 export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player, room: string, added: InviteTarget[]) {
   if (added.length === 0) return;
+  const orm = database(env.DB);
   const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM room_invites WHERE created_at < ?").bind(now - KEEP_INVITES_MS),
-    ...added.map((t) =>
-      env.DB.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) SELECT ?, ?, ?, id, ?, ? FROM players WHERE account_id = ?").bind(t.id, room, me.id, OPEN, now, t.accountId),
-    ),
-  ]);
+  const inviteOf = (t: InviteTarget) =>
+    orm.insert(roomInvites).select(
+      orm
+        .select({
+          id: sql<string>`${t.id}`.as("id"),
+          room_code: sql<string>`${room}`.as("room_code"),
+          inviter_id: sql<number>`${me.id}`.as("inviter_id"),
+          invitee_id: players.id,
+          status: sql<InviteStatus>`${OPEN}`.as("status"),
+          created_at: sql<number>`${now}`.as("created_at"),
+        })
+        .from(players)
+        .where(eq(players.account_id, t.accountId)),
+    );
+  await orm.batch([orm.delete(roomInvites).where(lt(roomInvites.created_at, now - KEEP_INVITES_MS)), ...added.map(inviteOf)]);
   // The room and invites exist by now: a failed status read only loses the game details.
   let body = "Tap to join the game.";
   try {
@@ -126,13 +134,13 @@ export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, 
 
 /** `GET /api/invites`: my open invites into rooms that still exist, newest first. */
 export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
-  const { results } = await env.DB.prepare(
-    `SELECT i.id, i.room_code AS room, i.created_at, p.friend_code AS from_id, p.name, p.avatar FROM room_invites i JOIN players p ON p.id = i.inviter_id
-     WHERE i.invitee_id = ? AND i.status = ? AND i.created_at >= ? ORDER BY i.created_at DESC LIMIT ?`,
-  )
-    .bind(me.id, OPEN, Date.now() - INVITE_TTL_MS, MAX_LISTED)
-    .all<{ id: string; room: string; created_at: number; from_id: string; name: string; avatar: string }>();
-  const rows = results ?? [];
+  const rows = await database(env.DB)
+    .select({ id: roomInvites.id, room: roomInvites.room_code, created_at: roomInvites.created_at, from_id: players.friend_code, name: players.name, avatar: players.avatar })
+    .from(roomInvites)
+    .innerJoin(players, eq(players.id, roomInvites.inviter_id))
+    .where(and(eq(roomInvites.invitee_id, me.id), eq(roomInvites.status, OPEN), gte(roomInvites.created_at, Date.now() - INVITE_TTL_MS)))
+    .orderBy(desc(roomInvites.created_at))
+    .limit(MAX_LISTED);
   const rooms = [...new Set(rows.map((r) => r.room))];
   const live = new Set<string>();
   await Promise.all(rooms.map(async (code) => (await (await getServerByName(env.Room, code)).status()).exists && live.add(code)));
@@ -147,12 +155,14 @@ export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
  * there's space). Accepting tells the inviter "X is in" when they have no socket in the room.
  */
 export async function answerInvite(env: Env, ctx: ExecutionContext, me: Player, id: string, status: InviteAnswer) {
-  const row = await env.DB.prepare("SELECT room_code AS room, invitee_id, status FROM room_invites WHERE id = ?").bind(id).first<{ room: string; invitee_id: number; status: string }>();
+  const orm = database(env.DB);
+  const row = await orm.select({ room: roomInvites.room_code, invitee_id: roomInvites.invitee_id, status: roomInvites.status }).from(roomInvites).where(eq(roomInvites.id, id)).get();
   if (!row || row.invitee_id !== me.id) throw new HttpError(404, "No such invite.");
   // One conditional write, so two taps (or the notification and the page) can't both count.
-  const res = await env.DB.prepare("UPDATE room_invites SET status = ? WHERE id = ? AND invitee_id = ? AND status = ? AND created_at >= ?")
-    .bind(status, id, me.id, OPEN, Date.now() - INVITE_TTL_MS)
-    .run();
+  const res = await orm
+    .update(roomInvites)
+    .set({ status })
+    .where(and(eq(roomInvites.id, id), eq(roomInvites.invitee_id, me.id), eq(roomInvites.status, OPEN), gte(roomInvites.created_at, Date.now() - INVITE_TTL_MS)));
   if (!res.meta.changes) return { room: row.room, status: row.status === OPEN ? "expired" : row.status };
 
   // D1 already holds the answer: if the Room can't be told, the lobby just misses it (and no "X is in" push).

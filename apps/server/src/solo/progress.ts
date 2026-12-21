@@ -2,8 +2,10 @@
 // chosen pack is played through, then each starts a new cycle (a new order). Puzzles added meanwhile join the end of
 // the current cycle; deleted ones are skipped.
 import { hmacSign, permute, utf8 } from "@initle/core";
+import { alias, and, devices, eq, inArray, soloProgress, sql } from "@initle/db";
+import { type Database, database } from "@initle/db/d1";
 import type { Pack } from "../catalogue/puzzles";
-import { placeholders } from "../platform/sql";
+import { playersAsP } from "../players/player";
 
 /** A player's place in one pack's Solo shuffle (a solo_progress row). */
 export type Place = { cycle: number; size: number; position: number; played: number };
@@ -11,39 +13,59 @@ export type Place = { cycle: number; size: number; position: number; played: num
 /** Whose Solo: a player, or the hash of a device token (its player found in the same trip as the places). */
 export type SoloPlayerRef = { playerId: number } | { tokenHash: string };
 
-/** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
-export const SOLO_SQL = {
-  placesByPlayer: (n: number) => `SELECT p.id AS player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
-    FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${placeholders(n)}) WHERE p.id = ?`,
-  placesByToken: (n: number) => `SELECT d.player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
-    FROM devices d LEFT JOIN solo_progress s ON s.player_id = d.player_id AND s.pack_id IN (${placeholders(n)}) WHERE d.token_hash = ?`,
-  savePlace: `INSERT INTO solo_progress (player_id, pack_id, cycle, cycle_size, position, played, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (player_id, pack_id) DO UPDATE SET cycle = excluded.cycle, cycle_size = excluded.cycle_size,
-               position = excluded.position, played = excluded.played, updated_at = excluded.updated_at`,
-};
+/** solo_progress and devices by the names their plans show (players: playersAsP). */
+const saved = alias(soloProgress, "s");
+const tokenDevices = alias(devices, "d");
 
-type PlaceRow = { player_id: number; pack_id: string | null; cycle: number; cycle_size: number; position: number; played: number };
+const PLACE_COLUMNS = { cycle: saved.cycle, size: saved.cycle_size, position: saved.position, played: saved.played };
+
+/** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
+export const SOLO_QUERIES = {
+  placesByPlayer: (orm: Database, playerId: number, packIds: readonly string[]) =>
+    orm
+      .select({ player_id: playersAsP.id, pack_id: saved.pack_id, place: PLACE_COLUMNS })
+      .from(playersAsP)
+      .leftJoin(saved, and(eq(saved.player_id, playersAsP.id), inArray(saved.pack_id, [...packIds])))
+      .where(eq(playersAsP.id, playerId)),
+  placesByToken: (orm: Database, tokenHash: string, packIds: readonly string[]) =>
+    orm
+      .select({ player_id: tokenDevices.player_id, pack_id: saved.pack_id, place: PLACE_COLUMNS })
+      .from(tokenDevices)
+      .leftJoin(saved, and(eq(saved.player_id, tokenDevices.player_id), inArray(saved.pack_id, [...packIds])))
+      .where(eq(tokenDevices.token_hash, tokenHash)),
+  savePlace: (orm: Database, playerId: number, packId: string, place: Place, now: number) =>
+    orm
+      .insert(soloProgress)
+      .values({ player_id: playerId, pack_id: packId, cycle: place.cycle, cycle_size: place.size, position: place.position, played: place.played, updated_at: now })
+      .onConflictDoUpdate({
+        target: [soloProgress.player_id, soloProgress.pack_id],
+        set: {
+          cycle: sql`excluded.cycle`,
+          cycle_size: sql`excluded.cycle_size`,
+          position: sql`excluded.position`,
+          played: sql`excluded.played`,
+          updated_at: sql`excluded.updated_at`,
+        },
+      }),
+};
 
 /** The player's id and saved places in these packs, or null when there is no such player. */
 export async function loadPlaces(db: D1Database, who: SoloPlayerRef, packIds: string[]): Promise<{ playerId: number; places: Map<string, Place> } | null> {
-  const byId = "playerId" in who;
-  const rows = (
-    await db
-      .prepare(byId ? SOLO_SQL.placesByPlayer(packIds.length) : SOLO_SQL.placesByToken(packIds.length))
-      .bind(...packIds, byId ? who.playerId : who.tokenHash)
-      .all<PlaceRow>()
-  ).results;
+  const orm = database(db);
+  const rows = "playerId" in who ? await SOLO_QUERIES.placesByPlayer(orm, who.playerId, packIds) : await SOLO_QUERIES.placesByToken(orm, who.tokenHash, packIds);
   const playerId = rows[0]?.player_id;
   if (playerId === undefined) return null;
   const places = new Map<string, Place>();
-  for (const r of rows) if (r.pack_id !== null) places.set(r.pack_id, { cycle: r.cycle, size: r.cycle_size, position: r.position, played: r.played });
+  for (const r of rows) if (r.pack_id !== null && r.place) places.set(r.pack_id, r.place);
   return { playerId, places };
 }
 
 export async function savePlaces(db: D1Database, playerId: number, places: [string, Place][]): Promise<void> {
-  if (places.length === 0) return;
+  const orm = database(db);
   const now = Date.now();
-  await db.batch(places.map(([packId, { cycle, size, position, played }]) => db.prepare(SOLO_SQL.savePlace).bind(playerId, packId, cycle, size, position, played, now)));
+  const [first, ...rest] = places.map(([packId, place]) => SOLO_QUERIES.savePlace(orm, playerId, packId, place, now));
+  if (!first) return;
+  await orm.batch([first, ...rest]);
 }
 
 /**

@@ -6,7 +6,7 @@ import { dailyPuzzle } from "../src/daily/schedule";
 import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/daily/stats";
 import { today } from "../src/platform/time-zones";
 import { players } from "../src/players/routes";
-import { countingDb, dailyItem, db, forgetCaches, makePlayer, putResult } from "./helpers";
+import { countingDb, dailyItem, db, forgetCaches, makePlayer, orm, putResult } from "./helpers";
 
 const SECRET = "test-progress-secret";
 const testEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -144,7 +144,7 @@ describe("About this (#92)", () => {
 });
 
 /** The day's stats straight from D1 (getDailyStats keeps a copy for 60 s). */
-const freshStats = async (d = day) => toDailyStats((await dailyStatsQuery(db, (await dailyItem(d), dayDate(d))).all<{ solved: number; guesses: number; n: number }>()).results);
+const freshStats = async (d = day) => toDailyStats(await dailyStatsQuery(orm, (await dailyItem(d), dayDate(d))));
 
 describe("Daily stats", () => {
   it("count an account's game, not a play sent without a token", async () => {

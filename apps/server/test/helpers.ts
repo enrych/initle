@@ -1,11 +1,54 @@
 import { type Puzzle, dayDate, sha256Hex } from "@initle/core";
+import { SQLiteSyncDialect, type SQL } from "@initle/db";
+import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { forgetCatalogue, getPuzzle } from "../src/catalogue/puzzles";
+import { CATALOGUE } from "../src/catalogue/queries";
+import { SOLO_QUERIES } from "../src/solo/progress";
 import { forgetDailies } from "../src/daily/schedule";
 import type { Player } from "../src/players/player";
 import { saveProfile } from "../src/players/players";
 
 export const db = env.DB;
+/** The test database through Drizzle, as the Worker's queries are built on it. */
+export const orm = database(db);
+
+const dialect = new SQLiteSyncDialect();
+/** A Drizzle query's SQL text, as D1 is sent it. */
+export const sqlOf = (query: { getSQL(): SQL }) => dialect.sqlToQuery(query.getSQL()).sql;
+
+/**
+ * Every catalogue and Solo query (catalogue/queries.ts CATALOGUE, solo/progress.ts SOLO_QUERIES), built with sample
+ * arguments, `n` values to each list: name and SQL text. Typed on both, so a new query needs its sample here.
+ */
+export function catalogueQueries(n: number): [string, string][] {
+  const list = <T>(make: (k: number) => T) => Array.from({ length: n }, (_, k) => make(k + 1));
+  const ids = list((k) => `movies-${k}`);
+  const seqs = list((k) => k);
+  const queries: Record<keyof typeof CATALOGUE | keyof typeof SOLO_QUERIES, { getSQL(): SQL }> = {
+    packs: CATALOGUE.packs(orm),
+    byId: CATALOGUE.byId(orm, ids[0]!),
+    byIds: CATALOGUE.byIds(orm, ids),
+    bySeqs: CATALOGUE.bySeqs(orm, "movies", seqs),
+    byDate: CATALOGUE.byDate(orm, "2030-01-01"),
+    byDates: CATALOGUE.byDates(orm, list((k) => `2030-01-${String(k).padStart(2, "0")}`)),
+    idByDate: CATALOGUE.idByDate(orm, "2030-01-01"),
+    unusedBySeqs: CATALOGUE.unusedBySeqs(orm, "movies", seqs),
+    unusedFrom: CATALOGUE.unusedFrom(orm, "movies", 1),
+    unusedBefore: CATALOGUE.unusedBefore(orm, "movies", 1),
+    setDaily: CATALOGUE.setDaily(orm, "2030-01-01", ids[0]!),
+    unusedLeft: CATALOGUE.unusedLeft(orm),
+    initialsMissing: CATALOGUE.initialsMissing(orm, 500, []),
+    setInitials: CATALOGUE.setInitials(orm, [{ id: ids[0]!, answer: "An Answer", initials: "AA" }]),
+    unnumbered: CATALOGUE.unnumbered(orm, 1000),
+    numberIds: CATALOGUE.numberIds(orm, "movies", ids),
+    numberedCount: CATALOGUE.numberedCount(orm, "movies", ids),
+    placesByPlayer: SOLO_QUERIES.placesByPlayer(orm, 1, ["movies"]),
+    placesByToken: SOLO_QUERIES.placesByToken(orm, "hash", ["movies"]),
+    savePlace: SOLO_QUERIES.savePlace(orm, 1, "movies", { cycle: 0, size: 1, position: 0, played: 0 }, 1),
+  };
+  return Object.entries(queries).map(([name, query]) => [name, sqlOf(query)]);
+}
 
 /** Forget what this isolate cached of the catalogue and the Dailies, so each test reads what it set up. */
 export function forgetCaches(): void {
