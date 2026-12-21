@@ -12,6 +12,7 @@ import {
   restoreRoom,
   toView,
   type Action,
+  type ClientMessage,
   type GameEvent,
   type InviteTarget,
   type Item,
@@ -22,8 +23,10 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { getPuzzles, randomPuzzles } from "./content";
-import { findPlayer, validToken } from "./social";
+import { randomPuzzles } from "../catalogue/draw";
+import { getPuzzles } from "../catalogue/puzzles";
+import { isDeviceToken } from "../players/player";
+import { findPlayer } from "../players/player-repo";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -31,11 +34,20 @@ const STORAGE_KEY = "room";
 /** Puzzles drawn per Classic game: enough for the maximum round count plus headroom for mid-game changes. */
 const POOL_SIZE = CONFIG.ROUNDS_MAX * 2;
 /**
- * Messages per socket per window (#20): 3 a second, bursts included. Play needs far less (guesses are held to
+ * Messages per socket per window: 3 a second, bursts included. Play needs far less (guesses are held to
  * 3 per 5 s by the reducer, pings come every 15 s); this caps a flood of reactions, joins or bad messages.
  */
 export const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
+/** Length of a seat id offered to the reducer. */
+const SEAT_ID_LENGTH = 12;
+/** WebSocket close codes this room sends. */
+const CLOSE = { REPLACED: 4001, KICKED: 4003, NOT_FOUND: 4004 } as const;
+
+/** The join screen's view of a room, and the invite notification's game line. */
+export type RoomStatus = Awaited<ReturnType<Room["status"]>>;
+type JoinMessage = Extract<ClientMessage, { type: "join" }>;
+type SettingsMessage = Extract<ClientMessage, { type: "settings" }>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -60,8 +72,8 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * A race saved before it kept its puzzles (#103) looked each one up in the catalogue: fetch its pool's puzzles
-   * once, by id. (Saved before its pool was frozen, #31: a fresh draw from its packs.) D1 trouble: logged, and tried
+   * A race saved before it kept its puzzles looked each one up in the catalogue: fetch its pool's puzzles once, by
+   * id. (Saved before its pool was frozen: a fresh draw from its packs.) D1 trouble: logged, and tried
    * again on the next action, so the room stays up.
    */
   private async fillRaceItems() {
@@ -130,7 +142,7 @@ export class Room extends Server<Env> {
     const role = new URL(ctx.request.url).searchParams.get("role");
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
-      conn.close(4004, "room not found");
+      conn.close(CLOSE.NOT_FOUND, "room not found");
       return;
     }
     if (role === "stage") {
@@ -144,77 +156,20 @@ export class Room extends Server<Env> {
   async onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
     if (typeof raw !== "string") return;
     const now = Date.now();
-    let rate = this.rates.get(conn.id);
-    if (!rate || now - rate.start >= SOCKET_WINDOW_MS) this.rates.set(conn.id, (rate = { start: now, n: 0 }));
-    // Over the limit: one error, then the rest of the window is dropped.
-    if (++rate.n > SOCKET_LIMIT) {
-      if (rate.n === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: "Slow down." });
-      return;
-    }
+    if (this.isOverSocketLimit(conn, now)) return;
     const msg = parseClientMessage(raw);
     if (!msg) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Invalid message." });
-
     if (msg.type === "ping") return this.sendTo(conn, { type: "pong", t: msg.t, serverNow: now });
-
-    if (msg.type === "join") {
-      // The seat's account comes only from our own lookup of the token, never from the message.
-      const account = await this.accountFor(msg.token);
-      const seatOf = (token: string) => this.state.order.find((id) => this.state.players[id]!.token === token);
-      const existing = seatOf(msg.token);
-      const current = conn.state?.role === "player" ? conn.state.playerId : null;
-      // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
-      if (current && current !== existing)
-        return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
-      const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
-      const err = await this.apply(
-        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, account },
-        conn,
-      );
-      if (err) return;
-      // The reducer may seat an account on its existing seat (another device), not the id we offered.
-      const playerId = seatOf(msg.token);
-      if (!playerId) return;
-      // One live socket per player: close any older tab or device for the same seat.
-      for (const other of this.getConnections<ConnState>()) {
-        if (other.id !== conn.id && other.state?.role === "player" && other.state.playerId === playerId) {
-          other.setState({ role: "pending" });
-          other.close(4001, "opened in another tab");
-        }
-      }
-      conn.setState({ role: "player", playerId });
-      return this.broadcastViews();
-    }
+    if (msg.type === "join") return this.join(conn, msg);
 
     const st = conn.state;
     if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." });
     const playerId = st.playerId;
-
     switch (msg.type) {
-      case "settings": {
-        let packNames: Record<string, string> | undefined;
-        let pool: Item[] | undefined;
-        if (msg.packs) {
-          // Mid-game pack changes need fresh puzzles, minus the one being played; in the lobby, only the names.
-          const inGame = this.state.phase !== "lobby";
-          const family = msg.family ?? this.state.settings.family;
-          const resolved = await this.drawPuzzles(msg.packs, inGame ? POOL_SIZE : 0, family, new Set(this.state.round ? [this.state.round.item.id] : []));
-          if (resolved === "failed") return this.tryAgain(conn);
-          if (!resolved) return this.sendTo(conn, { type: "error", code: "UNKNOWN_PACK", message: "One of those packs doesn't exist." });
-          packNames = resolved.names;
-          if (inGame) pool = resolved.items;
-        }
-        return void (await this.apply({ ...msg, playerId, packNames, pool }, conn));
-      }
-      case "start": {
-        if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
-        // A random draw from the packs (a race keeps its draw whole and freezes the ids as its pool, core racePool).
-        const race = this.state.settings.mode === "race";
-        const resolved = await this.drawPuzzles(this.state.settings.packs, race ? RACE.POOL_SIZE : POOL_SIZE, this.state.settings.family);
-        if (resolved === "failed") return this.tryAgain(conn);
-        const items = resolved?.items ?? [];
-        const seed = randomUint32();
-        return void (await this.apply({ type: "start", playerId, items, seed, packNames: resolved?.names }, conn));
-      }
+      case "settings":
+        return this.changeSettings(conn, playerId, msg);
+      case "start":
+        return this.startGame(conn, playerId);
       case "guess":
       case "fake":
       case "vote":
@@ -233,6 +188,70 @@ export class Room extends Server<Env> {
       case "host":
         return void (await this.apply({ type: "host", playerId, target: msg.target }, conn));
     }
+  }
+
+  /** Counts the message; over SOCKET_LIMIT in the window: one error, then the rest of the window is dropped. */
+  private isOverSocketLimit(conn: Connection<ConnState>, now: number): boolean {
+    let rate = this.rates.get(conn.id);
+    if (!rate || now - rate.start >= SOCKET_WINDOW_MS) this.rates.set(conn.id, (rate = { start: now, n: 0 }));
+    if (++rate.n <= SOCKET_LIMIT) return false;
+    if (rate.n === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: "Slow down." });
+    return true;
+  }
+
+  /** Seat this socket (a new seat, or the token's own again) and close any older socket of the same seat. */
+  private async join(conn: Connection<ConnState>, msg: JoinMessage) {
+    // The seat's account comes only from our own lookup of the token, never from the message.
+    const account = await this.findSeatAccount(msg.token);
+    const existing = this.seatOf(msg.token);
+    const current = conn.state?.role === "player" ? conn.state.playerId : null;
+    // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
+    if (current && current !== existing) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
+    const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
+    const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
+    const err = await this.apply({ type: "join", playerId: offeredId, token: msg.token, name: msg.name, avatar, account }, conn);
+    if (err) return;
+    // The reducer may seat an account on its existing seat (another device), not the id we offered.
+    const playerId = this.seatOf(msg.token);
+    if (!playerId) return;
+    this.closeOtherSockets(conn, playerId);
+    conn.setState({ role: "player", playerId });
+    this.broadcastViews();
+  }
+
+  private seatOf(token: string): string | undefined {
+    return this.state.order.find((id) => this.state.players[id]!.token === token);
+  }
+
+  /** One live socket per player: close any older tab or device for the same seat. */
+  private closeOtherSockets(conn: Connection<ConnState>, playerId: string) {
+    for (const other of this.getConnections<ConnState>()) {
+      if (other.id !== conn.id && other.state?.role === "player" && other.state.playerId === playerId) {
+        other.setState({ role: "pending" });
+        other.close(CLOSE.REPLACED, "opened in another tab");
+      }
+    }
+  }
+
+  /** Mid-game pack changes need fresh puzzles, minus the one being played; in the lobby, only the names. */
+  private async changeSettings(conn: Connection<ConnState>, playerId: string, msg: SettingsMessage) {
+    if (!msg.packs) return void (await this.apply({ ...msg, playerId, packNames: undefined, pool: undefined }, conn));
+    const inGame = this.state.phase !== "lobby";
+    const family = msg.family ?? this.state.settings.family;
+    const playing = new Set(this.state.round ? [this.state.round.item.id] : []);
+    const resolved = await this.drawPuzzles(msg.packs, inGame ? POOL_SIZE : 0, family, playing);
+    if (resolved === "failed") return this.tryAgain(conn);
+    if (!resolved) return this.sendTo(conn, { type: "error", code: "UNKNOWN_PACK", message: "One of those packs doesn't exist." });
+    await this.apply({ ...msg, playerId, packNames: resolved.names, pool: inGame ? resolved.items : undefined }, conn);
+  }
+
+  /** The host starts: a random draw from the packs (a race keeps its draw whole and freezes the ids as its pool). */
+  private async startGame(conn: Connection<ConnState>, playerId: string) {
+    if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
+    const race = this.state.settings.mode === "race";
+    const resolved = await this.drawPuzzles(this.state.settings.packs, race ? RACE.POOL_SIZE : POOL_SIZE, this.state.settings.family);
+    if (resolved === "failed") return this.tryAgain(conn);
+    await this.apply({ type: "start", playerId, items: resolved?.items ?? [], seed: randomUint32(), packNames: resolved?.names }, conn);
   }
 
   async onClose(conn: Connection<ConnState>) {
@@ -262,8 +281,6 @@ export class Room extends Server<Env> {
     await this.schedule();
   }
 
-  // ---------- internals ----------
-
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
     // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue,
@@ -292,14 +309,14 @@ export class Room extends Server<Env> {
    * maintenance gate). A token with no player yet (over that limit, in maintenance, or /api/me too slow) sits as a
    * guest, exactly as over the limit. Null then, for a malformed token, or if D1 can't answer. Lowercased like readToken.
    */
-  private async accountFor(raw: string): Promise<SeatAccount | null> {
+  private async findSeatAccount(raw: string): Promise<SeatAccount | null> {
     const token = raw.toLowerCase();
-    if (!validToken(token)) return null;
+    if (!isDeviceToken(token)) return null;
     try {
       const p = await findPlayer(this.env.DB, token);
       return p ? { accountId: p.account_id, friendId: p.friend_code } : null;
     } catch (e) {
-      console.error("accountFor failed", e);
+      console.error("findSeatAccount failed", e);
       return null;
     }
   }
@@ -313,7 +330,7 @@ export class Room extends Server<Env> {
         if (c.state?.role === "player" && c.state.playerId === event.playerId) {
           c.send(msg);
           c.setState({ role: "pending" });
-          c.close(4003, "removed by host");
+          c.close(CLOSE.KICKED, "removed by host");
         }
       }
       this.broadcast(msg);
@@ -351,7 +368,7 @@ export class Room extends Server<Env> {
 
   /**
    * `n` random puzzles of these packs (family-safe ones only in a family game, so it still gets `n`), drawn from D1 by
-   * index when the game starts (content.ts randomPuzzles), with the pack names; null if a pack doesn't exist,
+   * index when the game starts (catalogue/draw.ts randomPuzzles), with the pack names; null if a pack doesn't exist,
    * "failed" if D1 couldn't answer (logged). The game keeps them: the room never reads the catalogue during play.
    */
   private async drawPuzzles(

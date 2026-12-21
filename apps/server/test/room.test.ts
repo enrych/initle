@@ -4,8 +4,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { describe, expect, it, vi } from "vitest";
-import { getPuzzles, testHooks } from "../src/content";
-import { count, db, makePlayer, newToken } from "./helpers";
+import { getPuzzles } from "../src/catalogue/puzzles";
+import { count, db, forgetCaches, makePlayer, newToken } from "./helpers";
 
 describe("Room restore", () => {
   it("forgets a room saved in the old format and starts empty: no state, no alarm", async () => {
@@ -76,7 +76,7 @@ describe("Room restore", () => {
       const broken = { prepare: () => { throw new Error("D1 is down"); }, batch: () => Promise.reject(new Error("D1 is down")) } as unknown as D1Database;
       const real = r.env.DB;
       r.env = { ...r.env, DB: broken };
-      testHooks.forget(); // nothing cached: the draw must reach D1
+      forgetCaches(); // nothing cached: the draw must reach D1
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       expect(await r.drawPuzzles(["idioms"], 5, false)).toBe("failed");
       // A host's start over the socket: an error to them, no state change.

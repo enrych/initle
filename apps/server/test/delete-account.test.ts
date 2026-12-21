@@ -4,9 +4,14 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { linkTokenHash, signInWith } from "../src/auth";
-import { BACK_SOON } from "../src/maintenance";
-import { type Player, accountIdFor, addFriend, deleteAccount, findPlayer, friendsBoard, globalBoard } from "../src/social";
+import { linkTokenHash, signInWith } from "../src/auth/sign-in";
+import { friendsBoard, globalBoard } from "../src/daily/boards";
+import { BACK_SOON } from "../src/platform/maintenance";
+import { addFriend } from "../src/players/friends";
+import type { Player } from "../src/players/player";
+import { findPlayer } from "../src/players/player-repo";
+import { deleteAccount } from "../src/players/players";
+import { accountFor } from "../src/players/resolve-player";
 import { count, dailyItem, db, makePlayer, newToken, putResult } from "./helpers";
 
 let n = 0;
@@ -92,10 +97,10 @@ describe("deleteAccount", () => {
 
   it("forgets this isolate's cached account for the token", async () => {
     const me = await makePlayer();
-    expect(await accountIdFor(db, me.token, async () => true)).toBe(me.player.account_id);
+    expect((await accountFor(db, me.token, async () => true))?.accountId).toBe(me.player.account_id);
     await deleteAccount(db, me.token);
     // Not the deleted id from the cache: the token is a new visitor now.
-    const next = await accountIdFor(db, me.token, async () => true);
+    const next = (await accountFor(db, me.token, async () => true))?.accountId;
     expect(next).not.toBe(me.player.account_id);
   });
 });

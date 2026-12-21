@@ -1,9 +1,10 @@
-// Signing in: a player can link sign-in identities (Google today; email, Apple and others later) and use
-// them to bring their player (name, avatar, friends, streaks, results) to any device.
+// Signing in: a player links sign-in identities (Google) and uses them to bring their player (name, avatar, friends,
+// streaks, results) to any device.
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
 import { sha256Hex } from "@initle/core";
-import { type Player, forgetToken } from "./social";
+import { forgetToken } from "../players/accounts";
+import type { Player } from "../players/player";
 
 /** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
 export type Merge = { from: string; into: string };
@@ -35,7 +36,7 @@ export function pageOrigin(req: Request, productionHost: string): string {
 /**
  * Point the device whose token hashes to `hash` at `playerId`. The device's old profile is removed only
  * if nothing else can sign into it (another device, or any saved sign-in), and its friends, results, push and invites
- * go with it (foreign keys cascade, #94). When it is removed, returns the
+ * go with it (foreign keys cascade). When it is removed, returns the
  * merge of its account into `playerId`'s, so analytics can join their histories.
  */
 export async function linkTokenHash(db: D1Database, hash: string, playerId: number): Promise<Merge | null> {
@@ -58,10 +59,10 @@ export async function linkTokenHash(db: D1Database, hash: string, playerId: numb
         .bind(old.player_id, hash),
     );
   }
-  const results = await db.batch(stmts);
+  const [, removedGuest] = await db.batch(stmts);
   forgetToken(hash);
   // A guest that lives on (another device, its own sign-in) stays its own account: no merge.
-  if (!switching || !results[1]?.meta.changes) return null;
+  if (!switching || !removedGuest?.meta.changes) return null;
   const into = await db.prepare("SELECT account_id FROM players WHERE id = ?").bind(playerId).first<{ account_id: string }>();
   return into ? { from: old.account_id, into: into.account_id } : null;
 }

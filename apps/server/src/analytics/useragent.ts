@@ -1,4 +1,4 @@
-// A small User-Agent reader for analytics' $os, $browser and $device_type (src/analytics.ts). Coarse on purpose:
+// A small User-Agent reader for analytics' $os, $browser and $device_type (analytics.ts). Coarse on purpose:
 // a handful of buckets, "Other" for the rest. The raw User-Agent is never stored or sent, only these buckets.
 
 export type Os = "iOS" | "Android" | "macOS" | "Windows" | "Linux" | "ChromeOS" | "Other";

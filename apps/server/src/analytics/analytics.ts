@@ -22,10 +22,10 @@
 // - is_signed_in: the account has a saved sign-in (Google).
 // - is_installed_app: the page runs as the installed app (display-mode standalone). The page says so in the
 //   `x-initle-platform` header (`installed_app`); anything else is the browser.
-// - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (src/useragent.ts).
+// - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (useragent.ts).
 //   The User-Agent itself is never stored or sent.
-// - the privacy settings: no IP, no GeoIP, no person profile.
-import type { Merge } from "./auth";
+// - the privacy settings: no IP and no GeoIP. A person profile holds only these properties (PostHog Persons and cohorts).
+import type { Merge } from "../auth/sign-in";
 import type { Browser, DeviceType, Os } from "./useragent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
@@ -46,7 +46,9 @@ export const isInstalledApp = (value: unknown): boolean => value === "installed_
 /** Who: the account and how they are playing. */
 export type Who = { accountId: string; isSignedIn: boolean; isInstalledApp: boolean; os: Os; browser: Browser; deviceType: DeviceType };
 
+/** When POSTHOG_HOST is unset (it is set in wrangler.jsonc). */
 const DEFAULT_HOST = "https://eu.i.posthog.com";
+const CAPTURE_TIMEOUT_MS = 3000;
 // The request comes from Cloudflare, so its IP (and the location PostHog would derive) is never the player's: drop both.
 const PRIVACY = { $ip: null, $geoip_disable: true };
 
@@ -54,7 +56,7 @@ async function capture(env: PostHogEnv, event: string, properties: Record<string
   const res = await fetch(`${env.POSTHOG_HOST || DEFAULT_HOST}/batch/`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    signal: AbortSignal.timeout(3000),
+    signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS),
     body: JSON.stringify({
       api_key: env.POSTHOG_KEY,
       batch: [{ event, timestamp: new Date().toISOString(), properties: { ...properties, ...PRIVACY } }],
@@ -67,7 +69,6 @@ async function capture(env: PostHogEnv, event: string, properties: Record<string
 export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | null | undefined, event: E, properties: Events[E]): Promise<void> {
   if (!env.POSTHOG_KEY || !who) return;
   try {
-    // With a person profile (PostHog Persons and cohorts, #82 owner decision): it holds only these properties.
     await capture(env, event, {
       ...properties,
       distinct_id: who.accountId,

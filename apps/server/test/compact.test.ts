@@ -1,9 +1,11 @@
 // #107: old Daily games keep their attempt count, outcome and times; the guesses typed go.
 import { dayNumber } from "@initle/core";
 import { describe, expect, it } from "vitest";
-import { ADVANCE, CHUNK, COMPACT_CHUNK, MAX_CHUNKS, compactAfterDays, compactDailyResults } from "../src/compact";
-import { RANK, dailyStatsQuery, finished, toDailyStats } from "../src/db";
-import { addFriend, forgetBoards, friendsBoard, globalBoard } from "../src/social";
+import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
+import { ADVANCE, CHUNK, COMPACT_CHUNK, compactAfterDays, compactDailyResults, MAX_CHUNKS } from "../src/daily/compact";
+import { finished, RANK } from "../src/daily/ranking";
+import { dailyStatsQuery, toDailyStats } from "../src/daily/stats";
+import { addFriend } from "../src/players/friends";
 import { count, countingDb, dailyItem, db, explain, makePlayer, setStreak } from "./helpers";
 
 const DAY_MS = 86_400_000;

@@ -1,7 +1,8 @@
 import { dayDate, wordTokens } from "@initle/core";
 import { describe, expect, it } from "vitest";
-import { type DailyGame, foundWords, readGame, saveGuess } from "../src/daily";
-import type { Player } from "../src/social";
+import { type DailyGame, foundWords } from "../src/daily/game";
+import { readGame, saveGuess } from "../src/daily/results-repo";
+import type { Player } from "../src/players/player";
 import { dailyItem, db, makePlayer } from "./helpers";
 
 const win = (guesses = 1): DailyGame => ({ guesses, locked: [0], attempts: Array.from({ length: guesses }, () => ({ guess: "x", newlyLocked: 1 })), done: true, solved: true });

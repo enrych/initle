@@ -1,13 +1,13 @@
 import { CONFIG, dayDate, fromB64url, ownerTag, signProgress, wordTokens } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { dailyPuzzle, testHooks } from "../src/content";
-import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/db";
-import { today } from "../src/http";
-import { daily } from "../src/routes/daily";
-import { social } from "../src/routes/social";
-import { TOKEN_HEADER } from "../src/social";
-import { countingDb, dailyItem, db, makePlayer, putResult } from "./helpers";
+import { daily } from "../src/daily/routes";
+import { dailyPuzzle } from "../src/daily/schedule";
+import { dailyStatsQuery, getDailyStats, toDailyStats } from "../src/daily/stats";
+import { today } from "../src/platform/time-zones";
+import { TOKEN_HEADER } from "../src/players/player";
+import { players } from "../src/players/routes";
+import { countingDb, dailyItem, db, forgetCaches, makePlayer, putResult } from "./helpers";
 
 const SECRET = "test-progress-secret";
 const testEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -110,7 +110,7 @@ describe("About this (#92)", () => {
   const about = "A blurb only for after the game";
   const setAbout = async (value: string | null) => {
     await db.prepare("UPDATE puzzles SET about = ? WHERE id = ?").bind(value, item.id).run();
-    testHooks.forget();
+    forgetCaches();
   };
   /** Today's Daily played to the end with wrong guesses, by an account and by a guest; every reply before the end. */
   async function playOut() {
@@ -178,7 +178,7 @@ describe("Daily stats", () => {
 
 describe("D1 trips (#93)", () => {
   async function counted(app: { request: typeof daily.request }, path: string, init: { body?: unknown; token?: string }) {
-    // The Daily of the day is cached per isolate (content.ts): warm, as on all but an isolate's first request.
+    // The Daily of the day is cached per isolate (daily/schedule.ts): warm, as on all but an isolate's first request.
     await dailyPuzzle(db, dayDate(day));
     const { db: cdb, trips } = countingDb(db);
     const headers: Record<string, string> = { "content-type": "application/json" };
@@ -210,8 +210,8 @@ describe("D1 trips (#93)", () => {
   it("the leaderboard takes 2 (player, my rank) while the boards are cached", async () => {
     const { token } = await makePlayer();
     await guess({ guess: item.text, made: 0 }, token);
-    await counted(social, `/api/leaderboard?day=${day}`, { token }); // fills the boards
-    const board = await counted(social, `/api/leaderboard?day=${day}`, { token });
+    await counted(daily, `/api/leaderboard?day=${day}`, { token }); // fills the boards
+    const board = await counted(daily, `/api/leaderboard?day=${day}`, { token });
     expect(board).toMatchObject({ trips: 2, body: { me: { today: { solved: true, guesses: 1 } } } });
   });
 });

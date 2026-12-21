@@ -1,7 +1,10 @@
 import { UUID_V7_RE, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
-import { TOO_MANY, addFriend, findPlayer, forgetBoards, friendsBoard, globalBoard, liveStreak, removeFriend, upsertPlayer } from "../src/social";
-import type { Player } from "../src/social";
+import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
+import { addFriend, removeFriend } from "../src/players/friends";
+import { liveStreak, type Player } from "../src/players/player";
+import { findPlayer } from "../src/players/player-repo";
+import { saveProfile, TOO_MANY } from "../src/players/players";
 import { count, dailyItem, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
 
 /** Noon UTC of day `day`: players without a time zone are on that day. */
@@ -28,23 +31,23 @@ describe("players", () => {
   it("finds the player by token, and updates (not duplicates) on a second upsert", async () => {
     const { player, token } = await makePlayer("Ann");
     expect((await findPlayer(db, token))?.id).toBe(player.id);
-    const res = await upsertPlayer(db, token, { name: "Annie", avatar: "cat", hidden: true }, async () => true);
-    expect(res).toMatchObject({ player: { id: player.id, account_id: player.account_id, name: "Annie", avatar: "cat", show_on_leaderboard: 0 } });
+    const res = await saveProfile(db, token, { name: "Annie", avatar: "cat", hidden: true }, async () => true);
+    expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie", avatar: "cat", show_on_leaderboard: 0 });
     expect((await findPlayer(db, token))?.name).toBe("Annie");
     expect(await count("devices", "player_id = ?", player.id)).toBe(1);
   });
 
   it("refuses new players over the limit, but still lets existing ones update", async () => {
     const t = newToken();
-    expect(await upsertPlayer(db, t, { name: "Bob", avatar: "fox" }, async () => false)).toEqual({ error: TOO_MANY });
+    await expect(saveProfile(db, t, { name: "Bob", avatar: "fox" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY });
     expect(await findPlayer(db, t)).toBeNull();
     const { token } = await makePlayer("Cy");
-    expect(await upsertPlayer(db, token, { name: "Cyrus", avatar: "fox" }, async () => false)).toHaveProperty("player");
+    expect(await saveProfile(db, token, { name: "Cyrus", avatar: "fox" }, async () => false)).toMatchObject({ name: "Cyrus" });
   });
 
   it("rejects a bad name without creating anything", async () => {
     const t = newToken();
-    expect(await upsertPlayer(db, t, { name: "   ", avatar: "fox" }, async () => true)).toHaveProperty("error");
+    await expect(saveProfile(db, t, { name: "   ", avatar: "fox" }, async () => true)).rejects.toMatchObject({ status: 400 });
     expect(await findPlayer(db, t)).toBeNull();
   });
 });
@@ -62,8 +65,8 @@ describe("friends", () => {
 
   it("rejects your own code and unknown codes", async () => {
     const a = (await makePlayer("A")).player;
-    expect(await addFriend(db, a, a.friend_code)).toHaveProperty("error");
-    expect(await addFriend(db, a, "ZZZZZZ")).toEqual({ error: "No player with that code." });
+    await expect(addFriend(db, a, a.friend_code)).rejects.toMatchObject({ status: 400 });
+    await expect(addFriend(db, a, "ZZZZZZ")).rejects.toMatchObject({ status: 400, message: "No player with that code." });
   });
 });
 
@@ -160,7 +163,7 @@ describe("globalBoard", () => {
     expect(cached.top.map((r) => r.name)).toEqual(["a"]);
     expect(cached.total).toBe(1);
     expect(cached.me).toMatchObject({ rank: 1, today: { guesses: 1, solved: true } });
-    // A finish or a hide in this isolate drops its copy (saveGuess, upsertPlayer).
+    // A finish or a hide in this isolate drops its copy (saveGuess, saveProfile).
     forgetBoards();
     const fresh = await boardOf(day, day, me);
     expect(fresh.top.map((r) => [r.name, r.me])).toEqual([["me", true], ["a", false]]);
@@ -171,7 +174,7 @@ describe("globalBoard", () => {
     const { player: shy, token } = await makePlayer("shy");
     await putResult(shy.id, day, { guesses: 1, solved: true });
     expect((await boardOf(day, day, null)).top.map((r) => r.name)).toEqual(["shy"]);
-    await upsertPlayer(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
+    await saveProfile(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
     expect((await boardOf(day, day, null)).top).toEqual([]);
   });
 });

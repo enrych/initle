@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { BUDGETS, LIMITS, type LimiterBinding, allowed } from "../src/limits";
+import { allowed, BUDGETS, type LimiterBinding, LIMITS } from "../src/platform/rate-limits";
 import { count, makePlayer, newToken } from "./helpers";
 
 let n = 0;

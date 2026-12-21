@@ -1,9 +1,10 @@
 import { b64url, fromB64url, signJson } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { linkTokenHash, linkedProviders, pageOrigin, signInWith, signOut } from "../src/auth";
-import { googleCallback, googleStart } from "../src/google";
-import { addFriend, findPlayer } from "../src/social";
+import { googleCallback, googleStart } from "../src/auth/google";
+import { linkedProviders, linkTokenHash, pageOrigin, signInWith, signOut } from "../src/auth/sign-in";
+import { addFriend } from "../src/players/friends";
+import { findPlayer } from "../src/players/player-repo";
 import { count, db, makePlayer, newToken, putResult } from "./helpers";
 
 const hasPlayer = async (id: number) => (await count("players", "id = ?", id)) === 1;

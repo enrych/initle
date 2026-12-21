@@ -4,9 +4,9 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { newAccountGate } from "../src/limits";
-import { BACK_SOON } from "../src/maintenance";
-import { ensurePlayer } from "../src/social";
+import { BACK_SOON } from "../src/platform/maintenance";
+import { newAccountGate } from "../src/platform/rate-limits";
+import { ensurePlayer } from "../src/players/players";
 import { count, db, makePlayer, newToken } from "./helpers";
 
 const paused = { ...env, MAINTENANCE: "writes", PROGRESS_SECRET: "test-progress-secret" } as unknown as Env;

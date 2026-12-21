@@ -1,9 +1,10 @@
-// Sign in with Google: the first sign-in provider (see auth.ts for what every provider shares).
+// Sign in with Google (sign-in.ts holds what every provider shares).
 // We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
 import { MINUTE_MS, fromB64url, fromUtf8, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
-import { alias } from "./analytics";
-import { type Merge, pageOrigin, signInWith } from "./auth";
-import { writesPaused } from "./maintenance";
+import { alias } from "../analytics/analytics";
+import { TtlCache } from "../platform/ttl-cache";
+import { type Merge, pageOrigin, signInWith } from "./sign-in";
+import { writesPaused } from "../platform/maintenance";
 
 type GoogleEnv = Pick<
   Env,
@@ -12,7 +13,7 @@ type GoogleEnv = Pick<
 /** What the app is told when the browser comes back (`/friends?google=...`). */
 type Result = "ok" | "denied" | "expired" | "failed";
 /**
- * A sign-in in flight, kept in the browser as a signed cookie (#93; it was the auth_challenges table): `g` marks it
+ * A sign-in in flight, kept in the browser as a signed cookie: `g` marks it
  * as this kind of signed value, `h` the device token's hash, `n` the one-time state sent to Google, `o` the page's
  * origin, `e` when it expires. Signed with PROGRESS_SECRET, so it can't be forged or edited.
  */
@@ -48,7 +49,7 @@ function siteOrigin(raw: string, production: string): string {
     const url = new URL(raw);
     if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return url.origin;
   } catch {
-    // fall through
+    // Not a URL: the production origin below.
   }
   return production;
 }
@@ -79,13 +80,12 @@ export async function googleStart(env: GoogleEnv, req: Request, token: string, s
  * clearing the cookie, Google's code working once, and this list (per isolate). Only a state that passed every
  * check is burned, so a return without the cookie (another browser) can't spoil the real one.
  */
-const usedStates = new Map<string, number>();
+const usedStates = new TtlCache<string, true>({ ttlMs: STATE_TTL_MS, maxEntries: 10_000 });
 
+/** Mark this state used; false when it already was. */
 function burn(nonce: string): boolean {
-  const now = Date.now();
-  if (usedStates.size > 10_000) for (const [n, until] of usedStates) if (until < now || usedStates.size > 10_000) usedStates.delete(n);
-  if ((usedStates.get(nonce) ?? 0) >= now) return false;
-  usedStates.set(nonce, now + STATE_TTL_MS);
+  if (usedStates.get(nonce)) return false;
+  usedStates.set(nonce, true);
   return true;
 }
 
@@ -121,7 +121,8 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
     if (claims.aud !== cfg.clientId || typeof claims.iss !== "string" || !ISSUERS.includes(claims.iss)) return null;
     if (typeof claims.exp !== "number" || claims.exp * 1000 < Date.now()) return null;
     return typeof claims.sub === "string" && /^[\x21-\x7e]{1,255}$/.test(claims.sub) ? claims.sub : null;
-  } catch {
+  } catch (e) {
+    console.warn("Google sign-in: reading the ID token failed", e);
     return null;
   }
 }

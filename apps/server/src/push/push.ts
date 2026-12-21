@@ -3,13 +3,20 @@ import { encryptPushPayload, fromB64url, utf8, vapidHeaders } from "@initle/core
 
 export type PushMessage =
   | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
-  /** The streak reminder (#91): `tag` replaces an older one, `url` is where a tap goes. */
+  /** The streak reminder: `tag` replaces an older one, `url` is where a tap goes. */
   | { kind: "streak"; tag: string; url: string; title: string; body: string };
 
 /** Enough for a phone, a laptop and a few old browsers; older subscriptions go first. */
 const MAX_SUBSCRIPTIONS = 10;
 
 export type Subscription = { endpoint: string; p256dh: string; auth: string };
+
+/** An uncompressed P-256 point and a 16-byte secret, or encryption would fail at send time. */
+const P256DH_BYTES = 65;
+const AUTH_BYTES = 16;
+const MAX_ENDPOINT_LENGTH = 1024;
+/** A push service answering one of these means the subscription is dead. */
+const GONE_STATUSES = new Set([404, 410]);
 
 /** A subscription as the browser's PushSubscription.toJSON() gives it, or null. */
 export function parseSubscription(env: Env, body: unknown): Subscription | null {
@@ -19,8 +26,7 @@ export function parseSubscription(env: Env, body: unknown): Subscription | null 
   const auth = b?.keys?.auth;
   if (!validEndpoint(env, endpoint) || typeof p256dh !== "string" || typeof auth !== "string") return null;
   try {
-    // An uncompressed P-256 point and a 16-byte secret, or encryption would fail at send time.
-    if (fromB64url(p256dh).length !== 65 || fromB64url(auth).length !== 16) return null;
+    if (fromB64url(p256dh).length !== P256DH_BYTES || fromB64url(auth).length !== AUTH_BYTES) return null;
   } catch {
     return null;
   }
@@ -35,7 +41,7 @@ const PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|
  * the allowlist still applies to every other endpoint, so tests can check it.
  */
 export function validEndpoint(env: Env, endpoint: unknown): endpoint is string {
-  if (typeof endpoint !== "string" || endpoint.length > 1024) return false;
+  if (typeof endpoint !== "string" || endpoint.length > MAX_ENDPOINT_LENGTH) return false;
   try {
     const { protocol, hostname } = new URL(endpoint);
     if (protocol === "https:") return PUSH_HOST.test(hostname);
@@ -107,7 +113,7 @@ export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, t
           // A push service doesn't redirect: treat one as a failed send rather than POST somewhere else.
           redirect: "manual",
         });
-        if (res.status === 404 || res.status === 410) {
+        if (GONE_STATUSES.has(res.status)) {
           await drop(sub.endpoint);
         } else if (!res.ok) {
           console.error("push: service answered", res.status, new URL(sub.endpoint).host);

@@ -2,9 +2,9 @@
 import { dateDay } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import type { PushMessage, Subscription } from "../src/push";
-import { CLAIM, ONCE_MS, ZONES_WITH_STREAKS, PER_MESSAGE, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, deliverReminders, dueZones, handleReminder, queueReminders } from "../src/reminders";
-import { allZones, validZone } from "../src/zones";
+import { allZones, validZone } from "../src/platform/time-zones";
+import type { PushMessage, Subscription } from "../src/push/push";
+import { CLAIM, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, ZONES_WITH_STREAKS } from "../src/reminders/reminders";
 import { dailyItem, db, explain, makePlayer } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;

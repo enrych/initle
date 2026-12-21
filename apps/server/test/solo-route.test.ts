@@ -2,9 +2,9 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { testHooks } from "../src/content";
+
 import worker from "../src/index";
-import { count, db, makePlayer, newToken } from "./helpers";
+import { count, db, forgetCaches, makePlayer, newToken } from "./helpers";
 
 const e = { ...env, PROGRESS_SECRET: "test-progress-secret" } as unknown as Env;
 let n = 0;
@@ -67,10 +67,10 @@ describe("About this (#92)", () => {
 
   it("is sent only once the puzzle is done (out of guesses, given up), never by next or a guess before", async () => {
     await db.prepare("UPDATE puzzles SET about = 'Blurb for ' || id WHERE pack_id = 'movies'").run();
-    testHooks.forget();
+    forgetCaches();
     onTestFinished(async () => {
       await db.prepare("UPDATE puzzles SET about = NULL WHERE pack_id = 'movies'").run();
-      testHooks.forget();
+      forgetCaches();
     });
     const { token } = await makePlayer();
     const { id, before, done, gaveUp } = await playOut("movies", token);

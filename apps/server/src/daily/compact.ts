@@ -1,9 +1,9 @@
-// Old Daily games, compacted (#107): after COMPACT_AFTER_DAYS (wrangler.jsonc) a game's `attempts` loses the guesses
+// Old Daily games, compacted: after COMPACT_AFTER_DAYS (wrangler.jsonc) a game's `attempts` loses the guesses
 // typed and keeps, per attempt, how many words it found: [{"guess":"…","newlyLocked":2},{…}] becomes [2,0]. The array
 // keeps its length, so json_array_length(attempts), the attempt count every board, the histogram and the
-// daily_results_rank index read (db.ts RANK), is the same before and after: no query or index changes, and a
+// daily_results_rank index read (ranking.ts RANK), is the same before and after: no query or index changes, and a
 // compacted row ranks exactly where it did. Outcome and times (solved_at, failed_at, started_at) aren't touched, nor
-// players (streaks). Only today's game is ever replayed from its guesses (daily.ts readGame; archive days are
+// players (streaks). Only today's game is ever replayed from its guesses (results-repo.ts readGame; archive days are
 // stateless), so a game this old is never read for them.
 //
 // Sized for the Workers Free limits (10 ms CPU, 50 subrequests, 100k D1 rows written a day for the whole account): the
@@ -24,10 +24,14 @@ export const MAX_CHUNKS = 5;
 const CURSOR = "compact_daily_results";
 /** Only today's game (a day either side of UTC's) is replayed from its guesses: never compact younger than this. */
 const MIN_DAYS = 2;
+/** When COMPACT_AFTER_DAYS is unset or not a positive number. */
+const DEFAULT_DAYS = 30;
+/** SQLite's largest rowid: "no row is too young". */
+const MAX_ROWID = "9223372036854775807";
 
 export function compactAfterDays(env: { COMPACT_AFTER_DAYS?: string }): number {
   const n = Number(env.COMPACT_AFTER_DAYS);
-  return Number.isFinite(n) && n > 0 ? Math.max(MIN_DAYS, n) : 30;
+  return Number.isFinite(n) && n > 0 ? Math.max(MIN_DAYS, n) : DEFAULT_DAYS;
 }
 
 /** Not yet compacted: the first attempt is still an object (compacted ones are numbers; '[]' has none). */
@@ -42,7 +46,7 @@ export const COMPACTED = `(SELECT json_group_array(COALESCE(json_extract(a.value
  */
 const window = (a: string) => `(SELECT rowid AS id, started_at FROM daily_results WHERE rowid > ?1 ORDER BY rowid LIMIT ?3) ${a}`;
 export const CHUNK_END = `(SELECT COALESCE(MAX(w.id), ?1) FROM ${window("w")}
-  WHERE w.id < (SELECT COALESCE(MIN(y.id), 9223372036854775807) FROM ${window("y")} WHERE y.started_at >= ?2))`;
+  WHERE w.id < (SELECT COALESCE(MIN(y.id), ${MAX_ROWID}) FROM ${window("y")} WHERE y.started_at >= ?2))`;
 
 export const COMPACT_CHUNK = `UPDATE daily_results SET attempts = ${COMPACTED}
   WHERE rowid > ?1 AND rowid <= ${CHUNK_END} AND ${UNCOMPACTED}`;
