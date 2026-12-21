@@ -5,7 +5,8 @@ const USER_AGENT = "Initle importer (https://github.com/enrych/initle)";
 const ENDPOINT = "https://query.wikidata.org/sparql";
 const PAUSE_MS = 2_000;
 const TIMEOUT_MS = 120_000;
-const ATTEMPTS = 4;
+// A page of every film can meet three 502s in a row on a busy service (seen December 2026) and pass on the next try.
+const ATTEMPTS = 6;
 const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
 const CUT_SHORT = "answer cut short (60 s limit?)";
 
@@ -21,7 +22,7 @@ let lastRequestAt = 0;
 /** Run a SPARQL query, retrying what may pass on a later try. */
 export const query: Query = async (sparql) => {
   for (let attempt = 1; ; attempt++) {
-    await sleep(lastRequestAt + PAUSE_MS - Date.now());
+    await sleep(Math.max(0, lastRequestAt + PAUSE_MS - Date.now()));
     lastRequestAt = Date.now();
     const result = await requestOnce(sparql);
     if (Array.isArray(result)) return result;

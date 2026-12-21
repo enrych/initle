@@ -16,7 +16,8 @@ const all = async (sql: string) => (await db.prepare(sql).all()).results;
 
 describe("puzzles seed (#31)", () => {
   it("packs and puzzles are the compiled ones", async () => {
-    expect(await sha256(await all("SELECT id, name, category, description, sort_order FROM packs ORDER BY sort_order"))).toBe(PACKS_SHA);
+    // Packs added after the seed (0021 on) come after its 9.
+    expect(await sha256(await all("SELECT id, name, category, description, sort_order FROM packs WHERE sort_order <= 9 ORDER BY sort_order"))).toBe(PACKS_SHA);
     const puzzles = await all("SELECT id, pack_id, answer, hint, aliases, about FROM puzzles ORDER BY id");
     expect(puzzles.length).toBe(2110);
     expect(await sha256(puzzles)).toBe(PUZZLES_SHA);

@@ -90,5 +90,6 @@ export const PACK_REGIONS = [
   { id: "general", name: "General", emoji: "🌍" },
   { id: "hollywood", name: "Hollywood & English", emoji: "🎬" },
   { id: "india", name: "India", emoji: "🇮🇳" },
+  { id: "world", name: "World", emoji: "🌐" },
 ] as const;
 export type PackRegionId = (typeof PACK_REGIONS)[number]["id"];

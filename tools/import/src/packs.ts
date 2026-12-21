@@ -33,14 +33,18 @@ const PUBLICATION_DATE = "P577";
 const START_TIME = "P580";
 const INCEPTION = "P571";
 
+/**
+ * Fewest sitelinks fetched: every title from here up is imported (#144), though only those at a pack's bar are played.
+ * The cache holds everything from here up, so a threshold can't go below it.
+ */
+export const FLOOR = 3;
+
 export type Pack = {
   /** The pack's id in D1 (packs.id). */
   id: string;
   /** SPARQL that binds ?item to the pack's items. */
   items: string;
-  /** Fewest sitelinks fetched: the cache holds everything from here up, so a threshold can't go below it. */
-  floor: number;
-  /** Fewest sitelinks for a puzzle, unless `build --threshold` says otherwise. */
+  /** Fewest sitelinks for a puzzle, unless `build --threshold` says otherwise: the pack's bar (packs.min_popularity). */
   threshold: number;
   /** Thresholds `build` reports counts for, so the owner can pick one. */
   thresholds: number[];
@@ -58,38 +62,61 @@ export type Pack = {
 
 const wd = (...ids: string[]) => ids.map((id) => `wd:${id}`).join(" ");
 
+// Which films and series the packs for one kind of title split between them. Each world pack takes what its kind's other
+// packs leave, so every film and series is in exactly one pack.
+// A title with no original language on Wikidata (many silent films, some streaming series) goes by its country alone.
+const IN_ENGLISH_OR_UNKNOWN = `FILTER(EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} } || NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} [] })`;
+const HOLLYWOOD = `?item wdt:${COUNTRY_OF_ORIGIN} ${wd(USA)}. ${IN_ENGLISH_OR_UNKNOWN}`;
+// Not also English: that brings in foreign films shot partly in Hindi ("Slumdog Millionaire").
+const HINDI_CINEMA = `?item wdt:${ORIGINAL_LANGUAGE} ${wd(HINDI)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(INDIA)}. FILTER NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} }`;
+// Only from English-speaking countries: English alone also brings in dubbed or partly English shows ("The Heirs").
+const ENGLISH_TV = `VALUES ?country { ${wd(USA, UK, CANADA, AUSTRALIA, NEW_ZEALAND, IRELAND)} } ?item wdt:${COUNTRY_OF_ORIGIN} ?country. ${IN_ENGLISH_OR_UNKNOWN}`;
+const IS_FILM = `?item wdt:${INSTANCE_OF} ${wd(FILM)}.`;
+const IS_TV_SERIES = `?item wdt:${INSTANCE_OF} ${wd(TV_SERIES)}.`;
+const FILM_HINT: Pack["hint"] = { noun: () => "film", dates: [PUBLICATION_DATE], by: DIRECTOR };
+const TV_HINT: Pack["hint"] = { noun: () => "TV series", dates: [START_TIME, PUBLICATION_DATE], by: CREATOR, fallback: { property: ORIGINAL_BROADCASTER, word: "on" } };
+const except = (rule: string) => `FILTER NOT EXISTS { ${rule} }`;
+
 export const PACKS: Pack[] = [
   {
     id: "movies", // Hollywood
-    items: `?item wdt:${INSTANCE_OF} ${wd(FILM)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(USA)}; wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}.`,
-    floor: 20,
+    items: `${IS_FILM} ${HOLLYWOOD}`,
     threshold: 40,
     thresholds: [30, 40, 60],
-    hint: { noun: () => "film", dates: [PUBLICATION_DATE], by: DIRECTOR },
+    hint: FILM_HINT,
   },
   {
     id: "bollywood",
-    // Not also English: that brings in foreign films shot partly in Hindi ("Slumdog Millionaire"). Titles are
-    // romanised (#82 D19).
-    items: `?item wdt:${INSTANCE_OF} ${wd(FILM)}; wdt:${ORIGINAL_LANGUAGE} ${wd(HINDI)}; wdt:${COUNTRY_OF_ORIGIN} ${wd(INDIA)}. FILTER NOT EXISTS { ?item wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)} }`,
-    floor: 8,
+    // Titles are romanised (#82 D19).
+    items: `${IS_FILM} ${HINDI_CINEMA}`,
     threshold: 10,
     thresholds: [8, 10, 15],
-    hint: { noun: () => "Hindi film", dates: [PUBLICATION_DATE], by: DIRECTOR },
+    hint: { ...FILM_HINT, noun: () => "Hindi film" },
+  },
+  {
+    id: "worldmovies", // World Cinema
+    items: `${IS_FILM} ${except(HOLLYWOOD)} ${except(HINDI_CINEMA)}`,
+    threshold: 25,
+    thresholds: [20, 25, 30],
+    hint: FILM_HINT,
   },
   {
     id: "tv",
-    // Only from English-speaking countries: English alone also brings in dubbed or partly English shows ("The Heirs").
-    items: `VALUES ?country { ${wd(USA, UK, CANADA, AUSTRALIA, NEW_ZEALAND, IRELAND)} } ?item wdt:${INSTANCE_OF} ${wd(TV_SERIES)}; wdt:${ORIGINAL_LANGUAGE} ${wd(ENGLISH)}; wdt:${COUNTRY_OF_ORIGIN} ?country.`,
-    floor: 15,
+    items: `${IS_TV_SERIES} ${ENGLISH_TV}`,
     threshold: 30,
     thresholds: [20, 30, 45],
-    hint: { noun: () => "TV series", dates: [START_TIME, PUBLICATION_DATE], by: CREATOR, fallback: { property: ORIGINAL_BROADCASTER, word: "on" } },
+    hint: TV_HINT,
+  },
+  {
+    id: "worldtv", // World TV
+    items: `${IS_TV_SERIES} ${except(ENGLISH_TV)}`,
+    threshold: 12,
+    thresholds: [10, 12, 15],
+    hint: TV_HINT,
   },
   {
     id: "songs",
     items: `VALUES ?type { ${wd(SONG, SINGLE)} } ?item wdt:${INSTANCE_OF} ?type; wdt:${LANGUAGE} ${wd(ENGLISH)}.`,
-    floor: 10,
     threshold: 20,
     thresholds: [15, 20, 30],
     hint: { noun: () => "song", dates: [PUBLICATION_DATE], by: PERFORMER },
@@ -99,7 +126,6 @@ export const PACKS: Pack[] = [
     // Novels and novellas with an author, in any original language: classics travel by their English titles.
     // Starting from the form keeps the query fast; all literary works (Q7725634) outrun the service's 60 s limit.
     items: `hint:Query hint:optimizer "None". VALUES ?form { ${wd(NOVEL, NOVELLA)} } ?item wdt:${FORM_OF_WORK} ?form. ?item wdt:${AUTHOR} [].`,
-    floor: 15,
     threshold: 30,
     thresholds: [20, 30, 45],
     hint: {

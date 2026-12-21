@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildPack, popularityRefresh } from "../src/build";
-import type { RawItem } from "../src/fetch";
+import { buildBatch, buildPack, popularityRefresh } from "../src/build";
+import type { CachedPack, RawItem } from "../src/fetch";
 import { findPack } from "../src/packs";
 import { hintProblem, makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
 import { alreadyInD1 } from "../src/review";
@@ -154,9 +154,34 @@ describe("buildPack", () => {
       { pack: "movies", id: "movies-10", answer: "Other Thing", aliases: [], source: "wikidata:Q106" },
       { pack: "books", id: "books-3", answer: "The Godfather", aliases: [], source: null },
     ];
-    expect([...alreadyInD1(puzzles, now)]).toEqual([
+    // A source is unique across packs: one another pack has (worldmovies-100) is found too.
+    const sourcesInD1 = new Map([["wikidata:Q106", "movies-10"], ["wikidata:Q100", "worldmovies-100"]]);
+    expect([...alreadyInD1(puzzles, now, sourcesInD1)]).toEqual([
       ["wikidata:Q102", "movies-9"],
       ["wikidata:Q106", "movies-10"],
+      ["wikidata:Q100", "worldmovies-100"],
     ]);
+  });
+});
+
+describe("buildBatch", () => {
+  const cached = (pack: string, items: RawItem[]): CachedPack => ({ pack, definition: "", floor: 3, fetchedAt: "2026-12-01T00:00:00.000Z", items });
+  const film = item({ qid: "Q500", label: "Night Train Story", sitelinks: 40, year: 1990, creators: ["Ana Lima"] });
+  const other = item({ qid: "Q501", label: "Morning Ferry Song", sitelinks: 30, year: 1991, creators: ["Ana Lima"] });
+
+  it("skips a source another pack has, in D1 or earlier in the batch, so it is counted once", () => {
+    const packs = [
+      { pack: movies, cached: cached("movies", [film]), existing: [] },
+      { pack: findPack("worldmovies"), cached: cached("worldmovies", [film, other]), existing: [] },
+      { pack: findPack("worldtv"), cached: cached("worldtv", [other]), existing: [] },
+    ];
+    const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs, sourcesInD1: new Map([["wikidata:Q501", "tv-501"]]) }, { threshold: 3 });
+    expect(batch.puzzles.map((p) => [p.pack, p.source])).toEqual([["movies", "wikidata:Q500"]]);
+    expect(batch.rejects.map((r) => [r.pack, r.source, r.reason])).toEqual([
+      ["worldmovies", "wikidata:Q500", "in this batch's movies pack"],
+      ["worldmovies", "wikidata:Q501", "already imported"],
+      ["worldtv", "wikidata:Q501", "already imported"],
+    ]);
+    expect(batch.packs.worldmovies!.available).toEqual({ 3: 0, 20: 0, 25: 0, 30: 0 });
   });
 });

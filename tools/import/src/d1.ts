@@ -33,6 +33,15 @@ export function readExisting(pack: string, db: Database): Existing[] {
   return rows.map((row) => ({ id: row.id, answer: row.answer, aliases: (parseJson(row.aliases) as string[] | undefined) ?? [], source: row.source ?? null }));
 }
 
+/**
+ * Every source D1 has, in any pack → the puzzle that has it. A source is unique across all packs (puzzles_source), so
+ * an item another pack has can't be added again.
+ */
+export function readSources(db: Database): Map<string, string> {
+  const rows = select<{ id: string; source: string }>("SELECT id, source FROM puzzles WHERE source IS NOT NULL", db);
+  return new Map(rows.map((row) => [row.source, row.id]));
+}
+
 /** Each pack's bar (packs.min_popularity, migration 0020): only titles at it are played. */
 export function readBars(db: Database): Map<string, number> {
   try {

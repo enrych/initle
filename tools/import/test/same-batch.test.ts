@@ -8,18 +8,22 @@ import { describe, expect, it } from "vitest";
 import { reviewMarkdown, writeBatch } from "../src/batch";
 import { buildBatch } from "../src/build";
 import type { Existing } from "../src/d1";
-import { PACKS } from "../src/packs";
+import { findPack } from "../src/packs";
 import { publishSql } from "../src/publish";
 import { alreadyInD1 } from "../src/review";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "same-batch");
 const read = (path: string) => readFileSync(join(FIXTURE, path), "utf8");
 const existingByPack = (path: string) => JSON.parse(read(path)) as Record<string, Existing[]>;
+/** The packs the fixture was recorded with. */
+const FIXTURE_PACKS = ["movies", "bollywood", "tv", "songs", "books"].map(findPack);
+const sourcesOf = (existing: Record<string, Existing[]>) =>
+  new Map(Object.values(existing).flatMap((list) => list.filter((e) => e.source).map((e) => [e.source!, e.id] as const)));
 
 function build() {
   const existing = existingByPack("existing.json");
-  const inputs = PACKS.map((pack) => ({ pack, cached: JSON.parse(read(`cache/${pack.id}.json`)), existing: existing[pack.id] ?? [] }));
-  return buildBatch("2026-12-22-all", new Date("2026-12-22T09:30:00.000Z"), inputs);
+  const packs = FIXTURE_PACKS.map((pack) => ({ pack, cached: JSON.parse(read(`cache/${pack.id}.json`)), existing: existing[pack.id] ?? [] }));
+  return buildBatch("2026-12-22-all", new Date("2026-12-22T09:30:00.000Z"), { packs, sourcesInD1: sourcesOf(existing) });
 }
 
 describe("the same cache gives the same batch", () => {
@@ -38,8 +42,9 @@ describe("the same cache gives the same batch", () => {
 
   it("review, once D1 has some of them: review.md", () => {
     const batch = build();
-    const later = Object.entries(existingByPack("existing-later.json")).flatMap(([pack, list]) => list.map((e) => ({ ...e, pack })));
-    const found = alreadyInD1(batch.puzzles, later);
+    const laterByPack = existingByPack("existing-later.json");
+    const later = Object.entries(laterByPack).flatMap(([pack, list]) => list.map((e) => ({ ...e, pack })));
+    const found = alreadyInD1(batch.puzzles, later, sourcesOf(laterByPack));
     expect(reviewMarkdown(batch, new Set(found.keys()))).toBe(read("expected/reviewed/review.md"));
   });
 });
