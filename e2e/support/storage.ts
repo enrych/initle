@@ -1,12 +1,7 @@
-// What the web app keeps in the browser's localStorage (owners: apps/web/src/lib/identity.ts, social.ts, push.ts).
+// Reading what the web app keeps in the browser's localStorage. The keys are the app's own (apps/web/src).
 import type { Page } from "@playwright/test";
-
-export const IDENTITY_KEY = "initle:identity";
-export const ME_KEY = "initle:me";
-export const NOTIFY_ASKED_KEY = "initle:notifyAsked";
-export const SOLO_KEY = "initle:solo";
-/** A Daily's game on this device, saved after every guess. */
-export const dailyGameKey = (day: number) => `initle:daily:${day}`;
+import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
+import { ME_KEY } from "../../apps/web/src/lib/player";
 
 export type StoredIdentity = { token: string; name?: string; avatar?: string };
 export type StoredMe = { id: string; name: string; avatar: string };

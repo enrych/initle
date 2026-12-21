@@ -7,7 +7,9 @@ import { apiClient, learnTodaysAnswer, newClientIp, newToken, okBody, WRONG_GUES
 import { PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
-import { dailyGameKey, readStored, storedFriendCode, storedToken, IDENTITY_KEY, type StoredIdentity } from "../support/storage";
+import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
+import { dayStateKey } from "../../apps/web/src/pages/dailyGame";
+import { readStored, storedFriendCode, storedToken, type StoredIdentity } from "../support/storage";
 
 const GUEST_LINE = "Guest · your scores stay on this device";
 const RESET_LINE = /^New puzzle at midnight · in (\d+ h )?\d+ m$|under a minute$/;
@@ -180,7 +182,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
   await guess(a, WRONG_GUESS);
   await expect(a.getByText(AFTER_ONE_MISS)).toBeVisible();
   const day = okBody(await apiClient(baseURL!).get("/api/daily"), "today's Daily").day as number;
-  expect(await readStored(a, dailyGameKey(day))).not.toBeNull();
+  expect(await readStored(a, dayStateKey(day))).not.toBeNull();
   const friend = apiClient(baseURL!, { token: newToken() });
   okBody(await friend.post("/api/friends", { code: codeA }), "befriend A");
   const friendCodes = async () => okBody(await friend.get("/api/friends"), "friends board").players.map((player: { id: string }) => player.id);
@@ -204,7 +206,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
   await expect(a.getByText(GUEST_LINE)).toBeVisible();
   await expect.poll(() => storedFriendCode(a), { message: "the device's new guest" }).not.toBe(codeA);
   expect((await readStored<StoredIdentity>(a, IDENTITY_KEY))!.token).not.toBe(tokenA);
-  expect(await readStored(a, dailyGameKey(day))).toBeNull();
+  expect(await readStored(a, dayStateKey(day))).toBeNull();
   await shot(a, "account-7-deleted", 800);
 
   // Gone for everyone: no public profile, off the friend's board, off today's leaderboard.

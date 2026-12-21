@@ -3,7 +3,7 @@ import { store } from "./storage";
 
 export type Identity = { token: string; name: string; avatar: string };
 
-const IDENTITY_KEY = "initle:identity";
+export const IDENTITY_KEY = "initle:identity";
 const TOKEN_BYTES = 18;
 const TOKEN_MIN_LENGTH = 16;
 

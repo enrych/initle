@@ -24,7 +24,7 @@ export type SoloPuzzleState = {
 export type Run = { score: number; solved: number; played: number; streak: number; bestStreak: number };
 export type SoloState = { packs: string[]; run: Run | null; current: SoloPuzzleState | null; best: { score: number; streak: number; solved: number } };
 
-const SOLO_KEY = "initle:solo";
+export const SOLO_KEY = "initle:solo";
 const DEFAULT_PACKS = ["idioms", "movies"];
 const STREAK_BONUS_PER_SOLVE = 10;
 const STREAK_BONUS_MAX_SOLVES = 10;

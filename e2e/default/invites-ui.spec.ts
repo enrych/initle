@@ -20,13 +20,13 @@ import { apiClient, createPlayer, newToken, okBody, type ApiPlayer } from "../su
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { openPushProfile } from "../support/push-browser";
-import { IDENTITY_KEY, ME_KEY, NOTIFY_ASKED_KEY, readStored, storedFriendCode, storedToken } from "../support/storage";
+import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
+import { ME_KEY } from "../../apps/web/src/lib/player";
+import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/lib/push-ask";
+import { readStored, storedFriendCode, storedToken } from "../support/storage";
 import { newSubscription } from "../support/webpush-receiver";
 import { TIME_SCALE } from "../support/workers";
 
-/** The ask policy (apps/web/src/lib/push.ts): at most three asks, each a week or more after the last. */
-const ASK_MAX = 3;
-const ASK_GAP_DAYS = 7;
 const RACE_MS = 60_000;
 const SCREENSHOT_SETTLE_MS = 600;
 /** Notifications granted, as on a phone where the player allowed them: otherwise a new context says "denied". */
@@ -172,7 +172,7 @@ test("iPhone outside the Home Screen without a VAPID key: no steps, no row, no a
   await keyAsked;
   await page.waitForLoadState("networkidle");
   await expect(homeScreenSteps(page)).toHaveCount(0);
-  expect(await readStored(page, NOTIFY_ASKED_KEY)).toBeNull();
+  expect(await readStored(page, ASKED_KEY)).toBeNull();
   await page.goto(`${baseURL}/daily`);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -201,7 +201,7 @@ async function openPhoneAs(newContext: NewContext, player: ApiPlayer, { blocked 
 /** Opens /play with the stored ask record set to `record` (null: never asked). Whether the ask screen shows. */
 async function askScreenShows(page: Page, baseURL: string, record: AskRecord | true | null) {
   await page.goto(`${baseURL}/daily`);
-  await page.evaluate(([key, value]) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value))), [NOTIFY_ASKED_KEY, record] as const);
+  await page.evaluate(([key, value]) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value))), [ASKED_KEY, record] as const);
   await page.goto(`${baseURL}/play`);
   await expect(page.getByText("Anyone else")).toBeVisible();
   // The push key arrives, then the screen opens if it is going to: a screen that hasn't within 4 s won't.
@@ -214,7 +214,7 @@ async function askScreenShows(page: Page, baseURL: string, record: AskRecord | t
     );
 }
 
-const askRecord = (page: Page) => readStored<AskRecord>(page, NOTIFY_ASKED_KEY);
+const askRecord = (page: Page) => readStored<AskRecord>(page, ASKED_KEY);
 
 /** An invite pushed while the app is open, as the service worker hands it over. */
 const showInvitePopup = (page: Page) =>
@@ -246,10 +246,10 @@ test("the ask screen: first time, then at most twice more, each a week or more a
   const now = Date.now();
   const daysAgo = (days: number) => now - days * DAY_MS;
   expect(await askScreenShows(page, baseURL!, await askRecord(page)), "right after Not now").toBe(false);
-  expect(await askScreenShows(page, baseURL!, { count: 1, lastAt: daysAgo(ASK_GAP_DAYS - 1) }), "within a week").toBe(false);
-  expect(await askScreenShows(page, baseURL!, { count: 1, lastAt: daysAgo(ASK_GAP_DAYS + 1) }), "after a week").toBe(true);
+  expect(await askScreenShows(page, baseURL!, { count: 1, lastAt: daysAgo(ASK_GAP_MS / DAY_MS - 1) }), "within a week").toBe(false);
+  expect(await askScreenShows(page, baseURL!, { count: 1, lastAt: daysAgo(ASK_GAP_MS / DAY_MS + 1) }), "after a week").toBe(true);
   expect((await askRecord(page))?.count).toBe(2);
-  expect(await askScreenShows(page, baseURL!, { count: ASK_MAX - 1, lastAt: daysAgo(ASK_GAP_DAYS + 1) }), "the last ask").toBe(true);
+  expect(await askScreenShows(page, baseURL!, { count: ASK_MAX - 1, lastAt: daysAgo(ASK_GAP_MS / DAY_MS + 1) }), "the last ask").toBe(true);
   expect(await askScreenShows(page, baseURL!, { count: ASK_MAX, lastAt: daysAgo(30) }), "past the last ask").toBe(false);
   // An older build's "asked once" counts as one ask, made now.
   expect(await askScreenShows(page, baseURL!, true), "right after migrating the old flag").toBe(false);

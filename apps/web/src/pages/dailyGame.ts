@@ -18,7 +18,7 @@ export type DayState = {
   progress?: string | null;
 };
 
-const dayStateKey = (day: number) => `initle:daily:${day}`;
+export const dayStateKey = (day: number) => `initle:daily:${day}`;
 
 /** The state to show for a puzzle: the server's copy of today's game wins over this device's (see `startState`). */
 export function loadDayState(puzzle: DailyPuzzle): DayState {

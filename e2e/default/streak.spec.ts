@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 import { learnTodaysAnswer } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { IDENTITY_KEY, storedToken } from "../support/storage";
+import { IDENTITY_KEY } from "../../apps/web/src/lib/identity";
+import { storedToken } from "../support/storage";
 
 const streakBadge = (page: Page) => page.getByText(/^🔥 \d+$/);
 const statValue = (page: Page, label: string) => page.getByText(label, { exact: true }).locator("xpath=preceding-sibling::div");

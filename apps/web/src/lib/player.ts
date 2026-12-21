@@ -9,7 +9,7 @@ import { store } from "./storage";
 
 export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
 
-const ME_KEY = "initle:me";
+export const ME_KEY = "initle:me";
 
 /** How long anything waits for the startup check before going on in quiet guest mode. */
 const READY_MS = 3000;

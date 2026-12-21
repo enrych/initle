@@ -4,9 +4,9 @@ import { DAY_MS } from "@initle/core/client";
 import { store } from "./storage";
 
 /** { count, lastAt }. Older builds stored `true` (asked once). */
-const ASKED_KEY = "initle:notifyAsked";
-const ASK_MAX = 3;
-const ASK_GAP_MS = 7 * DAY_MS;
+export const ASKED_KEY = "initle:notifyAsked";
+export const ASK_MAX = 3;
+export const ASK_GAP_MS = 7 * DAY_MS;
 
 type Asked = { count: number; lastAt: number };
 
