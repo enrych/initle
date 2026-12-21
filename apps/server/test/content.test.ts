@@ -1,6 +1,6 @@
 import { dayDate, dayNumber, initials } from "@initle/core";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, fillInitials, getPacks, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
+import { CACHE_MS, LOW_UNUSED, PUZZLE_CACHE_SIZE, REPEAT_DAYS, SQL, dailyPuzzle, drawUnused, fillInitials, getPacks, numberAtBar, getPuzzle, packSummaries, pickAhead, pickDaily, randomPuzzles, soloKey, soloNext, testHooks } from "../src/content";
 import { count, db, explain, makePlayer } from "./helpers";
 
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
@@ -427,9 +427,47 @@ describe("titles at scale: the popularity bar and initials (#144)", () => {
   const add = (pack: string, k: number, popularity: number) =>
     run("INSERT INTO puzzles (id, pack_id, answer, hint, popularity) VALUES (?, ?, ?, ?, ?)", `${pack}-${k}`, pack, `${WORDS[k % 16]} ${WORDS[(k * 7 + 3) % 16]} ${k}`, `Clue number ${k}`, popularity);
 
-  it("the titles before it stay playable: a popularity no bar reaches, every bar at 0", async () => {
+  it("the titles before it stay playable (a popularity no bar reaches); the packs an import fills have #104's bars", async () => {
     expect(await count("puzzles", "pack_id IN ('movies', 'books') AND popularity <> 1000000")).toBe(0);
-    expect(await count("packs", "id NOT LIKE 'tiny%' AND min_popularity <> 0")).toBe(0);
+    const bars = await db.prepare("SELECT id, min_popularity AS bar FROM packs WHERE id NOT LIKE 'tiny%' ORDER BY sort_order").all();
+    expect(Object.fromEntries(bars.results.map((r) => [r.id, r.bar]))).toEqual({ idioms: 0, movies: 40, tv: 30, songs: 20, books: 30, bollywood: 10, quotes: 0, places: 0, hindisongs: 0 });
+    expect(await count("packs", "id NOT LIKE 'tiny%' AND puzzle_count <> (SELECT COUNT(*) FROM puzzles WHERE pack_id = packs.id)")).toBe(0);
+  });
+
+  it("an answer needs a letter or digit (else it has no initials), on insert and update", async () => {
+    const id = await makePack(1);
+    await expect(run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, '!! ??', 'A clue')", `${id}-2`, id)).rejects.toThrow(/no initials/);
+    await expect(run("UPDATE puzzles SET answer = '— —' WHERE id = ?", `${id}-1`)).rejects.toThrow(/no initials/);
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, 'Rock & Roll', 'A clue')", `${id}-2`, id);
+  });
+
+  it("an older answer with no initials is logged and skipped, never holding the others up", async () => {
+    const id = await makePack(0);
+    await run("DROP TRIGGER puzzles_answer_has_initials_insert");
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, '!! ??', 'A clue')", `${id}-1`, id);
+    await run("CREATE TRIGGER puzzles_answer_has_initials_insert BEFORE INSERT ON puzzles WHEN NEW.answer NOT GLOB '*[A-Za-z0-9&]*' BEGIN SELECT RAISE(ABORT, 'no initials'); END");
+    onTestFinished(() => run("DELETE FROM puzzles WHERE id = ?", `${id}-1`).then(() => {}));
+    await run("INSERT INTO puzzles (id, pack_id, answer, hint) VALUES (?, ?, 'Two Words', 'A clue')", `${id}-2`, id);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await fillInitials(db)).toBeGreaterThan(0);
+    expect(await initialsOf(`${id}-2`)).toBe("T W");
+    expect(error).toHaveBeenCalledWith(`Puzzle ${id}-1 has no initials: its answer has no letters or digits`);
+  });
+
+  it("a lowered bar's titles are numbered by the scheduled job, in random order, not by popularity", async () => {
+    const id = await makePack(0);
+    await run("UPDATE packs SET min_popularity = 1000 WHERE id = ?", id);
+    for (let k = 1; k <= 40; k++) await add(id, k, k);
+    expect(await packRow(id)).toEqual({ count: 0, next: 1 });
+    await run("UPDATE packs SET min_popularity = 1 WHERE id = ?", id);
+    expect(await packRow(id)).toEqual({ count: 0, next: 1 });
+    expect(await numberAtBar(db)).toBe(40);
+    expect(await packRow(id)).toEqual({ count: 40, next: 41 });
+    const order = (await db.prepare("SELECT popularity FROM puzzles WHERE pack_id = ? ORDER BY seq").bind(id).all<{ popularity: number }>()).results.map((r) => r.popularity);
+    expect([...order].sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, k) => k + 1));
+    expect(order).not.toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toEqual([...order].sort((a, b) => b - a));
+    expect(await numberAtBar(db)).toBe(0);
   });
 
   it("only titles at their pack's bar are numbered and counted; moving a popularity or the bar keeps both right", async () => {
@@ -455,6 +493,8 @@ describe("titles at scale: the popularity bar and initials (#144)", () => {
     await run("UPDATE packs SET min_popularity = 58 WHERE id = ?", id);
     expect(await packRow(id)).toEqual({ count: 1, next: 4 });
     await run("UPDATE packs SET min_popularity = 0 WHERE id = ?", id);
+    expect(await packRow(id)).toEqual({ count: 3, next: 4 });
+    await numberAtBar(db);
     expect(await seqOf(`${id}-4`)).toBe(4);
     expect(await packRow(id)).toEqual({ count: 4, next: 5 });
     // Deleted: a counted title is uncounted; one below the bar changes nothing.

@@ -45,6 +45,9 @@ const AT_BAR = "popularity >= (SELECT min_popularity FROM packs WHERE id = puzzl
 /** Titles whose initials the scheduled job fills per round (fillInitials), and rounds per run. */
 const INITIALS_BATCH = 500;
 const INITIALS_ROUNDS = 10;
+/** Titles the scheduled job numbers per round when a bar was lowered (numberAtBar), and rounds per run. */
+const NUMBER_BATCH = 1_000;
+const NUMBER_ROUNDS = 10;
 
 /** Every catalogue query. Each is an index seek (test/scale.test.ts checks the plans). */
 export const SQL = {
@@ -65,10 +68,22 @@ export const SQL = {
   /** Unused playable puzzles, counted up to LOW_UNUSED only. */
   unusedLeft: `SELECT COUNT(*) AS n FROM (SELECT 1 FROM puzzles INDEXED BY puzzles_unused WHERE daily_date IS NULL AND seq IS NOT NULL AND ${AT_BAR} LIMIT ${LOW_UNUSED})`,
   /** Titles whose initials are still to compute ('': inserted without them, or their answer changed). */
-  initialsMissing: "SELECT id, answer FROM puzzles WHERE initials = '' LIMIT ?",
+  initialsMissing: "SELECT id, answer FROM puzzles WHERE initials = '' AND id NOT IN (SELECT value FROM json_each(?2)) LIMIT ?1",
   /** Sets them from a JSON list of {id, answer, initials}, unless the answer changed meanwhile. */
   setInitials:
     "UPDATE puzzles SET initials = j.value ->> 'initials' FROM json_each(?) AS j WHERE puzzles.id = j.value ->> 'id' AND puzzles.answer = j.value ->> 'answer'",
+  /** Titles at their pack's bar with no number yet (the bar was lowered), in random order: a seek per pack. */
+  unnumbered: `SELECT p.id, p.pack_id FROM packs CROSS JOIN puzzles p INDEXED BY puzzles_pack_popularity ON p.pack_id = packs.id AND p.seq IS NULL AND p.popularity >= packs.min_popularity
+    ORDER BY random() LIMIT ?`,
+  /**
+   * Numbers these titles of a pack (a JSON list of ids), in list order, from its next_seq on. Each is found by id: the
+   * unary + keeps the planner off the (pack_id, seq) index, which would walk every unnumbered title of the pack per id.
+   */
+  numberIds: `UPDATE puzzles SET seq = (SELECT next_seq FROM packs WHERE id = ?1) + j.key FROM json_each(?2) AS j
+    WHERE puzzles.id = j.value AND +puzzles.pack_id = ?1 AND +puzzles.seq IS NULL`,
+  /** Then moves the pack's next_seq past them and counts its playable titles again. */
+  numberedCount: `UPDATE packs SET next_seq = next_seq + json_array_length(?2),
+    puzzle_count = (SELECT COUNT(*) FROM puzzles WHERE pack_id = ?1 AND seq IS NOT NULL AND popularity >= packs.min_popularity) WHERE id = ?1`,
   /** The player (by id, or by device token hash) and their places in these packs: one row per place, or one empty. */
   soloPlaces: (n: number) => `SELECT p.id AS player_id, s.pack_id, s.cycle, s.cycle_size, s.position, s.played
     FROM players p LEFT JOIN solo_progress s ON s.player_id = p.id AND s.pack_id IN (${placeholders(n)}) WHERE p.id = ?`,
@@ -459,13 +474,45 @@ export async function pickAhead(db: D1Database, now = Date.now()): Promise<void>
  */
 export async function fillInitials(db: D1Database): Promise<number> {
   let filled = 0;
+  // Answers with no initials (the database refuses new ones; an older row could have one): logged, then left out of
+  // the next rounds, so they never hold the others up.
+  const skipped: string[] = [];
   for (let round = 0; round < INITIALS_ROUNDS; round++) {
-    const rows = (await db.prepare(SQL.initialsMissing).bind(INITIALS_BATCH).all<{ id: string; answer: string }>()).results;
+    const rows = (await db.prepare(SQL.initialsMissing).bind(INITIALS_BATCH, JSON.stringify(skipped)).all<{ id: string; answer: string }>()).results;
     const set = rows.map((r) => ({ ...r, initials: initials(r.answer) }));
-    for (const r of set) if (!r.initials) console.error(`Puzzle ${r.id} has no initials: its answer has no words`);
+    for (const r of set) {
+      if (r.initials) continue;
+      console.error(`Puzzle ${r.id} has no initials: its answer has no letters or digits`);
+      skipped.push(r.id);
+    }
     const ok = set.filter((r) => r.initials);
     if (ok.length > 0) filled += (await db.prepare(SQL.setInitials).bind(JSON.stringify(ok)).run()).meta.changes;
-    if (rows.length < INITIALS_BATCH || ok.length === 0) break;
+    if (rows.length < INITIALS_BATCH) break;
   }
   return filled;
+}
+
+/**
+ * The scheduled job: number the titles a lowered bar let in (migrations/0020), in random order, so a Solo cycle that
+ * serves numbers added since it began, in order, doesn't serve them by popularity. Per pack, in one transaction: the
+ * numbers from next_seq on, then the pack's next_seq and count. Returns how many it numbered.
+ */
+export async function numberAtBar(db: D1Database): Promise<number> {
+  let numbered = 0;
+  for (let round = 0; round < NUMBER_ROUNDS; round++) {
+    const rows = (await db.prepare(SQL.unnumbered).bind(NUMBER_BATCH).all<{ id: string; pack_id: string }>()).results;
+    const byPack = new Map<string, typeof rows>();
+    for (const r of rows) byPack.set(r.pack_id, [...(byPack.get(r.pack_id) ?? []), r]);
+    if (byPack.size > 0) {
+      const results = await db.batch(
+        [...byPack].flatMap(([pack, list]) => {
+          const ids = JSON.stringify(list.map((r) => r.id));
+          return [db.prepare(SQL.numberIds).bind(pack, ids), db.prepare(SQL.numberedCount).bind(pack, ids)];
+        }),
+      );
+      numbered += results.filter((_, k) => k % 2 === 0).reduce((n, r) => n + r.meta.changes, 0);
+    }
+    if (rows.length < NUMBER_BATCH) break;
+  }
+  return numbered;
 }

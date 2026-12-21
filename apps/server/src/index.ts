@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { type AppEnv, CODE_RE, d1Session, error, errorText, json, notFound, today } from "./http";
 import { compactDailyResults, compactAfterDays } from "./compact";
-import { fillInitials, pickAhead } from "./content";
+import { fillInitials, numberAtBar, pickAhead } from "./content";
 import { InviteError } from "./invites";
 import { maintenance, writesPaused } from "./maintenance";
 import { auth } from "./routes/auth";
@@ -71,6 +71,12 @@ export default {
       await fillInitials(env.DB);
     } catch (e) {
       console.error("Filling titles' initials failed:", errorText(e));
+      failed ??= e;
+    }
+    try {
+      await numberAtBar(env.DB);
+    } catch (e) {
+      console.error("Numbering titles a lowered bar let in failed:", errorText(e));
       failed ??= e;
     }
     try {

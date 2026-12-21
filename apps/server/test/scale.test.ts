@@ -2,7 +2,7 @@
 // import leaves them. Every catalogue query (content.ts SQL) must seek an index, never scan puzzles, and the hot ones
 // stay fast (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
 import { describe, expect, it, vi } from "vitest";
-import { SQL, dailyPuzzle, fillInitials, pickDaily, randomPuzzles, soloNext, testHooks } from "../src/content";
+import { SQL, dailyPuzzle, fillInitials, numberAtBar, pickDaily, randomPuzzles, soloNext, testHooks } from "../src/content";
 import { db, explain, makePlayer } from "./helpers";
 
 const SECRET = "test-progress-secret";
@@ -62,16 +62,14 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     // Only the titles at the bar are numbered and counted.
     for (const id of packs) expect(await packRow(id)).toEqual({ count: PLAYABLE, max: PLAYABLE });
 
-    // The queries of content.ts, and the ones the schema runs on a write: the triggers' (seq, count, bar, initials)
-    // and the foreign keys' (deleting a puzzle or a pack checks what names it).
+    // The queries of content.ts, then hand-copied ones the schema runs on a write: the triggers' (copies of
+    // migrations/0014 and 0020's statements: keep them in step) and the foreign keys' (deleting a puzzle or a pack checks
+    // what names it). The timed bar move and fillInitials below cover the triggers' speed end to end.
     const queries: [string, string][] = [
       ...Object.entries(SQL).map(([name, q]): [string, string] => [name, typeof q === "function" ? q(16) : q]),
-      ["trigger seq", "SELECT next_seq FROM packs WHERE id = ?"],
-      ["trigger count", "UPDATE packs SET next_seq = next_seq + 1, puzzle_count = puzzle_count + 1 WHERE id = ?"],
-      ["trigger bar", "SELECT min_popularity FROM packs WHERE id = ?"],
-      ["trigger bar moved: number", "UPDATE puzzles SET popularity = popularity WHERE pack_id = ? AND seq IS NULL AND popularity >= ?"],
-      ["trigger bar moved: count", "SELECT COUNT(*) FROM puzzles WHERE pack_id = ? AND seq IS NOT NULL AND popularity >= ?"],
-      ["trigger initials stale", "UPDATE puzzles SET initials = '' WHERE id = ?"],
+      ["copy of trigger seq", "SELECT next_seq FROM packs WHERE id = ?"],
+      ["copy of trigger count", "UPDATE packs SET next_seq = next_seq + 1, puzzle_count = puzzle_count + 1 WHERE id = ?"],
+      ["copy of trigger bar moved: count", "SELECT COUNT(*) FROM puzzles WHERE pack_id = ? AND seq IS NOT NULL AND popularity >= ?"],
       ["fk daily_results", "SELECT 1 FROM daily_results WHERE puzzle_id = ?"],
       ["fk players", "SELECT 1 FROM players WHERE last_solved_puzzle_id = ?"],
       ["fk puzzles of a pack", "SELECT 1 FROM puzzles WHERE pack_id = ?"],
@@ -85,7 +83,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       // setInitials is given, and the bounded count (LIMIT 60) of the unused playable ones, which walks only their index.
       for (const step of plan) {
         if (name === "unusedLeft" && step === "SCAN puzzles USING INDEX puzzles_unused") continue;
-        expect(`${name}: ${step}`).not.toMatch(/: SCAN (?!packs\b|\(subquery|j VIRTUAL TABLE)/);
+        expect(`${name}: ${step}`).not.toMatch(/: SCAN (?!packs\b|\(subquery|(j|json_each) VIRTUAL TABLE)/);
       }
       // A seek on daily_date for `IS NULL` walks every unused puzzle: only the bounded count (LIMIT 60) may do that;
       // the others use it for a real date.
@@ -104,7 +102,8 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       unusedFrom: await time(200, () => db.prepare(SQL.unusedFrom).bind(packs[rand(PACKS) - 1], rand(PLAYABLE)).first()),
       packs: await time(50, () => db.prepare(SQL.packs).all()),
       unusedLeft: await time(50, () => db.prepare(SQL.unusedLeft).first()),
-      initialsMissing: await time(50, () => db.prepare(SQL.initialsMissing).bind(500).all()),
+      initialsMissing: await time(50, () => db.prepare(SQL.initialsMissing).bind(500, "[]").all()),
+      unnumbered: await time(50, () => db.prepare(SQL.unnumbered).bind(1000).all()),
       soloNext: await time(100, () => soloNext(db, { playerId: player.id, secret: SECRET }, packs.slice(0, 3))),
       roomDraw120: await time(20, () => randomPuzzles(db, packs, 120)),
       // For comparison only: what one full scan of the table costs.
@@ -130,12 +129,14 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       .first<{ n: number }>();
     expect(below!.n).toBe(0);
 
-    // The bar moves (one console edit): lowered, the titles newly at it are numbered and counted; raised back, they're
-    // gaps again (their numbers kept) and the count is back.
+    // The bar moves (one console edit): lowered, the titles newly at it are numbered (the scheduled job, in random
+    // order) and counted; raised back, they're gaps again (their numbers kept) and the count is back.
     const barStart = performance.now();
     await db.prepare("UPDATE packs SET min_popularity = ? WHERE id = 'scalea'").bind(BAR - 50).run();
+    expect(await numberAtBar(db)).toBe(PLAYABLE);
     const barLowerMs = performance.now() - barStart;
     expect(await packRow("scalea")).toEqual({ count: PLAYABLE * 2, max: PLAYABLE * 2 });
+    expect(await numberAtBar(db)).toBe(0);
     await db.prepare("UPDATE packs SET min_popularity = ? WHERE id = 'scalea'").bind(BAR).run();
     expect(await packRow("scalea")).toEqual({ count: PLAYABLE, max: PLAYABLE * 2 });
 
@@ -161,6 +162,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       unusedFrom: ms.unusedFrom,
       unusedLeft: ms.unusedLeft,
       initialsMissing: ms.initialsMissing,
+      unnumbered: ms.unnumbered,
     }))
       expect(t, name).toBeLessThan(10);
     expect(ms.soloNext).toBeLessThan(30);
