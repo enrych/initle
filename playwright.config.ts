@@ -74,7 +74,7 @@ export default defineConfig<TestOptions>({
     {
       name: "default",
       testDir: "e2e/default",
-      use: { baseURL: workerUrl("default"), stubPorts: { google: STUB_PORTS.google, push: STUB_PORTS.push, deadPush: STUB_PORTS.deadPush } },
+      use: { baseURL: workerUrl("default"), stubPorts: { google: STUB_PORTS.google, deadPush: STUB_PORTS.deadPush } },
       webServer: workerServer("default"),
     },
     {

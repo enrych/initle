@@ -22,7 +22,6 @@ export const STUB_PORTS = {
   google: PORT_BASE + 10,
   analyticsGoogle: PORT_BASE + 11,
   posthog: PORT_BASE + 12,
-  push: PORT_BASE + 13,
   /** A push endpoint nobody listens on. */
   deadPush: PORT_BASE + 14,
   /** The no-secret Worker's PostHog host: it has no POSTHOG_KEY, so this must hear nothing. */
