@@ -16,15 +16,20 @@ const MIRROR_TOKEN_KEY = "token";
 
 const newToken = () => randomHex(TOKEN_BYTES);
 
+/** This device's identity. A missing or unusable saved value is replaced once and saved, so it never changes between calls. */
 export function getIdentity(): Identity {
   const saved = store.get<Partial<Identity>>(IDENTITY_KEY, {});
-  const identity: Identity = {
+  const identity = repairIdentity(saved);
+  if (identity.token !== saved.token || identity.name !== saved.name || identity.avatar !== saved.avatar) save(identity);
+  return identity;
+}
+
+function repairIdentity(saved: Partial<Identity>): Identity {
+  return {
     token: saved.token && saved.token.length >= TOKEN_MIN_LENGTH ? saved.token : newToken(),
     name: saved.name ?? "",
     avatar: saved.avatar && (AVATARS as readonly string[]).includes(saved.avatar) ? saved.avatar : pick(AVATARS),
   };
-  if (!saved.token) save(identity);
-  return identity;
 }
 
 export function saveIdentity(patch: Partial<Omit<Identity, "token">>): Identity {
