@@ -8,6 +8,7 @@ import { AccountButton } from "../components/Account";
 import { finishGoogle } from "../lib/auth";
 import { cn } from "../lib/cn";
 import { copyText, shareOrCopy } from "../lib/share";
+import { savePlayerSettings } from "../lib/player";
 import { ensureProfile, friendUrl, lastSeenLabel, rankFriends, resultLabel, social, type FriendRow, type Leaderboard, type Me, type Profile } from "../lib/social";
 import { NameAvatarPicker } from "./Home";
 import { getIdentity, saveIdentity } from "../lib/identity";
@@ -119,7 +120,7 @@ export function FriendsPage() {
 
   const setHidden = async (hidden: boolean) => {
     try {
-      setMe(await ensureProfile({ hidden }));
+      setMe(await savePlayerSettings({ hidden }));
       setBoard(await social.leaderboard());
     } catch (e) {
       toast((e as Error).message, "bad");

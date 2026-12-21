@@ -8,7 +8,7 @@ import { store } from "./storage";
 import type { DailyRecord } from "./streak";
 
 export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number; daily: DailyRecord };
-type PlayerSettings = { hidden?: boolean; reminders?: boolean };
+export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
 
 const ME_KEY = "initle:me";
 
@@ -71,10 +71,12 @@ export const playerReady = () => ready;
 
 /**
  * Make sure the server knows this player under their current name and avatar (players who never picked a name get a
- * suggested one), saving `settings` when given. Waits for the startup check first, so a device over the new-player
- * limit asks nothing.
+ * suggested one). Waits for the startup check first, so a device over the new-player limit asks nothing.
  */
-export const ensureProfile = (settings: PlayerSettings = {}): Promise<Me> => ready.then(() => saveProfile(settings));
+export const ensureProfile = (): Promise<Me> => ready.then(() => saveProfile({}));
+
+/** Save the player's leaderboard and reminder settings (with their current name and avatar), after the startup check. */
+export const savePlayerSettings = (settings: PlayerSettings): Promise<Me> => ready.then(() => saveProfile(settings));
 
 function saveProfile(settings: PlayerSettings): Promise<Me> {
   const guest = activeGuestMode();
