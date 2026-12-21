@@ -1,5 +1,7 @@
 import type { BoardTile, PackSummary } from "@initle/core/client";
 import { call, callWithBody, request, withQuery } from "./http";
+import { rememberDailyRecord } from "./player";
+import type { DailyRecord } from "./streak";
 
 export type RoomStatus = { exists: boolean; phase?: string; players?: number; full?: boolean };
 export type DailyAttempt = { guess: string; newlyLocked: number };
@@ -46,6 +48,8 @@ export type DailyGuessResult = {
   attempts?: DailyAttempt[];
   /** False when the guess wasn't counted (already finished, or made against an older state): the reply is the game as it stands. */
   counted?: boolean;
+  /** The account's Daily record, once the game is done (absent for a guest without an account and on archive days). */
+  record?: DailyRecord;
 };
 
 export type SoloPuzzle = { id: string; pack: string; wordCount: number; stages: number; board: BoardTile[]; remaining: number; cycled: boolean };
@@ -64,5 +68,10 @@ export const api = {
   soloGiveUp: (id: string, progress: string | null) =>
     callWithBody<{ answer: string; about?: string; hint: string; board: BoardTile[] }>("/api/solo/giveup", "POST", { id, progress }),
   daily: (day?: number) => call<DailyPuzzle>(withQuery("/api/daily", { day })),
-  dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) => callWithBody<DailyGuessResult>("/api/daily/guess", "POST", body),
+  dailyGuess: (body: { day: number; guess: string; progress: string | null; made: number }) => callWithBody<DailyGuessResult>("/api/daily/guess", "POST", body).then(keepDailyRecord),
 };
+
+function keepDailyRecord(result: DailyGuessResult): DailyGuessResult {
+  if (result.record) rememberDailyRecord(result.record);
+  return result;
+}

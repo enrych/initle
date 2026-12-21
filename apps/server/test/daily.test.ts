@@ -11,7 +11,7 @@ const streakOf = async (id: number) =>
     .prepare("SELECT p.cur_streak c, p.best_streak b, z.daily_date d FROM players p LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_id WHERE p.id = ?")
     .bind(id)
     .first<{ c: number; b: number; d: string | null }>();
-const save = async (player: Player, day: number, from: DailyGame | null, to: DailyGame) => saveGuess(db, player, day, await dailyItem(day), from, to);
+const save = async (player: Player, day: number, from: DailyGame | null, to: DailyGame) => (await saveGuess(db, player, day, await dailyItem(day), from, to)).saved;
 
 describe("Daily streaks (saveGuess)", () => {
   it("starts at 1, grows on consecutive days, restarts after a gap but keeps the best", async () => {

@@ -4,7 +4,7 @@
 // stateless (signed progress tokens only, see routes/daily.ts).
 import { type Item, cleanText, dayDate, evaluateGuess, parseJson, sha256Hex } from "@initle/core";
 import { dailyStatsQuery, rememberDailyStats, toDailyStats } from "./db";
-import { LAST_SOLVED, PLAYER_COLUMNS, type Player, forgetBoards } from "./social";
+import { type DailyRecord, LAST_SOLVED, PLAYER_COLUMNS, type Player, dailyRecordQuery, forgetBoards, toDailyRecord } from "./social";
 
 export type Attempt = { guess: string; newlyLocked: number };
 /** One account's game of one Daily. `guesses` counts every guess the server took. */
@@ -61,7 +61,10 @@ export async function findPlayerGame(db: D1Database, token: string, item: Item):
  * a re-sent request, another device): then nothing changed. Finishing updates the player's streak in the same
  * transaction, guarded by the finished row and the date of the last solve, so a finish counts once.
  */
-export async function saveGuess(db: D1Database, player: Player, day: number, item: Item, from: DailyGame | null, to: DailyGame): Promise<boolean> {
+/** `saved`: false when another request got there first. `record`: the player's Daily record once this guess finished the game. */
+export type SavedGuess = { saved: boolean; record: DailyRecord | null };
+
+export async function saveGuess(db: D1Database, player: Player, day: number, item: Item, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
   const now = Date.now();
   const stmts: D1PreparedStatement[] = [];
   if (!from) {
@@ -93,13 +96,14 @@ export async function saveGuess(db: D1Database, player: Player, day: number, ite
             .prepare(`UPDATE players SET cur_streak = 0, last_seen_at = ?5 WHERE id = ?1 AND ${notYet} AND ${finishedAs("failed_at")}`)
             .bind(player.id, item.id, dayDate(day), dayDate(day - 1), now),
     );
-    // A finish counts the day's stats again in the same trip, after this game: this isolate's copy stays fresh (db.ts).
-    stmts.push(dailyStatsQuery(db, item.id));
+    // In the same trip, after this game: the player's record with the new streak, and the day's stats counted
+    // again, so this isolate's copy stays fresh (db.ts).
+    stmts.push(dailyRecordQuery(db, player.id), dailyStatsQuery(db, item.id));
   }
   const results = await db.batch(stmts);
-  if (to.done) {
-    rememberDailyStats(item.id, toDailyStats((results.at(-1)?.results ?? []) as Parameters<typeof toDailyStats>[0]));
-    forgetBoards();
-  }
-  return (results[from ? 0 : 1]?.meta.changes ?? 0) > 0;
+  const saved = (results[from ? 0 : 1]?.meta.changes ?? 0) > 0;
+  if (!to.done) return { saved, record: null };
+  rememberDailyStats(item.id, toDailyStats((results.at(-1)?.results ?? []) as Parameters<typeof toDailyStats>[0]));
+  forgetBoards();
+  return { saved, record: toDailyRecord(results.at(-2)?.results?.[0] as Parameters<typeof toDailyRecord>[0], day) };
 }

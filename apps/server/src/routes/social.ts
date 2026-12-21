@@ -7,7 +7,7 @@ import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, readJson, requ
 import { limit } from "../limits";
 import { writesPaused } from "../maintenance";
 import { player } from "../middleware";
-import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, deleteAccount, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readToken, removeFriend, upsertPlayer } from "../social";
+import { FRIEND_CODE_RE, TOO_MANY, type Player, addFriend, deleteAccount, ensurePlayer, friendsBoard, globalBoard, liveStreak, publicProfile, readDailyRecord, readToken, removeFriend, upsertPlayer } from "../social";
 
 /** The `day` asked for, up to the player's today (#91: their local date). */
 const dayParam = (url: URL, today: number) => {
@@ -18,7 +18,8 @@ const dayParam = (url: URL, today: number) => {
 /** The Daily of `day` (puzzles.daily_date): its results are keyed by the puzzle (#94). */
 const puzzleOfDay = async (env: Env, day: number) => (await dailyPuzzle(env.DB, dayDate(day))).item.id;
 
-const meJson = (p: Player, today: number) => ({
+/** The player as the app keeps it, with their Daily record. */
+const meJson = async (db: D1Database, p: Player, today: number) => ({
   id: p.friend_code,
   name: p.name,
   avatar: p.avatar,
@@ -26,6 +27,7 @@ const meJson = (p: Player, today: number) => ({
   reminders: p.streak_reminders === 1,
   streak: liveStreak(p, today),
   best: p.best_streak,
+  daily: await readDailyRecord(db, p.id, today),
 });
 
 export const social = new Hono<AppEnv>()
@@ -38,7 +40,7 @@ export const social = new Hono<AppEnv>()
     const flag = (v: unknown) => (typeof v === "boolean" ? v : undefined);
     const input = { name: body.name, avatar: body.avatar, hidden: flag(body.hidden), reminders: flag(body.reminders) };
     const res = await upsertPlayer(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
-    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(meJson(res.player, playerToday(c.req.raw, res.player)));
+    return "error" in res ? error(res.error === TOO_MANY ? 429 : 400, res.error) : json(await meJson(c.env.DB, res.player, playerToday(c.req.raw, res.player)));
   })
   // Delete my account and everything kept for it (#105). create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -69,7 +71,7 @@ export const social = new Hono<AppEnv>()
           .catch(() => {}),
       );
     }
-    return json(meJson(me, playerToday(c.req.raw, me)));
+    return json(await meJson(c.env.DB, me, playerToday(c.req.raw, me)));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
     const code = c.req.param("code");

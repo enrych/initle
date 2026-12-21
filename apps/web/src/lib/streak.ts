@@ -1,12 +1,11 @@
+// The Daily streak and totals belong to the account: the server keeps them, and this device shows the copy it was last
+// sent (with the player, and with the guess that finishes a Daily).
 import { CONFIG, localDay } from "@initle/core/client";
-import { store } from "./storage";
+import { cachedMe } from "./player";
 import { browserTimeZone } from "./time";
 
-/** Daily streak record, kept on this device. */
 export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
 export type StreakStatus = { streak: number; best: number; playedToday: boolean; atRisk: boolean };
-
-const RECORD_KEY = "initle:daily:record";
 
 export const STREAK_MILESTONES = [3, 7, 14, 30, 50, 100, 365];
 
@@ -17,8 +16,9 @@ export function todayNumber(now = Date.now()): number {
   return localDay(browserTimeZone(), now);
 }
 
+/** This account's record; empty without one. */
 export function getRecord(): DailyRecord {
-  return { ...emptyRecord(), ...store.get<Partial<DailyRecord>>(RECORD_KEY, {}) };
+  return cachedMe()?.daily ?? emptyRecord();
 }
 
 /** A streak survives if yesterday's (or today's) puzzle was solved. */
@@ -30,20 +30,10 @@ export function streakStatus(now = Date.now()): StreakStatus {
   return { streak: alive ? record.streak : 0, best: record.best, playedToday, atRisk: alive && !playedToday };
 }
 
-/** Counts `day`'s result once (a later call for the same day changes nothing). */
-export function updateRecord(day: number, solvedStage: number | null): DailyRecord {
-  const record = getRecord();
-  if (record.lastDay >= day) return record;
-  const next = solvedStage === null ? countMiss(record) : countSolve(record, day, solvedStage);
-  const saved = { ...next, played: record.played + 1, lastDay: day };
-  store.set(RECORD_KEY, saved);
-  return saved;
+/**
+ * The record after `day`'s Daily finished. The server counted it (and sent the new record with the finishing guess,
+ * or with the player when it finished on another device), so this is the account's record as last sent.
+ */
+export function updateRecord(_day: number, _solvedStage: number | null): DailyRecord {
+  return getRecord();
 }
-
-function countSolve(record: DailyRecord, day: number, solvedStage: number): DailyRecord {
-  const streak = record.lastDay === day - 1 ? record.streak + 1 : 1;
-  const dist = record.dist.map((count, stage) => (stage === solvedStage ? count + 1 : count));
-  return { ...record, wins: record.wins + 1, streak, best: Math.max(record.best, streak), dist };
-}
-
-const countMiss = (record: DailyRecord): DailyRecord => ({ ...record, streak: 0 });

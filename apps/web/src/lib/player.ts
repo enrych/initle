@@ -4,8 +4,9 @@ import { ApiError, call, callWithBody } from "./http";
 import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "./storage";
+import type { DailyRecord } from "./streak";
 
-export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number };
+export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number; daily: DailyRecord };
 type PlayerSettings = { hidden?: boolean; reminders?: boolean };
 
 const ME_KEY = "initle:me";
@@ -34,6 +35,12 @@ export const cachedMe = () => store.get<Me | null>(ME_KEY, null);
 /** This device now plays as `me`. */
 export const rememberPlayer = (me: Me) => store.set(ME_KEY, me);
 export const forgetPlayer = () => store.remove(ME_KEY);
+
+/** The account's Daily record the server sent after a finish: the copy kept with the player. */
+export function rememberDailyRecord(record: DailyRecord) {
+  const me = cachedMe();
+  if (me) rememberPlayer({ ...me, streak: record.streak, best: record.best, daily: record });
+}
 
 /**
  * Resolves once startup has made sure this device has a player, gave up, or took longer than READY_MS. Never hangs.

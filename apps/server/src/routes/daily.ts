@@ -6,7 +6,7 @@ import { type DailyGame, findPlayerGame, readGame, saveGuess } from "../daily";
 import { getDailyStats } from "../db";
 import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, progressSecret, readJson, rememberZone, requestZone, today } from "../http";
 import { limit } from "../limits";
-import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
+import { type DailyRecord, type Player, ensurePlayer, findPlayer, readDailyRecord, readToken } from "../social";
 
 // Solo, archive Dailies and guests without an account are stateless: the browser keeps its progress, but only as a
 // token the server signed (see core progress.ts). Today's Daily with an account is kept by the server (src/daily.ts).
@@ -129,10 +129,10 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
   const { day } = body;
   const puzzle = puzzleOf(day, await ownerTag(secret, player.account_id));
   const from = await gameOf(env, player, day, item, read);
-  const reply = async (g: DailyGame, newlyLocked: number, counted: boolean) => {
+  const reply = async (g: DailyGame, newlyLocked: number, counted: boolean, record: DailyRecord | null = null) => {
     const view = gameView(item, g);
     const rest = g.done
-      ? { stats: await getDailyStats(env.DB, item.id).catch(() => null) }
+      ? { stats: await getDailyStats(env.DB, item.id).catch(() => null), record: record ?? (await readDailyRecord(env.DB, player.id, day)) }
       : { progress: await signProgress(secret, puzzle, { stage: view.stage, locked: g.locked }) };
     return json({ ...view, newlyLocked, counted, ...rest });
   };
@@ -150,11 +150,10 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
     solved: result.solved,
     done: result.solved || guesses >= CONFIG.STAGES,
   };
-  if (!(await saveGuess(env.DB, player, day, item, from, to))) {
-    // Another request moved the game first.
-    return reply((await readGame(env.DB, player.id, item)) ?? start, 0, false);
-  }
-  return reply(to, result.newlyLocked.length, true);
+  const { saved, record } = await saveGuess(env.DB, player, day, item, from, to);
+  // Another request moved the game first.
+  if (!saved) return reply((await readGame(env.DB, player.id, item)) ?? start, 0, false);
+  return reply(to, result.newlyLocked.length, true, record);
 }
 
 async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, todayNum: number, known?: Player | null, read?: DailyEnv["Variables"]["today"]): Promise<Response> {
