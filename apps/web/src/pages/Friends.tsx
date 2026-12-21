@@ -195,6 +195,12 @@ export function FriendInvitePage() {
       .catch(() => {});
   }, [code, navigate]);
 
+  // This device's name may only arrive with startup (a suggested one), after the first render: take it once, when
+  // the invite has loaded, so a player who clears the field to type a new name isn't refilled.
+  useEffect(() => {
+    if (friend) setName((typed) => typed || getIdentity().name);
+  }, [friend]);
+
   const accept = async () => {
     if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
