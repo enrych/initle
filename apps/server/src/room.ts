@@ -1,5 +1,4 @@
 import {
-  AVATARS,
   CONFIG,
   idleTtlMs,
   initialRoom,
@@ -165,9 +164,8 @@ export class Room extends Server<Env> {
       // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
       if (current && current !== existing)
         return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
-      const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
       const err = await this.apply(
-        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, account },
+        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar: msg.avatar, account },
         conn,
       );
       if (err) return;

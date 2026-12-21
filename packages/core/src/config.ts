@@ -51,12 +51,14 @@ export function idleTtlMs(phase: Phase): number {
   return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
 }
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
+export const isAvatar = (value: string): boolean => (AVATARS as readonly string[]).includes(value);
 export const REACTIONS = ["😂", "🔥", "🤯", "👏", "😭", "🤔"] as const;
 
 /** Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next). */
 export type Timers = { stageMs: number; writeMs: number; voteMs: number };
 /** "untimed": reveals, writing and voting wait for the host's Next instead of a timer. */
-export type Speed = "relaxed" | "normal" | "fast" | "custom" | "untimed";
+export const SPEEDS = ["relaxed", "normal", "fast", "custom", "untimed"] as const;
+export type Speed = (typeof SPEEDS)[number];
 
 export const SPEED_PRESETS: Record<"relaxed" | "normal" | "fast", Timers> = {
   relaxed: { stageMs: 16_000, writeMs: 75_000, voteMs: 40_000 },

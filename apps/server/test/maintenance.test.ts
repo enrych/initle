@@ -55,7 +55,7 @@ describe("MAINTENANCE=writes", () => {
     const daily = await call("/api/daily", { token: fresh });
     expect(daily.status).toBe(200);
     expect(daily.body.game).toBeUndefined();
-    const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"], exclude: [] } });
+    const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"] } });
     expect(next.status).toBe(200);
     expect((await call("/api/solo/guess", { method: "POST", token: fresh, body: { id: next.body.id, guess: "qqq zzz" } })).status).toBe(200);
     expect(await hasPlayer(fresh)).toBe(false);

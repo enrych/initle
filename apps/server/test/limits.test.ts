@@ -91,7 +91,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     const ip = freshIp();
     await leave(ip, 3);
     // Solo with a new token: the limiter makes the player; the handler and analytics reuse it.
-    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"], exclude: [] } })).status).toBe(200);
+    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"] } })).status).toBe(200);
     // POST /api/me with a new token: made once, by the handler, after the name checks out.
     expect((await call("/api/me", { token: newToken(), ip, body: { name: "Dee", avatar: "fox" } })).status).toBe(200);
     expect(await remaining(ip)).toBe(1);
@@ -113,7 +113,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     let uses = 0;
     const IP_LIMITER = { limit: (o: RateLimitOptions) => (uses++, env.IP_LIMITER.limit(o)) };
     const counted = new Proxy(env, { get: (t, k) => (k === "IP_LIMITER" ? IP_LIMITER : Reflect.get(t, k)) });
-    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"], exclude: [] }, env: counted })).status).toBe(200);
+    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"] }, env: counted })).status).toBe(200);
     expect(uses).toBe(2);
   });
 
