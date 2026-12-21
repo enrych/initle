@@ -37,6 +37,8 @@ export const PORTS = {
   push: base + 13,
   /** A push endpoint nobody listens on. */
   deadPush: base + 14,
+  /** PostHog stand-in of the no-secret Worker, which has POSTHOG_HOST but no POSTHOG_KEY: it must hear nothing. */
+  noKeyPosthog: base + 15,
 } as const;
 export type WorkerName = "default" | "analytics" | "nosecret" | "maintenance";
 /** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
@@ -98,7 +100,7 @@ export default defineConfig<TestOptions>({
     {
       name: "nosecret",
       testMatch: /\/nosecret\.spec\.ts$/,
-      use: { baseURL: `http://localhost:${PORTS.nosecret}` },
+      use: { baseURL: `http://localhost:${PORTS.nosecret}`, ports: { posthog: PORTS.noKeyPosthog } },
       webServer: worker("nosecret", 2),
     },
     {

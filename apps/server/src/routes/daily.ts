@@ -4,7 +4,7 @@ import { createMiddleware } from "hono/factory";
 import { dailyPuzzle, ended } from "../content";
 import { type DailyGame, findPlayerGame, readGame, saveGuess } from "../daily";
 import { getDailyStats } from "../db";
-import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, progressSecret, readJson, rememberZone, requestZone, today, visit } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, progressSecret, readJson, rememberZone, requestZone, today } from "../http";
 import { limit } from "../limits";
 import { type Player, ensurePlayer, findPlayer, readToken } from "../social";
 
@@ -138,7 +138,6 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
   };
 
   if (from?.done || (body.made !== undefined && body.made !== (from?.guesses ?? 0))) {
-    visit(env, ctx, req, [], player);
     return reply(from ?? FRESH_GAME, 0, false);
   }
   const start = from ?? FRESH_GAME;
@@ -153,12 +152,8 @@ async function accountGuess(env: Env, req: Request, ctx: ExecutionContext, playe
   };
   if (!(await saveGuess(env.DB, player, day, item, from, to))) {
     // Another request moved the game first.
-    visit(env, ctx, req, [], player);
     return reply((await readGame(env.DB, player.id, item)) ?? start, 0, false);
   }
-  if (to.done) {
-    visit(env, ctx, req, [{ event: "daily_finished", properties: { day, solved: to.solved, stage: guesses - 1 }, once: true }], player);
-  } else visit(env, ctx, req, [], player);
   return reply(to, result.newlyLocked.length, true);
 }
 
@@ -203,9 +198,6 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, todayNu
   const finish = async (solvedStage: number | null) => {
     // Nothing here counts in the day's stats: archive days are practice, and today's stats count each account's one
     // game (accountGuess), not a guest's, which could be replayed from its last token or played again (#62).
-    // Today's puzzle only, once per player (replaying the last progress token can't re-send it).
-    const finished = { event: "daily_finished", properties: { day, solved: solvedStage !== null, stage: solvedStage ?? stage }, once: true };
-    visit(env, ctx, req, day === todayNum ? [finished] : [], known);
     const stats = await getDailyStats(env.DB, item.id).catch(() => null);
     return json({
       done: true,
@@ -222,7 +214,6 @@ async function dailyGuess(env: Env, req: Request, ctx: ExecutionContext, todayNu
 
   if (result.solved) return finish(stage);
   if (stage >= CONFIG.STAGES - 1) return finish(null);
-  visit(env, ctx, req, [], known);
   const next = stage + 1;
   return json({
     done: false,

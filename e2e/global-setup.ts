@@ -40,8 +40,9 @@ function settings(): Record<WorkerName, Record<string, string>> {
   return {
     default: { ...full, ...google(PORTS.google) },
     analytics: { ...full, ...google(PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${PORTS.posthog}`, POSTHOG_KEY: "test" },
-    // Fail closed: no PROGRESS_SECRET (an empty file, so a local .dev.vars can't supply one).
-    nosecret: {},
+    // Fail closed: no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't supply one). No POSTHOG_KEY
+    // either, but a PostHog host: analytics must send nothing.
+    nosecret: { POSTHOG_HOST: `http://localhost:${PORTS.noKeyPosthog}` },
     // The maintenance switch (#93).
     maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: randomBytes(32).toString("hex") },
   };

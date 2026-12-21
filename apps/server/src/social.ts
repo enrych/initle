@@ -36,11 +36,14 @@ export type Player = {
   time_zone: string | null;
   /** 1: send a reminder before the streak breaks (#91). The settings opt-out sets 0. */
   streak_reminders: number;
+  /** 1 if the player has a saved sign-in (identities), for analytics' is_signed_in. */
+  signed_in: number;
 };
 
 /** A Player as every query reads it: `p` is players, `z` the puzzle last solved (LAST_SOLVED). */
 export const PLAYER_COLUMNS =
-  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date, p.time_zone, p.streak_reminders";
+  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, z.daily_date AS last_solved_date, p.time_zone, p.streak_reminders, " +
+  "EXISTS (SELECT 1 FROM identities i WHERE i.player_id = p.id) AS signed_in";
 export const LAST_SOLVED = "LEFT JOIN puzzles z ON z.id = p.last_solved_puzzle_id";
 
 export type TodayResult = { guesses: number; solved: boolean; done: boolean; ms: number | null };
@@ -144,7 +147,7 @@ async function createPlayer(db: D1Database, token: string, name: string, avatar:
         db.prepare("INSERT INTO devices (token_hash, player_id, created_at) SELECT ?, id, ? FROM players WHERE account_id = ?").bind(hash, now, accountId),
       ]);
       const id = made!.results[0]!.id;
-      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null, time_zone: null, streak_reminders: 1 };
+      return { id, account_id: accountId, friend_code: code, name, avatar, show_on_leaderboard: show, cur_streak: 0, best_streak: 0, last_solved_puzzle_id: null, last_solved_date: null, time_zone: null, streak_reminders: 1, signed_in: 0 };
     } catch (e) {
       // A collision on the friend code: try another. Anything else (e.g. the token was registered
       // by a parallel request) falls through to a lookup.

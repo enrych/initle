@@ -1,62 +1,84 @@
-// Product analytics: a few server-side events to PostHog (no browser SDK, no cookies).
-// The person is always the player's private account id (players.account_id, a UUIDv7), never the friend code,
-// names, emails or IPs. Every token gets a player on its first request (social.ts ensurePlayer), so every
-// token-bearing request counts. Off unless the POSTHOG_KEY secret is set. Sending never slows or fails a
-// request: callers hand the promise to waitUntil.
-import { dayNumber, setBounded } from "@initle/core";
+// Product analytics: server-side events to PostHog (no browser SDK, no cookies). Off unless the POSTHOG_KEY
+// secret is set. Sending never slows or fails a request: callers hand the promise to waitUntil.
+//
+// The event catalogue below is the single source of truth: every event's name and property types live in
+// Events, and track() is the only way to send one.
+//
+// Conventions for every event:
+// - Events are `object_verb`, past tense, snake_case (`game_opened`).
+// - Our properties are snake_case; true/false properties start with `is_`; counts are plain plurals (`hints`).
+// - `$`-prefixed properties are PostHog's standard ones ($os, $browser, $device_type, $ip...): their names and
+//   values follow PostHog, so its built-in breakdowns work.
+// - Our own fixed-choice values are lowercase strings.
+// - Use the game's own words: deck, hint, clue, attempt.
+// - Every occurrence is sent, and PostHog does the counting: no server-side de-duplication.
+// - A new event needs an issue that says what decision it informs.
+//
+// Adding one: a line in Events (name and property types), then `track(env, who, "name", { ... })` where it happens.
+//
+// Every event also carries the common properties (track adds them):
+// - distinct_id: the player's private account id (players.account_id, a UUIDv7). Never the friend code,
+//   names, emails or IPs. No account (no token, or over the new-player limit): nothing is sent.
+// - is_signed_in: the account has a saved sign-in (Google).
+// - is_installed_app: the page runs as the installed app (display-mode standalone). The page says so in the
+//   `x-initle-platform` header (`installed_app`); anything else is the browser.
+// - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (src/useragent.ts).
+//   The User-Agent itself is never stored or sent.
+// - the privacy settings: no IP, no GeoIP, no person profile.
 import type { Merge } from "./auth";
+import type { Browser, DeviceType, Os } from "./useragent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
 
+/** The event catalogue: each event's name and its own properties (besides the common ones). */
+type Events = {
+  /**
+   * The game was opened: sent from GET /api/me, which the app calls once per open, every time. Daily active players
+   * are unique users of this event per day. Only the common properties.
+   */
+  game_opened: Record<string, never>;
+};
+
+/** The page's installed-app signal: `installed_app` when it runs standalone. Anything else is the browser. */
+export const PLATFORM_HEADER = "x-initle-platform";
+export const isInstalledApp = (value: unknown): boolean => value === "installed_app";
+
+/** Who: the account and how they are playing. */
+export type Who = { accountId: string; isSignedIn: boolean; isInstalledApp: boolean; os: Os; browser: Browser; deviceType: DeviceType };
+
 const DEFAULT_HOST = "https://eu.i.posthog.com";
-const MAX_ENTRIES = 10_000;
-/** Once-only events already sent from this isolate (`player_active:${id}:${day}`, ...). */
-const sent = new Map<string, true>();
-
 // The request comes from Cloudflare, so its IP (and the location PostHog would derive) is never the player's: drop both.
-const NO_IP = { $ip: null, $geoip_disable: true };
+const PRIVACY = { $ip: null, $geoip_disable: true };
 
-async function capture(env: PostHogEnv, batch: { event: string; properties: Record<string, unknown> }[]) {
-  const timestamp = new Date().toISOString();
+async function capture(env: PostHogEnv, event: string, properties: Record<string, unknown>) {
   const res = await fetch(`${env.POSTHOG_HOST || DEFAULT_HOST}/batch/`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     signal: AbortSignal.timeout(3000),
-    body: JSON.stringify({ api_key: env.POSTHOG_KEY, batch: batch.map((e) => ({ event: e.event, timestamp, properties: { ...e.properties, ...NO_IP } })) }),
+    body: JSON.stringify({
+      api_key: env.POSTHOG_KEY,
+      batch: [{ event, timestamp: new Date().toISOString(), properties: { ...properties, ...PRIVACY } }],
+    }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-/** `once`: send this event at most once per player per day from this isolate. */
-type Event = { event: string; properties?: Record<string, unknown>; once?: boolean };
-
-/**
- * Send `events` for account `id` (players.account_id), plus `player_active` the first time this isolate sees them
- * today (the DAU source). No key or no account id (no token, or over the new-player limit): nothing is sent.
- * Never throws.
- */
-export async function track(env: PostHogEnv, id: string | null | undefined, events: Event[] = []): Promise<void> {
-  if (!env.POSTHOG_KEY || !id) return;
-  const claimed: string[] = [];
+/** Send `event` for `who`, with the common properties. No key or no account: nothing is sent. Never throws. */
+export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | null | undefined, event: E, properties: Events[E]): Promise<void> {
+  if (!env.POSTHOG_KEY || !who) return;
   try {
-    const day = dayNumber(Date.now());
-    const batch = [{ event: "player_active", once: true }, ...events].filter((e) => {
-      if (!e.once) return true;
-      const key = `${e.event}:${id}:${day}`;
-      if (sent.has(key)) return false;
-      setBounded(sent, key, true, MAX_ENTRIES);
-      claimed.push(key);
-      return true;
-    });
-    if (batch.length === 0) return;
     // Personless events ($process_person_profile: false): the cheap kind. Unique users still count by distinct_id.
-    await capture(
-      env,
-      batch.map((e) => ({ event: e.event, properties: { ...("properties" in e ? e.properties : {}), distinct_id: id, game: "initle", $process_person_profile: false } })),
-    );
+    await capture(env, event, {
+      ...properties,
+      distinct_id: who.accountId,
+      is_signed_in: who.isSignedIn,
+      is_installed_app: who.isInstalledApp,
+      $os: who.os,
+      $browser: who.browser,
+      $device_type: who.deviceType,
+      $process_person_profile: false,
+    });
   } catch (e) {
-    // Let the next request retry the once-only events.
-    for (const key of claimed) sent.delete(key);
     console.error("posthog capture failed", e);
   }
 }
@@ -70,7 +92,7 @@ export async function track(env: PostHogEnv, id: string | null | undefined, even
 export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
   if (!env.POSTHOG_KEY || !merge.from || !merge.into) return;
   try {
-    await capture(env, [{ event: "$create_alias", properties: { distinct_id: merge.into, alias: merge.from, game: "initle" } }]);
+    await capture(env, "$create_alias", { distinct_id: merge.into, alias: merge.from });
   } catch (e) {
     console.error("posthog alias failed", e);
   }

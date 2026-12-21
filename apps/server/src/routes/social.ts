@@ -1,8 +1,9 @@
 // Players, friends, leaderboards.
 import { dayDate } from "@initle/core";
 import { Hono } from "hono";
+import { track } from "../analytics";
 import { dailyPuzzle } from "../content";
-import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, readJson, requestZone } from "../http";
+import { type AppEnv, ctxOf, error, json, mayCreate, playerToday, readJson, requestZone, whoOf } from "../http";
 import { limit } from "../limits";
 import { writesPaused } from "../maintenance";
 import { player } from "../middleware";
@@ -53,6 +54,9 @@ export const social = new Hono<AppEnv>()
     // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
     const me = await ensurePlayer(c.env.DB, token, mayCreate(c.env, c.req.raw));
     if (!me) return json(null);
+    // Analytics: the app calls this once per open, so each call is a game_opened (every time, no de-duplication).
+    // A guest without a player (above) sends nothing.
+    ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
     // Presence for the friends list ("active 12m ago"): the app calls this on open. At most one write a minute, or
     // when the browser's time zone changed (#91: it decides the player's today and when reminders go out).
     const now = Date.now();

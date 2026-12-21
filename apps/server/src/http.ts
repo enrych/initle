@@ -1,11 +1,12 @@
-// Shared by the route files (src/routes/*): responses, body parsing, rate limits, players, analytics visits.
+// Shared by the route files (src/routes/*): responses, body parsing, rate limits, players, analytics.
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ROOM_CODE_RE, localDay } from "@initle/core";
-import { track } from "./analytics";
+import { PLATFORM_HEADER, type Who, isInstalledApp } from "./analytics";
 import { newAccountGate } from "./limits";
 import { writesPaused } from "./maintenance";
-import { type Player, TOO_MANY, accountIdFor, ensurePlayer, readToken, requestIp } from "./social";
+import { type Player, TOO_MANY, ensurePlayer, readToken, requestIp } from "./social";
+import { readDevice } from "./useragent";
 import { validZone } from "./zones";
 
 /** Hono's environment: the Worker's bindings. `player`: set by the `player` middleware, or by `limit` when it looked the token up (null: no player). */
@@ -109,20 +110,11 @@ export async function requirePlayer(env: Env, req: Request, known?: Player | nul
   return (known !== undefined ? known : await ensurePlayer(env.DB, token, mayCreate(env, req))) ?? error(401, TOO_MANY);
 }
 
-/**
- * Every token-bearing request has a player (created on the first one, within the per-IP limit) and counts for
- * analytics. In the background: never slows the response. Pass `player` when the caller already looked it up
- * (null: none, so nothing is sent).
- */
-export function visit(env: Env, ctx: ExecutionContext, req: Request, events: Parameters<typeof track>[2] = [], player?: Player | null) {
-  const token = readToken(req);
-  if (!token) return;
-  ctx.waitUntil(
-    (player !== undefined ? Promise.resolve(player?.account_id ?? null) : accountIdFor(env.DB, token, mayCreate(env, req)))
-      .then((id) => track(env, id, events))
-      .catch((e) => console.error("visit failed", e)),
-  );
-}
+/** Analytics' `who` for this request's player: their private account, sign-in, installed app or not, and device. */
+export const whoOf = (req: Request, player: Player): Who => {
+  const { os, browser, deviceType } = readDevice(req.headers.get("user-agent"));
+  return { accountId: player.account_id, isSignedIn: player.signed_in === 1, isInstalledApp: isInstalledApp(req.headers.get(PLATFORM_HEADER)), os, browser, deviceType };
+};
 
 // No secret means no way to keep progress: fail closed and loudly rather than let every guess restart the puzzle.
 

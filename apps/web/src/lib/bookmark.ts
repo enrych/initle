@@ -1,6 +1,8 @@
 // Read-your-writes with D1 read replicas (#94): the API answers with a bookmark (the database position its session
 // saw) and this page sends the latest one back, so a read never comes from a replica older than its own last write.
 // Kept per tab (sessionStorage), so a reload keeps it.
+import { platform } from "./pwa";
+
 const HEADER = "x-d1-bookmark";
 const KEY = "initle.d1-bookmark";
 
@@ -22,13 +24,15 @@ function timeZone(): string | null {
 
 /**
  * `fetch` for /api: sends the bookmark and keeps the newest one the response brings (bookmarks sort by position).
- * Also sends the time zone, so the Daily is the one of the player's local date.
+ * Also sends the time zone, so the Daily is the one of the player's local date, and the platform (installed app or
+ * web) for the server's analytics.
  */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (bookmark) headers.set(HEADER, bookmark);
   const zone = timeZone();
   if (zone) headers.set("x-time-zone", zone);
+  headers.set("x-initle-platform", platform());
   const res = await fetch(path, { ...init, headers });
   const next = res.headers.get(HEADER);
   if (next && (!bookmark || next > bookmark)) {

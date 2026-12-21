@@ -1,5 +1,6 @@
 // A Worker without PROGRESS_SECRET fails closed (#19): Daily/Solo guesses answer 503 with a clear message.
-import { assert, fetch, test } from "./fixtures";
+// It has no POSTHOG_KEY either (POSTHOG_HOST points at the `posthog` stand-in): analytics sends nothing (#49).
+import { assert, fetch, newToken, sleep, test } from "./fixtures";
 
 test("without PROGRESS_SECRET, Daily and Solo guesses fail closed", async ({ baseURL }) => {
   const post = async (path: string, body: object) => {
@@ -20,4 +21,15 @@ test("without PROGRESS_SECRET, Daily and Solo guesses fail closed", async ({ bas
     const r = await post(path, body);
     assert(r.status === 503 && /Solo is unavailable/.test(r.body.error), `${path} ${JSON.stringify(r)}`);
   }
+});
+
+test("without POSTHOG_KEY, analytics sends nothing", async ({ baseURL, posthog }) => {
+  // Opening the app (GET /api/me makes the player, then each call would be an game_opened): nothing reaches PostHog.
+  const token = newToken();
+  for (let i = 0; i < 2; i++) {
+    const me = await fetch(`${baseURL}/api/me`, { headers: { "x-initle-token": token } });
+    assert(me.ok && (await me.json())?.id, `GET /api/me ${me.status}`);
+  }
+  await sleep(800);
+  assert(posthog.events.length === 0, `analytics sent ${posthog.events.length} request(s) without POSTHOG_KEY`);
 });

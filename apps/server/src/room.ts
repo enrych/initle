@@ -22,7 +22,6 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { track } from "./analytics";
 import { getPuzzles, randomPuzzles } from "./content";
 import { findPlayer, validToken } from "./social";
 
@@ -167,7 +166,6 @@ export class Room extends Server<Env> {
       if (current && current !== existing)
         return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
       const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
-      const seated = new Set(this.state.order);
       const err = await this.apply(
         { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, account },
         conn,
@@ -184,9 +182,6 @@ export class Room extends Server<Env> {
         }
       }
       conn.setState({ role: "player", playerId });
-      // Analytics: room_joined for a new seat only (not reconnects); player_active once a day.
-      const joined = seated.has(playerId) ? [] : [{ event: "room_joined", properties: { mode: this.state.settings.mode } }];
-      this.ctx.waitUntil(track(this.env, account?.accountId, joined));
       return this.broadcastViews();
     }
 
