@@ -45,5 +45,6 @@ export default defineConfig({
       "/parties": { target: server, ws: true },
     },
   },
-  build: { target: "es2022", sourcemap: true },
+  // "hidden": maps are written (for debugging a production stack) but not linked, and public/.assetsignore keeps them off the site.
+  build: { target: "es2022", sourcemap: "hidden" },
 });
