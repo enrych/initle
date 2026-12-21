@@ -17,9 +17,8 @@ import { sfx } from "../lib/sound";
 const BURST_HOLD_MS = 700;
 
 export function PlayScreen() {
-  const { view, send, offset } = useRoom();
+  const { view, send } = useRoom();
   const r = view.round!;
-  const meta = ROUND_META[r.type];
   const [text, setText] = useState("");
   const [shake, setShake] = useState(0);
   const [burst, setBurst] = useState<number | null>(null);
@@ -28,10 +27,8 @@ export function PlayScreen() {
   const lastGuess = useRef("");
   const mine = history.filter((h) => h.round === r.index);
   const inputRef = useRef<HTMLInputElement>(null);
-  const left = useCountdown(view.deadline, offset);
   const prevStage = useRef(r.stage);
   const solved = !!r.mySolve;
-  const worthNow = stagePoints(r.stage) * r.multiplier;
 
   useEffect(() => {
     if (r.stage !== prevStage.current) sfx.stage();
@@ -80,29 +77,7 @@ export function PlayScreen() {
 
   return (
     <div className="flex flex-1 flex-col gap-5">
-      <div className="space-y-2 text-center">
-        <StagePips stage={r.stage} color={meta.color} />
-        <p className="text-sm text-muted">
-          {view.settings.speed === "untimed" ? (
-            <>
-              No timer · worth <b className="text-ink">{worthNow}</b> now · the host gives the next hint when you're ready
-            </>
-          ) : !isLastStage(r.stage) ? (
-            <>
-              Next hint in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{worthNow}</b> now
-            </>
-          ) : (
-            <>
-              Last chance: <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b>
-            </>
-          )}
-        </p>
-        {view.settings.speed === "untimed" && view.hostId === view.me && (
-          <Button variant="secondary" size="sm" onClick={() => send({ type: "next" })}>
-            {isLastStage(r.stage) ? "Show the answer ▸" : "Get a hint ▸"}
-          </Button>
-        )}
-      </div>
+      <RoundStatus />
 
       <div className="flex min-h-40 flex-col items-center justify-center gap-4 panel px-3 py-6">
         <Board tiles={r.board} type={r.type} />
@@ -134,24 +109,63 @@ export function PlayScreen() {
         <PlayerStrip players={view.players} me={view.me} wordCount={r.wordCount} />
       </div>
 
-      <AnimatePresence>
-        {burst !== null && (
-          <motion.div
-            className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onAnimationComplete={() => setTimeout(() => setBurst(null), BURST_HOLD_MS)}
-          >
-            <div className="flex flex-col items-center gap-3">
-              <Stamp>CRACKED!</Stamp>
-              <motion.span initial={{ scale: 0.3, y: 20 }} animate={{ scale: [0.3, 1.25, 1], y: 0 }} transition={{ delay: 0.15 }} className="font-display text-7xl text-good text-outline text-shadow-hard">
-                +{burst}
-              </motion.span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <CrackedBurst points={burst} onDone={() => setBurst(null)} />
     </div>
+  );
+}
+
+/** The hint pips, what a solve is worth now and the time to the next hint; the host's Next when untimed. */
+function RoundStatus() {
+  const { view, send, offset } = useRoom();
+  const r = view.round!;
+  const left = useCountdown(view.deadline, offset);
+  const worthNow = stagePoints(r.stage) * r.multiplier;
+  return (
+    <div className="space-y-2 text-center">
+      <StagePips stage={r.stage} color={ROUND_META[r.type].color} />
+      <p className="text-sm text-muted">
+        {view.settings.speed === "untimed" ? (
+          <>
+            No timer · worth <b className="text-ink">{worthNow}</b> now · the host gives the next hint when you're ready
+          </>
+        ) : !isLastStage(r.stage) ? (
+          <>
+            Next hint in <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b> · worth <b className="text-ink">{worthNow}</b> now
+          </>
+        ) : (
+          <>
+            Last chance: <b className="text-ink tabular-nums">{Math.ceil(left / 1000)}s</b>
+          </>
+        )}
+      </p>
+      {view.settings.speed === "untimed" && view.hostId === view.me && (
+        <Button variant="secondary" size="sm" onClick={() => send({ type: "next" })}>
+          {isLastStage(r.stage) ? "Show the answer ▸" : "Get a hint ▸"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function CrackedBurst({ points, onDone }: { points: number | null; onDone: () => void }) {
+  return (
+    <AnimatePresence>
+      {points !== null && (
+        <motion.div
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onAnimationComplete={() => setTimeout(onDone, BURST_HOLD_MS)}
+        >
+          <div className="flex flex-col items-center gap-3">
+            <Stamp>CRACKED!</Stamp>
+            <motion.span initial={{ scale: 0.3, y: 20 }} animate={{ scale: [0.3, 1.25, 1], y: 0 }} transition={{ delay: 0.15 }} className="font-display text-7xl text-good text-outline text-shadow-hard">
+              +{points}
+            </motion.span>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
