@@ -3,7 +3,11 @@ import { CONFIG, RACE, type Item, raceItem, reduce, toView } from "../src";
 import { PUZZLES, lobby, packItems } from "./harness";
 
 const PACKS = ["idioms", "movies"];
-const item = (sim: ReturnType<typeof lobby>, index: number) => sim.content.get(raceItem(sim.s.race!.pool, sim.s.race!.seed, index))!;
+/** The race's puzzle at `index`, from the race's own copy. */
+const item = (sim: ReturnType<typeof lobby>, index: number) => {
+  const id = raceItem(sim.s.race!.pool, sim.s.race!.seed, index);
+  return sim.s.race!.items.find((i) => i.id === id)!;
+};
 
 /** Three players, Race mode, past the intro. */
 function racing(settings: Parameters<typeof lobby>[0] = {}) {
@@ -141,13 +145,12 @@ describe("race mode", () => {
       aliases: ["One alias of a similar length here too"],
     }));
     const sim = lobby({ mode: "race", packs: ["hindisongs"] });
-    sim.content = new Map(many.map((i) => [i.id, i]));
     sim.act({ type: "start", playerId: "p1", items: many, seed: 42 });
     sim.next();
     expect(JSON.stringify(sim.s).length).toBeLessThan(40_000);
   });
 
-  it("without a lookup, a race plays the puzzles it was started with (the Room never reads the catalogue)", () => {
+  it("a race plays the puzzles it was started with (the Room never reads the catalogue)", () => {
     const sim = lobby({ mode: "race", packs: PACKS });
     const items = packItems(PACKS).slice(0, 5);
     const s0 = reduce(sim.s, { type: "start", playerId: "p1", items, seed: 7 }, sim.t).state;
@@ -160,27 +163,14 @@ describe("race mode", () => {
     expect(s2.race!.runs.p1!.item.text).toBe(items.find((i) => i.id === raceItem(s1.race!.pool, 7, 1))!.text);
   });
 
-  it("the pool is frozen at the start: puzzles added or edited mid-race don't change it", () => {
+  it("the pool is frozen at the start: the race keeps its own copy of every puzzle", () => {
     const sim = racing();
-    const pool = [...sim.s.race!.pool];
-    expect(pool).toEqual(packItems(PACKS).map((i) => i.id).sort());
+    expect(sim.s.race!.pool).toEqual(packItems(PACKS).map((i) => i.id).sort());
+    expect(sim.s.race!.items.map((i) => i.id).sort()).toEqual(sim.s.race!.pool);
     const first = item(sim, 0);
-    const second = raceItem(pool, 42, 1);
-    // An answer edited mid-puzzle: the player keeps playing (and is checked against) what they were shown.
-    sim.content.set(first.id, { ...first, text: "Edited answer now" });
-    sim.content.set("idioms-99", { id: "idioms-99", pack: "idioms", text: "Brand new puzzle", hint: "New", aliases: [] });
     sim.act({ type: "race", playerId: "p1", index: 0, guess: first.text });
     expect(run(sim, "p1")).toMatchObject({ idx: 1, solved: 1 });
-    expect(sim.s.race!.pool).toEqual(pool);
-    expect(run(sim, "p1").item.text).toBe(sim.content.get(second)!.text);
-  });
-
-  it("a puzzle deleted mid-race is skipped", () => {
-    const sim = racing();
-    sim.content.delete(raceItem(sim.s.race!.pool, 42, 1));
-    sim.act({ type: "race", playerId: "p1", index: 0, skip: true });
-    expect(run(sim, "p1").idx).toBe(2);
-    expect(run(sim, "p1").item.text).toBe(item(sim, 2).text);
+    expect(run(sim, "p1").item.text).toBe(item(sim, 1).text);
   });
 
   it("family mode leaves blocked puzzles out of the pool", () => {

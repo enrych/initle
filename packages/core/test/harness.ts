@@ -28,10 +28,8 @@ export class Sim {
   last!: ReduceResult;
   /** Tests only: divides every room timer (TEST_TIME_SCALE on the Worker). */
   timeScale = 1;
-  /** The content a race looks its puzzles up in (the server's current copy). */
-  content = new Map(PUZZLES.map((i) => [i.id, i]));
   act(a: Action) {
-    this.last = reduce(this.s, a, this.t, { timeScale: this.timeScale, puzzle: (id) => this.content.get(id) });
+    this.last = reduce(this.s, a, this.t, { timeScale: this.timeScale });
     this.s = this.last.state;
     return this.last;
   }

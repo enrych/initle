@@ -51,23 +51,31 @@ export function idleTtlMs(phase: Phase): number {
   return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
 }
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
+export const isAvatar = (value: string): boolean => (AVATARS as readonly string[]).includes(value);
 export const REACTIONS = ["😂", "🔥", "🤯", "👏", "😭", "🤔"] as const;
 
-/** Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next). */
-export type Timers = { stageMs: number; writeMs: number; voteMs: number };
-/** "untimed": reveals, writing and voting wait for the host's Next instead of a timer. */
-export type Speed = "relaxed" | "normal" | "fast" | "custom" | "untimed";
+/** Classic: shared rounds, each Crack it or Fake it. Race: everyone plays the same endless puzzle list against one clock. */
+export const GAME_MODES = ["classic", "race"] as const;
+export type GameMode = (typeof GAME_MODES)[number];
+
+/**
+ * Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next); writing fakes is
+ * never timed (it ends when everyone has written).
+ */
+export type Timers = { stageMs: number; voteMs: number };
+/** "untimed": reveals and voting wait for the host's Next instead of a timer. */
+export const SPEEDS = ["relaxed", "normal", "fast", "custom", "untimed"] as const;
+export type Speed = (typeof SPEEDS)[number];
 
 export const SPEED_PRESETS: Record<"relaxed" | "normal" | "fast", Timers> = {
-  relaxed: { stageMs: 16_000, writeMs: 75_000, voteMs: 40_000 },
-  normal: { stageMs: 11_000, writeMs: 55_000, voteMs: 30_000 },
-  fast: { stageMs: 7_000, writeMs: 35_000, voteMs: 20_000 },
+  relaxed: { stageMs: 16_000, voteMs: 40_000 },
+  normal: { stageMs: 11_000, voteMs: 30_000 },
+  fast: { stageMs: 7_000, voteMs: 20_000 },
 };
 
 /** Allowed range per timer, in ms, for custom speeds. */
 export const TIMER_LIMITS: Record<keyof Timers, [min: number, max: number]> = {
   stageMs: [5_000, 30_000],
-  writeMs: [20_000, 150_000],
   voteMs: [10_000, 90_000],
 };
 

@@ -4,7 +4,7 @@ import { dateDay, dayInRange, dayNumber, localDay, msToMidnight, reminderText, r
 const at = (iso: string) => Date.parse(iso);
 const H = 3_600_000;
 
-describe("localDay (#91)", () => {
+describe("localDay", () => {
   it("is the player's local date, not UTC's", () => {
     const now = at("2026-12-20T20:00:00Z");
     expect(localDay("UTC", now)).toBe(dateDay("2026-12-20"));

@@ -32,8 +32,6 @@ export function phaseTotal(view: View): number {
       return CONFIG.INTRO_MS;
     case "play":
       return view.settings.timers.stageMs;
-    case "write":
-      return view.settings.timers.writeMs;
     case "vote":
       return view.settings.timers.voteMs;
     case "reveal":

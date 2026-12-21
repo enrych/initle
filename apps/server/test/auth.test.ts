@@ -148,14 +148,14 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     const other = await started();
     expect((await back({ state: other.state, error: "x" }, s.cookie)).result).toBe("expired");
     const third = await started();
-    const foreign = await signJson("another-secret", { ...edited, n: third.state });
+    const foreign = await signJson("another-secret", { ...edited, n: third.state }, "google-state");
     expect((await back({ state: third.state, error: "x" }, `initle_g=${foreign}`)).result).toBe("expired");
     const fourth = await started();
     const old = await signJson(SECRET, { ...edited, n: fourth.state, e: Date.now() - 1 }, "google-state");
     expect((await back({ state: fourth.state, error: "x" }, `initle_g=${old}`)).result).toBe("expired");
-    // Signed as a progress token is (no purpose): never a sign-in state.
+    // Signed for another purpose (progress): never a sign-in state.
     const fifth = await started();
-    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state });
+    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state }, "progress");
     expect((await back({ state: fifth.state, error: "x" }, `initle_g=${progressStyle}`)).result).toBe("expired");
   });
 

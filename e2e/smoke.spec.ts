@@ -44,22 +44,20 @@ test("API: health, packs, Daily, Solo, room codes", async ({ baseURL }) => {
   // Custom packs are gone: no way to make one, and pack ids are built-in only.
   const custom = await api("/api/packs", { method: "POST", body: JSON.stringify({ name: "Office", lines: ["a b", "c d", "e f", "g h", "i j"] }) });
   assert(custom.status === 404, "creating a custom pack should be gone, got " + custom.status);
-  const soloCustom = await api("/api/solo/next", { method: "POST", body: JSON.stringify({ packs: ["c_abcdef12"], exclude: [] }) });
+  const soloCustom = await api("/api/solo/next", { method: "POST", body: JSON.stringify({ packs: ["c_abcdef12"] }) });
   assert(soloCustom.status === 400, "solo accepted a custom pack id: " + soloCustom.status);
 
   const daily = await api("/api/daily");
   assert(daily.body.board.length > 0, "daily board");
-  // These send `locked`/`stage` and no progress token, like clients from before signed progress (#19):
-  // they double as the old-client test (accepted, treated as a fresh start; cheat.spec.ts checks nothing leaks).
-  const dg = await api("/api/daily/guess", { method: "POST", body: JSON.stringify({ day: daily.body.day, guess: "zzz", locked: [], stage: 0 }) });
+  const dg = await api("/api/daily/guess", { method: "POST", body: JSON.stringify({ day: daily.body.day, guess: "zzz", progress: null }) });
   assert(dg.body.stage === 1 && dg.body.done === false, "daily wrong guess advances");
 
   // Solo: next puzzle, a wrong guess advances the stage, give up reveals the answer.
-  const solo = await api("/api/solo/next", { method: "POST", body: JSON.stringify({ packs: ["idioms"], exclude: [] }) });
+  const solo = await api("/api/solo/next", { method: "POST", body: JSON.stringify({ packs: ["idioms"] }) });
   assert(solo.status === 200 && solo.body.id.startsWith("idioms-") && !("answer" in solo.body), "solo next " + JSON.stringify(solo.body));
-  const sg = await api("/api/solo/guess", { method: "POST", body: JSON.stringify({ id: solo.body.id, guess: "zzz qqq", locked: [], stage: 0 }) });
+  const sg = await api("/api/solo/guess", { method: "POST", body: JSON.stringify({ id: solo.body.id, guess: "zzz qqq", progress: null }) });
   assert(sg.body.stage === 1 && sg.body.done === false && !sg.body.answer, "solo guess");
-  const gu = await api("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id: solo.body.id, locked: [] }) });
+  const gu = await api("/api/solo/giveup", { method: "POST", body: JSON.stringify({ id: solo.body.id, progress: null }) });
   assert(typeof gu.body.answer === "string" && gu.body.answer.length > 0, "solo give up");
 
   const { body: room } = await api("/api/rooms", { method: "POST" });
@@ -145,8 +143,13 @@ test("seats: the Room learns a seat's friend code from the token, never from the
   await until(() => adaBot.view?.me, 5000, "join Ada");
   const adaSeat = adaBot.view.players.find((p: any) => p.id === adaBot.view.me);
   assert(adaSeat.friendId === ada.id, "seat should carry the account's friend code, got " + adaSeat.friendId);
-  // A client claiming Ada's friend code in its join gets its own seat, not hers.
+  // A client claiming Ada's friend code in its join is refused whole (unknown field); joining plainly, it gets its own
+  // seat, not hers.
   thief.send({ type: "join", token: "smoke-thief-" + seatRoom.code, name: "Thief", avatar: "🐼", friendId: ada.id });
+  await until(() => thief.errors.length > 0, 5000, "join with a friend code refused");
+  assert(thief.errors[0].code === "BAD_MESSAGE", "join with a friend code: " + JSON.stringify(thief.errors));
+  thief.errors.length = 0;
+  thief.send({ type: "join", token: "smoke-thief-" + seatRoom.code, name: "Thief", avatar: "🐼" });
   await until(() => thief.view?.me, 5000, "join thief");
   assert(thief.view.me !== adaBot.view.me && thief.view.players.length === 2, "thief took Ada's seat");
   assert(thief.view.players.find((p: any) => p.id === thief.view.me).friendId === null, "thief got a friend code");
@@ -167,13 +170,16 @@ test("race: two bots on one clock, the Worker's alone", async ({ baseURL }) => {
     await until(() => b.view?.me, 5000, "race join " + b.name);
   }
   const [ra, rb] = racers;
-  // Only the listed lengths, and a client can't change the server's clock (zod strips unknown fields).
+  // Only the listed lengths, and a client can't change the server's clock: a message with anything else is refused whole.
   ra.send({ type: "settings", mode: "race", raceMs: 7000, allowRaceMs: 7000, timeScale: 1000 });
+  await until(() => ra.errors.length > 0, 5000, "a settings message with unknown fields refused");
+  assert(ra.errors[0].code === "BAD_MESSAGE", "unknown fields: " + JSON.stringify(ra.errors));
+  ra.errors.length = 0;
+  ra.send({ type: "settings", mode: "race" });
   await until(() => ra.view.settings.mode === "race", 5000, "race mode");
-  assert(ra.view.settings.raceMs !== 7000, "client-sent allowRaceMs was honoured");
-  // Clients from before the rename (#52) send mode "party": the room takes it as Classic.
-  ra.send({ type: "settings", mode: "party" });
-  await until(() => ra.view.settings.mode === "classic", 5000, "old client's party mode as classic");
+  assert(ra.view.settings.raceMs !== 7000, "client-sent raceMs outside the offered lengths was honoured");
+  ra.send({ type: "settings", mode: "classic" });
+  await until(() => ra.view.settings.mode === "classic", 5000, "classic mode");
   assert((await api(`/api/rooms/${raceRoom.code}`)).body.mode === "classic", "room status mode isn't classic");
   ra.send({ type: "settings", mode: "race" });
   await until(() => ra.view.settings.mode === "race", 5000, "back to race mode");

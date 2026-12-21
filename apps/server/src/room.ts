@@ -1,12 +1,10 @@
 import {
-  AVATARS,
   CONFIG,
   idleTtlMs,
   initialRoom,
   parseClientMessage,
   RACE,
   containsBlocked,
-  racePool,
   randomUint32,
   reduce,
   restoreRoom,
@@ -22,7 +20,7 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { getPuzzles, randomPuzzles } from "./content";
+import { randomPuzzles } from "./content";
 import { findPlayer, validToken } from "./social";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
@@ -49,33 +47,7 @@ export class Room extends Server<Env> {
 
   async onStart() {
     const saved = await this.ctx.storage.get<{ room: RoomState }>(STORAGE_KEY);
-    const room = saved && restoreRoom(saved.room, this.name);
-    if (saved && !room) {
-      // Saved in a format this version no longer reads (restoreRoom): forget it, as an idle room is forgotten.
-      await this.ctx.storage.deleteAll();
-      await this.ctx.storage.deleteAlarm();
-    }
-    this.state = room ?? initialRoom(this.name);
-    await this.fillRaceItems();
-  }
-
-  /**
-   * A race saved before it kept its puzzles (#103) looked each one up in the catalogue: fetch its pool's puzzles
-   * once, by id. (Saved before its pool was frozen, #31: a fresh draw from its packs.) D1 trouble: logged, and tried
-   * again on the next action, so the room stays up.
-   */
-  private async fillRaceItems() {
-    const race = this.state.race;
-    if (!race || race.items) return;
-    try {
-      const items = race.pool
-        ? await getPuzzles(this.env.DB, race.pool)
-        : ((await randomPuzzles(this.env.DB, race.packs, RACE.POOL_SIZE))?.items ?? []);
-      race.pool ??= racePool(items, this.state.settings.family);
-      race.items = items;
-    } catch (e) {
-      console.error("Loading an older race's puzzles failed", e);
-    }
+    this.state = saved ? restoreRoom(saved.room, this.name) : initialRoom(this.name);
   }
 
   /**
@@ -103,7 +75,7 @@ export class Room extends Server<Env> {
   /** RPC: an invitee answered. Tells the Worker who invited them and whether that seat is online (for the "X is in" push). */
   async setInviteStatus(inviteId: string, status: "accepted" | "declined"): Promise<{ inviterAccountId: string | null; inviterConnected: boolean }> {
     await this.apply({ type: "invite-status", inviteId, status });
-    const inviterAccountId = this.state.invites.find((i) => i.id === inviteId)?.inviterAccountId || null;
+    const inviterAccountId = this.state.invites.find((i) => i.id === inviteId)?.inviterAccountId ?? null;
     const seat = inviterAccountId ? this.state.order.map((id) => this.state.players[id]!).find((p) => p.accountId === inviterAccountId) : undefined;
     return { inviterAccountId, inviterConnected: !!seat?.connected };
   }
@@ -165,9 +137,8 @@ export class Room extends Server<Env> {
       // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
       if (current && current !== existing)
         return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
-      const avatar = (AVATARS as readonly string[]).includes(msg.avatar) ? msg.avatar : AVATARS[0];
       const err = await this.apply(
-        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar, account },
+        { type: "join", playerId: existing ?? crypto.randomUUID().slice(0, 12), token: msg.token, name: msg.name, avatar: msg.avatar, account },
         conn,
       );
       if (err) return;
@@ -266,24 +237,21 @@ export class Room extends Server<Env> {
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
-    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue,
-    // but for an older race whose puzzles couldn't be loaded when the room woke up.
-    await this.fillRaceItems();
+    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue.
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
     const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
-    if (result.error) {
-      if (from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
-      return result.error;
-    }
+    if (result.error && from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
     for (const event of result.events) this.dispatchEvent(event);
-    if (result.state === before) return null;
+    if (result.state === before) return result.error ?? null;
 
+    // A refused try can still change the room (it counts against the player's rate limit): keep that. Nobody sees it,
+    // so the views go out only for an accepted action.
     this.state = result.state;
     await this.persist();
     await this.schedule();
-    this.broadcastViews();
-    return null;
+    if (!result.error) this.broadcastViews();
+    return result.error ?? null;
   }
 
   /**

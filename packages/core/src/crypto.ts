@@ -1,6 +1,7 @@
 // Hashing and MACs on WebCrypto (Worker, browser, Node). Server-side only in practice: not exported to the browser
 // entry (client.ts).
 import { toHex, utf8 } from "./bytes";
+import { setBounded } from "./collections";
 
 /** SHA-256 of `text` (UTF-8), as lowercase hex. */
 export async function sha256Hex(text: string): Promise<string> {
@@ -8,15 +9,16 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 /** Imported HMAC-SHA-256 keys by secret: importing is the slow part, and an isolate uses one or two secrets. */
+const HMAC_KEYS_MAX = 8;
 const hmacKeys = new Map<string, Promise<CryptoKey>>();
 
 function hmacKey(secret: string): Promise<CryptoKey> {
-  let key = hmacKeys.get(secret);
-  if (!key) {
-    key = crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-    hmacKeys.set(secret, key);
-    key.catch(() => hmacKeys.delete(secret)); // don't cache a failure
-  }
+  const cached = hmacKeys.get(secret);
+  if (cached) return cached;
+  const key = crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  setBounded(hmacKeys, secret, key, HMAC_KEYS_MAX);
+  // A failed import is not cached: the next call tries again.
+  key.catch(() => hmacKeys.delete(secret));
   return key;
 }
 

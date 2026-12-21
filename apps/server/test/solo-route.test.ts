@@ -32,11 +32,10 @@ describe("POST /api/solo/next", () => {
     expect(await count("solo_progress", "player_id = ? AND pack_id = 'books' AND cycle = 0 AND position = 20", player.id)).toBe(1);
   });
 
-  it("an older client's `exclude` list is ignored, not refused", async () => {
+  it("refuses a body with fields it doesn't know", async () => {
     const { token } = await makePlayer();
     const res = await next({ packs: ["idioms"], exclude: ["idioms-1", "idioms-2"] }, token);
-    expect(res.status).toBe(200);
-    expect(res.body.id).toMatch(/^idioms-\d+$/);
+    expect(res.status).toBe(400);
   });
 
   it("never sends the answer or the hint", async () => {

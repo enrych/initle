@@ -146,7 +146,7 @@ test("analytics: one game_opened per GET /api/me, keyed by a private account id,
   const noToken = await fetch(`${BASE}/api/me`);
   assert(noToken.status === 401, `GET /api/me without a token: ${noToken.status}`);
   await guest.call("/api/daily/guess", { day, guess: "qqq zzz" }, false);
-  const solo = await guest.call("/api/solo/next", { packs: ["idioms"], exclude: [] }, false);
+  const solo = await guest.call("/api/solo/next", { packs: ["idioms"] }, false);
   await guest.call("/api/solo/guess", { id: solo.id, guess: "qqq zzz" }, false);
   await quiet(before, "events sent without a token");
 
@@ -166,7 +166,7 @@ test("analytics: one game_opened per GET /api/me, keyed by a private account id,
   const ada = player("Ada", "androidChrome", { app: true });
   ada.id = (await ada.call("/api/me", { name: ada.name, avatar: "🦊" })).id;
   before = events.length;
-  const adaSolo = await ada.call("/api/solo/next", { packs: ["idioms"], exclude: [] });
+  const adaSolo = await ada.call("/api/solo/next", { packs: ["idioms"] });
   const sr = await ada.call("/api/solo/guess", { id: adaSolo.id, guess: "qqq zzz" });
   await ada.call("/api/solo/guess", { id: adaSolo.id, guess: "", reveal: true, progress: sr.progress });
   await ada.call("/api/daily/guess", { day, guess: "qqq zzz" });

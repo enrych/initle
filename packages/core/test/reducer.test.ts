@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlan, CONFIG, initialRoom, normalizeMode, parseClientMessage, reduce, restoreRoom, toView, type Item, type Room } from "../src";
+import { buildPlan, CONFIG, initialRoom, parseClientMessage, reduce, restoreRoom, toView, type Item, type Room } from "../src";
 import { items, lobby, Sim } from "./harness";
 
 describe("plan", () => {
@@ -17,7 +17,7 @@ describe("plan", () => {
   });
 });
 
-describe("host controls (v2.1)", () => {
+describe("host controls", () => {
   function playing() {
     const sim = lobby({ fake: false, rounds: 3 });
     sim.act({ type: "start", playerId: "p1", items, seed: 1 });
@@ -396,7 +396,7 @@ describe("fake rounds", () => {
   });
 });
 
-describe("no prep phase", () => {
+describe("start", () => {
   it("starts straight into the first round", () => {
     const sim = lobby({ rounds: 4 });
     sim.act({ type: "start", playerId: "p1", items, seed: 7 });
@@ -416,7 +416,7 @@ describe("view privacy", () => {
     expect(v.round!.board.map((t) => (t.kind === "word" ? t.initial : t.text)).join(" ")).toBe("P O C");
   });
 
-  it("'About this' (#92) only from the reveal on, never in play; null when the puzzle has none", () => {
+  it("'About this' only from the reveal on, never in play; null when the puzzle has none", () => {
     const about = "Blurb only shown after the round";
     for (const type of ["crack", "fake"] as const) {
       const sim = lobby({ crack: type === "crack", fake: type === "fake" });
@@ -460,44 +460,26 @@ describe("view privacy", () => {
   });
 });
 
-describe("Classic mode (was \"party\")", () => {
+describe("Classic mode", () => {
   it("new rooms are Classic", () => {
     expect(initialRoom().settings.mode).toBe("classic");
   });
-  it("old clients sending mode party get Classic", () => {
-    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "party" }))).toEqual({ type: "settings", mode: "classic" });
+  it("clients pick classic or race, nothing else", () => {
     expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "classic" }))).toEqual({ type: "settings", mode: "classic" });
     expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "race" }))).toEqual({ type: "settings", mode: "race" });
+    expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "party" }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ type: "settings", mode: "solo" }))).toBeNull();
-  });
-  it("saved rooms with mode party normalize to Classic", () => {
-    expect(normalizeMode("party")).toBe("classic");
-    expect(normalizeMode("race")).toBe("race");
-    expect(normalizeMode(undefined)).toBe("classic");
   });
 });
 
-describe("restoreRoom (a room saved by an older version)", () => {
-  const old = (patch: Record<string, unknown>, settings: Record<string, unknown> = {}) =>
-    ({ ...initialRoom("ABCD"), created: true, ...patch, settings: { ...initialRoom().settings, ...settings } }) as unknown as Room;
-
-  it("a saved room with mode party loads as Classic; race stays race", () => {
-    expect(restoreRoom(old({}, { mode: "party" }), "ABCD")!.settings.mode).toBe("classic");
-    expect(restoreRoom(old({}, { mode: "race" }), "ABCD")!.settings.mode).toBe("race");
-  });
-  it("fills fields missing from old saves and keeps the rest", () => {
-    const saved = old({}, { mode: "party", rounds: 5 }) as unknown as Record<string, unknown>;
+describe("restoreRoom (a room saved before a deploy)", () => {
+  it("keeps the saved room, filling in only fields a newer version added", () => {
+    const saved = { ...initialRoom("ABCD"), created: true, settings: { ...initialRoom().settings, mode: "race", rounds: 5 } } as unknown as Record<string, unknown>;
     delete saved.packNames;
     delete (saved.settings as Record<string, unknown>).family;
-    const r = restoreRoom(saved as unknown as Room, "ABCD")!;
+    const r = restoreRoom(saved as unknown as Room, "ABCD");
     expect(r.packNames).toEqual({});
-    expect(r.settings).toMatchObject({ mode: "classic", rounds: 5, family: false });
-  });
-  it("legacy: a game stuck in the removed Prep phase goes back to the lobby", () => {
-    expect(restoreRoom(old({ phase: "prep", plan: ["crack"] }), "ABCD")!).toMatchObject({ phase: "lobby", round: null, plan: [] });
-  });
-  it("legacy: custom packs are dropped, falling back to the default packs", () => {
-    expect(restoreRoom(old({}, { packs: ["c_abcdef12"] }), "ABCD")!.settings.packs).toEqual(initialRoom().settings.packs);
-    expect(restoreRoom(old({}, { packs: ["idioms", "c_abcdef12"] }), "ABCD")!.settings.packs).toEqual(["idioms"]);
+    expect(r.settings).toMatchObject({ mode: "race", rounds: 5, family: false });
+    expect(r.created).toBe(true);
   });
 });
