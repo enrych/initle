@@ -40,13 +40,21 @@ function tidy(raw: string): string {
     .trim();
 }
 
+/** A disambiguation like "(film)" or "(1975 film)" ends a Wikidata label; it isn't part of the title. */
+const TRAILING_BRACKETS = /\s*\([^)]*\)$/;
+
 /** Is it written in Latin script only (digits and punctuation allowed)? */
 const isRomanised = (s: string) => !/[^\p{Script=Latin}\P{L}]/u.test(s);
 
 /** A title → the puzzle's answer, or why it can't be one. */
 export function normaliseTitle(title: string): Result<string> {
-  // A disambiguation like "(film)" or "(1975 film)" isn't part of the title.
-  const answer = tidy(title).replace(/\s*\([^)]*\)$/, "");
+  return checkAnswer(tidy(title).replace(TRAILING_BRACKETS, ""));
+}
+
+/** An answer → its canonical form, or why the game or D1 would refuse it. Checking the result again changes nothing. */
+function checkAnswer(raw: string): Result<string> {
+  const answer = tidy(raw);
+  if (TRAILING_BRACKETS.test(answer)) return { ok: false, reason: "ends in brackets (read as a disambiguation)" };
   if (!isRomanised(answer)) return { ok: false, reason: "not romanised" };
   if (!ALLOWED.test(answer)) return { ok: false, reason: "unsupported characters" };
   // The game's rule for a phrase (2–8 words, 60 characters, no blocked words): a fake must be able to match it.
@@ -97,7 +105,7 @@ export function makeAbout(rawDescription: string | null, answer: string, hint: s
 /** Why the game or D1 would refuse this puzzle as it stands (none: they wouldn't). */
 export function findPuzzleProblems(p: Puzzle): string[] {
   const problems: string[] = [];
-  const answer = normaliseTitle(p.answer);
+  const answer = checkAnswer(p.answer);
   if (!answer.ok) problems.push(answer.reason);
   else if (answer.value !== p.answer) problems.push("not normalised");
   // The answer's own rules already cover its word count: only an answer that passes them is checked with its hint.
