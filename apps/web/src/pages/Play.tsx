@@ -10,7 +10,6 @@ import { Button, Card, Logo, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { startRoom } from "../lib/invites";
 import { cachedMe } from "../lib/social";
-import { store } from "../lib/storage";
 
 /**
  * /play: pick friends and start a room with them invited (they get a push). `?with=<friend code>` comes
@@ -24,10 +23,7 @@ export function PlayPage() {
   const [player] = useState(() => !!cachedMe());
   const [busy, setBusy] = useState(false);
 
-  const openHostedRoom = (code: string) => {
-    store.set("initle:hosting", code);
-    navigate(roomPath(code));
-  };
+  const openHostedRoom = (code: string) => navigate(roomPath(code));
 
   const plainRoom = async () => {
     setBusy(true);

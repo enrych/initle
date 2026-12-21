@@ -21,7 +21,7 @@ import { confetti } from "../lib/confetti";
 import { cachedMe, ensureProfile, friendUrl, social, type FriendRow } from "../lib/social";
 import { AccountButton, AccountSheet } from "../components/Account";
 import { isSignedIn, useAccount } from "../lib/auth";
-import { applyGuessResult, loadDayState, rememberTodaysDaily, saveDayState, type DayState } from "./dailyGame";
+import { applyGuessResult, loadDayState, saveDayState, type DayState } from "./dailyGame";
 
 /** Big streak news waits for the solve's own confetti to settle. */
 const MILESTONE_DELAY_MS = 900;
@@ -49,11 +49,8 @@ export function DailyPage() {
         setPuzzle(p);
         const start = loadDayState(p);
         setSt(start);
-        if (p.day === p.today) {
-          rememberTodaysDaily(p.day, start.done);
-          // Finished on another device: this one's record counts it too (once a day).
-          if (p.game?.done) updateRecord(p.day, start.solved ? start.stage : null);
-        }
+        // Finished on another device: this one's record counts it too (once a day).
+        if (p.day === p.today && p.game?.done) updateRecord(p.day, start.solved ? start.stage : null);
       })
       .catch((e) => setLoadError(errorMessage(e)));
   }, [requested]);
@@ -99,7 +96,6 @@ export function DailyPage() {
               toast(`🔥 ${rec.streak}-day streak! Keep it going tomorrow.`, "good", 4500);
             }, MILESTONE_DELAY_MS);
           } else if (news && rec.streak > 1) toast(`🔥 ${rec.streak}-day streak!`, "good", 3000);
-          rememberTodaysDaily(puzzle.day, true);
         }
       } else inputRef.current?.focus();
     } catch (err) {

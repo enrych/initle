@@ -20,7 +20,6 @@ export type DayState = {
 };
 
 const dayStateKey = (day: number) => `initle:daily:${day}`;
-const LAST_DAILY_KEY = "initle:daily:last";
 
 /** The state to show for a puzzle: the server's copy of today's game wins over this device's (see `startState`). */
 export function loadDayState(puzzle: DailyPuzzle): DayState {
@@ -29,10 +28,6 @@ export function loadDayState(puzzle: DailyPuzzle): DayState {
 
 export function saveDayState(state: DayState): void {
   store.set(dayStateKey(state.day), state);
-}
-
-export function rememberTodaysDaily(day: number, done: boolean): void {
-  store.set(LAST_DAILY_KEY, { day, done });
 }
 
 /** The game after a guess: the server's answer, with the guess list chosen by the caller. */

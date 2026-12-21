@@ -15,7 +15,6 @@ import { onInviteMessage } from "../lib/push";
 import { cachedMe, ensureProfile } from "../lib/social";
 import { useInstall } from "../lib/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../lib/identity";
-import { store } from "../lib/storage";
 import { streakStatus } from "../lib/streak";
 import { useMidnight } from "../lib/midnight";
 import { findRecentRoom } from "./lastRoom";
@@ -92,7 +91,6 @@ export function Home() {
     setBusy("create");
     try {
       const { code } = await api.createRoom();
-      store.set("initle:hosting", code);
       navigate(roomPath(code));
     } catch (e) {
       toast(errorMessage(e), "bad");

@@ -40,6 +40,10 @@ export function pointsFor(stage: number, streak: number): number {
   return stagePoints(stage) + Math.min(streak, STREAK_BONUS_MAX_SOLVES) * STREAK_BONUS_PER_SOLVE;
 }
 
+/**
+ * A save is only rewritten when Solo is opened, so devices that haven't opened it since may still hold the older
+ * shapes below; reading them here is the migration, and it can't be dropped without losing those players' bests.
+ */
 export function loadSoloState(): SoloState {
   // Older saves also hold `seen` (the puzzles had): dropped, the server keeps that now.
   const { seen: _seen, ...saved } = { ...initialState(), ...store.get<Partial<SoloState> & { seen?: unknown }>(SOLO_KEY, {}) };
