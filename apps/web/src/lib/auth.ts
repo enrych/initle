@@ -145,6 +145,7 @@ export async function deleteAccount(): Promise<void> {
   await (await currentSubscription())?.unsubscribe().catch(() => {});
   store.removeAll();
   clearSessionStorage();
+  forgetPlayer();
   resetIdentity();
   account.set(null);
 }

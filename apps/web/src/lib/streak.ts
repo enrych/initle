@@ -1,7 +1,7 @@
-// The Daily streak and totals belong to the account: the server keeps them, and this device shows the copy it was last
-// sent (with the player, and with the guess that finishes a Daily).
+// The Daily streak and totals belong to the player, signed in or not: the server keeps them, and this device shows the
+// copy it was last sent (with the player, and with the guess that finishes a Daily).
 import { CONFIG, localDay } from "@initle/core/client";
-import { cachedMe } from "./player";
+import { useCachedMe } from "./player";
 import { browserTimeZone } from "./time";
 
 export type DailyRecord = { played: number; wins: number; streak: number; best: number; lastDay: number; dist: number[] };
@@ -16,24 +16,19 @@ export function todayNumber(now = Date.now()): number {
   return localDay(browserTimeZone(), now);
 }
 
-/** This account's record; empty without one. */
-export function getRecord(): DailyRecord {
-  return cachedMe()?.daily ?? emptyRecord();
+/** The player's record as last sent by the server, re-rendering when a new one arrives; empty without a player. */
+export function useDailyRecord(): DailyRecord {
+  return useCachedMe()?.daily ?? emptyRecord();
+}
+
+/** Where the player's streak stands today, re-rendering when a new record arrives. */
+export function useStreakStatus(now = Date.now()): StreakStatus {
+  return streakStatusOf(useDailyRecord(), todayNumber(now));
 }
 
 /** A streak survives if yesterday's (or today's) puzzle was solved. */
-export function streakStatus(now = Date.now()): StreakStatus {
-  const record = getRecord();
-  const today = todayNumber(now);
+export function streakStatusOf(record: DailyRecord, today: number): StreakStatus {
   const alive = record.lastDay >= today - 1 && record.streak > 0;
   const playedToday = record.lastDay >= today;
   return { streak: alive ? record.streak : 0, best: record.best, playedToday, atRisk: alive && !playedToday };
-}
-
-/**
- * The record after `day`'s Daily finished. The server counted it (and sent the new record with the finishing guess,
- * or with the player when it finished on another device), so this is the account's record as last sent.
- */
-export function updateRecord(_day: number, _solvedStage: number | null): DailyRecord {
-  return getRecord();
 }

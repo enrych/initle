@@ -1,5 +1,6 @@
 // This device's player on the server. The player is identified by the device token in lib/identity (sent as a
 // header, never shown).
+import { createExternalStore, useExternalStore } from "./external-store";
 import { ApiError, call, callWithBody } from "./http";
 import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
@@ -30,11 +31,31 @@ const ready = new Promise<void>((resolve) => {
   markReady = resolve;
 });
 
-export const cachedMe = () => store.get<Me | null>(ME_KEY, null);
+/** The player as last sent by the server, kept on this device so screens can show it at once. */
+const player = createExternalStore<Me | null>(store.get<Me | null>(ME_KEY, null));
+
+export const cachedMe = () => player.get();
+
+/** cachedMe, re-rendering when the server sends the player again. */
+export const useCachedMe = () => useExternalStore(player);
 
 /** This device now plays as `me`. */
-export const rememberPlayer = (me: Me) => store.set(ME_KEY, me);
-export const forgetPlayer = () => store.remove(ME_KEY);
+export function rememberPlayer(me: Me) {
+  store.set(ME_KEY, me);
+  player.set(me);
+}
+
+export function forgetPlayer() {
+  store.remove(ME_KEY);
+  player.set(null);
+}
+
+/** Another tab saved or forgot the player. */
+function followOtherTabs() {
+  window.addEventListener("storage", (e) => {
+    if (e.key === ME_KEY) player.set(store.get<Me | null>(ME_KEY, null));
+  });
+}
 
 /** The account's Daily record the server sent after a finish: the copy kept with the player. */
 export function rememberDailyRecord(record: DailyRecord) {
@@ -95,6 +116,7 @@ function enterGuestMode(reason: string) {
  * Not while coming back from sign-in: that page adopts the signed-in player before anything is sent.
  */
 export function startPlayer() {
+  followOtherTabs();
   if (isReturningFromGoogle()) return markReady();
   let settled = false;
   const check = checkPlayer().finally(() => {
