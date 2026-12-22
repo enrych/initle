@@ -40,6 +40,22 @@ describe("a TMDB film as a title", () => {
     expect(titleOf({ ...film, alternative_titles: noneRomanised })?.label).toBe("Like Stars on Earth");
   });
 
+  it("takes the romanised title that sounds like the original: a transliteration, never a translation", () => {
+    const labelOf = (title: string, original: string, alternatives: [string, string][]) =>
+      titleOf({
+        ...recorded("Like Stars on Earth"),
+        title,
+        original_title: original,
+        alternative_titles: { titles: alternatives.map(([country, alt]) => ({ iso_3166_1: country, title: alt, type: "" })) },
+      })?.label;
+    expect(labelOf("Lost Ladies", "लापता लेडीज़", [["GB", "Laapataa Ladies"], ["US", "Laapaata Ladies"]])).toBe("Laapataa Ladies");
+    expect(labelOf("Toilet: A Love Story", "टॉयलेट: एक प्रेम कथा", [["GB", "Toilet - Ek Prem Katha"]])).toBe("Toilet - Ek Prem Katha");
+    expect(labelOf("Bajrangi Bhaijaan", "बजरंगी भाईजान", [["US", "Brother Bajrangi"]])).toBe("Bajrangi Bhaijaan");
+    expect(labelOf("Kal Ho Naa Ho", "कल हो ना हो", [["US", "Tomorrow May Never Come"]])).toBe("Kal Ho Naa Ho");
+    expect(labelOf("Ae Dil Hai Mushkil", "ऐ दिल है मुश्किल", [["US", "A Hard Heart"]])).toBe("Ae Dil Hai Mushkil");
+    expect(labelOf("Stree 2", "स्त्री 2: सरकटे का आतंक", [["IN", "Strī 2: Sarakaṭē kā ātaṅka"], ["US", "Stree 2: Sarkate Ka Aatank"]])).toBe("Stree 2: Sarkate Ka Aatank");
+  });
+
   it("keys it by whichever id it has, and leaves out a film with neither", () => {
     const film = recorded("Kuch Kuch Hota Hai");
     expect(titleOf({ ...film, external_ids: { wikidata_id: null } })).toMatchObject({ source: null, imdbId: "tt0172684" });

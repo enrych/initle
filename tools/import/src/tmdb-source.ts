@@ -141,22 +141,67 @@ export function titleOf(film: TmdbFilm): Title | null {
 }
 
 /**
- * The title players know, romanised: TMDB's English title is often a translation ("Lost Ladies" for "Laapataa Ladies").
- * The original when it's in Latin letters; else a romanised alternative title other than the translation (in India,
- * then Britain, then the US); else the English title.
+ * The title players know, romanised: the original when it's in Latin letters. Else the romanised title that sounds most
+ * like the original, from the English title and the alternative titles of India, Britain and the US: TMDB's English
+ * title is a transliteration ("Bajrangi Bhaijaan") or a translation ("Lost Ladies" for "Laapataa Ladies"), and so is
+ * each alternative title ("Brother Bajrangi"). A tie keeps the English title.
  */
 function labelOf(film: TmdbFilm): string {
   if (film.original_title.trim() && isRomanised(film.original_title)) return film.original_title;
-  return romanisedAlternative(film) ?? film.title;
+  const original = soundOf(transliterate(film.original_title));
+  let best = { title: film.title, score: likeness(original, soundOf(film.title)) };
+  for (const title of romanisedAlternatives(film)) {
+    const score = likeness(original, soundOf(title));
+    if (score > best.score) best = { title, score };
+  }
+  return best.title;
 }
 
-function romanisedAlternative(film: TmdbFilm): string | undefined {
+function romanisedAlternatives(film: TmdbFilm): string[] {
   const titles = film.alternative_titles?.titles ?? [];
-  for (const country of ROMANISED_TITLE_COUNTRIES) {
-    const found = titles.find((alt) => alt.iso_3166_1 === country && !alt.type && alt.title !== film.title && isRomanised(alt.title));
-    if (found) return found.title;
+  return ROMANISED_TITLE_COUNTRIES.flatMap((country) => titles.filter((alt) => alt.iso_3166_1 === country && !alt.type && isPlainLatin(alt.title)).map((alt) => alt.title));
+}
+
+/** Plain Latin letters only: a scholarly transliteration ("Strī 2: Sarakaṭē kā ātaṅka") isn't how players write it. */
+const isPlainLatin = (title: string) => /^[\x20-\x7E‘’]+$/.test(title);
+
+/** Devanagari consonants (and nasal signs) in Latin letters. A nukta letter is its base and the nukta (dropped) in NFC. */
+const DEVANAGARI: Record<string, string> = {
+  क: "k", ख: "k", ग: "g", घ: "g", ङ: "n", च: "c", छ: "c", ज: "j", झ: "j", ञ: "n", ट: "t", ठ: "t", ड: "d", ढ: "d", ण: "n",
+  त: "t", थ: "t", द: "d", ध: "d", न: "n", प: "p", फ: "p", ब: "b", भ: "b", म: "m", य: "y", र: "r", ल: "l", व: "v", श: "s",
+  ष: "s", स: "s", ह: "h", "\u0902": "n", "\u0901": "n",
+};
+
+/** A rough romanisation: consonants and nasal signs as Latin letters, Latin letters and digits kept, the rest dropped. */
+function transliterate(text: string): string {
+  return [...text.normalize("NFC")].map((char) => DEVANAGARI[char] ?? (/[a-z0-9 ]/i.test(char) ? char : "")).join("");
+}
+
+/** A title's consonant skeleton, the way it sounds: "Laapataa Ladies" → "lptlds". */
+function soundOf(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[^a-z0-9]/g, "")
+    .replaceAll("ch", "c")
+    .replaceAll("sh", "s")
+    .replace(/[aeiouh]/g, "")
+    .replace(/[qx]/g, "k")
+    .replace(/z/g, "j")
+    .replace(/f/g, "p")
+    .replace(/w/g, "v");
+}
+
+/** How alike two skeletons are, 0 to 1: their longest common subsequence over the longer. */
+function likeness(a: string, b: string): number {
+  if (!a || !b) return 0;
+  let row = new Array<number>(b.length + 1).fill(0);
+  for (const charA of a) {
+    const next = [0];
+    for (let j = 1; j <= b.length; j++) next[j] = charA === b[j - 1] ? row[j - 1]! + 1 : Math.max(row[j]!, next[j - 1]!);
+    row = next;
   }
-  return undefined;
+  return row[b.length]! / Math.max(a.length, b.length);
 }
 
 const unique = (names: readonly string[]) => [...new Set(names)];
