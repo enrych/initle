@@ -1,8 +1,7 @@
 import { FRIEND_CODE_RE, type Me } from "@initle/core";
 import { Hono } from "hono";
-import { track } from "../analytics/analytics";
+import { track, whoOf } from "../analytics/analytics";
 import { readDailyRecord } from "../daily/record";
-import { whoOf } from "../analytics/who";
 import { respondToError } from "../platform/errors";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";

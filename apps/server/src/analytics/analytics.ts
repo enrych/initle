@@ -25,9 +25,10 @@
 // - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (useragent.ts).
 //   The User-Agent itself is never stored or sent.
 // - the privacy settings: no IP and no GeoIP. A person profile holds only these properties (PostHog Persons and cohorts).
-import { Platform } from "@initle/core";
+import { PLATFORM_HEADER, Platform } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
-import type { Browser, DeviceType, Os } from "./useragent";
+import type { Player } from "../players/player";
+import { type Browser, type DeviceType, type Os, readDevice } from "./useragent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
 
@@ -41,10 +42,16 @@ type Events = {
 };
 
 /** The page's installed-app signal: anything but `installed_app` is the browser. */
-export const isInstalledApp = (value: unknown): boolean => value === Platform.INSTALLED_APP;
+const isInstalledApp = (value: unknown): boolean => value === Platform.INSTALLED_APP;
 
 /** Who: the account and how they are playing. */
 export type Who = { accountId: string; isSignedIn: boolean; isInstalledApp: boolean; os: Os; browser: Browser; deviceType: DeviceType };
+
+/** Analytics' `who` for this request's player: their private account, sign-in, installed app or not, and device. */
+export function whoOf(req: Request, player: Player): Who {
+  const { os, browser, deviceType } = readDevice(req.headers.get("user-agent"));
+  return { accountId: player.account_id, isSignedIn: player.signed_in === 1, isInstalledApp: isInstalledApp(req.headers.get(PLATFORM_HEADER)), os, browser, deviceType };
+}
 
 /** When POSTHOG_HOST is unset (it is set in wrangler.jsonc). */
 const DEFAULT_HOST = "https://eu.i.posthog.com";
