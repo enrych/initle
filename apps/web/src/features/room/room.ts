@@ -1,4 +1,4 @@
-import { type ClientMessage, type GameEvent, parseJson, RoomCloseCode, type ServerMessage, type View } from "@initle/core/client";
+import { type ClientMessage, type GameEvent, isMidGame, parseJson, RoomCloseCode, type ServerMessage, type View } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
@@ -126,7 +126,7 @@ export function useGameEvent(fn: (e: GameEvent) => void) {
 /** What this player may do in the room right now. */
 export function roomRoles(view: View) {
   const isHost = view.hostId === view.me;
-  const inGame = view.phase !== "lobby" && view.phase !== "final";
+  const inGame = isMidGame(view.phase);
   // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
   const race = !!view.race;
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);

@@ -1,4 +1,4 @@
-import { CONFIG, type View } from "@initle/core/client";
+import { CONFIG, isMidGame, type View } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -123,7 +123,7 @@ export function StagePage() {
       <div className="flex min-h-dvh flex-col p-8">
         <header className="flex items-center gap-6">
           <Logo size="md" />
-          {r && view.phase !== "lobby" && view.phase !== "final" && (
+          {r && isMidGame(view.phase) && (
             <div className="flex items-center gap-4 text-2xl">
               <span className="text-muted">
                 Round {r.index + 1}/{r.total}

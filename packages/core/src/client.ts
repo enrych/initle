@@ -10,6 +10,7 @@ export { suggestName } from "./account";
 export { buildBoard } from "./view";
 export * from "./api";
 export { phaseDurationMs, type RoundTiming } from "./room-state/phase-duration";
+export { isMidGame, isRoundLive } from "./room-state/phases";
 export { LAST_STAGE, isHintShown, isLastStage, revealedPositions, stagePoints } from "./stages";
 export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export type { ClientMessage, ServerMessage, PackSummary } from "./protocol";

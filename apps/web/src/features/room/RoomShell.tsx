@@ -1,4 +1,4 @@
-import type { View } from "@initle/core/client";
+import { isMidGame, type View } from "@initle/core/client";
 import { useEffect, useRef, useState } from "react";
 import { ReactionBar, ReactionLayer } from "./Reactions";
 import { TimerRing, viewPhaseDurationMs } from "./Timer";
@@ -126,7 +126,7 @@ function PhaseScreen({ view }: { view: View }) {
 /** The room code (tap to invite), the phase's clock, pause and the menu; under it, the round's bar. */
 function RoomHeader({ onInvite, onMenu, onHowTo }: { onInvite: () => void; onMenu: () => void; onHowTo: () => void }) {
   const { view } = useRoom();
-  const showRoundBar = view.round && view.phase !== "final" && view.phase !== "lobby";
+  const showRoundBar = view.round && isMidGame(view.phase);
   return (
     <header className="sticky top-0 z-30 -mx-4 border-b-[3px] border-outline bg-bg/90 backdrop-blur">
       <div className="flex items-center gap-2 px-4 py-2">

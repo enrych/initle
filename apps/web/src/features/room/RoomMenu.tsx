@@ -1,3 +1,4 @@
+import { isRoundLive } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "../../shared/ui/Toasts";
@@ -7,8 +8,6 @@ import { getIdentity } from "../../shared/player/identity";
 import { roomRoles, useRoom } from "./room";
 import { sound } from "../../shared/effects/sound";
 import { forgetLastRoom } from "./lastRoom";
-
-const ROUND_SKIP_PHASES = ["intro", "play", "write", "vote"];
 
 type RoomMenuProps = { open: boolean; onClose: () => void; onHowTo: () => void; onSettings: () => void; onHostPicker: () => void };
 
@@ -57,7 +56,7 @@ export function RoomMenu({ open, onClose, onHowTo, onSettings, onHostPicker }: R
                 {view.paused ? "▶ Resume game" : "⏸ Pause game"}
               </Button>
             )}
-            {!race && ROUND_SKIP_PHASES.includes(view.phase) && (
+            {!race && isRoundLive(view.phase) && (
               <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
                 Skip this round
               </Button>
