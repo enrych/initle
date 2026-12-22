@@ -10,10 +10,7 @@ export const CONFIG = {
   DEFAULT_ROUNDS: 8,
   MAX_PACKS: 6,
   INTRO_MS: 3_500,
-  STAGE_MS: 8_000,
   STAGES: 5,
-  WRITE_MS: 45_000,
-  VOTE_MS: 25_000,
   REVEAL_MS: 8_000,
   FAKE_REVEAL_MS: 12_000,
   SCOREBOARD_MS: 6_000,
@@ -44,6 +41,13 @@ export const ROOM_CODE_MIN_LENGTH = Math.min(4, ROOM_CODE_LENGTH);
 export const ROOM_CODE_MAX_LENGTH = Math.max(5, ROOM_CODE_LENGTH);
 export const ROOM_CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN_LENGTH},${ROOM_CODE_MAX_LENGTH}}$`);
 
+/** A player's friend code: no I, O, 0 or 1, which read alike (the players table's check spells the same rule). */
+export const FRIEND_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** New codes are short until players fill much of that space, then one longer; both stay valid. */
+export const FRIEND_CODE_SHORT_LENGTH = 6;
+export const FRIEND_CODE_LONG_LENGTH = 7;
+export const FRIEND_CODE_RE = new RegExp(`^[${FRIEND_CODE_ALPHABET}]{${FRIEND_CODE_SHORT_LENGTH},${FRIEND_CODE_LONG_LENGTH}}$`);
+
 /** How long a room with nobody connected keeps its code: a game paused mid-way 6 h, a lobby or finished room 1 h. */
 export const IDLE_TTL_PAUSED_MS = 6 * HOUR_MS;
 export const IDLE_TTL_DONE_MS = HOUR_MS;
@@ -51,23 +55,31 @@ export function idleTtlMs(phase: Phase): number {
   return phase === "lobby" || phase === "final" ? IDLE_TTL_DONE_MS : IDLE_TTL_PAUSED_MS;
 }
 export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
+export const isAvatar = (value: string): boolean => (AVATARS as readonly string[]).includes(value);
 export const REACTIONS = ["😂", "🔥", "🤯", "👏", "😭", "🤔"] as const;
 
-/** Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next). */
-export type Timers = { stageMs: number; writeMs: number; voteMs: number };
-/** "untimed": reveals, writing and voting wait for the host's Next instead of a timer. */
-export type Speed = "relaxed" | "normal" | "fast" | "custom" | "untimed";
+/** Classic: shared rounds, each Crack it or Fake it. Race: everyone plays the same endless puzzle list against one clock. */
+export const GAME_MODES = ["classic", "race"] as const;
+export type GameMode = (typeof GAME_MODES)[number];
+
+/**
+ * Phase lengths the host can tune. Reveal, intro and scoreboard stay fixed (the host can tap Next); writing fakes is
+ * never timed (it ends when everyone has written).
+ */
+export type Timers = { stageMs: number; voteMs: number };
+/** "untimed": reveals and voting wait for the host's Next instead of a timer. */
+export const SPEEDS = ["relaxed", "normal", "fast", "custom", "untimed"] as const;
+export type Speed = (typeof SPEEDS)[number];
 
 export const SPEED_PRESETS: Record<"relaxed" | "normal" | "fast", Timers> = {
-  relaxed: { stageMs: 16_000, writeMs: 75_000, voteMs: 40_000 },
-  normal: { stageMs: 11_000, writeMs: 55_000, voteMs: 30_000 },
-  fast: { stageMs: 7_000, writeMs: 35_000, voteMs: 20_000 },
+  relaxed: { stageMs: 16_000, voteMs: 40_000 },
+  normal: { stageMs: 11_000, voteMs: 30_000 },
+  fast: { stageMs: 7_000, voteMs: 20_000 },
 };
 
 /** Allowed range per timer, in ms, for custom speeds. */
 export const TIMER_LIMITS: Record<keyof Timers, [min: number, max: number]> = {
   stageMs: [5_000, 30_000],
-  writeMs: [20_000, 150_000],
   voteMs: [10_000, 90_000],
 };
 
@@ -83,13 +95,12 @@ export function clampTimers(t: Partial<Timers>, base: Timers): Timers {
 }
 
 /**
- * Built-in packs are grouped by where their puzzles come from, then by kind (movies, songs...).
- * Order here is the order shown in pickers.
+ * Pack categories (packs.category): packs are grouped by where their puzzles come from, then by kind (movies,
+ * songs...). Order here is the order shown in pickers.
  */
-export const PACK_REGIONS = [
+export const PACK_CATEGORIES = [
   { id: "general", name: "General", emoji: "🌍" },
   { id: "hollywood", name: "Hollywood & English", emoji: "🎬" },
   { id: "india", name: "India", emoji: "🇮🇳" },
   { id: "world", name: "World", emoji: "🌐" },
 ] as const;
-export type PackRegionId = (typeof PACK_REGIONS)[number]["id"];

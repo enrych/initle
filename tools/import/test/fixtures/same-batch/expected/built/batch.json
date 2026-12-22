@@ -196,83 +196,91 @@
       "source": "wikidata:Q9000002",
       "label": "Harbour",
       "sitelinks": 90,
-      "reason": "use at least 2 words"
+      "reason": "use at least 2 words",
+      "detail": null
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000004",
       "label": "Тихий Дом Навсегда",
       "sitelinks": 80,
-      "reason": "not romanised"
+      "reason": "not romanised",
+      "detail": null
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000006",
       "label": "The Quiet Engine",
       "sitelinks": 70,
-      "reason": "already in the pack (movies-3)"
+      "reason": "already in the pack",
+      "detail": "movies-3"
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000007",
       "label": "Paper Moons Rising",
       "sitelinks": 65,
-      "reason": "already imported"
+      "reason": "already imported",
+      "detail": null
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000008",
       "label": "The Glass Harbour",
       "sitelinks": 50,
-      "reason": "same answer as wikidata:Q9000001 (more popular) in this batch"
+      "reason": "same answer as a more popular title in this batch",
+      "detail": "wikidata:Q9000001"
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000009",
       "label": "Tomorrow’s Orbit",
       "sitelinks": 45,
-      "reason": "not out yet"
+      "reason": "not out yet",
+      "detail": null
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000010",
       "label": "Silent Coastline Blues",
       "sitelinks": 42,
-      "reason": "no creator to name in the hint"
+      "reason": "no creator to name in the hint",
+      "detail": null
     },
     {
       "pack": "movies",
       "source": "wikidata:Q9000014",
       "label": "Left | Right Stars",
       "sitelinks": 41,
-      "reason": "unsupported characters"
+      "reason": "unsupported characters",
+      "detail": null
     },
     {
       "pack": "bollywood",
       "source": "wikidata:Q9300002",
       "label": "Pyaar Ki Raah",
       "sitelinks": 12,
-      "reason": "no creator to name in the hint"
+      "reason": "no creator to name in the hint",
+      "detail": null
     },
     {
       "pack": "tv",
       "source": "wikidata:Q9100003",
       "label": "Doctors of Main Street",
       "sitelinks": 33,
-      "reason": "no creator to name in the hint"
+      "reason": "no creator to name in the hint",
+      "detail": null
     }
   ],
   "refresh": [
     {
       "pack": "movies",
       "id": "movies-3",
-      "source": "wikidata:Q9000006",
       "sitelinks": 70
     },
     {
       "pack": "movies",
       "id": "movies-7",
-      "source": "wikidata:Q9000007",
       "sitelinks": 65
     }
   ]

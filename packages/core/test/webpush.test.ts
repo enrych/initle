@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { b64url, encryptPushPayload, fromB64url, vapidHeaders } from "../src";
+import { encryptForSubscription } from "../src/push-encryption";
 
 /** Imports a P-256 key pair from base64url `d` + uncompressed public point (JWK needs x/y). */
 async function keyPair(d: string, pub: string, usages: KeyUsage[], alg: EcKeyImportParams): Promise<CryptoKeyPair> {
@@ -25,7 +26,7 @@ describe("encryptPushPayload", () => {
       ["deriveBits"],
       { name: "ECDH", namedCurve: "P-256" },
     );
-    const body = await encryptPushPayload(plaintext, sub, { salt, serverKeys });
+    const body = await encryptForSubscription(plaintext, sub, salt, serverKeys);
     expect(b64url(body)).toBe(
       "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml" +
         "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT" +
@@ -60,7 +61,7 @@ describe("vapidHeaders", () => {
     expect(k).toBe(publicKey);
 
     const [h, p, s] = jwt!.split(".");
-    // Pinned (#130): the signed part is byte-for-byte what it was (ECDSA signatures differ every time).
+    // Pinned: the signed part is byte-for-byte what it was (ECDSA signatures differ every time).
     expect(`${h}.${p}`).toBe(
       "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL2ZjbS5nb29nbGVhcGlzLmNvbSIsImV4cCI6MTcwMDA0MzIwMCwic3ViIjoibWFpbHRvOm9wc0BleGFtcGxlLmNvbSJ9",
     );

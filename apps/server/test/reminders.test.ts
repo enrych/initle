@@ -1,10 +1,10 @@
 // Streak reminders (#91): who is due, once a day, and what is sent, through the whole chain of queue messages.
-import { dateDay } from "@initle/core";
+import { dateDay, type PushMessage } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import type { PushMessage, Subscription } from "../src/push";
-import { CLAIM, ONCE_MS, ZONES_WITH_STREAKS, PER_MESSAGE, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, deliverReminders, dueZones, handleReminder, queueReminders } from "../src/reminders";
-import { allZones, validZone } from "../src/zones";
+import { allZones, validZone } from "../src/platform/time-zones";
+import type { Subscription } from "../src/push/push";
+import { CLAIM, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, ZONES_WITH_STREAKS } from "../src/reminders/reminders";
 import { dailyItem, db, explain, makePlayer } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;
@@ -90,7 +90,7 @@ describe("streak reminders", () => {
     expect(ONCE_MS).toBeLessThan(23 * H); // a DST day's run is still 23 h after the last
   });
 
-  it("skip a player who played (or opted out) between being queued and the send", async () => {
+  it("skip a player who played (or opted out) between being queued and the send, also from a message the previous Worker queued", async () => {
     const at = Date.parse("2027-07-01T15:00:00Z");
     const yesterday = (await dailyItem(dateDay("2027-06-30"))).id;
     const a = await streaker(INDIA, 6, "2027-06-30");
@@ -125,10 +125,10 @@ describe("streak reminders", () => {
     expect(sent.every((s) => s.subs.length <= SUBS_PER_PLAYER)).toBe(true);
   });
 
-  it("claim from one range of players_streak_due per page, never a scan", async () => {
+  it("claim from one range of players_streak_due_by_date per page, never a scan", async () => {
     const plan = (await explain(CLAIM)).join("\n");
-    expect(plan).toMatch(/SEARCH q USING INDEX players_streak_due \(last_solved_puzzle_id=\? AND time_zone=\? AND rowid>\?\)/);
+    expect(plan).toMatch(/SEARCH q USING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\? AND rowid>\?\)/);
     expect(plan).not.toMatch(/SCAN q/);
-    expect((await explain(ZONES_WITH_STREAKS)).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due \(last_solved_puzzle_id=\? AND time_zone=\?\)/);
+    expect((await explain(ZONES_WITH_STREAKS)).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\?\)/);
   });
 });

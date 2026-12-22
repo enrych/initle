@@ -3,13 +3,15 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { router } from "./App";
 import "./index.css";
-import { initPush } from "./lib/push";
-import { registerApp } from "./lib/pwa";
-import { startPlayer } from "./lib/social";
+import { startPlayer } from "./shared/player/player";
+import { initPush } from "./features/notifications/push";
+import { registerApp } from "./shared/pwa/pwa";
+import { forgetDeviceStreakCopy } from "./features/daily/streak";
 
 registerApp();
-initPush();
+forgetDeviceStreakCopy();
 startPlayer();
+initPush();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

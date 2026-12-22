@@ -1,12 +1,12 @@
-import { sha256Hex } from "@initle/core";
+import { AVATARS, sha256Hex } from "@initle/core";
 // The maintenance switch (#93): MAINTENANCE=writes pauses database writes; reads and Solo go on.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { newAccountGate } from "../src/limits";
-import { BACK_SOON } from "../src/maintenance";
-import { ensurePlayer } from "../src/social";
+import { BACK_SOON } from "../src/platform/maintenance";
+import { newAccountGate } from "../src/platform/rate-limits";
+import { ensurePlayer } from "../src/players/players";
 import { count, db, makePlayer, newToken } from "./helpers";
 
 const paused = { ...env, MAINTENANCE: "writes", PROGRESS_SECRET: "test-progress-secret" } as unknown as Env;
@@ -32,7 +32,7 @@ describe("MAINTENANCE=writes", () => {
     const day = (await call("/api/daily")).body.day;
     for (const [method, path, body] of [
       ["POST", "/api/daily/guess", { day, guess: "qqq zzz" }],
-      ["POST", "/api/me", { name: "Renamed", avatar: "fox" }],
+      ["POST", "/api/me", { name: "Renamed", avatar: AVATARS[0] }],
       ["POST", "/api/friends", { code: "ABCDEF" }],
       ["DELETE", "/api/friends/ABCDEF", undefined],
       ["POST", "/api/rooms", {}],
@@ -55,7 +55,7 @@ describe("MAINTENANCE=writes", () => {
     const daily = await call("/api/daily", { token: fresh });
     expect(daily.status).toBe(200);
     expect(daily.body.game).toBeUndefined();
-    const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"], exclude: [] } });
+    const next = await call("/api/solo/next", { method: "POST", token: fresh, body: { packs: ["idioms"] } });
     expect(next.status).toBe(200);
     expect((await call("/api/solo/guess", { method: "POST", token: fresh, body: { id: next.body.id, guess: "qqq zzz" } })).status).toBe(200);
     expect(await hasPlayer(fresh)).toBe(false);
@@ -82,7 +82,7 @@ describe("MAINTENANCE=writes", () => {
 
   it("is off when empty (the default)", async () => {
     const fresh = newToken();
-    const res = await call("/api/me", { method: "POST", token: fresh, body: { name: "Open", avatar: "fox" }, env: { ...env, MAINTENANCE: "" } as unknown as Env });
+    const res = await call("/api/me", { method: "POST", token: fresh, body: { name: "Open", avatar: AVATARS[0] }, env: { ...env, MAINTENANCE: "" } as unknown as Env });
     expect(res).toMatchObject({ status: 200, body: { name: "Open" } });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UUID_V7_RE, uuidv7, uuidv7Time } from "../src/account";
+import { UUID_V7_RE, uuidv7 } from "../src/account";
 
 describe("uuidv7", () => {
   it("is a lowercase 8-4-4-4-12 UUID", () => {
@@ -21,7 +21,6 @@ describe("uuidv7", () => {
     const id = uuidv7(ms);
     const hex = ms.toString(16).padStart(12, "0");
     expect(id.slice(0, 13)).toBe(`${hex.slice(0, 8)}-${hex.slice(8)}`);
-    expect(uuidv7Time(id)).toBe(ms);
   });
 
   it("sorts by time across milliseconds", () => {

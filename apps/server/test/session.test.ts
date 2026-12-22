@@ -1,9 +1,9 @@
 // Read replication (#94): every /api request runs in one D1 session and hands the page its bookmark.
+import { BOOKMARK_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { BOOKMARK_HEADER } from "../src/http";
 import { newToken } from "./helpers";
 
 /** The constraint or bookmark each request's session was opened with. */

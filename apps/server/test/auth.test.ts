@@ -1,9 +1,10 @@
-import { b64url, fromB64url, signJson } from "@initle/core";
+import { b64url, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { linkTokenHash, linkedProviders, pageOrigin, signInWith, signOut } from "../src/auth";
-import { googleCallback, googleStart } from "../src/google";
-import { addFriend, findPlayer } from "../src/social";
+import { googleCallback, googleStart } from "../src/auth/google";
+import { linkedProviders, linkTokenHash, pageOrigin, signInWith, signOut } from "../src/auth/sign-in";
+import { addFriend } from "../src/players/friends";
+import { findPlayer } from "../src/players/player-repo";
 import { count, db, makePlayer, newToken, putResult } from "./helpers";
 
 const hasPlayer = async (id: number) => (await count("players", "id = ?", id)) === 1;
@@ -97,7 +98,7 @@ describe("signOut", () => {
 describe("Google sign-in state (signed cookie, #93)", () => {
   const SECRET = "test-progress-secret";
   const genv = { ...env, PROGRESS_SECRET: SECRET, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "s", GOOGLE_TOKEN_URL: "http://127.0.0.1:9/never" } as Env;
-  const page = () => new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { "x-initle-host": "localhost:8787", "x-initle-proto": "http:" } });
+  const page = () => new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { [PAGE_HOST_HEADER]: "localhost:8787", [PAGE_PROTO_HEADER]: "http:" } });
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
   /** The browser coming back from Google: the outcome the app is shown, and the cookie it's told to set. */
   async function back(params: Record<string, string>, cookie: string | null, e: Env = genv) {
@@ -148,14 +149,14 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     const other = await started();
     expect((await back({ state: other.state, error: "x" }, s.cookie)).result).toBe("expired");
     const third = await started();
-    const foreign = await signJson("another-secret", { ...edited, n: third.state });
+    const foreign = await signJson("another-secret", { ...edited, n: third.state }, "google-state");
     expect((await back({ state: third.state, error: "x" }, `initle_g=${foreign}`)).result).toBe("expired");
     const fourth = await started();
     const old = await signJson(SECRET, { ...edited, n: fourth.state, e: Date.now() - 1 }, "google-state");
     expect((await back({ state: fourth.state, error: "x" }, `initle_g=${old}`)).result).toBe("expired");
-    // Signed as a progress token is (no purpose): never a sign-in state.
+    // Signed for another purpose (progress): never a sign-in state.
     const fifth = await started();
-    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state });
+    const progressStyle = await signJson(SECRET, { ...edited, n: fifth.state }, "progress");
     expect((await back({ state: fifth.state, error: "x" }, `initle_g=${progressStyle}`)).result).toBe("expired");
   });
 
@@ -169,7 +170,7 @@ describe("pageOrigin", () => {
   const HOST = "initle.enry.ch";
   const req = (headers: Record<string, string>) => new Request("https://evil.example/x", { headers });
   it("trusts only known hosts", () => {
-    expect(pageOrigin(req({ "x-initle-host": "localhost:5173", "x-initle-proto": "http:" }), HOST)).toBe("http://localhost:5173");
+    expect(pageOrigin(req({ [PAGE_HOST_HEADER]: "localhost:5173", [PAGE_PROTO_HEADER]: "http:" }), HOST)).toBe("http://localhost:5173");
     expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), HOST)).toBe("https://initle.enry.ch");
     expect(pageOrigin(req({ origin: "https://evil.example" }), HOST)).toBe("https://initle.enry.ch");
     expect(pageOrigin(req({ origin: "https://initle.enry.ch" }), "staging.example")).toBe("https://staging.example");

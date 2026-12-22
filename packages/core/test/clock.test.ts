@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dateDay, dayInRange, dayNumber, localDay, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
+import { dateDay, dayNumber, localDay, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
 
 const at = (iso: string) => Date.parse(iso);
 const H = 3_600_000;
 
-describe("localDay (#91)", () => {
+describe("localDay", () => {
   it("is the player's local date, not UTC's", () => {
     const now = at("2026-12-20T20:00:00Z");
     expect(localDay("UTC", now)).toBe(dateDay("2026-12-20"));
@@ -23,10 +23,8 @@ describe("localDay (#91)", () => {
 
   it("is always within a day of UTC's", () => {
     for (let t = at("2026-12-20T00:00:00Z"); t < at("2026-12-21T00:00:00Z"); t += H / 2) {
-      for (const z of ["Pacific/Kiritimati", "Etc/GMT+12", "Asia/Kathmandu", "America/St_Johns"]) expect(dayInRange(localDay(z, t), t)).toBe(true);
+      for (const z of ["Pacific/Kiritimati", "Etc/GMT+12", "Asia/Kathmandu", "America/St_Johns"]) expect(Math.abs(localDay(z, t) - dayNumber(t))).toBeLessThanOrEqual(1);
     }
-    expect(dayInRange(dayNumber(Date.now()) + 2)).toBe(false);
-    expect(dayInRange(dayNumber(Date.now()) - 2)).toBe(false);
   });
 
   it("follows DST: consecutive local dates stay consecutive across a 23- and a 25-hour day", () => {

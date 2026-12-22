@@ -1,20 +1,33 @@
-// The Daily's clock (#91, #82 D16/D17): each player gets a new Daily at their own local midnight. A puzzle belongs to
-// a calendar date (puzzles.daily_date, the same for everyone); a player's "today" is that date in their IANA time
+// The Daily's calendar and clock: each player gets a new Daily at their own local midnight. A puzzle belongs to a
+// calendar date (puzzles.daily_date, the same for everyone); a player's "today" is that date in their IANA time
 // zone, computed when needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
 // one day of the UTC date: anything else is refused (falls back to the UTC date).
-import { dayNumber } from "./packs";
+import { setBounded } from "./collections";
 import { DAY_MS, MINUTE_MS } from "./time";
 
+/** Day 1 is 2026-11-01 (UTC). */
+export const DAILY_EPOCH = Date.UTC(2026, 10, 1);
+
+export function dayNumber(at: number): number {
+  return Math.floor((at - DAILY_EPOCH) / DAY_MS) + 1;
+}
+
+/** A Daily's calendar date (`puzzles.daily_date`). */
+export function dayDate(day: number): string {
+  return new Date(DAILY_EPOCH + (day - 1) * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Formatters kept per zone: making one is the slow part. Enough for every IANA zone in use. */
+const ZONE_FORMATS_MAX = 1_000;
 const formats = new Map<string, Intl.DateTimeFormat>();
 
-/** One formatter per zone (making one is the slow part). Throws a RangeError for a zone Intl doesn't know. */
+/** The formatter for a zone. Throws a RangeError for a zone Intl doesn't know. */
 function formatIn(zone: string): Intl.DateTimeFormat {
-  let f = formats.get(zone);
-  if (!f) {
-    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    formats.set(zone, f);
-  }
-  return f;
+  const cached = formats.get(zone);
+  if (cached) return cached;
+  const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  setBounded(formats, zone, format, ZONE_FORMATS_MAX);
+  return format;
 }
 
 /** The wall clock in `zone` at `now`: its date (YYYY-MM-DD), hour (0-23) and minute. Null for a zone Intl doesn't know. */
@@ -43,9 +56,6 @@ export function localDay(zone: string | null | undefined, now = Date.now()): num
 
 /** The Daily number of the date `date` (YYYY-MM-DD). */
 export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
-
-/** Whether `day` is a date some player can be on at `now`: within one day of the UTC date. */
-export const dayInRange = (day: number, now = Date.now()) => Math.abs(day - dayNumber(now)) <= 1;
 
 /**
  * Milliseconds from `now` to the next midnight in `zone` (when that player's Daily changes). Found from the wall

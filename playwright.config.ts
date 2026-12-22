@@ -1,113 +1,99 @@
-// End-to-end tests: Playwright Test against local Workers (wrangler dev), one per configuration.
+// End-to-end tests: Playwright Test against local Workers (wrangler dev), one per configuration, each project's
+// specs in e2e/<worker>/.
 //
 //   pnpm e2e                    every suite
 //   pnpm e2e party friends      files matching these names
 //   pnpm e2e -g "capped"        tests matching a title
 //   pnpm e2e --project=nosecret one Worker configuration (only its Worker starts)
 //
-// Global setup (e2e/global-setup.ts) builds the web app once (E2E_SKIP_BUILD=1 reuses apps/web/dist), and gives each
-// Worker a fresh local D1 and its settings. Each project's webServer then starts its Worker; its log is
-// e2e/.workers/<name>/worker.log. Any 5xx in the default or analytics Worker's log fails the run (global teardown).
-// Env: E2E_PORT_BASE (default 8800; every port derives from it), CHROME_PATH (Google Chrome: also runs the push
-// subscribe test), SHOTS=1 (attach review screenshots to the report), SHOTS_DIR=<dir> (save them there too).
+// Global setup (e2e/support/global-setup.ts) builds the web app once (E2E_SKIP_BUILD=1 reuses apps/web/dist), and gives
+// each Worker a fresh local D1 and its settings. Each project's webServer then starts its Worker; its log is
+// e2e/.workers/<name>/worker.log. Any 5xx in a Worker's log fails the run (global teardown), unless 503s are that
+// Worker's point. Env: E2E_PORT_BASE (default 8800; every port derives from it), SHOTS=1 (attach review screenshots
+// to the report), SHOTS_DIR=<dir> (save them there too). The push opt-in test needs Google Chrome installed.
 import { defineConfig } from "@playwright/test";
-import { randomBytes } from "node:crypto";
-import type { TestOptions } from "./e2e/fixtures";
+import type { TestOptions } from "./e2e/support/fixtures";
+import { INSPECTOR_PORT_BASE, STUB_PORTS, WORKER_NAMES, WORKER_PORTS, workerDir, workerUrl, type WorkerName } from "./e2e/support/workers";
 
-// One time zone for the browsers and the tests' own API calls (#91: the Daily is the player's local date's). Calls
-// made without a page send no zone and get UTC's date, so the browsers are on UTC too.
+// The browsers and the tests' own API calls share one time zone. Calls made without a page send no zone and get
+// UTC's date, so the browsers are on UTC too.
 process.env.TZ = "UTC";
-// The maintenance Worker's one player, made before it starts. The config loads in every process; the first sets it.
-process.env.E2E_MAINT_TOKEN ??= randomBytes(16).toString("hex");
 
-const base = Number(process.env.E2E_PORT_BASE) || 8800;
-export const PORTS = {
-  /** The Worker most suites use: every feature on, push and Google against stand-ins. */
-  default: base,
-  /** PostHog on (stand-in): analytics suites only, one at a time (they count every event it sends). */
-  analytics: base + 1,
-  /** No PROGRESS_SECRET: Daily/Solo fail closed. */
-  nosecret: base + 2,
-  /** MAINTENANCE=writes. */
-  maintenance: base + 3,
-  /** Stand-ins the Workers call. */
-  google: base + 10,
-  analyticsGoogle: base + 11,
-  posthog: base + 12,
-  push: base + 13,
-  /** A push endpoint nobody listens on. */
-  deadPush: base + 14,
-  /** PostHog stand-in of the no-secret Worker, which has POSTHOG_HOST but no POSTHOG_KEY: it must hear nothing. */
-  noKeyPosthog: base + 15,
-} as const;
-export type WorkerName = "default" | "analytics" | "nosecret" | "maintenance";
-/** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
-export const TIME_SCALE = 5;
-export const WORKERS_DIR = "e2e/.workers";
+const isCI = !!process.env.CI;
 
-const worker = (name: WorkerName, i: number) => ({
-  name,
-  // Fresh state from global setup; output to a log the teardown scans (and CI uploads on failure).
-  command:
-    `npx wrangler dev --port ${PORTS[name]} --inspector-port ${base + 100 + i} --persist-to ../../${WORKERS_DIR}/${name}/state ` +
-    `--env-file ../../${WORKERS_DIR}/${name}/.env >> ../../${WORKERS_DIR}/${name}/worker.log 2>&1 ` +
-    `|| { tail -n 40 ../../${WORKERS_DIR}/${name}/worker.log >&2; exit 1; }`,
-  cwd: "apps/server",
-  // Plain text: the teardown greps it.
-  env: { NO_COLOR: "1", FORCE_COLOR: "0" },
-  url: `http://localhost:${PORTS[name]}/api/health`,
-  reuseExistingServer: false,
-  timeout: 60_000,
-  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5_000 },
-});
+function workerServer(name: WorkerName) {
+  const dir = `../../${workerDir(name)}`;
+  return {
+    name,
+    // Fresh state from global setup; output to a log the teardown scans (and CI uploads on failure).
+    command:
+      `pnpm exec wrangler dev --port ${WORKER_PORTS[name]} --inspector-port ${INSPECTOR_PORT_BASE + WORKER_NAMES.indexOf(name)} ` +
+      `--persist-to ${dir}/state --env-file ${dir}/.env >> ${dir}/worker.log 2>&1 || { tail -n 40 ${dir}/worker.log >&2; exit 1; }`,
+    cwd: "apps/server",
+    // Plain text: the teardown greps it.
+    env: { NO_COLOR: "1", FORCE_COLOR: "0" },
+    url: `${workerUrl(name)}/api/health`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5_000 },
+  };
+}
 
 export default defineConfig<TestOptions>({
   testDir: "e2e",
-  globalSetup: "./e2e/global-setup.ts",
+  globalSetup: "./e2e/support/global-setup.ts",
   fullyParallel: true,
   // The suites spend most of their time waiting on room timers and the Worker, not CPU.
-  workers: process.env.CI ? 6 : undefined,
-  retries: process.env.CI ? 1 : 0,
-  forbidOnly: !!process.env.CI,
+  workers: isCI ? 6 : undefined,
+  // No retries: a test that fails once fails the run, so a flake is seen and fixed, never passed on a second try.
+  retries: 0,
+  forbidOnly: isCI,
   timeout: 120_000,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["github"]] : [["list"], ["html", { open: "never" }]],
+  // The Worker answers within a second; a loaded CI runner and the sped-up room timers can take longer.
+  expect: { timeout: 15_000 },
+  reporter: isCI ? [["list"], ["html", { open: "never" }], ["github"]] : [["list"], ["html", { open: "never" }]],
   use: {
     timezoneId: "UTC",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    // Video encoding for every page of every test costs CPU the runner needs: in CI, record it on the retry only.
-    video: process.env.CI ? "on-first-retry" : "retain-on-failure",
-    // Full Chromium, not the headless shell: the shell denies notifications whatever the context grants (invites-ui).
-    // One browser for every test, so they all share workers and run in file order.
-    ...(process.env.CHROME_PATH ? { launchOptions: { executablePath: process.env.CHROME_PATH } } : { channel: "chromium" }),
+    // No video: encoding every page costs CPU the Workers need, and a failure's trace has its screencast.
+    video: "off",
+    // Full Chromium, not the headless shell: the shell denies notifications whatever the context grants.
+    channel: "chromium",
   },
   projects: [
     {
+      // First in the list, so its one-at-a-time tests start right away instead of trailing the run.
       name: "analytics",
-      testMatch: /\/(posthog|google)\.spec\.ts$/,
-      // One at a time: both count every event the Worker sends to the PostHog stand-in. First in the list, so its
-      // serial tests start right away instead of trailing the run.
+      testDir: "e2e/analytics",
+      // One at a time: every test counts the events the Worker sends to the PostHog stand-in.
       workers: 1,
-      use: { baseURL: `http://localhost:${PORTS.analytics}`, ports: { google: PORTS.analyticsGoogle, posthog: PORTS.posthog } },
-      webServer: worker("analytics", 1),
+      use: { baseURL: workerUrl("analytics"), stubPorts: { google: STUB_PORTS.analyticsGoogle, posthog: STUB_PORTS.posthog } },
+      webServer: workerServer("analytics"),
     },
     {
       name: "default",
-      testIgnore: [/\/(posthog|google|nosecret|maintenance)\.spec\.ts$/],
-      use: { baseURL: `http://localhost:${PORTS.default}`, ports: { google: PORTS.google, push: PORTS.push, deadPush: PORTS.deadPush } },
-      webServer: worker("default", 0),
+      testDir: "e2e/default",
+      use: { baseURL: workerUrl("default"), stubPorts: { google: STUB_PORTS.google, push: STUB_PORTS.push, deadPush: STUB_PORTS.deadPush } },
+      webServer: workerServer("default"),
     },
     {
       name: "nosecret",
-      testMatch: /\/nosecret\.spec\.ts$/,
-      use: { baseURL: `http://localhost:${PORTS.nosecret}`, ports: { posthog: PORTS.noKeyPosthog } },
-      webServer: worker("nosecret", 2),
+      testDir: "e2e/nosecret",
+      use: { baseURL: workerUrl("nosecret"), stubPorts: { posthog: STUB_PORTS.noKeyPosthog } },
+      webServer: workerServer("nosecret"),
     },
     {
       name: "maintenance",
-      testMatch: /\/maintenance\.spec\.ts$/,
-      use: { baseURL: `http://localhost:${PORTS.maintenance}` },
-      webServer: worker("maintenance", 3),
+      testDir: "e2e/maintenance",
+      use: { baseURL: workerUrl("maintenance") },
+      webServer: workerServer("maintenance"),
+    },
+    {
+      name: "novapid",
+      testDir: "e2e/novapid",
+      use: { baseURL: workerUrl("novapid") },
+      webServer: workerServer("novapid"),
     },
   ],
 });

@@ -1,4 +1,4 @@
-// The shared helpers (#130): bytes, crypto, random, json, collections, time. Vectors marked "pinned" were computed
+// The shared helpers: bytes, crypto, random, json, collections, time. Vectors marked "pinned" were computed
 // with the copies these replaced, so tokens, hashes and ids in flight keep their exact format.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -84,8 +84,9 @@ describe("crypto", () => {
   });
 
   it("signed values keep their exact format (pinned: progress tokens, owner tags, the Google state cookie)", async () => {
+    // The body is as before; the MAC covers the "progress" purpose since purposes became required.
     expect(await signProgress("test-secret", "daily:5", { stage: 3, locked: [0, 2] })).toBe(
-      "eyJ2IjoxLCJwIjoiZGFpbHk6NSIsInMiOjMsImwiOlswLDJdfQ.A0_1aHuAzTf7o_sKrfpo2zjYeCvEC2phyH3asPLHUak",
+      "eyJ2IjoxLCJwIjoiZGFpbHk6NSIsInMiOjMsImwiOlswLDJdfQ.d-x5z7O1Z1R05LLrt9kCoryeVPCpYsUuzpbj_ePLw0g",
     );
     expect(await ownerTag("test-secret", "01890000-0000-7000-8000-000000000001")).toBe("j-qcPGikLUolbwb4");
     expect(await signJson("test-secret", { g: 1, h: "ab", n: "cd", o: "http://localhost", e: 1 }, "google-state")).toBe(
@@ -143,7 +144,7 @@ describe("json", () => {
 });
 
 describe("collections", () => {
-  it("chunk", () => {
+  it("chunk splits into slices of the size, the last one shorter, and refuses a size under 1", () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunk([1, 2], 5)).toEqual([[1, 2]]);
     expect(chunk([], 3)).toEqual([]);
@@ -161,7 +162,7 @@ describe("collections", () => {
 });
 
 describe("time", () => {
-  it("durations", () => {
+  it("durations are in milliseconds", () => {
     expect([SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS]).toEqual([1_000, 60_000, 3_600_000, 86_400_000]);
   });
 });

@@ -72,7 +72,7 @@ pnpm test        # unit tests: engine (packages/core) and Worker with a real loc
 pnpm e2e         # Playwright Test: builds once, starts local Workers, runs every e2e test in parallel
 ```
 
-`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance) with a fresh local D1; Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. Failures keep a trace, screenshots and video: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `CHROME_PATH=<Google Chrome>` also runs the push subscribe test.
+`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`, and have Google Chrome installed for the push subscribe test. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, novapid) with a fresh local D1 and its specs in `e2e/<name>/`; shared helpers are in `e2e/support/`. The Workers' calendar is pinned to `TEST_NOW` (`e2e/support/workers.ts`), so a run never crosses midnight. Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. There are no retries: a flaky test fails. Failures keep a trace and screenshots: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `E2E_PORT_BASE` moves every port.
 
 ### Scripts
 
@@ -88,7 +88,7 @@ pnpm e2e         # Playwright Test: builds once, starts local Workers, runs ever
 
 Schema lives in numbered SQL files in `apps/server/migrations/`. `pnpm dev` and `pnpm test` apply them locally. A new one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. Deploys apply migrations before the new Worker serves, so each one must also work with the Worker it replaces (add first, drop in a later deploy).
 
-After copying or restoring the database (rowids are renumbered), reset the Daily compaction cursor (`src/compact.ts`, #107): `UPDATE job_cursors SET value = 0 WHERE name = 'compact_daily_results'`. Safe at any time: compacted rows aren't written again.
+After copying or restoring the database (rowids are renumbered), reset the Daily compaction cursor (`apps/server/src/daily/compact.ts`): `UPDATE job_cursors SET value = 0 WHERE name = 'compact_daily_results'`. Safe at any time: compacted rows aren't written again.
 
 Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
 
@@ -103,11 +103,16 @@ The production PostHog key (`POSTHOG_KEY` secret) lives only on the production W
 ```
 apps/
   web/        React 19 + Vite + Tailwind 4 app: phones, stage screen, Daily, Solo
+    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications, privacy)
+    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, routing, ...)
   server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
+    src/           one folder per feature (daily, solo, rooms, players, auth, push, reminders, catalogue,
+                   analytics), platform/ for what they share
     migrations/   D1 schema, applied in order
     test/         Worker tests (Vitest in workerd)
 packages/
-  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol
+  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol, and the HTTP API's
+              contract (src/api.ts: headers, error codes, response types)
 tools/
   import/     Wikidata → puzzles import tool: fetch, build, review, publish (see its README)
 e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts

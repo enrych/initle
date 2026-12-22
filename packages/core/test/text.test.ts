@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateGuess, initials, osaDistance, phraseKey, wordsMatch } from "../src";
+import { checkPhrase, containsBlocked, dayDate, dayNumber, evaluateGuess, fakeMatchesInitials, fitsInitials, initials, osaDistance, phraseKey, puzzleProblem, puzzleProblems, puzzleProblemText, wordsMatch, type Puzzle } from "../src";
 
 describe("initials", () => {
   it("keeps colons as tiles", () => {
@@ -50,13 +50,19 @@ describe("evaluateGuess", () => {
   });
 });
 
-import { fitsInitials, dayNumber, dayDate, checkPhrase, containsBlocked, puzzleProblems, type Item } from "../src";
-
 describe("fake initials", () => {
   it("accepts matching initials, any case", () => {
     expect(fitsInitials("Piece of cake", "pizza or crumble")).toBe(true);
     expect(fitsInitials("Piece of cake", "pizza crumble")).toBe(false);
     expect(fitsInitials("The Lord of the Rings: The Two Towers", "Tiny Lamps on Tall Rocks: Ten Tiny Toads")).toBe(true);
+  });
+
+  it("matches the board's initials as the client sees them: one word each, \"&\" by \"&\" or \"and\"", () => {
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock and jazz")).toBe(true);
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock & jazz")).toBe(true);
+    expect(fakeMatchesInitials(["R", "&", "J"], "rock or jazz")).toBe(false);
+    expect(fakeMatchesInitials(["R", "J"], "rock jazz blues")).toBe(false);
+    expect(fitsInitials("Rock & Jazz", "rock and jazz")).toBe(true);
   });
 });
 
@@ -78,7 +84,7 @@ describe("daily calendar", () => {
 });
 
 describe("puzzleProblems (content checked on load)", () => {
-  const p = (id: string, text: string, hint: string, pack = "idioms"): Item => ({ id, pack, text, hint, aliases: [] });
+  const p = (id: string, text: string, hint: string, pack = "idioms"): Puzzle => ({ id, pack, text, hint, aliases: [] });
   it("passes good puzzles", () => {
     expect(puzzleProblems([p("idioms-1", "Piece of cake", "Very easy"), p("idioms-2", "Don't cry over spilt milk", "No point regretting it")]).size).toBe(0);
   });
@@ -92,7 +98,14 @@ describe("puzzleProblems (content checked on load)", () => {
       p("idioms-5", "What you see", "What's on show"),
     ]);
     expect([...problems.keys()]).toEqual(["idioms-2", "idioms-3", "idioms-4"]);
-    expect(problems.get("idioms-3")).toContain("birds");
+    expect(problems.get("idioms-2")).toEqual({ reason: "fewer than two words" });
+    expect(problems.get("idioms-3")).toEqual({ reason: "hint gives away an answer word", detail: "birds" });
+    expect(problems.get("idioms-4")).toEqual({ reason: "same answer as another puzzle in its pack" });
+  });
+  it("checks one answer and hint on their own", () => {
+    expect(puzzleProblem("Forrest Gump", "1994 film by Robert Zemeckis")).toBeNull();
+    expect(puzzleProblem("Forrest Gump", "Forrest and friends")).toEqual({ reason: "hint gives away an answer word", detail: "Forrest" });
+    expect(puzzleProblemText({ reason: "hint gives away an answer word", detail: "Forrest" })).toBe("hint gives away an answer word (Forrest)");
   });
 });
 

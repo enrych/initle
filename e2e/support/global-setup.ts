@@ -1,0 +1,142 @@
+// Runs once before the projects' webServers start their Workers: builds the web app, and gives every Worker
+// configuration a fresh local D1 (migrated, seeded) and its settings file. Returns the teardown that fails the run on
+// any 5xx in the Workers' logs.
+import { AVATARS, uuidv7 } from "@initle/core";
+import { execFile } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { googleSettings } from "./stubs/google";
+import { POSTHOG_KEY } from "./stubs/posthog";
+import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+
+type Settings = Record<string, string>;
+
+/** The Workers whose logs must show no 5xx: the no-secret and maintenance Workers' 503s are their point. */
+const WORKERS_WITHOUT_5XX: WorkerName[] = ["default", "analytics", "novapid"];
+const REQUEST_LINE = /\] [A-Z]+ [^ ]+ [0-9]{3} /;
+const SERVER_ERROR_LINE = /\] [A-Z]+ [^ ]+ 5[0-9]{2} /;
+/** Lines of a Worker's log reported after each error: where its stack is. */
+const ERROR_CONTEXT_LINES = 13;
+const REPORT_MAX_LINES = 200;
+
+export default async function globalSetup() {
+  const started = Date.now();
+  rmSync(WORKERS_DIR, { recursive: true, force: true });
+  const settings = buildSettings();
+  await Promise.all([process.env.E2E_SKIP_BUILD ? null : buildWebApp(), prepareDatabases(settings)]);
+  console.log(`e2e setup: build and ${WORKER_NAMES.length} databases in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  return failOnServerErrors;
+}
+
+/** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
+function buildSettings(): Record<WorkerName, Settings> {
+  // Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
+  // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
+  // wrangler.jsonc.
+  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW };
+  const full = { ...newVapidKeys(), ...testing };
+  return {
+    default: { ...full, ...googleSettings(STUB_PORTS.google) },
+    analytics: { ...full, ...googleSettings(STUB_PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.posthog}`, POSTHOG_KEY },
+    // Fail closed: no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't supply one). No POSTHOG_KEY
+    // either, but a PostHog host: analytics must send nothing.
+    nosecret: { POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
+    maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
+    // wrangler.jsonc sets the production public key: blanked, the Worker serves none.
+    novapid: { ...testing, VAPID_PUBLIC_KEY: "" },
+  };
+}
+
+const newSecret = () => randomBytes(32).toString("hex");
+
+/** A throwaway VAPID key pair per run: the raw public key and the private scalar, base64url. */
+function newVapidKeys() {
+  const jwk = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
+  const publicKey = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, "base64url"), Buffer.from(jwk.y!, "base64url")]);
+  return { VAPID_PUBLIC_KEY: publicKey.toString("base64url"), VAPID_PRIVATE_KEY: jwk.d! };
+}
+
+const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
+
+/** Each Worker's settings file and local state: the schema as the deploy creates it, migrated once and copied. */
+async function prepareDatabases(settings: Record<WorkerName, Settings>) {
+  for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
+  await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", ABOUT_SEED]);
+  for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
+  await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
+}
+
+function writeSettingsFile(name: WorkerName, settings: Settings) {
+  mkdirSync(workerDir(name), { recursive: true });
+  writeFileSync(`${workerDir(name)}/.env`, Object.entries(settings).map(([key, value]) => `${key}=${value}\n`).join(""));
+}
+
+const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
+const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
+
+/**
+ * "About this" blurbs (the seed has none): every puzzle gets one, long enough to fold ("More") in Movies, except
+ * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is the Daily of TEST_NOW's date or a
+ * day either side (every zone's today): every Daily has one.
+ */
+const ABOUT_SEED =
+  "UPDATE puzzles SET about = CASE pack_id " +
+  "WHEN 'movies' THEN 'Test blurb for ' || id || '. Written in our own words, it tells you a little more about the film once the round is over, folded to two lines on a phone until you tap More.' " +
+  "ELSE 'Test blurb for ' || id || '. Shown under the answer once the puzzle ends.' END " +
+  `WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('${TEST_NOW}', '-1 day') AND date('${TEST_NOW}', '+1 day');`;
+
+/** The maintenance Worker's one existing player, named "Known". `wrangler d1 execute` takes no bound parameters: every
+ * value here is made by this function (hex, a UUID, a number), never read from outside. */
+function maintenancePlayerSeed() {
+  const tokenHash = createHash("sha256").update(MAINTENANCE_PLAYER_TOKEN).digest("hex");
+  const now = Date.now();
+  return (
+    "INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at) " +
+    `VALUES (1, '${uuidv7(now)}', 'MANTAB', 'Known', '${AVATARS[0]}', ${now}, ${now}); ` +
+    `INSERT INTO devices (token_hash, player_id, created_at) VALUES ('${tokenHash}', 1, ${now});`
+  );
+}
+
+const exec = promisify(execFile);
+
+async function run(cwd: string, args: string[]) {
+  try {
+    await exec("pnpm", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
+  } catch (e) {
+    const { stdout = "", stderr = "" } = e as { stdout?: string; stderr?: string };
+    throw new Error(`pnpm ${args.join(" ")} (in ${cwd}) failed:\n${stdout}${stderr}`);
+  }
+}
+
+/** The Workers never answer 5xx in these suites: a 500 that a test happened to tolerate, say on a background
+ * request, still fails the run. */
+function failOnServerErrors() {
+  const logs = WORKERS_WITHOUT_5XX.map(readWorkerLog).filter((log) => log !== null);
+  const unreadable = logs.filter((log) => log.requests === 0).map((log) => log.path);
+  if (unreadable.length) throw new Error(`No request lines recognised in ${unreadable.join(", ")}: has wrangler's log format changed?`);
+  const errors = logs.flatMap((log) => log.errors);
+  const serverErrors = errors.filter((error) => error.is5xx).length;
+  if (!serverErrors) return;
+  const report = errors.map((error) => error.context).join("\n--\n").split("\n").slice(0, REPORT_MAX_LINES).join("\n");
+  throw new Error(`The Worker answered 5xx ${serverErrors} times. Every 5xx and Worker error in its log:\n\n${report}`);
+}
+
+/** A Worker's log: how many request lines it has, and every 5xx answer and Worker error with the lines after it. */
+function readWorkerLog(name: WorkerName) {
+  const path = `${workerDir(name)}/worker.log`;
+  if (!existsSync(path)) return null;
+  // The PostHog stand-in isn't listening between analytics tests: its failures are not the Worker's.
+  const lines = readFileSync(path, "utf8")
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .split("\n")
+    .filter((line) => !line.includes("posthog capture failed"));
+  const requests = lines.filter((line) => REQUEST_LINE.test(line)).length;
+  const errors = lines.flatMap((line, i) => {
+    const is5xx = SERVER_ERROR_LINE.test(line);
+    if (!is5xx && !line.includes("ERROR")) return [];
+    return [{ is5xx, context: `${path}:${i + 1}\n${lines.slice(i, i + ERROR_CONTEXT_LINES).join("\n")}` }];
+  });
+  return { path, requests, errors };
+}

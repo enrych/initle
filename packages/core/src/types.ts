@@ -3,13 +3,13 @@ export type PackId = string;
 
 export type RoundType = "crack" | "fake";
 
-export type Item = {
+export type Puzzle = {
   id: string;
   pack: PackId;
   text: string;
   hint: string;
   aliases: string[];
-  /** "About this" (#92): a short blurb in our own words, shown only once the puzzle has ended. Absent: none. */
+  /** "About this": a short blurb in our own words, shown only once the puzzle has ended. Absent: none. */
   about?: string;
 };
 
@@ -26,7 +26,10 @@ export type Phase =
 
 export type Player = {
   id: string;
-  /** Secret rejoin token; never sent to other clients. */
+  /**
+   * What finds this seat again: the server keeps a hash of the device token here, never the token itself. The reducer
+   * only compares these values. Never sent to any client.
+   */
   token: string;
   name: string;
   avatar: string;
@@ -42,8 +45,9 @@ export type Player = {
   joinedAt: number;
   /** Timestamps of recent guesses, for rate limiting. */
   guessTimes: number[];
+  /** When the player last reacted, for rate limiting; null for never. */
+  lastReact: number | null;
   /** Award counters for end-of-game titles. */
-  lastReact: number;
   stats: { solves: number; firstSolves: number; fooled: number; foundReal: number; fastest: number | null };
 };
 
@@ -52,11 +56,13 @@ export type Solve = { stage: number; order: number; points: number; at: number }
 export type FakeOption = { id: string; text: string; authors: string[]; real: boolean; hidden: boolean };
 
 export type RoundState = {
-  index: number; // 0-based
+  /** 0-based. */
+  index: number;
   type: RoundType;
-  item: Item;
+  item: Puzzle;
   startedAt: number;
-  stage: number; // 0..STAGES-1
+  /** 0..STAGES-1. */
+  stage: number;
   multiplier: number;
   locked: Record<string, number[]>;
   solves: Record<string, Solve>;
@@ -69,8 +75,7 @@ export type RoundState = {
 };
 
 export type Settings = {
-  /** "classic": shared rounds, each Crack it or Fake it. "race": everyone plays the same endless puzzle list against one clock (see race.ts). */
-  mode: "classic" | "race";
+  mode: import("./config").GameMode;
   raceMs: number;
   packs: PackId[];
   rounds: number;
@@ -91,17 +96,17 @@ export type RaceRun = {
   guesses: number;
   /** The puzzle that just ended for this player. */
   last: { answer: string; solved: boolean; points: number } | null;
-  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. Saved before #31: no aliases. */
-  item: { text: string; hint: string; pack: PackId; aliases?: string[] };
+  /** The current puzzle, kept whole so a content edit can't change it mid-play. Never sent as is. */
+  item: { text: string; hint: string; pack: PackId; aliases: string[] };
 };
 
 /**
- * `pool`: ids of the puzzles this race draws from, frozen at the start (race-pool.ts), so a content edit mid-race
+ * `pool`: ids of the puzzles this race draws from, frozen at the start (racePool), so a content edit mid-race
  * can't change the sequence. Each player's puzzle at an index comes from it by seed (raceItem).
- * `items`: those puzzles whole, as the server drew them from its packs at the start (#103): the race looks its
- * puzzles up here, never in the catalogue. Missing in races saved before; the Room fills it in on load.
+ * `items`: those puzzles whole, as the server drew them from its packs at the start: the race looks its
+ * puzzles up here, never in the catalogue.
  */
-export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items?: Item[] };
+export type RaceState = { packs: PackId[]; seed: number; endsAt: number; runs: Record<string, RaceRun>; pool: string[]; items: Puzzle[] };
 
 export type InviteStatus = "open" | "accepted" | "declined";
 
@@ -118,9 +123,10 @@ export type RoomInvite = {
   avatar: string;
   at: number;
   status: InviteStatus;
-  inviterAccountId: string;
-  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. Missing in older rooms. */
-  notified?: boolean;
+  /** Null when the inviting seat has no account (a guest). */
+  inviterAccountId: string | null;
+  /** The Worker sent (or is sending) a push to at least one of the friend's browsers. */
+  notified: boolean;
 };
 
 /** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */
@@ -143,12 +149,12 @@ export type Room = {
   deadline: number | null;
   round: RoundState | null;
   plan: RoundType[];
-  pool: Item[];
+  pool: Puzzle[];
   seed: number;
   /** Scores before the last reveal, for scoreboard deltas. */
   prevScores: Record<string, number>;
   gamesPlayed: number;
-  /** Rejoin tokens of kicked players. */
+  /** Seat tokens (hashes, as `Player.token`) of kicked players. */
   banned: string[];
   /** Kicked accounts, so they can't rejoin from another device. */
   bannedAccounts: string[];
@@ -165,7 +171,7 @@ export type Action =
   | { type: "create"; code: string; ownerAccountId?: string; invites?: InviteTarget[] }
   | { type: "join"; playerId: string; token: string; name: string; avatar: string; account?: SeatAccount | null }
   /**
-   * Server-only (Worker RPC): inviterToken must hold a seat in this room. `inviter` is the account the Worker
+   * Server-only (Worker RPC): inviterToken (a seat token, as `Player.token`) must hold a seat in this room. `inviter` is the account the Worker
    * verified for that token: it refreshes a seat taken before the profile existed.
    */
   | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviter?: SeatAccount }
@@ -185,14 +191,14 @@ export type Action =
       mode?: Settings["mode"];
       raceMs?: number;
       /** Server-resolved puzzles when packs change mid-game. */
-      pool?: Item[];
+      pool?: Puzzle[];
     }
   | { type: "pause"; playerId: string }
   | { type: "resume"; playerId: string }
   | { type: "next"; playerId: string }
   | { type: "end"; playerId: string }
   | { type: "host"; playerId: string; target: string }
-  | { type: "start"; playerId: string; items: Item[]; seed: number; packNames?: Record<PackId, string> }
+  | { type: "start"; playerId: string; items: Puzzle[]; seed: number; packNames?: Record<PackId, string> }
   | { type: "guess"; playerId: string; text: string }
   | { type: "fake"; playerId: string; text: string }
   | { type: "vote"; playerId: string; option: string }
@@ -229,11 +235,10 @@ export type ErrorCode =
   /** The server couldn't load puzzles (D1 trouble): nothing changed, try again. */
   | "TRY_AGAIN";
 
-export type ReduceError = { to: string; code: ErrorCode; message: string };
+/** `to`: the player to tell; null when the action came from no seat (a Worker call). */
+export type ReduceError = { to: string | null; code: ErrorCode; message: string };
 
 export type ReduceResult = { state: Room; events: GameEvent[]; error?: ReduceError };
-
-// ---------- Client view ----------
 
 export type BoardTile =
   | {
@@ -245,7 +250,8 @@ export type BoardTile =
       /** Revealed characters by position; null = hidden. */
       chars: (string | null)[];
       dim: boolean;
-      mine: boolean; // locked by this player
+      /** Locked by this player. */
+      mine: boolean;
     }
   | { kind: "punct"; text: string };
 
@@ -303,7 +309,7 @@ export type View = {
   reveal: null | {
     answer: string;
     hint: string;
-    /** "About this" (#92), or null when the puzzle has none. */
+    /** "About this", or null when the puzzle has none. */
     about: string | null;
     skipped: boolean;
     results: { id: string; points: number; stage: number | null; locked: number }[];
@@ -317,6 +323,6 @@ export type View = {
     sittingOut: boolean;
     puzzle: { index: number; pack: string; wordCount: number; board: BoardTile[]; stage: number; hint: string | null } | null;
     last: RaceRun["last"];
-    scores: (import("./race").RaceScore & { rank: number })[];
+    scores: (import("./race/rules").RaceScore & { rank: number })[];
   };
 };

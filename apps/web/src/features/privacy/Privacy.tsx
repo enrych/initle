@@ -1,0 +1,103 @@
+import { Link } from "react-router";
+import { Button, Card, Logo } from "../../shared/ui/ui";
+
+export function PrivacyPage() {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-5 px-4 py-8">
+      <Link to="/" className="self-center">
+        <Logo />
+      </Link>
+      <Card className="space-y-4 text-left leading-relaxed">
+        <h1 className="font-display text-3xl font-bold">Privacy</h1>
+        <p className="text-sm font-bold text-muted">Last updated: 20 December 2026</p>
+
+        <h2 className="font-display text-xl">The short version</h2>
+        <p>Initle needs no sign-up and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
+
+        <h2 className="font-display text-xl">What we store</h2>
+        <ul className="list-disc space-y-1 pl-6">
+          <li>
+            <b>On your device:</b> your nickname, avatar, Solo progress and Daily streak, kept in your browser's local storage. Clearing site data removes them.
+          </li>
+          <li>
+            <b>During a game in a room:</b> nicknames, guesses and the phrases players write live in that room on our server. Rooms are wiped 6 hours after the last activity.
+          </li>
+          <li>
+            <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), avatar, a public friend code, a
+            private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, and your Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
+          </li>
+          <li>
+            <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
+          </li>
+          <li>
+            <b>Notifications (optional):</b> if you turn on invite notifications, we store a push subscription: an endpoint URL and encryption keys issued by your browser's push service,
+            tied to your player. We use it only to send you room invites. Turn it off in the account sheet (the avatar button) or in your browser's site settings; the subscription is then
+            deleted or stops working.
+          </li>
+          <li>
+            <b>Signing in (optional):</b> if you sign in with Google, we store only the ID number Google gives us for your account: not your email, name or photo. Signing out of a device keeps your saved player.
+          </li>
+          <li>
+            <b>Game stats:</b> anonymous totals such as how many people solved today's Daily, and summaries of finished games without names.
+          </li>
+        </ul>
+
+        <h2 className="font-display text-xl">Hosting and analytics</h2>
+        <p>
+          Initle runs on Cloudflare, which processes your IP address to deliver the site and protect it from abuse. We use Cloudflare Web Analytics to count visits; it does not use cookies or
+          track you across sites.
+        </p>
+        <p>
+          To count how many people play each day, our server tells PostHog (hosted in the EU) each time you open Initle: a "game opened" signal that carries only your player's private
+          account ID (not your friend code), whether you are signed in, whether you use the installed app, and the kind of device: its operating system (such as iOS or
+          Windows), browser (such as Safari or Chrome) and type (phone, tablet or computer), worked out on our server from what your browser reports; that browser report itself is
+          not kept or sent. Nothing about your games or
+          what you type, no nickname, email or IP address, and no location; no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
+          earlier guest ID belongs to that account, so you are counted as one person.
+          PostHog keeps a profile for each player that holds only these same details, so we can see how often players come back.
+        </p>
+
+        <h2 className="font-display text-xl">Deleting your account</h2>
+        <p>
+          Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
+          nickname, avatar, friend code, private account ID, device IDs, Google sign-in, friends list (you also leave your friends' lists), Daily results and streaks (so you leave the
+          leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
+          It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
+        </p>
+        <p>What is kept after deletion:</p>
+        <ul className="list-disc space-y-1 pl-6">
+          <li>
+            <b>A room you are playing in:</b> your nickname, avatar and guesses stay in that room until it is wiped, 6 hours after its last activity at most. Nothing from a room is
+            saved to your player.
+          </li>
+          <li>
+            <b>Analytics:</b> the "game opened" signals already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
+            or to any device, and those events never contained a nickname, email or IP address.
+          </li>
+          <li>
+            <b>Your other devices:</b> another device you played this player on keeps what its own browser stored (such as your nickname) until you clear its site data; on our server
+            it starts over as a new, empty player.
+          </li>
+        </ul>
+
+        <h2 className="font-display text-xl">Ads</h2>
+        <p>Initle shows no ads.</p>
+
+        <h2 className="font-display text-xl">Children</h2>
+        <p>Initle is a general-audience game and is not directed at children under 13.</p>
+
+        <h2 className="font-display text-xl">Contact</h2>
+        <p>
+          Questions, or deletion requests if you can't use the button above: open an issue at{" "}
+          <a className="underline" href="https://github.com/enrych/initle/issues" target="_blank" rel="noreferrer">
+            github.com/enrych/initle
+          </a>
+          .
+        </p>
+      </Card>
+      <Link to="/" className="self-center">
+        <Button>Back to the game</Button>
+      </Link>
+    </main>
+  );
+}
