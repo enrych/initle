@@ -122,3 +122,13 @@ export function useGameEvent(fn: (e: GameEvent) => void) {
   ref.current = fn;
   useEffect(() => onEvent((e) => ref.current(e)), [onEvent]);
 }
+
+/** What this player may do in the room right now. */
+export function roomRoles(view: View) {
+  const isHost = view.hostId === view.me;
+  const inGame = view.phase !== "lobby" && view.phase !== "final";
+  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
+  const race = !!view.race;
+  const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
+  return { isHost, inGame, race, canPause };
+}
