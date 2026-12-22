@@ -1,4 +1,4 @@
-import { dayDate, TOKEN_HEADER } from "@initle/core";
+import { CONFIG, dayDate, TOKEN_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { dailyPuzzle } from "../src/daily/schedule";
@@ -42,5 +42,15 @@ describe("the account's Daily record", () => {
     const res = await call(daily, "/api/daily/guess", token, { day, guess: item.text, made: 0 });
     expect(res).toMatchObject({ done: true, counted: true });
     expect(res.record).toEqual({ played: 2, wins: 2, streak: 2, best: 2, lastDay: day, dist: [2, 0, 0, 0, 0] });
+  });
+
+  it("a failed finish of today's Daily continues the streak and counts as played, not as a win", async () => {
+    const { player, token } = await makePlayer();
+    await putResult(player.id, day - 1, { guesses: 1, solved: true });
+    await setStreak(player.id, 1, 1, day - 1);
+    let res: Record<string, any> = {};
+    for (let made = 0; made < CONFIG.STAGES; made++) res = await call(daily, "/api/daily/guess", token, { day, guess: "qqq zzz", made });
+    expect(res).toMatchObject({ done: true, solved: false, counted: true });
+    expect(res.record).toEqual({ played: 2, wins: 1, streak: 2, best: 2, lastDay: day, dist: [1, 0, 0, 0, 0] });
   });
 });

@@ -2,7 +2,8 @@
 // first visit, so a guest's solve counts, and any device holding that player shows the same streak.
 import { TEST_NOW } from "../support/workers";
 import type { Page } from "@playwright/test";
-import { learnTodaysAnswer } from "../support/api";
+import { CONFIG } from "@initle/core";
+import { learnTodaysAnswer, WRONG_GUESS } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
@@ -47,4 +48,22 @@ test("a guest's Daily solve counts on the server, and another device of the same
   await expect(b.getByText("Solved in 1!")).toBeVisible();
   await expect(statValue(b, "Streak")).toHaveText("1");
   await expect(statValue(b, "Played")).toHaveText("1");
+});
+
+test("a failed Daily still continues the streak: it counts days played", async ({ baseURL, newContext }) => {
+  const context = await newContext(PHONE);
+  await context.clock.setFixedTime(TEST_NOW);
+  const page = await context.newPage();
+  await page.goto(`${baseURL}/daily`);
+  for (let stage = 0; stage < CONFIG.STAGES; stage++) {
+    await page.getByPlaceholder("Your guess").fill(`${WRONG_GUESS} ${stage}`);
+    await page.getByPlaceholder("Your guess").press("Enter");
+    await expect(page.getByText(`${WRONG_GUESS} ${stage}`)).toBeVisible();
+  }
+  await expect(page.getByText("So close.")).toBeVisible();
+  await expect(statValue(page, "Streak")).toHaveText("1");
+  await expect(statValue(page, "Win %")).toHaveText("0");
+  await expect(page.getByText("Streak: days in a row you played, solved or not.")).toBeVisible();
+  await page.goto(`${baseURL}/`);
+  await expect(streakBadge(page)).toHaveText("🔥 1");
 });

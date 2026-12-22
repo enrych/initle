@@ -10,13 +10,12 @@ import { dailyItem, db, explain, makePlayer, orm, sqlOf } from "./helpers";
 const INDIA = validZone("Asia/Kolkata")!;
 const H = 3_600_000;
 
-/** A player in `zone` whose streak of `streak` last solved the Daily of `lastSolved`, with `subs` push subscriptions. */
-async function streaker(zone: string, streak: number, lastSolved: string, opts: { subs?: number; reminders?: boolean } = {}) {
+/** A player in `zone` whose streak of `streak` last played the Daily of `lastPlayed`, with `subs` push subscriptions. */
+async function streaker(zone: string, streak: number, lastPlayed: string, opts: { subs?: number; reminders?: boolean } = {}) {
   const { player } = await makePlayer();
-  const puzzle = (await dailyItem(dateDay(lastSolved))).id;
   await db
-    .prepare("UPDATE players SET time_zone = ?, cur_streak = ?, best_streak = ?, last_solved_puzzle_id = ?, streak_reminders = ? WHERE id = ?")
-    .bind(zone, streak, streak, puzzle, opts.reminders === false ? 0 : 1, player.id)
+    .prepare("UPDATE players SET time_zone = ?, cur_streak = ?, best_streak = ?, last_played_date = ?, streak_reminders = ? WHERE id = ?")
+    .bind(zone, streak, streak, lastPlayed, opts.reminders === false ? 0 : 1, player.id)
     .run();
   for (let i = 0; i < (opts.subs ?? 1); i++) {
     await db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES (?, ?, 'k', 'a', ?)").bind(`https://fcm.googleapis.com/${player.account_id}/${i}`, player.id, i).run();
@@ -69,12 +68,10 @@ describe("streak reminders", () => {
   it("go only to players whose streak runs from yesterday, who haven't played today, want them and can get a push", async () => {
     const due = await streaker(INDIA, 6, "2027-06-09");
     await streaker(INDIA, 6, "2027-06-09", { subs: 0 }); // notifications not allowed
-    const playedToday = await streaker(INDIA, 6, "2027-06-10"); // already solved today
+    const playedToday = await streaker(INDIA, 6, "2027-06-10"); // already played today, solved or failed
     await streaker(INDIA, 6, "2027-06-08"); // streak already broken
     await streaker(INDIA, 6, "2027-06-09", { reminders: false }); // opted out
     await streaker("America/New_York", 6, "2027-06-09"); // not evening there
-    const failedToday = await streaker(INDIA, 6, "2027-06-09");
-    await db.prepare("UPDATE players SET cur_streak = 0 WHERE id = ?").bind(failedToday).run(); // failed today's Daily
 
     const first = await run(now);
     expect(first.players).toEqual([due]);
@@ -84,8 +81,8 @@ describe("streak reminders", () => {
     // Once a day: the same hour again (a re-run, a DST repeat) and the next hour send nothing.
     expect((await run(now)).sent).toEqual([]);
     expect((await run(now + H)).sent).toEqual([]);
-    // The next day (solved the 10th, not yet the 11th) it goes out again, and to who had played on the 10th.
-    await db.prepare("UPDATE players SET last_solved_puzzle_id = ?, cur_streak = 7 WHERE id = ?").bind((await dailyItem(dateDay("2027-06-10"))).id, due).run();
+    // The next day (played the 10th, not yet the 11th) it goes out again, and to who had played on the 10th.
+    await db.prepare("UPDATE players SET last_played_date = ?, cur_streak = 7 WHERE id = ?").bind("2027-06-10", due).run();
     expect((await run(now + 24 * H)).players).toEqual([due, playedToday]);
     expect(ONCE_MS).toBeLessThan(23 * H); // a DST day's run is still 23 h after the last
   });
@@ -94,15 +91,15 @@ describe("streak reminders", () => {
     const at = Date.parse("2027-07-01T15:00:00Z");
     const yesterday = (await dailyItem(dateDay("2027-06-30"))).id;
     const a = await streaker(INDIA, 6, "2027-06-30");
-    const solvedSince = await streaker(INDIA, 3, "2027-06-30");
+    const playedSince = await streaker(INDIA, 3, "2027-06-30");
     const optedOut = await streaker(INDIA, 3, "2027-06-30");
-    await db.prepare("UPDATE players SET last_solved_puzzle_id = ?, cur_streak = 4 WHERE id = ?").bind((await dailyItem(dateDay("2027-07-01"))).id, solvedSince).run();
+    await db.prepare("UPDATE players SET last_played_date = ?, cur_streak = 4 WHERE id = ?").bind("2027-07-01", playedSince).run();
     await db.prepare("UPDATE players SET streak_reminders = 0 WHERE id = ?").bind(optedOut).run();
     const sent: Sent[] = [];
     const acks: string[] = [];
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
-    const message = { body: { type: "send", zone: INDIA, puzzleId: yesterday, players: [a, solvedSince, optedOut] }, ack: () => acks.push("ack"), retry: () => acks.push("retry") };
+    const message = { body: { type: "send", zone: INDIA, puzzleId: yesterday, players: [a, playedSince, optedOut] }, ack: () => acks.push("ack"), retry: () => acks.push("retry") };
     await deliverReminders(env, { messages: [message] } as unknown as MessageBatch<ReminderMessage>, async (_e, subs, msg, ttl) => void sent.push({ subs, msg, ttl }));
     vi.useRealTimers();
     expect(sent.map((s) => s.msg.title)).toEqual(["Your 6-day streak ends at midnight"]);
@@ -125,11 +122,11 @@ describe("streak reminders", () => {
     expect(sent.every((s) => s.subs.length <= SUBS_PER_PLAYER)).toBe(true);
   });
 
-  it("claim from one range of players_streak_due_by_date per page, never a scan", async () => {
+  it("claim from one range of players_streak_due_by_last_played per page, never a scan", async () => {
     const page = { type: "page", at: 0, zone: INDIA, date: "2027-06-19", after: 0 } as const;
     const plan = (await explain(sqlOf(claimDuePlayers(orm, page, 40)))).join("\n");
-    expect(plan).toMatch(/SEARCH q USING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\? AND rowid>\?\)/);
+    expect(plan).toMatch(/SEARCH q USING INDEX players_streak_due_by_last_played \(last_played_date=\? AND time_zone=\? AND rowid>\?\)/);
     expect(plan).not.toMatch(/SCAN q/);
-    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\?\)/);
+    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_last_played \(last_played_date=\? AND time_zone=\?\)/);
   });
 });

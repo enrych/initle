@@ -93,7 +93,7 @@ export async function putResult(playerId: number, day: number, r: { guesses: num
 }
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
-  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_solved_puzzle_id = ? WHERE id = ?").bind(cur, best, (await dailyItem(lastDay)).id, playerId).run();
+  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_played_date = ? WHERE id = ?").bind(cur, best, dayDate(lastDay), playerId).run();
 }
 
 /** The query plan of `sql` (one line per step), its parameters bound to nulls. */

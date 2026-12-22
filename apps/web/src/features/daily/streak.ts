@@ -29,7 +29,7 @@ export function useStreakStatus(now = Date.now()): StreakStatus {
   return streakStatusOf(useDailyRecord(), todayNumber(now));
 }
 
-/** A streak survives if yesterday's (or today's) puzzle was solved. */
+/** A streak survives if yesterday's (or today's) Daily was played, solved or not. */
 export function streakStatusOf(record: DailyRecord, today: number): StreakStatus {
   const alive = record.lastDay >= today - 1 && record.streak > 0;
   const playedToday = record.lastDay >= today;

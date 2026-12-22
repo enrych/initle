@@ -1,10 +1,11 @@
 // daily_results: each account's game of each Daily, and the streak a finish moves on.
 import { type DailyRecord, type Puzzle, dayDate, sha256Hex } from "@initle/core";
-import { QueryBuilder, and, dailyResults, devices, eq, isNotNull, isNull, lt, or, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailyResults, devices, eq, isNull, lt, or, players, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import { PLAYER_COLUMNS, type Player, playersAsP } from "../players/player";
 import { forgetBoards } from "./boards";
 import { type DailyGame, toGame } from "./game";
+import { finished } from "./ranking";
 import { dailyRecordQuery, toDailyRecord } from "./record";
 import { dailyStatsQuery, rememberDailyStats, toDailyStats } from "./stats";
 
@@ -41,7 +42,7 @@ export type SavedGuess = { saved: boolean; record: DailyRecord | null };
  * Save one guess at the Daily of `day` (puzzle `item`), moving the game from `from` to `to`, but only if the stored
  * game is still `from` (same attempt count, not finished). False when another request got there first (a double tap,
  * a re-sent request, another device): then nothing changed. Finishing updates the player's streak in the same
- * transaction, guarded by the finished row and the date of the last solve, so a finish counts once.
+ * transaction, guarded by the finished row and the last date played, so a finish counts once.
  */
 export async function saveGuess(db: D1Database, player: Player, day: number, item: Puzzle, from: DailyGame | null, to: DailyGame): Promise<SavedGuess> {
   const orm = database(db);
@@ -55,7 +56,7 @@ export async function saveGuess(db: D1Database, player: Player, day: number, ite
   }
   // In the same trip, after this game: the player's record with the new streak, and the day's stats counted again, so
   // this isolate's copy stays fresh.
-  const streak = finishStreak(orm, player.id, item.id, day, to.solved, now);
+  const streak = finishStreak(orm, player.id, day, now);
   const recordQuery = dailyRecordQuery(orm, player.id);
   const statsQuery = dailyStatsQuery(orm, date);
   const [moved, , record, stats] = from
@@ -85,21 +86,18 @@ function moveGame(orm: Database, playerId: number, date: string, from: DailyGame
     );
 }
 
-/** Moves the streak on, once, after the game finished: guarded by the finished row and the date of the last solve. */
-function finishStreak(orm: Database, playerId: number, puzzleId: string, day: number, solved: boolean, now: number) {
+/** Moves the streak on, once, after the game finished (solved or failed): guarded by the finished row and the last date played. */
+function finishStreak(orm: Database, playerId: number, day: number, now: number) {
   const date = dayDate(day);
-  const notYet = or(isNull(players.last_solved_date), lt(players.last_solved_date, date));
-  const outcome = solved ? dailyResults.solved_at : dailyResults.failed_at;
-  const finishedAs = new QueryBuilder()
+  const notYet = or(isNull(players.last_played_date), lt(players.last_played_date, date));
+  const finishedGame = new QueryBuilder()
     .select({ one: sql`1` })
     .from(dailyResults)
-    .where(and(eq(dailyResults.player_id, playerId), eq(dailyResults.daily_date, date), isNotNull(outcome)));
-  const guard = and(eq(players.id, playerId), notYet, sql`EXISTS ${finishedAs}`);
-  if (!solved) return orm.update(players).set({ cur_streak: 0, last_seen_at: now }).where(guard);
-  // A streak goes on from a solve of the day before.
-  const streak = sql<number>`CASE WHEN ${players.last_solved_date} = ${dayDate(day - 1)} THEN ${players.cur_streak} + 1 ELSE 1 END`;
+    .where(and(eq(dailyResults.player_id, playerId), eq(dailyResults.daily_date, date), finished(dailyResults)));
+  // A streak counts days played: it goes on from a finish of the day before.
+  const streak = sql<number>`CASE WHEN ${players.last_played_date} = ${dayDate(day - 1)} THEN ${players.cur_streak} + 1 ELSE 1 END`;
   return orm
     .update(players)
-    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_solved_puzzle_id: puzzleId, last_solved_date: date, last_seen_at: now })
-    .where(guard);
+    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_played_date: date, last_seen_at: now })
+    .where(and(eq(players.id, playerId), notYet, sql`EXISTS ${finishedGame}`));
 }
