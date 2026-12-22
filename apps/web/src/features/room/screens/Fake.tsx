@@ -1,9 +1,8 @@
 import { CONFIG, fakeMatchesInitials, fitsInitial, wordInitial, wordTokens } from "@initle/core/client";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Board } from "../../../shared/game/Board";
 import { PlayerStrip } from "../Players";
-import { SectionTitle } from "../../../shared/ui/SectionTitle";
 import { Button } from "../../../shared/ui/ui";
 import { cn } from "../../../shared/ui/cn";
 import { useGameEvent, useRoom } from "../room";
@@ -160,6 +159,15 @@ export function VoteScreen() {
       <div className="mt-auto">
         <PlayerStrip players={view.players} me={view.me} />
       </div>
+    </div>
+  );
+}
+
+function SectionTitle({ children, sub }: { children: ReactNode; sub: ReactNode }) {
+  return (
+    <div className="mb-4 text-center">
+      <h1 className="text-4xl text-shadow-hard">{children}</h1>
+      <p className="mt-1 font-bold text-muted">{sub}</p>
     </div>
   );
 }

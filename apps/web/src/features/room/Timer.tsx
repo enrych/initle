@@ -1,3 +1,4 @@
+import { phaseDurationMs, type View } from "@initle/core/client";
 import { useCountdown } from "../../shared/time/time";
 import { cn } from "../../shared/ui/cn";
 import { NO_ROUND_ACCENT } from "../../shared/ui/ui";
@@ -36,3 +37,8 @@ export function TimerRing({ deadline, offset, total, color = NO_ROUND_ACCENT, si
   );
 }
 
+/** The full length of the view's current phase in ms, for timer rings; 0 for phases without a timer. */
+export function viewPhaseDurationMs(view: View): number {
+  const round = view.round && { type: view.round.type, skipped: view.reveal?.skipped ?? false };
+  return phaseDurationMs(view.phase, view.settings, round);
+}

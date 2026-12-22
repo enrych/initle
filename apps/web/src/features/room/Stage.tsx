@@ -6,7 +6,7 @@ import { Board } from "../../shared/game/Board";
 import { Avatar, PlayerStrip } from "./Players";
 import { QR } from "./QR";
 import { ReactionLayer } from "./Reactions";
-import { TimerRing } from "./Timer";
+import { TimerRing, viewPhaseDurationMs } from "./Timer";
 import { StagePips } from "../../shared/game/StagePips";
 import { Button, FINAL_ROUND_LABEL, Logo, ROUND_META, RoundBadge, roundOfTotal, Spinner } from "../../shared/ui/ui";
 import { useRoomConnection } from "./room";
@@ -16,7 +16,6 @@ import { RaceClock, RaceIntro, RaceStandings } from "./screens/Race";
 import { RevealBody } from "./screens/Reveal";
 import { Standings } from "./screens/Scoreboard";
 import { PausedOverlay } from "./screens/PausedOverlay";
-import { viewPhaseDurationMs } from "./screens/phaseDuration";
 import { RoomContext } from "./room";
 import { StageScreen } from "../../shared/ui/screenSize";
 
