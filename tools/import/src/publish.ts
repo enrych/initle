@@ -4,12 +4,13 @@
 //     already, so a file applied twice, or a run stopped halfway and started again, adds nothing twice.
 //   - No seq: the triggers number the titles at their pack's bar (packs.min_popularity), so only those are played. No
 //     daily_date: the scheduled job picks Dailies. The id '<pack>-<item number>' is permanent and the same on every run.
-// wrangler applies a file and can't bind parameters, so values are written as SQL literals, all through `quote`, from a
-// batch already parsed (readBatch): popularity is a whole number there.
+// wrangler applies a file and can't bind parameters, so values are written as SQL literals (Drizzle's, `statement`),
+// from a batch already parsed (readBatch): popularity is a whole number there.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { chunk, initials, phraseKey } from "@initle/core";
+import { type SQL, type SQLiteColumn, SQLiteSyncDialect, getTableName, puzzles, sql } from "@initle/db";
 import type { Puzzle, Refresh } from "./batch";
 import { readBatch } from "./batch-files";
 import { applySql, readBars, type Database } from "./d1";
@@ -109,18 +110,24 @@ export function publishSql(puzzles: readonly Puzzle[], title: string, refresh: r
 /** The puzzle's permanent id: its pack and its Wikidata item number. */
 export const idOf = (p: Puzzle) => `${p.pack}-${sourceItemNumber(p.source)}`;
 
+const dialect = new SQLiteSyncDialect();
+/** One statement of the file, its values written in as SQL literals. */
+const statement = (query: SQL) => `${dialect.sqlToQuery(query.inlineParams()).sql};`;
+/** Names as the file writes them: bare, as the migrations do. */
+const PUZZLES = sql.raw(getTableName(puzzles));
+const name = (column: SQLiteColumn) => sql.raw(column.name);
+const INSERTED_COLUMNS = [puzzles.id, puzzles.pack_id, puzzles.answer, puzzles.hint, puzzles.aliases, puzzles.about, puzzles.source, puzzles.popularity, puzzles.initials];
+
+/** The guarded INSERT: skipped when D1 has the source (an INSERT … SELECT … WHERE NOT EXISTS, in `sql`). */
 function insert(p: Puzzle): string {
-  const values = [idOf(p), p.pack, p.answer, p.hint, JSON.stringify(p.aliases)].map(quote);
-  values.push(p.about === null ? "NULL" : quote(p.about), quote(p.source), String(p.sitelinks), quote(initials(p.answer)));
-  return (
-    `INSERT INTO puzzles (id, pack_id, answer, hint, aliases, about, source, popularity, initials) SELECT ${values.join(", ")} ` +
-    `WHERE NOT EXISTS (SELECT 1 FROM puzzles WHERE source = ${quote(p.source)});`
-  );
+  const about = p.about === null ? sql.raw("NULL") : p.about;
+  const values = [idOf(p), p.pack, p.answer, p.hint, JSON.stringify(p.aliases), about, p.source, p.sitelinks, initials(p.answer)].map((value) => sql`${value}`);
+  const isNew = sql`NOT EXISTS (SELECT 1 FROM ${PUZZLES} WHERE ${name(puzzles.source)} = ${p.source})`;
+  return statement(sql`INSERT INTO ${PUZZLES} (${sql.join(INSERTED_COLUMNS.map(name), sql`, `)}) SELECT ${sql.join(values, sql`, `)} WHERE ${isNew}`);
 }
 
-const update = (r: Refresh) => `UPDATE puzzles SET popularity = ${r.sitelinks} WHERE id = ${quote(r.id)} AND popularity <> ${r.sitelinks};`;
-
-const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+const update = (r: Refresh) =>
+  statement(sql`UPDATE ${PUZZLES} SET ${name(puzzles.popularity)} = ${r.sitelinks} WHERE ${name(puzzles.id)} = ${r.id} AND ${name(puzzles.popularity)} <> ${r.sitelinks}`);
 
 /** Every reason the puzzles can't be published (none: they can). Checks again what the owner may have edited by hand. */
 export function batchProblems(puzzles: readonly Puzzle[]): string[] {

@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { type DailyGame, foundWords } from "../src/daily/game";
 import { readGame, saveGuess } from "../src/daily/results-repo";
 import { REPEAT_DAYS } from "../src/daily/schedule";
-import { type DailyStatsRow, dailyStatsQuery, toDailyStats } from "../src/daily/stats";
+import { dailyStatsQuery, toDailyStats } from "../src/daily/stats";
 import type { Player } from "../src/players/player";
-import { dailyItem, db, makePlayer, setStreak } from "./helpers";
+import { dailyItem, db, makePlayer, orm, setStreak } from "./helpers";
 
 const win = (guesses = 1): DailyGame => ({ guesses, locked: [0], attempts: Array.from({ length: guesses }, () => ({ guess: "x", newlyLocked: 1 })), done: true, solved: true });
 const loss: DailyGame = { guesses: 5, locked: [], attempts: Array.from({ length: 5 }, () => ({ guess: "x", newlyLocked: 0 })), done: true, solved: false };
@@ -101,7 +101,7 @@ describe("a Daily that repeats an old puzzle (out of unused puzzles)", () => {
 
     const streak = await db.prepare("SELECT cur_streak c, best_streak b, last_solved_date d FROM players WHERE id = ?").bind(player.id).first();
     expect(streak).toEqual({ c: 8, b: 8, d: dayDate(repeatDay) });
-    const stats = toDailyStats((await dailyStatsQuery(db, dayDate(repeatDay)).all<DailyStatsRow>()).results);
+    const stats = toDailyStats(await dailyStatsQuery(orm, dayDate(repeatDay)));
     expect(stats.byStage[0]).toBe(1);
     expect(stats.byStage[2]).toBe(0);
   });

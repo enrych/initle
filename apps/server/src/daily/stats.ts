@@ -1,18 +1,24 @@
 // How everyone did on one Daily, counted from its finished games (one row per account, so it can't drift from them).
 import { CONFIG, type DailyStats } from "@initle/core";
+import { alias, and, dailyResults, eq, sql } from "@initle/db";
+import { type Database, database } from "@initle/db/d1";
 import { TtlCache } from "../platform/ttl-cache";
 import { RANK, finished } from "./ranking";
 
-export type DailyStatsRow = { solved: number; guesses: number; n: number };
+const results = alias(dailyResults, "r");
 
 /** The same for every player, so 60 s old is fine; this isolate's own finishes refresh it. */
 const statsCache = new TtlCache<string, DailyStats>({ ttlMs: 60_000, maxEntries: 64 });
 
 /** Solved after n attempts counts in byStage[n - 1]. The daily_results_date_rank index answers it without reading the rows. */
-export const dailyStatsQuery = (db: D1Database, date: string) =>
-  db
-    .prepare(`SELECT r.solved_at IS NOT NULL AS solved, ${RANK.attempts("r")} AS guesses, COUNT(*) AS n FROM daily_results r WHERE r.daily_date = ? AND ${finished("r")} GROUP BY 1, 2`)
-    .bind(date);
+export const dailyStatsQuery = (orm: Database, date: string) =>
+  orm
+    .select({ solved: sql<number>`${results.solved_at} IS NOT NULL`.as("solved"), guesses: RANK.attempts(results).as("guesses"), n: sql<number>`COUNT(*)`.as("n") })
+    .from(results)
+    .where(and(eq(results.daily_date, date), finished(results)))
+    .groupBy(sql`1`, sql`2`);
+
+export type DailyStatsRow = Awaited<ReturnType<typeof dailyStatsQuery>>[number];
 
 export function toDailyStats(rows: DailyStatsRow[]): DailyStats {
   const byStage: number[] = Array(CONFIG.STAGES).fill(0);
@@ -29,7 +35,7 @@ export function rememberDailyStats(date: string, stats: DailyStats): void {
 }
 
 export function getDailyStats(db: D1Database, date: string): Promise<DailyStats> {
-  return statsCache.getOrLoad(date, async () => toDailyStats((await dailyStatsQuery(db, date).all<DailyStatsRow>()).results ?? []));
+  return statsCache.getOrLoad(date, async () => toDailyStats(await dailyStatsQuery(database(db), date)));
 }
 
 /** The stats, or null when they can't be read (the game's answer doesn't wait on them). */

@@ -1,8 +1,9 @@
 // The Daily's schedule: each date's puzzle is a random unused one, picked ahead by the hourly job, so requests only read.
 import { type Puzzle, cryptoRandom, dayDate, dayNumber } from "@initle/core";
+import { database } from "@initle/db/d1";
 import { pickWeighted, randomNumberUpTo } from "../catalogue/draw";
 import { type CheckedPuzzle, type Pack, type PuzzleRow, CACHE_MS, checkPuzzle, getPacks, isPlayable, packName, unusedPuzzlesAtNumbers } from "../catalogue/puzzles";
-import { IN_MAX, LOW_UNUSED, SQL } from "../catalogue/queries";
+import { CATALOGUE, IN_MAX, LOW_UNUSED } from "../catalogue/queries";
 import { TtlCache } from "../platform/ttl-cache";
 
 /**
@@ -37,7 +38,8 @@ export const forgetDailies = () => dailyCache.clear();
 export async function dailyPuzzle(db: D1Database, date: string): Promise<Daily> {
   const cached = dailyCache.get(date);
   if (cached) return cached;
-  const { item, problem } = checkPuzzle((await db.prepare(SQL.byDate).bind(date).first<PuzzleRow>()) ?? (await pickMissedDaily(db, date)));
+  const [scheduled] = await CATALOGUE.byDate(database(db), date);
+  const { item, problem } = checkPuzzle(scheduled ?? (await pickMissedDaily(db, date)));
   if (problem) console.error(`The Daily of ${date} (${item.id}) fails the checks, served anyway: ${problem}`);
   const daily = { item, packName: packName(await getPacks(db), item.pack) };
   dailyCache.set(date, daily);
@@ -48,7 +50,7 @@ async function pickMissedDaily(db: D1Database, date: string): Promise<PuzzleRow>
   console.error(`The Daily of ${date} wasn't picked ahead (did the scheduled job fail?): picking it now`);
   const id = (await pickDaily(db, date)) ?? (await repeatOf(db, date));
   if (!id) throw new Error(`No puzzle for the Daily of ${date}`);
-  const row = await db.prepare(SQL.byId).bind(id).first<PuzzleRow>();
+  const [row] = await CATALOGUE.byId(database(db), id);
   if (!row) throw new Error(`The Daily of ${date} names puzzle ${id}, which doesn't exist`);
   return row;
 }
@@ -57,11 +59,11 @@ async function pickMissedDaily(db: D1Database, date: string): Promise<PuzzleRow>
 export async function pickAhead(db: D1Database, now = Date.now()): Promise<void> {
   await getPacks(db, { reload: true });
   const dates = Array.from({ length: AHEAD_DAYS + 2 }, (_, k) => dayDate(dayNumber(now) - 1 + k));
-  const picked = new Set((await dateRows(db, dates)).map((r) => r.daily_date));
+  const picked = new Set((await CATALOGUE.byDates(database(db), dates)).map((r) => r.daily_date));
   for (const date of dates) {
     if (!picked.has(date)) console.log(`Daily of ${date}: ${(await pickDaily(db, date)) ?? "none left, repeats a year-old one"}`);
   }
-  const left = (await db.prepare(SQL.unusedLeft).first<{ n: number }>())!.n;
+  const { n: left } = await CATALOGUE.unusedLeft(database(db));
   if (left < LOW_UNUSED) console.warn(`Only ${left} unused puzzles left for the Daily: add more`);
 }
 
@@ -77,7 +79,7 @@ export async function pickDaily(db: D1Database, date: string): Promise<string | 
     if (!pick) break;
     if (await claimDate(db, date, pick.item.id)) return pick.item.id;
     // Lost: either the date has its puzzle now (take it), or this puzzle was used meanwhile (try another).
-    const winner = await db.prepare(SQL.idByDate).bind(date).first<{ id: string }>();
+    const [winner] = await CATALOGUE.idByDate(database(db), date);
     if (winner) return winner.id;
   }
   console.error(`No unused puzzle left for the Daily of ${date}: add puzzles. Repeating the Daily of a year before`);
@@ -87,7 +89,7 @@ export async function pickDaily(db: D1Database, date: string): Promise<string | 
 /** Whether `puzzleId` became the Daily of `date`; false when the date or the puzzle was taken first. */
 async function claimDate(db: D1Database, date: string, puzzleId: string): Promise<boolean> {
   try {
-    return (await db.prepare(SQL.setDaily).bind(date, puzzleId).run()).meta.changes === 1;
+    return (await CATALOGUE.setDaily(database(db), date, puzzleId)).meta.changes === 1;
   } catch (e) {
     if (!DATE_TAKEN.test(String(e))) throw e;
     return false;
@@ -124,8 +126,9 @@ async function seekUnused(db: D1Database, packs: readonly Pack[]): Promise<Check
   for (let tries = 0; tries < MAX_SEEKS && open.length > 0; tries++) {
     const pack = pickWeighted(open, (p) => p.maxSeq)!;
     const at = randomNumberUpTo(pack.maxSeq);
-    const [from, before] = await db.batch<PuzzleRow>([db.prepare(SQL.unusedFrom).bind(pack.id, at), db.prepare(SQL.unusedBefore).bind(pack.id, at)]);
-    const row = from!.results[0] ?? before!.results[0];
+    const orm = database(db);
+    const [from, before] = await orm.batch([CATALOGUE.unusedFrom(orm, pack.id, at), CATALOGUE.unusedBefore(orm, pack.id, at)]);
+    const row = from[0] ?? before[0];
     if (!row) {
       // Every puzzle of this pack has been a Daily.
       open.splice(open.indexOf(pack), 1);
@@ -142,10 +145,7 @@ async function repeatOf(db: D1Database, date: string): Promise<string | undefine
   const dates: string[] = [];
   for (let day = dayNumber(Date.parse(date)) - REPEAT_DAYS; day >= 1 && dates.length < IN_MAX; day -= REPEAT_DAYS) dates.push(dayDate(day));
   if (dates.length === 0) return undefined;
-  const rows = await dateRows(db, dates);
+  const rows = await CATALOGUE.byDates(database(db), dates);
   return dates.map((d) => rows.find((r) => r.daily_date === d)?.id).find((id) => id);
 }
 
-async function dateRows(db: D1Database, dates: string[]): Promise<(PuzzleRow & { daily_date: string })[]> {
-  return (await db.prepare(SQL.byDates(dates.length)).bind(...dates).all<PuzzleRow & { daily_date: string }>()).results;
-}

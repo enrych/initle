@@ -3,6 +3,7 @@
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
 // leaves the server. No emails.
 import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
+import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
 import { requestZone, today } from "../platform/time-zones";
 
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
@@ -30,10 +31,27 @@ export type Player = {
   signed_in: number;
 };
 
-/** A Player as every query reads it (`p`: players). */
-export const PLAYER_COLUMNS =
-  "p.id, p.account_id, p.friend_code, p.name, p.avatar, p.show_on_leaderboard, p.cur_streak, p.best_streak, p.last_solved_puzzle_id, p.last_solved_date, p.time_zone, p.streak_reminders, " +
-  "EXISTS (SELECT 1 FROM identities i WHERE i.player_id = p.id) AS signed_in";
+/** players as every Player query names it (`p`). */
+export const playersAsP = alias(players, "p");
+
+const hasSignIn = new QueryBuilder().select({ one: sql`1` }).from(identities).where(eq(identities.player_id, playersAsP.id));
+
+/** A Player as every query reads it (from playersAsP). */
+export const PLAYER_COLUMNS = {
+  id: playersAsP.id,
+  account_id: playersAsP.account_id,
+  friend_code: playersAsP.friend_code,
+  name: playersAsP.name,
+  avatar: playersAsP.avatar,
+  show_on_leaderboard: playersAsP.show_on_leaderboard,
+  cur_streak: playersAsP.cur_streak,
+  best_streak: playersAsP.best_streak,
+  last_solved_puzzle_id: playersAsP.last_solved_puzzle_id,
+  last_solved_date: playersAsP.last_solved_date,
+  time_zone: playersAsP.time_zone,
+  streak_reminders: playersAsP.streak_reminders,
+  signed_in: sql<number>`EXISTS ${hasSignIn}`,
+};
 
 /** A device token in its canonical form (trimmed, lower case), or null when it isn't one. */
 export function normalizeToken(raw: string | null | undefined): string | null {

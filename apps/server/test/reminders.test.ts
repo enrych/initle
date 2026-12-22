@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { allZones, validZone } from "../src/platform/time-zones";
 import type { Subscription } from "../src/push/push";
-import { CLAIM, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, ZONES_WITH_STREAKS } from "../src/reminders/reminders";
-import { dailyItem, db, explain, makePlayer } from "./helpers";
+import { claimDuePlayers, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, zonesWithStreaks } from "../src/reminders/reminders";
+import { dailyItem, db, explain, makePlayer, orm, sqlOf } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;
 const H = 3_600_000;
@@ -126,9 +126,10 @@ describe("streak reminders", () => {
   });
 
   it("claim from one range of players_streak_due_by_date per page, never a scan", async () => {
-    const plan = (await explain(CLAIM)).join("\n");
+    const page = { type: "page", at: 0, zone: INDIA, date: "2027-06-19", after: 0 } as const;
+    const plan = (await explain(sqlOf(claimDuePlayers(orm, page, 40)))).join("\n");
     expect(plan).toMatch(/SEARCH q USING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\? AND rowid>\?\)/);
     expect(plan).not.toMatch(/SCAN q/);
-    expect((await explain(ZONES_WITH_STREAKS)).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\?\)/);
+    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_date \(last_solved_date=\? AND time_zone=\?\)/);
   });
 });
