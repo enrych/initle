@@ -9,6 +9,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck && tsc -p e2e",
     "deploy": "pnpm build && pnpm --filter server deploy",
+    "db:studio": "pnpm --filter @initle/db studio",
     "e2e": "playwright test"
   },
   "devDependencies": {
