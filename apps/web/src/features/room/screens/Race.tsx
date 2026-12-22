@@ -15,8 +15,7 @@ import { cn } from "../../../shared/ui/cn";
 import { confetti } from "../../../shared/effects/confetti";
 import { useGameEvent, useRoom } from "../room";
 import { sfx } from "../../../shared/effects/sound";
-import { BIG_WIN_CONFETTI } from "./celebration";
-import { PlayAgain } from "./PlayAgain";
+import { BIG_WIN_CONFETTI, PlayAgain } from "./GameOver";
 
 /** A race is played on Crack it boards. */
 const RACE_ROUND = "crack";

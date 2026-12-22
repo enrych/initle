@@ -1,6 +1,9 @@
 import { Button } from "../../../shared/ui/ui";
 import { useRoom } from "../room";
 
+/** Confetti for winning a whole game or race. */
+export const BIG_WIN_CONFETTI = { count: 180, originY: 0.45, spread: 1.3 };
+
 /** After a game: the host starts the next one, everyone else waits for that. */
 export function PlayAgain() {
   const { view, send } = useRoom();

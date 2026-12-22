@@ -12,8 +12,7 @@ import { renderPodiumCard, shareImage } from "../../../shared/share/share";
 import { sfx } from "../../../shared/effects/sound";
 import { confetti } from "../../../shared/effects/confetti";
 import type { View } from "@initle/core/client";
-import { BIG_WIN_CONFETTI } from "./celebration";
-import { PlayAgain } from "./PlayAgain";
+import { BIG_WIN_CONFETTI, PlayAgain } from "./GameOver";
 
 const PODIUM_ORDER = [1, 0, 2];
 const MEDAL_BG = ["bg-[#ffd54a]", "bg-[#c9d1e8]", "bg-[#e3a06b]"];
