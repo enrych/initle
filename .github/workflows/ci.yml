@@ -58,9 +58,6 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - if: steps.browsers.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
-      # The push opt-in test subscribes in Google Chrome (the runner image has it): only Chrome's push service is one
-      # the Worker accepts.
-      - run: google-chrome --version
       - run: pnpm e2e
       # On failure: the HTML report (traces, screenshots) and the Workers' logs.
       - if: failure()

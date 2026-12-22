@@ -1,9 +1,9 @@
 // Invites in the browser.
 //
-// - Push, in Google Chrome: turning invite notifications on and off from the account sheet saves and removes this
-//   browser's push subscription, the page mirrors the player token into IndexedDB for the service worker, and a push
-//   reaching the service worker shows up in the open page. Real delivery can't be tested here (Chrome's push service is
-//   Google's); invites.spec.ts covers sending.
+// - Push, with the push stand-in as the browser's push service: turning invite notifications on and off from the
+//   account sheet saves and removes this browser's push subscription, the page mirrors the player token into IndexedDB
+//   for the service worker, and a friend's invite reaches the stand-in as a real encrypted push and, handed to the
+//   service worker, shows up in the open page.
 // - Play with friends: Ada picks Bo on /play and starts a room, the lobby shows Bo invited, Bo plays the invite from
 //   Home's Invites strip and lands in the room, Ada's lobby lists Bo. Guests get no picker. An invite to a room that
 //   has ended says so and never makes a room.
@@ -13,22 +13,24 @@
 // - The ask screen's wording and when it asks again, "Turn on" in the in-app invite pop-up, the unblock steps when the
 //   browser blocks notifications, and the lobby's "Notified ✓" / "Won't get a buzz" per invite.
 // - On an iPhone outside the Home Screen, install steps show only when the Worker has a VAPID key.
-import { DAY_MS, FRIEND_CODE_RE, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE } from "@initle/core";
+import { DAY_MS, FRIEND_CODE_RE, INVITE_TTL_MS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE, SECOND_MS } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { apiClient, createPlayer, newToken, okBody, type ApiPlayer } from "../support/api";
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
-import { openPushProfile } from "../support/push-browser";
+import { openPushProfile, subscribedServerKey, useStandInPushService } from "../support/push-browser";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 import { ME_KEY } from "../../apps/web/src/shared/player/player";
 import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/features/notifications/push-ask";
 import { readStored, storedFriendCode, storedToken } from "../support/storage";
-import { newSubscription } from "../support/webpush-receiver";
+import type { PushStub } from "../support/stubs/push";
+import { newSubscription, openPush, type PushPayload, type Subscription } from "../support/webpush-receiver";
 import { TIME_SCALE } from "../support/workers";
 
 const RACE_MS = 60_000;
 const SCREENSHOT_SETTLE_MS = 600;
+const INVITE_TTL_SECONDS = INVITE_TTL_MS / SECOND_MS;
 /** Notifications granted, as on a phone where the player allowed them: otherwise a new context says "denied". */
 const PHONE_WITH_NOTIFICATIONS = { ...PHONE, permissions: ["notifications"] };
 
@@ -38,22 +40,30 @@ const isAccept = (url: string) => /\/api\/invites\/[0-9a-f]+\/accept$/.test(url)
 const inRoom = (code: string) => new RegExp(`/r/${code}$`);
 const isRoomUrl = (url: URL) => ROOM_CODE_RE.test(url.pathname.replace("/r/", ""));
 
-async function expectPushKey(baseURL: string) {
-  expect(okBody(await apiClient(baseURL).get("/api/push/key"), "the push key").key).toEqual(expect.any(String));
+/** The Worker's VAPID public key, which it must have. */
+async function expectPushKey(baseURL: string): Promise<string> {
+  const { key } = okBody(await apiClient(baseURL).get("/api/push/key"), "the push key");
+  expect(key).toEqual(expect.any(String));
+  return key;
 }
 
 const notificationsSwitch = (page: Page, checked: boolean) => page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true, checked });
 
-test("push: subscribe, reload, in-page push, streak reminders, unsubscribe", async ({ baseURL, playwright }) => {
-  await expectPushKey(baseURL!);
-  const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, "chrome");
+test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, streak reminders, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
+  const vapidKey = await expectPushKey(baseURL!);
+  const subscription = await newSubscription(`${push.url}/browser`);
+  const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
   try {
+    await useStandInPushService(context, subscription);
+    await page.reload();
     await expectTokenMirroredToIndexedDb(page);
-    const endpoint = await turnNotificationsOn(page);
+    expect(await turnNotificationsOn(page)).toBe(subscription.endpoint);
+    expect(await subscribedServerKey(page), "the browser subscribed with the Worker's key").toBe(vapidKey);
     await expectStillOnAfterReload(page);
     await turnStreakRemindersOff(page);
-    await expectPushPassedToPage(context, page, baseURL!);
-    await turnNotificationsOff(page, endpoint);
+    const invite = await expectInviteDelivered(baseURL!, page, push, subscription, vapidKey);
+    await expectPushPassedToPage(context, page, baseURL!, invite);
+    await turnNotificationsOff(page, subscription.endpoint);
   } finally {
     await close();
   }
@@ -79,8 +89,7 @@ async function expectTokenMirroredToIndexedDb(page: Page) {
 async function turnNotificationsOn(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(notificationsSwitch(page, false)).toBeVisible();
-  // The browser's first subscribe can take a while: it registers with its push service.
-  const saved = page.waitForResponse((res) => res.url().endsWith("/api/push") && res.request().method() === "POST", { timeout: 60_000 });
+  const saved = page.waitForResponse((res) => res.url().endsWith("/api/push") && res.request().method() === "POST");
   await notificationsSwitch(page, false).click();
   const res = await saved;
   expect(res.status(), await res.text()).toBe(200);
@@ -112,8 +121,21 @@ async function turnStreakRemindersOff(page: Page) {
   await page.keyboard.press("Escape");
 }
 
+/** A friend invites the page's player: the Worker's push reaches the stand-in at this browser's endpoint, signed with its
+ * VAPID key and decrypted with the subscription's keys. The invite it carries. */
+async function expectInviteDelivered(baseURL: string, page: Page, push: PushStub, subscription: Subscription, vapidKey: string): Promise<PushPayload> {
+  const playerId = (await storedFriendCode(page))!;
+  const ada = await createPlayer(baseURL, "Ada");
+  okBody(await ada.api.post("/api/friends", { code: playerId }), "Ada adds the player");
+  const room = okBody(await ada.api.post("/api/rooms", { invite: [playerId] }), "Ada invites the player");
+  const hit = await push.nextPush(new URL(subscription.endpoint).pathname, 0);
+  const invite = await openPush(hit, subscription, { pushService: push.url, vapidKey, ttl: INVITE_TTL_SECONDS });
+  expect(invite).toMatchObject({ kind: "invite", room: room.code, title: "Ada invited you to play Initle" });
+  return invite;
+}
+
 /** A push reaching the service worker is passed on to the visible page, which shows its own invite pop-up. */
-async function expectPushPassedToPage(context: import("@playwright/test").BrowserContext, page: Page, baseURL: string) {
+async function expectPushPassedToPage(context: import("@playwright/test").BrowserContext, page: Page, baseURL: string, message: PushPayload) {
   const cdp = await context.newCDPSession(page);
   const registrationId = new Promise<string>((resolve) => {
     cdp.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => {
@@ -125,7 +147,6 @@ async function expectPushPassedToPage(context: import("@playwright/test").Browse
   const passed = page.evaluate(
     () => new Promise<{ inviteId?: string }>((resolve) => navigator.serviceWorker.addEventListener("message", (e) => e.data?.type === "push" && resolve(e.data.msg))),
   );
-  const message = { kind: "invite", room: "ABCD", inviteId: "inv123", title: "Ada invited you to play Initle", body: "Race · 2 min · Movies" };
   await cdp.send("ServiceWorker.deliverPushMessage", { origin: new URL(baseURL).origin, registrationId: await registrationId, data: JSON.stringify(message) });
   expect((await passed).inviteId).toBe(message.inviteId);
   await expect(page.getByRole("dialog").getByText(message.title)).toBeVisible();
