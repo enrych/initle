@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { FriendPicker } from "../friends/FriendPicker";
 import { NotifyPrompt } from "../notifications/NotifyPrompt";
-import { roomPath } from "../../shared/routing/paths";
+import { roomPath } from "../../shared/routing/routes";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
 import { api } from "../../shared/api/api";

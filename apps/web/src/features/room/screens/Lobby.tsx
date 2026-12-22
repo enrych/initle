@@ -6,7 +6,7 @@ import { GameSettings } from "../GameSettings";
 import { BuzzNote, useRoomInvite } from "../InviteSheet";
 import { isInviteLive, liveInvites } from "../liveInvites";
 import { useNow } from "../../../shared/time/time";
-import { stagePath } from "../../../shared/routing/paths";
+import { stagePath } from "../../../shared/routing/routes";
 import { Avatar, YOU } from "../Players";
 import { plural } from "../../../shared/ui/plural";
 import { QR } from "../QR";

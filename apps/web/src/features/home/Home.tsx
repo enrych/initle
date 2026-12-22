@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { AccountLine } from "../account/Account";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
-import { roomPath, stagePath } from "../../shared/routing/paths";
+import { roomPath, stagePath } from "../../shared/routing/routes";
 import { HowToPlay } from "../../shared/game/HowToPlay";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Logo, Modal, Spinner } from "../../shared/ui/ui";

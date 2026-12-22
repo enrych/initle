@@ -9,7 +9,7 @@ import { HowToPlay } from "../../shared/game/HowToPlay";
 import { useRoomInvite } from "./InviteSheet";
 import { GameSettings } from "./GameSettings";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
-import { roomPath, stagePath } from "../../shared/routing/paths";
+import { roomPath, stagePath } from "../../shared/routing/routes";
 import { api } from "../../shared/api/api";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
 import { acceptInvite } from "../invites/invites";
