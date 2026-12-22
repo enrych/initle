@@ -1,5 +1,5 @@
 import { CONFIG } from "../config";
-import { type PhaseClock, phaseDeadline } from "../room-state/phase-clock";
+import { type PhaseClock, phaseDeadline } from "../room-state/phases";
 import { stagePoints } from "../stages";
 import type { Player, Room, RoundState } from "../types";
 

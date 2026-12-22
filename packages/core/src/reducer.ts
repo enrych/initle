@@ -9,12 +9,12 @@ import { createRoom, endByHost, handOverHost, joinRoom, kickPlayer, leaveRoom, p
 import { changeSettings } from "./room/settings";
 import { startGame } from "./room/start";
 import type { ActionContext, ActionHandler } from "./room-state/action-handler";
-import { phaseClock } from "./room-state/phase-clock";
+import { phaseClock } from "./room-state/phases";
 import type { Action, ReduceResult, Room } from "./types";
 
 export { buildPlan, type RoundTypes } from "./classic/plan";
 export { optionDisplay } from "./classic/rounds";
-export { initialRoom } from "./room-state/initial-room";
+export { initialRoom } from "./room-state/room";
 export { connectedIds } from "./room-state/seats";
 
 const HANDLERS: { [T in Action["type"]]: ActionHandler<T> } = {

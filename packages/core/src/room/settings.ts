@@ -3,8 +3,7 @@ import { replanRemainingRounds } from "../classic/plan";
 import { containsBlocked } from "../moderation";
 import { RACE } from "../race/rules";
 import { type ActionHandler, type ActionOf, changed, notHost, rejected } from "../room-state/action-handler";
-import { type PhaseClock, phaseTimerMs } from "../room-state/phase-clock";
-import { isTimedBySetting } from "../room-state/phases";
+import { type PhaseClock, isTimedBySetting, phaseTimerMs } from "../room-state/phases";
 import { isHost } from "../room-state/seats";
 import type { Room, Settings } from "../types";
 

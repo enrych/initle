@@ -1,4 +1,4 @@
-import type { PhaseClock } from "../room-state/phase-clock";
+import type { PhaseClock } from "../room-state/phases";
 import { connectedIds } from "../room-state/seats";
 import type { RaceRun, RaceState, Room } from "../types";
 import { RACE, raceItem } from "./rules";

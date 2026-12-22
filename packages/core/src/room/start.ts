@@ -3,7 +3,7 @@ import { beginRounds } from "../classic/rounds";
 import { containsBlocked } from "../moderation";
 import { racePool } from "../race/rules";
 import { type ActionHandler, changed, notHost, rejected } from "../room-state/action-handler";
-import { type PhaseClock, phaseDeadline } from "../room-state/phase-clock";
+import { type PhaseClock, phaseDeadline } from "../room-state/phases";
 import { connectedIds, isHost, resetPlayersForNewGame } from "../room-state/seats";
 import type { Puzzle, Room } from "../types";
 

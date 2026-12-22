@@ -1,7 +1,6 @@
 import { CONFIG } from "../config";
-import { finishGame } from "../room-state/finish";
-import type { PhaseClock } from "../room-state/phase-clock";
-import { phaseDeadline } from "../room-state/phase-clock";
+import { finishGame } from "../room-state/room";
+import { type PhaseClock, phaseDeadline } from "../room-state/phases";
 import { connectedIds } from "../room-state/seats";
 import { mulberry32, shuffle } from "../random";
 import { isLastStage } from "../stages";

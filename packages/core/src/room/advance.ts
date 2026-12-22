@@ -2,9 +2,8 @@ import { endIntro, endReveal, nextStageOrReveal, openVoting, startNextRound } fr
 import { revealRound } from "../classic/scoring";
 import { startRaceClock } from "../race/runs";
 import { type ActionHandler, changed, notHost, rejected, unchanged } from "../room-state/action-handler";
-import { finishGame } from "../room-state/finish";
-import type { PhaseClock } from "../room-state/phase-clock";
-import { isHostSkippable } from "../room-state/phases";
+import { finishGame } from "../room-state/room";
+import { type PhaseClock, isHostSkippable } from "../room-state/phases";
 import { isHost } from "../room-state/seats";
 import type { Room } from "../types";
 

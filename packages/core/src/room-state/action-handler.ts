@@ -1,5 +1,5 @@
 import type { Action, ErrorCode, GameEvent, ReduceResult, Room } from "../types";
-import type { PhaseClock } from "./phase-clock";
+import type { PhaseClock } from "./phases";
 
 export type ActionOf<T extends Action["type"]> = Extract<Action, { type: T }>;
 
