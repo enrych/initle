@@ -25,6 +25,7 @@ import { AccountButton, AccountSheet } from "../account/Account";
 import { isSignedIn, useAccount } from "../account/auth";
 import { applyGuessResult, loadDayState, saveDayState, type DayState } from "./dailyGame";
 
+const STREAK_MEANING = "Streak: days in a row you played, solved or not.";
 /** Big streak news waits for the solve's own confetti to settle. */
 const MILESTONE_DELAY_MS = 900;
 
@@ -89,7 +90,7 @@ export function DailyPage() {
       if (res.done) {
         if (puzzle.day === puzzle.today) {
           // Streak news only for the guess that finished it here, with the streak the server counted.
-          const streakNow = counted && res.solved ? (res.record?.streak ?? 0) : 0;
+          const streakNow = counted ? (res.record?.streak ?? 0) : 0;
           if (STREAK_MILESTONES.includes(streakNow)) {
             setTimeout(() => {
               confetti({ count: 200, spread: 1.4 });
@@ -206,7 +207,10 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
       </Button>
 
       {puzzle.day === puzzle.today && (
-        <RecordTiles record={record} />
+        <div className="space-y-1">
+          <RecordTiles record={record} />
+          <p className="text-center text-xs text-muted">{STREAK_MEANING}</p>
+        </div>
       )}
 
       {isToday && account && !isSignedIn(account) && account.available.length > 0 && (

@@ -129,7 +129,7 @@ describe("streaks count consecutive local dates", () => {
     expect(await solveAt("2027-11-08T04:30:00Z", "America/New_York", t2)).toEqual({ day: dateDay("2027-11-07"), streak: 2 });
   });
 
-  it("a skipped local day or a failed Daily breaks it; the shown streak is 0 once a day is missed", async () => {
+  it("a skipped local day breaks it, a failed Daily continues it; the shown streak is 0 once a day is missed", async () => {
     const { token } = await makePlayer();
     await solveAt("2027-04-01T12:00:00Z", "Europe/London", token);
     expect((await solveAt("2027-04-02T12:00:00Z", "Europe/London", token)).streak).toBe(2);
@@ -142,9 +142,9 @@ describe("streaks count consecutive local dates", () => {
     await failAt("2027-04-05T12:00:00Z", "Europe/London", token);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-04-05T13:00:00Z"));
-    expect((await call(players, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(0);
+    expect((await call(players, "/api/me", { token, zone: "Europe/London" })).body.streak).toBe(2);
     vi.useRealTimers();
-    expect((await solveAt("2027-04-06T12:00:00Z", "Europe/London", token)).streak).toBe(1);
+    expect((await solveAt("2027-04-06T12:00:00Z", "Europe/London", token)).streak).toBe(3);
   });
 
   it("a player flying west (Tokyo, then Honolulu) doesn't lose or double count a date", async () => {
@@ -164,12 +164,11 @@ describe("streaks on boards use each player's own date", () => {
     const viewer = (await makePlayer("Viewer")).player;
     const ahead = (await makePlayer("Ahead")).player;
     const behind = (await makePlayer("Behind")).player;
-    const solved9th = (await dailyItem(dateDay("2027-08-09"))).id;
     for (const [p, zone] of [[ahead, "Pacific/Kiritimati"], [behind, "Etc/GMT+12"]] as const) {
-      await db.prepare("UPDATE players SET time_zone = ?, cur_streak = 30, best_streak = 30, last_solved_puzzle_id = ? WHERE id = ?").bind(zone, solved9th, p.id).run();
+      await db.prepare("UPDATE players SET time_zone = ?, cur_streak = 30, best_streak = 30, last_played_date = ? WHERE id = ?").bind(zone, "2027-08-09", p.id).run();
       await addFriend(db, viewer, p.friend_code);
     }
-    // Both solved the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
+    // Both played the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
     const rows = await friendsBoard(db, viewer, "2027-08-09", now);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
     expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);

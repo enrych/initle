@@ -12,10 +12,10 @@ const noon = (day: number) => Date.parse(`${dayDate(day)}T12:00:00Z`);
 const boardOf = async (day: number, today: number, me: Player | null) => (await dailyItem(day), globalBoard(db, day, me, noon(today)));
 
 describe("liveStreak", () => {
-  it("survives until the day after the last solve ends", () => {
-    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 10)).toBe(4); // solved today
-    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 11)).toBe(4); // solved yesterday: still alive
-    expect(liveStreak({ cur_streak: 4, last_solved_date: dayDate(10) }, 12)).toBe(0); // missed a day
+  it("survives until the day after the last day played ends", () => {
+    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 10)).toBe(4); // played today
+    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 11)).toBe(4); // played yesterday: still alive
+    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 12)).toBe(0); // missed a day
   });
 });
 

@@ -1,5 +1,5 @@
 // Streak reminders: "Your 6-day streak ends at midnight", a push 3–4 h before the player's local midnight, to
-// players whose streak is still alive (they solved yesterday's Daily, in their own dates) and who haven't solved
+// players whose streak is still alive (they played yesterday's Daily, in their own dates) and who haven't played
 // today's yet. At most once a day; opt-out in settings (players.streak_reminders).
 //
 // Sized so every invocation fits the Workers Free limits too (10 ms CPU, 50 subrequests), however many players:
@@ -10,10 +10,10 @@
 //    ~0.05 ms each cold: ~2.5 ms), reads yesterday's puzzle for their date and which of them have any streak from
 //    it (≤ 2 + 2 reads), queues one "page" per such zone: ≤ 5 subrequests.
 // Queue operations (3 per message: write, read, delete) are the other Free limit (10k a day).
-// 3. "page": claims the next PAGE due players of one zone, in id order, from one range of players_streak_due_by_date,
+// 3. "page": claims the next PAGE due players of one zone, in id order, from one range of players_streak_due_by_last_played,
 //    marking them reminded in the same statement; queues them as "send" messages of PER_MESSAGE players and, if the
 //    page was full, the next "page": 2 subrequests.
-// 4. "send": reads its players again (skips anyone who solved, failed or opted out since) and pushes to each one's
+// 4. "send": reads its players again (skips anyone who played or opted out since) and pushes to each one's
 //    SUBS_PER_PLAYER newest browsers: ≤ 8 pushes, so ≤ 1 + 8 + 8 (dead-subscription deletes) = 17 subrequests.
 // Claiming before sending makes it at most once: a failed send is a missed reminder, never a second one.
 import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock, type PushMessage } from "@initle/core";
@@ -56,7 +56,7 @@ export function dueZones(now: number, zones: Iterable<string> = allZones()): Map
   return due;
 }
 
-/** Players as the due-player queries name them; they seek players_streak_due_by_date by name (INDEXED BY, in `sql`). */
+/** Players as the due-player queries name them; they seek players_streak_due_by_last_played by name (INDEXED BY, in `sql`). */
 const due = alias(players, "q");
 
 /**
@@ -70,8 +70,8 @@ export const claimDuePlayers = (orm: Database, m: Extract<ReminderMessage, { typ
     .where(
       inArray(
         players.id,
-        sql`(SELECT ${due.id} FROM ${players} ${due} INDEXED BY players_streak_due_by_date
-              WHERE ${due.last_solved_date} = ${m.date} AND ${due.time_zone} = ${m.zone} AND ${due.id} > ${m.after}
+        sql`(SELECT ${due.id} FROM ${players} ${due} INDEXED BY players_streak_due_by_last_played
+              WHERE ${due.last_played_date} = ${m.date} AND ${due.time_zone} = ${m.zone} AND ${due.id} > ${m.after}
                 AND ${due.cur_streak} >= 1 AND ${due.streak_reminders} = 1 AND (${due.streak_reminded_at} IS NULL OR ${due.streak_reminded_at} < ${m.at - ONCE_MS})
                 AND EXISTS (SELECT 1 FROM ${pushSubscriptions} WHERE ${pushSubscriptions.player_id} = ${due.id})
               ORDER BY ${due.id} LIMIT ${page})`,
@@ -86,7 +86,7 @@ async function queue(env: Env, bodies: ReminderMessage[]): Promise<void> {
 /** Of `zones`, those where someone's streak runs from the Daily of `date`: one index seek each, one query. */
 export const zonesWithStreaks = (orm: Database, zones: readonly string[], date: string) =>
   orm.all<{ zone: string }>(sql`SELECT j.value AS zone FROM json_each(${JSON.stringify(zones)}) j
-    WHERE EXISTS (SELECT 1 FROM ${players} ${due} INDEXED BY players_streak_due_by_date WHERE ${due.last_solved_date} = ${date} AND ${due.time_zone} = j.value)`);
+    WHERE EXISTS (SELECT 1 FROM ${players} ${due} INDEXED BY players_streak_due_by_last_played WHERE ${due.last_played_date} = ${date} AND ${due.time_zone} = j.value)`);
 
 /** The Cron Trigger's part: hand the zone list to the queue in chunks. */
 export async function queueReminders(env: Env, now = Date.now()): Promise<void> {
@@ -157,13 +157,13 @@ async function sendReminders(env: Env, m: Extract<ReminderMessage, { type: "send
   );
 }
 
-/** These players' newest SUBS_PER_PLAYER subscriptions, skipping anyone who solved, failed or opted out since the claim. */
+/** These players' newest SUBS_PER_PLAYER subscriptions, skipping anyone who played or opted out since the claim. */
 async function stillDueSubscriptions(db: D1Database, playerIds: number[], date: string): Promise<Map<number, Due[]>> {
   const rows = await database(db)
     .select({ id: players.id, cur_streak: players.cur_streak, endpoint: pushSubscriptions.endpoint, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
     .from(players)
     .innerJoin(pushSubscriptions, eq(pushSubscriptions.player_id, players.id))
-    .where(and(inArray(players.id, playerIds), eq(players.last_solved_date, date), gte(players.cur_streak, 1), eq(players.streak_reminders, 1)))
+    .where(and(inArray(players.id, playerIds), eq(players.last_played_date, date), gte(players.cur_streak, 1), eq(players.streak_reminders, 1)))
     .orderBy(asc(players.id), desc(pushSubscriptions.updated_at));
   const subsByPlayer = new Map<number, Due[]>();
   for (const r of rows) {

@@ -35,7 +35,7 @@ async function views(day: number, me: Awaited<ReturnType<typeof makePlayer>>["pl
   forgetBoards();
   const date = dayDate(day);
   const stats = toDailyStats(await dailyStatsQuery(orm, date));
-  const streaks = (await db.prepare("SELECT id, cur_streak, best_streak, last_solved_puzzle_id FROM players ORDER BY id").all()).results;
+  const streaks = (await db.prepare("SELECT id, cur_streak, best_streak, last_played_date FROM players ORDER BY id").all()).results;
   return { global: await globalBoard(db, day, me, NOW), friends: await friendsBoard(db, me, date, NOW), stats, streaks };
 }
 

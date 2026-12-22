@@ -89,6 +89,7 @@ export const players = sqliteTable(
     streak_reminders: integer().notNull().default(1),
     streak_reminded_at: integer(),
     last_solved_date: text(),
+    last_played_date: text(),
   },
   (t) => [
     check("players_account_id", sql`length(account_id) = 36`),
@@ -98,9 +99,11 @@ export const players = sqliteTable(
     check("players_best_streak", sql`best_streak >= 0`),
     check("players_streak_reminders", sql`streak_reminders IN (0, 1)`),
     check("players_last_solved_date", sql.raw(`last_solved_date IS NULL OR last_solved_date GLOB ${DATE_GLOB}`)),
+    check("players_last_played_date", sql.raw(`last_played_date IS NULL OR last_played_date GLOB ${DATE_GLOB}`)),
     index("players_streak").on(t.show_on_leaderboard, t.cur_streak),
     index("players_streak_due").on(t.last_solved_puzzle_id, t.time_zone),
     index("players_streak_due_by_date").on(t.last_solved_date, t.time_zone),
+    index("players_streak_due_by_last_played").on(t.last_played_date, t.time_zone),
   ],
 );
 

@@ -13,7 +13,7 @@ const BOARD_SIZE = 50;
 const SHOWN = 1;
 /** Extra streak-board candidates read, for the few whose streak lapsed on their own date but not on UTC's. */
 const STREAK_SLACK = 25;
-/** Streak candidates: last solve on or after this many days before UTC's date (alive on some date somewhere). */
+/** Streak candidates: last day played on or after this many days before UTC's date (alive on some date somewhere). */
 const STREAK_CANDIDATE_DAYS = 2;
 
 
@@ -26,7 +26,7 @@ const SHOWN_COLUMNS = { friend_code: playersAsP.friend_code, name: playersAsP.na
 const STREAK_COLUMNS = {
   cur_streak: playersAsP.cur_streak,
   best_streak: playersAsP.best_streak,
-  last_solved_date: playersAsP.last_solved_date,
+  last_played_date: playersAsP.last_played_date,
   time_zone: playersAsP.time_zone,
 };
 
@@ -40,7 +40,7 @@ const resultColumns = (t: GameColumns) => ({
 
 type ResultRow = { guesses: number | null; solved: number; done: number; ms: number | null };
 type ShownRow = { friend_code: string; name: string; avatar: string };
-type StreakRow = ShownRow & { cur_streak: number; best_streak: number; last_solved_date: string | null; time_zone: string | null };
+type StreakRow = ShownRow & { cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
 type Boards = { top: (ShownRow & ResultRow)[]; total: number; streaks: StreakRow[] };
 
 /**
@@ -112,8 +112,8 @@ function readBoards(db: D1Database, date: string, now: number): Promise<Boards> 
       orm
         .select({ ...SHOWN_COLUMNS, ...STREAK_COLUMNS })
         .from(playersAsP)
-        .where(and(eq(playersAsP.show_on_leaderboard, SHOWN), gt(playersAsP.cur_streak, 0), gte(playersAsP.last_solved_date, dayDate(utcDay - STREAK_CANDIDATE_DAYS))))
-        .orderBy(desc(playersAsP.cur_streak), desc(playersAsP.last_solved_date))
+        .where(and(eq(playersAsP.show_on_leaderboard, SHOWN), gt(playersAsP.cur_streak, 0), gte(playersAsP.last_played_date, dayDate(utcDay - STREAK_CANDIDATE_DAYS))))
+        .orderBy(desc(playersAsP.cur_streak), desc(playersAsP.last_played_date))
         .limit(BOARD_SIZE + STREAK_SLACK),
     ]);
     return { top, total: total[0]?.n ?? 0, streaks };

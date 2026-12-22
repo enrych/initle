@@ -22,10 +22,9 @@ export const dailyRecordQuery = (orm: Database, playerId: number) =>
     .select({
       cur_streak: playersAsP.cur_streak,
       best_streak: playersAsP.best_streak,
-      last_solved_date: playersAsP.last_solved_date,
+      last_played_date: playersAsP.last_played_date,
       played: sql<number>`COUNT(${results.daily_date})`.as("played"),
       wins: sql<number>`COALESCE(SUM(${results.solved_at} IS NOT NULL), 0)`.as("wins"),
-      last_played_date: sql<string | null>`MAX(${results.daily_date})`.as("last_played_date"),
       solvesByStage: SOLVES_BY_STAGE,
     })
     .from(playersAsP)

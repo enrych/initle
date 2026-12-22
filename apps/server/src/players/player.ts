@@ -20,9 +20,8 @@ export type Player = {
   show_on_leaderboard: number;
   cur_streak: number;
   best_streak: number;
-  last_solved_puzzle_id: string | null;
-  /** The date of the Daily last solved: the streak lives while it's yesterday or later. */
-  last_solved_date: string | null;
+  /** The date of the Daily last played (finished, solved or failed): the streak lives while it's yesterday or later. */
+  last_played_date: string | null;
   /** IANA zone: decides the player's today when a request doesn't name one, and when reminders go out. */
   time_zone: string | null;
   /** 1: send a reminder before the streak breaks. The settings opt-out sets 0. */
@@ -46,8 +45,7 @@ export const PLAYER_COLUMNS = {
   show_on_leaderboard: playersAsP.show_on_leaderboard,
   cur_streak: playersAsP.cur_streak,
   best_streak: playersAsP.best_streak,
-  last_solved_puzzle_id: playersAsP.last_solved_puzzle_id,
-  last_solved_date: playersAsP.last_solved_date,
+  last_played_date: playersAsP.last_played_date,
   time_zone: playersAsP.time_zone,
   streak_reminders: playersAsP.streak_reminders,
   signed_in: sql<number>`EXISTS ${hasSignIn}`,
@@ -64,13 +62,13 @@ export const isDeviceToken = (token: string) => TOKEN_RE.test(token);
 
 export const readToken = (req: Request): string | null => normalizeToken(req.headers.get(TOKEN_HEADER));
 
-/** Streak as it stands on day `today` (the player's own today): a streak survives until the day after its last solve ends. */
-export function liveStreak(p: Pick<Player, "cur_streak" | "last_solved_date">, today: number): number {
-  return p.last_solved_date !== null && p.last_solved_date >= dayDate(today - 1) ? p.cur_streak : 0;
+/** Streak as it stands on day `today` (the player's own today): a streak survives until the day after its last day played ends. */
+export function liveStreak(p: Pick<Player, "cur_streak" | "last_played_date">, today: number): number {
+  return p.last_played_date !== null && p.last_played_date >= dayDate(today - 1) ? p.cur_streak : 0;
 }
 
 /** A player's streak as it stands at `now` on their own date (their time zone, not the viewer's). */
-export const streakOnOwnDate = (p: Pick<Player, "cur_streak" | "last_solved_date" | "time_zone">, now: number) => liveStreak(p, localDay(p.time_zone, now));
+export const streakOnOwnDate = (p: Pick<Player, "cur_streak" | "last_played_date" | "time_zone">, now: number) => liveStreak(p, localDay(p.time_zone, now));
 
 /** The player's today: the zone this request names, else the one stored for them, else UTC. */
 export const playerToday = (req: Request, player?: Player | null) => today(requestZone(req) ?? player?.time_zone);
