@@ -1,6 +1,6 @@
 import { DAILY_EPOCH } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
-import { msToLocalMidnight } from "../src/shared/time/midnight";
+import { msToLocalMidnight } from "../src/shared/time/time";
 import { todayNumber } from "../src/features/daily/streak";
 
 // vitest.config.ts runs tests in America/New_York.

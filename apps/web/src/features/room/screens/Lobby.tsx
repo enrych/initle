@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatRaceLength } from "../../../shared/time/duration";
 import { GameSettings } from "../GameSettings";
 import { BuzzNote, useRoomInvite } from "../InviteSheet";
-import { isInviteLive, liveInvites, useNow } from "../liveInvites";
+import { isInviteLive, liveInvites } from "../liveInvites";
+import { useNow } from "../../../shared/time/time";
 import { stagePath } from "../../../shared/routing/paths";
 import { Avatar, YOU } from "../Players";
 import { plural } from "../../../shared/ui/plural";
@@ -18,6 +19,9 @@ import { useRoom } from "../room";
 import { inviteUrl } from "../../../shared/share/share";
 import { sfx } from "../../../shared/effects/sound";
 
+/** How often the invites' time left updates. */
+const INVITE_CLOCK_TICK_MS = 15_000;
+
 export function LobbyScreen() {
   const { view, send, offset } = useRoom();
   const isHost = view.hostId === view.me;
@@ -25,7 +29,7 @@ export function LobbyScreen() {
   const missing = Math.max(0, CONFIG.MIN_PLAYERS - connected);
   const prevCount = useRef(view.players.length);
   const { invite, share, sheet } = useRoomInvite();
-  const now = useNow(view.invites.length > 0) + offset;
+  const now = useNow(view.invites.length > 0 ? INVITE_CLOCK_TICK_MS : null) + offset;
   const openInvites = liveInvites(view, now);
 
   useEffect(() => {

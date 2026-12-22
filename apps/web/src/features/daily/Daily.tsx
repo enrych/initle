@@ -16,7 +16,7 @@ import { api } from "../../shared/api/api";
 import { cn } from "../../shared/ui/cn";
 import { dailyShareText, shareOrCopy } from "../../shared/share/share";
 import { STREAK_MILESTONES, useDailyRecord, useStreakStatus } from "./streak";
-import { msToLocalMidnight, useMidnight } from "../../shared/time/midnight";
+import { msToLocalMidnight, useMidnight } from "../../shared/time/time";
 import { sfx } from "../../shared/effects/sound";
 import { confetti } from "../../shared/effects/confetti";
 import { cachedMe, ensureProfile } from "../../shared/player/player";

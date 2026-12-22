@@ -1,4 +1,4 @@
-import { useCountdown } from "../../shared/time/clock";
+import { useCountdown } from "../../shared/time/time";
 import { cn } from "../../shared/ui/cn";
 import { NO_ROUND_ACCENT } from "../../shared/ui/ui";
 

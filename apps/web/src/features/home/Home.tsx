@@ -16,7 +16,7 @@ import { cachedMe, ensureProfile } from "../../shared/player/player";
 import { useInstall } from "../../shared/pwa/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
 import { useStreakStatus } from "../daily/streak";
-import { useMidnight } from "../../shared/time/midnight";
+import { useMidnight } from "../../shared/time/time";
 import { findRecentRoom } from "../room/lastRoom";
 
 const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");

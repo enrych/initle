@@ -10,7 +10,7 @@ import { StagePips } from "../../../shared/game/StagePips";
 import { toast } from "../../../shared/ui/Toasts";
 import { Button, ROUND_META, Stamp } from "../../../shared/ui/ui";
 import { confetti } from "../../../shared/effects/confetti";
-import { useCountdown } from "../../../shared/time/clock";
+import { useCountdown } from "../../../shared/time/time";
 import { useGameEvent, useRoom } from "../room";
 import { sfx } from "../../../shared/effects/sound";
 

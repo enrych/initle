@@ -10,7 +10,7 @@ import { formatClock, formatRaceLength } from "../../../shared/time/duration";
 import { Avatar, nameOrYou } from "../Players";
 import { StagePips } from "../../../shared/game/StagePips";
 import { Button, Card, ROUND_META } from "../../../shared/ui/ui";
-import { useCountdown } from "../../../shared/time/clock";
+import { useCountdown } from "../../../shared/time/time";
 import { cn } from "../../../shared/ui/cn";
 import { confetti } from "../../../shared/effects/confetti";
 import { useGameEvent, useRoom } from "../room";
