@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { countOfPack, type Puzzle } from "./batch";
 import { readBatch, writeBatch } from "./batch-files";
 import { announceReads, readPuzzles, type Database } from "./d1";
-import { indexPuzzlesInD1, type PuzzlesInD1 } from "./in-d1";
+import { findByKeys, indexPuzzlesInD1, type PuzzlesInD1 } from "./in-d1";
+import { titleKey } from "./title";
 
 export async function reviewStep(dir: string, db: Database): Promise<void> {
   const batch = await readBatch(dir);
@@ -15,21 +16,21 @@ export async function reviewStep(dir: string, db: Database): Promise<void> {
   console.log(`Review: ${join(dir, "review.md")}`);
 }
 
-/** The puzzles D1 has now: source → the id D1 has it as. */
+/** The puzzles D1 has now: title key (titleKey) → the id D1 has it as. */
 export async function recheck(puzzles: readonly Puzzle[], db: Database): Promise<Map<string, string>> {
   announceReads(db);
   return alreadyInD1(puzzles, indexPuzzlesInD1(await readPuzzles(db)));
 }
 
-/** Puzzles D1 has now: the same source in any pack, or the same answer in the pack. */
+/** Puzzles D1 has now: the same source or IMDb id in any pack, or the same answer in the pack. */
 export function alreadyInD1(puzzles: readonly Puzzle[], inD1: PuzzlesInD1): Map<string, string> {
   const found = new Map<string, string>();
   for (const p of puzzles) {
-    const puzzleInD1 = inD1.findBySource(p.source) ?? inD1.findByAnswer(p.pack, p.answer);
-    if (puzzleInD1) found.set(p.source, puzzleInD1.id);
+    const puzzleInD1 = findByKeys(inD1, p) ?? inD1.findByAnswer(p.pack, p.answer);
+    if (puzzleInD1) found.set(titleKey(p), puzzleInD1.id);
   }
   return found;
 }
 
-/** "wikidata:Q1 (movies-3), wikidata:Q2 (tv-4)". */
+/** "wikidata:Q1 (movies-3), imdb:tt2 (bollywood-1000000000002)". */
 export const describeFound = (found: ReadonlyMap<string, string>) => [...found].map(([source, id]) => `${source} (${id})`).join(", ");

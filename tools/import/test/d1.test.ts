@@ -6,7 +6,7 @@ vi.mock("node:child_process", () => wrangler);
 
 const { readPuzzles, toPuzzlesInD1 } = await import("../src/d1");
 
-const row = { pack_id: "movies", id: "movies-1", answer: "Forrest Gump", aliases: '["Gump"]', source: null };
+const row = { pack_id: "movies", id: "movies-1", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: '["Gump"]', source: null, imdb_id: "tt0109830" };
 
 describe("reading D1", () => {
   afterEach(() => {
@@ -15,8 +15,10 @@ describe("reading D1", () => {
     wrangler.execFileSync.mockReset();
   });
 
-  it("reads each puzzle with its pack and aliases", () => {
-    expect(toPuzzlesInD1([row])).toEqual([{ pack: "movies", id: "movies-1", answer: "Forrest Gump", aliases: ["Gump"], source: null }]);
+  it("reads each puzzle with its pack, hint, aliases and keys", () => {
+    expect(toPuzzlesInD1([row])).toEqual([
+      { pack: "movies", id: "movies-1", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: ["Gump"], source: null, imdbId: "tt0109830" },
+    ]);
   });
 
   it("refuses aliases that aren't a JSON list of text, instead of reading them as none", () => {

@@ -3,7 +3,7 @@
 // Wikidata between pages can't move an item from one page to another, and no page needs ORDER BY or OFFSET: sorting
 // the whole list for each page is what outran the limit. Each page still scans the whole list (about 20 s for every
 // film), so there are few of them.
-import type { Pack } from "./packs";
+import { wikidataSourceOf, type Pack } from "./packs";
 import { qidOf, type Query } from "./wikidata";
 
 const LAST_DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -20,7 +20,7 @@ export async function fetchIds(pack: Pack, floor: number, query: Query): Promise
 
 function pageQuery(pack: Pack, floor: number, lastDigit: string): string {
   return `SELECT DISTINCT ?item ?links WHERE {
-  ${pack.items}
+  ${wikidataSourceOf(pack).items}
   ?item wikibase:sitelinks ?links. FILTER(?links >= ${floor})
   FILTER(STRENDS(STR(?item), "${lastDigit}"))
 }`;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseBatch, type Batch, type Puzzle } from "./batch";
 import { reviewMarkdown } from "./review-markdown";
 
-const CSV_COLUMNS = ["pack", "answer", "hint", "about", "source", "sitelinks", "year"] as const;
+const CSV_COLUMNS = ["pack", "answer", "hint", "about", "source", "imdbId", "sitelinks", "year"] as const;
 
 export const BATCHES_DIR = join(import.meta.dirname, "..", "batches");
 
@@ -29,7 +29,7 @@ function batchCsv(puzzles: readonly Puzzle[]): string {
   return [CSV_COLUMNS.join(","), ...rows].join("\n") + "\n";
 }
 
-function csvCell(value: string | number | null): string {
-  const text = value === null ? "" : String(value);
+function csvCell(value: string | number | null | undefined): string {
+  const text = value === null || value === undefined ? "" : String(value);
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

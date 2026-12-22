@@ -1,9 +1,9 @@
-// The rules that turn one Wikidata item into a puzzle: its title becomes the answer, its creator the hint, its
+// The rules that turn one title into a puzzle: its name becomes the answer, its creator the hint, its
 // description the "About this" line. Each follows the game's own checks (@initle/core), so what passes here plays.
 import { type PuzzleProblem, checkPhrase, cleanText, puzzleProblem, puzzleProblemText, wordKey } from "@initle/core";
 import type { Pack } from "./packs";
 import type { Puzzle } from "./batch";
-import type { RawItem } from "./fetch";
+import type { Title } from "./title";
 
 /** A value, or why there is none: `reason` is one of a fixed few, `detail` names what it was about. */
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string; detail?: string };
@@ -44,7 +44,7 @@ function tidy(raw: string): string {
 const TRAILING_BRACKETS = /\s*\([^)]*\)$/;
 
 /** Is it written in Latin script only (digits and punctuation allowed)? */
-const isRomanised = (s: string) => !/[^\p{Script=Latin}\P{L}]/u.test(s);
+export const isRomanised = (s: string) => !/[^\p{Script=Latin}\P{L}]/u.test(s);
 
 /** A title → the puzzle's answer, or why it can't be one. */
 export function normaliseTitle(title: string): Result<string> {
@@ -65,7 +65,7 @@ function checkAnswer(raw: string): Result<string> {
 }
 
 /** The first hint that gives no answer word away, or why there is none (the first candidate's problem). */
-export function makeHint(pack: Pack, item: RawItem, answer: string): Result<string> {
+export function makeHint(pack: Pack, item: Title, answer: string): Result<string> {
   const candidates = hintCandidates(pack, item);
   if (!candidates.length) return { ok: false, reason: "no creator to name in the hint" };
   const firstProblem = puzzleProblem(answer, candidates[0]!);
@@ -75,16 +75,16 @@ export function makeHint(pack: Pack, item: RawItem, answer: string): Result<stri
 }
 
 /** Possible hints, most informative first: "1999 film by Lana Wachowski and Lilly Wachowski", each one alone, the fallback. */
-function hintCandidates(pack: Pack, item: RawItem): string[] {
-  const { noun, fallback } = pack.hint;
+function hintCandidates(pack: Pack, item: Title): string[] {
+  const { noun, fallbackWord } = pack.hint;
   const start = `${item.year ? `${item.year} ` : ""}${noun(item.types)}`;
   const people = item.creators.filter((name) => isRomanised(name) && name.length <= CREATOR_NAME_MAX).map(tidy);
   const candidates: string[] = [];
   if (people.length > 1) candidates.push(`${start} by ${people[0]} and ${people[1]}`);
   for (const person of people.slice(0, CREATORS_TRIED)) candidates.push(`${start} by ${person}`);
-  if (fallback) {
+  if (fallbackWord) {
     const names = item.fallback.filter((name) => isRomanised(name) && name.length <= FALLBACK_NAME_MAX).map(tidy);
-    for (const name of names.slice(0, FALLBACKS_TRIED)) candidates.push(`${start} ${fallback.word} ${name}`);
+    for (const name of names.slice(0, FALLBACKS_TRIED)) candidates.push(`${start} ${fallbackWord} ${name}`);
   }
   return candidates;
 }

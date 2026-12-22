@@ -1,23 +1,23 @@
 # Import batch 2026-12-22-all
 
-Built 2026-12-22T09:30:00.000Z from Wikidata (CC0). Nothing here is published: `publish` writes the SQL; the owner applies it.
+Built 2026-12-22T09:30:00.000Z from each pack's source (Wikidata, CC0; TMDB). Nothing here is published: `publish` writes the SQL; the owner applies it.
 
 ## Counts
 
 | Pack | New in batch | Rejected (looked at) | In D1, popularity refreshed |
 |---|---|---|---|
 | movies | 4 | 8 | 2 |
-| bollywood | 1 | 1 | 0 |
+| bollywood | 1 | 0 | 0 |
 | tv | 3 | 1 | 0 |
 | songs | 2 | 0 | 0 |
 | books | 3 | 0 | 0 |
 
 ## Thresholds
 
-| Pack | Items fetched | New puzzles by sitelinks threshold | Batch threshold |
+| Pack | Items fetched | New puzzles by popularity threshold | Batch threshold |
 |---|---|---|---|
 | movies | 14 (≥ floor) | ≥30: **5** · ≥40: **4** · ≥60: **3** | 40 |
-| bollywood | 3 (≥ floor) | ≥8: **2** · ≥10: **1** · ≥15: **1** | 10 |
+| bollywood | 3 (≥ floor) | ≥5: **2** · ≥10: **1** · ≥20: **1** · ≥50: **0** · ≥100: **0** | 20 |
 | tv | 5 (≥ floor) | ≥20: **4** · ≥30: **3** · ≥45: **2** | 30 |
 | songs | 2 (≥ floor) | ≥15: **2** · ≥20: **2** · ≥30: **1** | 20 |
 | books | 3 (≥ floor) | ≥20: **3** · ≥30: **3** · ≥45: **2** | 30 |
@@ -37,7 +37,7 @@ Built 2026-12-22T09:30:00.000Z from Wikidata (CC0). Nothing here is published: `
 
 use at least 2 words: 1 · not romanised: 1 · already in the pack: 1 · already imported: 1 · same answer as a more popular title in this batch: 1 · not out yet: 1 · no creator to name in the hint: 1 · unsupported characters: 1
 
-| Title | Reason | Item | Sitelinks |
+| Title | Reason | Item | Popularity |
 |---|---|---|---|
 | Harbour | use at least 2 words | [Q9000002](https://www.wikidata.org/wiki/Q9000002) | 90 |
 | Тихий Дом Навсегда | not romanised | [Q9000004](https://www.wikidata.org/wiki/Q9000004) | 80 |
@@ -54,14 +54,6 @@ use at least 2 words: 1 · not romanised: 1 · already in the pack: 1 · already
 + Dil Se Door Kahin  —  1999 Hindi film by Ravi Mehra  ·  1999 Indian Hindi-language romantic drama film by Ravi Mehra.  [Q9300001, 20]
 ```
 
-### bollywood: rejected (1)
-
-no creator to name in the hint: 1
-
-| Title | Reason | Item | Sitelinks |
-|---|---|---|---|
-| Pyaar Ki Raah | no creator to name in the hint | [Q9300002](https://www.wikidata.org/wiki/Q9300002) | 12 |
-
 ## tv: what's new (3)
 
 ```diff
@@ -74,7 +66,7 @@ no creator to name in the hint: 1
 
 no creator to name in the hint: 1
 
-| Title | Reason | Item | Sitelinks |
+| Title | Reason | Item | Popularity |
 |---|---|---|---|
 | Doctors of Main Street | no creator to name in the hint | [Q9100003](https://www.wikidata.org/wiki/Q9100003) | 33 |
 

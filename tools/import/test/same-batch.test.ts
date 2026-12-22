@@ -11,18 +11,25 @@ import type { PuzzleInD1 } from "../src/d1";
 import { indexPuzzlesInD1 } from "../src/in-d1";
 import { findPack } from "../src/packs";
 import { publishSql } from "../src/publish";
+import { titleOf, type CachedPack } from "../src/wikidata-source";
 import { alreadyInD1 } from "../src/review";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "same-batch");
 const read = (path: string) => readFileSync(join(FIXTURE, path), "utf8");
-/** The fixture's puzzles in D1, recorded by pack. */
+/** The fixture's puzzles in D1, recorded by pack (before hints and IMDb ids were read: none). */
+type RecordedPuzzle = Omit<PuzzleInD1, "pack" | "hint" | "imdbId">;
 const inD1 = (path: string) =>
-  indexPuzzlesInD1(Object.entries(JSON.parse(read(path)) as Record<string, Omit<PuzzleInD1, "pack">[]>).flatMap(([pack, list]) => list.map((p) => ({ ...p, pack }))));
+  indexPuzzlesInD1(
+    Object.entries(JSON.parse(read(path)) as Record<string, RecordedPuzzle[]>).flatMap(([pack, list]) => list.map((p) => ({ ...p, pack, hint: "", imdbId: null }))),
+  );
 /** The packs the fixture was recorded with. */
 const FIXTURE_PACKS = ["movies", "bollywood", "tv", "songs", "books"].map(findPack);
 
 function build() {
-  const packs = FIXTURE_PACKS.map((pack) => ({ pack, cached: JSON.parse(read(`cache/${pack.id}.json`)) }));
+  const packs = FIXTURE_PACKS.map((pack) => {
+    const cached = JSON.parse(read(`cache/${pack.id}.json`)) as CachedPack;
+    return { pack, loaded: { fetchedAt: cached.fetchedAt, titles: cached.items.map(titleOf) } };
+  });
   return buildBatch("2026-12-22-all", new Date("2026-12-22T09:30:00.000Z"), { packs, inD1: inD1("existing.json") });
 }
 

@@ -14,12 +14,14 @@
       "fetchedAt": "2026-12-01T10:00:00.000Z"
     },
     "bollywood": {
-      "threshold": 10,
+      "threshold": 20,
       "limit": null,
       "available": {
-        "8": 2,
+        "5": 2,
         "10": 1,
-        "15": 1
+        "20": 1,
+        "50": 0,
+        "100": 0
       },
       "fetched": 3,
       "fetchedAt": "2026-12-01T10:00:00.000Z"
@@ -253,14 +255,6 @@
       "label": "Left | Right Stars",
       "sitelinks": 41,
       "reason": "unsupported characters",
-      "detail": null
-    },
-    {
-      "pack": "bollywood",
-      "source": "wikidata:Q9300002",
-      "label": "Pyaar Ki Raah",
-      "sitelinks": 12,
-      "reason": "no creator to name in the hint",
       "detail": null
     },
     {

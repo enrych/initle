@@ -46,6 +46,7 @@ export const puzzles = sqliteTable(
     source: text(),
     popularity: integer().notNull().default(0),
     initials: text().notNull().default(""),
+    imdb_id: text(),
   },
   (t) => [
     check("puzzles_answer", sql`trim(answer) <> '' AND instr(trim(answer), ' ') > 0`),
@@ -56,12 +57,14 @@ export const puzzles = sqliteTable(
     check("puzzles_seq", sql`seq IS NULL OR seq >= 1`),
     check("puzzles_source", sql`source IS NULL OR (source GLOB 'wikidata:Q[1-9]*' AND substr(source, 11) NOT GLOB '*[^0-9]*')`),
     check("puzzles_popularity", sql`popularity >= 0`),
+    check("puzzles_imdb_id", sql`imdb_id IS NULL OR (imdb_id GLOB 'tt[0-9]*' AND substr(imdb_id, 3) NOT GLOB '*[^0-9]*')`),
     check(
       "puzzles_id",
       sql`substr(id, 1, length(pack_id) + 1) = pack_id || '-' AND substr(id, length(pack_id) + 2) GLOB '[1-9]*' AND substr(id, length(pack_id) + 2) NOT GLOB '*[^0-9]*'`,
     ),
     uniqueIndex("puzzles_pack_seq").on(t.pack_id, t.seq),
     uniqueIndex("puzzles_source").on(t.source).where(sql`source IS NOT NULL`),
+    uniqueIndex("puzzles_imdb_id").on(t.imdb_id).where(sql`imdb_id IS NOT NULL`),
     index("puzzles_initials").on(t.initials, t.popularity),
     index("puzzles_pack_popularity").on(t.pack_id, t.popularity, t.seq),
     index("puzzles_unused").on(t.pack_id, t.seq).where(sql`daily_date IS NULL AND seq IS NOT NULL`),

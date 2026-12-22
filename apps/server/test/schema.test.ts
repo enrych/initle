@@ -1,5 +1,5 @@
 // The schema after #94 (migrations/0011), #95 (0013, games dropped), #103 (0014: solo_progress; 0015: content_version
-// dropped), #104 (0018: puzzles.source) and #107 (0019: job_cursors).
+// dropped), #104 (0018: puzzles.source), #107 (0019: job_cursors) and #165 (0023: puzzles.imdb_id).
 import { describe, expect, it } from "vitest";
 import { count, dailyItem, db, makePlayer } from "./helpers";
 
@@ -68,5 +68,20 @@ describe("schema (#94)", () => {
     await expect(add(4, "wikidata:Q42")).rejects.toThrow();
     for (const bad of ["wikidata:Q", "wikidata:Q0", "wikidata:Q12a", "Q42", "imdb:tt0111161"]) await expect(add(5, bad), bad).rejects.toThrow();
     expect(await count("puzzles", "source = 'wikidata:Q42'")).toBe(1);
+  });
+
+  it("keeps one puzzle per IMDb id, in the 'tt<n>' form, beside or without a source (#165)", async () => {
+    const add = (n: number, source: string | null, imdbId: string | null) =>
+      db
+        .prepare("INSERT INTO puzzles (id, pack_id, answer, hint, source, imdb_id) VALUES (?, 'movies', ?, 'a hint', ?, ?)")
+        .bind(`movies-${910000 + n}`, `Answer Number ${n}`, source, imdbId)
+        .run();
+    await add(1, null, "tt0111161");
+    await add(2, "wikidata:Q910002", "tt0068646");
+    await add(3, null, null);
+    await add(4, null, null);
+    await expect(add(5, null, "tt0111161")).rejects.toThrow();
+    for (const bad of ["tt", "tt12a", "nm0000001", "0111161", "TT0111161"]) await expect(add(6, null, bad), bad).rejects.toThrow();
+    expect(await count("puzzles", "imdb_id = 'tt0111161'")).toBe(1);
   });
 });

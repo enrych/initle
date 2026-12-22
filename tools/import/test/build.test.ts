@@ -2,14 +2,17 @@ import { puzzleProblem } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { buildBatch, popularityRefresh } from "../src/build";
 import type { PuzzleInD1 } from "../src/d1";
-import type { CachedPack, RawItem } from "../src/fetch";
 import { indexPuzzlesInD1 } from "../src/in-d1";
 import { findPack } from "../src/packs";
 import { batchProblems } from "../src/publish";
 import { makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
+import type { LoadedTitles, Title } from "../src/title";
 
-const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem => ({
-  sitelinks: 50,
+/** A Wikidata title: `qid` is its item, `sitelinks` its popularity. */
+const item = ({ qid, sitelinks = 50, ...over }: Partial<Title> & { qid: string; label: string; sitelinks?: number }): Title => ({
+  source: `wikidata:${qid}`,
+  imdbId: null,
+  popularity: sitelinks,
   description: null,
   year: 1994,
   creators: ["Robert Zemeckis"],
@@ -17,13 +20,23 @@ const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem 
   types: ["Q11424"],
   ...over,
 });
+/** A TMDB title: keyed by its IMDb id, and its Wikidata item when TMDB knows it. */
+const film = (imdbId: string, label: string, over: Partial<Title> = {}): Title => ({
+  ...item({ qid: "Q1", label, creators: ["Ravi Mehra"], fallback: ["Asha Rao"], types: [] }),
+  source: null,
+  imdbId,
+  ...over,
+});
 const movies = findPack("movies");
-const cached = (items: RawItem[]): CachedPack => ({ definition: "", floor: 3, fetchedAt: "2026-12-01T00:00:00.000Z", items });
-const inMovies = (puzzles: Omit<PuzzleInD1, "pack">[]): PuzzleInD1[] => puzzles.map((p) => ({ ...p, pack: "movies" }));
+const bollywood = findPack("bollywood");
+const loaded = (titles: Title[]): LoadedTitles => ({ fetchedAt: "2026-12-01T00:00:00.000Z", titles });
+type InD1 = Omit<PuzzleInD1, "pack" | "hint" | "imdbId"> & Partial<Pick<PuzzleInD1, "hint" | "imdbId">>;
+const inPack = (pack: string, puzzles: InD1[]): PuzzleInD1[] => puzzles.map((p) => ({ hint: "film by Someone", imdbId: null, ...p, pack }));
+const inMovies = (puzzles: InD1[]) => inPack("movies", puzzles);
 
 /** The movies pack's puzzles and rejects, built in `thisYear` from `items` with `existing` in D1. */
-function buildMovies(items: RawItem[], existing: Omit<PuzzleInD1, "pack">[], { threshold, limit, thisYear = 2026 }: { threshold: number; limit?: number; thisYear?: number }) {
-  const input = { packs: [{ pack: movies, cached: cached(items) }], inD1: indexPuzzlesInD1(inMovies(existing)) };
+function buildMovies(items: Title[], existing: InD1[], { threshold, limit, thisYear = 2026 }: { threshold: number; limit?: number; thisYear?: number }) {
+  const input = { packs: [{ pack: movies, loaded: loaded(items) }], inD1: indexPuzzlesInD1(inMovies(existing)) };
   return buildBatch("b", new Date(`${thisYear}-06-01T00:00:00.000Z`), input, { threshold, limit });
 }
 
@@ -177,19 +190,31 @@ describe("building a pack", () => {
       { pack: "movies", id: "movies-3", sitelinks: 40 },
     ]);
   });
+
+  it("refreshes an imported puzzle its source doesn't know by the only title with its answer and year", () => {
+    const now = [
+      { id: "movies-5", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: [], source: "wikidata:Q999" },
+      // Two titles have this answer and year: no guess.
+      { id: "movies-6", answer: "Twin Story", hint: "1994 film by Robert Zemeckis", aliases: [], source: "wikidata:Q998" },
+      // No year in its hint: no match.
+      { id: "movies-7", answer: "Jurassic Park", hint: "film by Steven Spielberg", aliases: [], source: "wikidata:Q997" },
+    ];
+    const twins = [item({ qid: "Q201", label: "Twin Story", sitelinks: 7 }), item({ qid: "Q202", label: "Twin Story", sitelinks: 6 })];
+    expect(popularityRefresh(movies, [...items, ...twins], inMovies(now))).toEqual([{ pack: "movies", id: "movies-5", sitelinks: 90 }]);
+  });
 });
 
 describe("buildBatch", () => {
-  const film = item({ qid: "Q500", label: "Night Train Story", sitelinks: 40, year: 1990, creators: ["Ana Lima"] });
+  const night = item({ qid: "Q500", label: "Night Train Story", sitelinks: 40, year: 1990, creators: ["Ana Lima"] });
   const other = item({ qid: "Q501", label: "Morning Ferry Song", sitelinks: 30, year: 1991, creators: ["Ana Lima"] });
 
   it("skips a source another pack has, in D1 or earlier in the batch, so it is counted once", () => {
     const packs = [
-      { pack: movies, cached: cached([film]) },
-      { pack: findPack("worldmovies"), cached: cached([film, other]) },
-      { pack: findPack("worldtv"), cached: cached([other]) },
+      { pack: movies, loaded: loaded([night]) },
+      { pack: findPack("worldmovies"), loaded: loaded([night, other]) },
+      { pack: findPack("worldtv"), loaded: loaded([other]) },
     ];
-    const inD1 = indexPuzzlesInD1([{ pack: "tv", id: "tv-501", answer: "Morning Ferry", aliases: [], source: "wikidata:Q501" }]);
+    const inD1 = indexPuzzlesInD1(inPack("tv", [{ id: "tv-501", answer: "Morning Ferry", aliases: [], source: "wikidata:Q501" }]));
     const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs, inD1 }, { threshold: 3 });
     expect(batch.puzzles.map((p) => [p.pack, p.source])).toEqual([["movies", "wikidata:Q500"]]);
     expect(batch.rejects.map((r) => [r.pack, r.source, r.reason, r.detail])).toEqual([
@@ -198,5 +223,36 @@ describe("buildBatch", () => {
       ["worldtv", "wikidata:Q501", "already imported", null],
     ]);
     expect(batch.packs.worldmovies!.available).toEqual({ 3: 0, 20: 0, 25: 0, 30: 0 });
+  });
+});
+
+describe("a pack from TMDB", () => {
+  it("keys a title Wikidata doesn't have by its IMDb id, and one it has by both", () => {
+    const titles = [film("tt0100001", "Pyaar Ki Raah", { popularity: 40 }), film("tt0100002", "Dil Ki Baat", { source: "wikidata:Q900002", popularity: 30 })];
+    const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs: [{ pack: bollywood, loaded: loaded(titles) }], inD1: indexPuzzlesInD1([]) }, { threshold: 1 });
+    expect(batch.puzzles).toEqual([
+      { pack: "bollywood", answer: "Pyaar Ki Raah", hint: "1994 Hindi film by Ravi Mehra", about: null, aliases: [], source: null, imdbId: "tt0100001", sitelinks: 40, year: 1994 },
+      { pack: "bollywood", answer: "Dil Ki Baat", hint: "1994 Hindi film by Ravi Mehra", about: null, aliases: [], source: "wikidata:Q900002", imdbId: "tt0100002", sitelinks: 30, year: 1994 },
+    ]);
+  });
+
+  it("names the lead when no director can be", () => {
+    const noDirector = film("tt0100003", "Naya Din Aaya", { creators: [], fallback: ["Asha Rao", "Vijay Kumar"] });
+    expect(makeHint(bollywood, noDirector, "Naya Din Aaya")).toEqual({ ok: true, value: "1994 Hindi film starring Asha Rao" });
+  });
+
+  it("skips what D1 has by its Wikidata item or IMDb id, in any pack", () => {
+    const titles = [film("tt0100001", "Pyaar Ki Raah"), film("tt0100002", "Dil Ki Baat", { source: "wikidata:Q900002" }), film("tt0100004", "Naya Din Aaya")];
+    const inD1 = indexPuzzlesInD1([
+      ...inPack("worldmovies", [{ id: "worldmovies-900002", answer: "Heart Talk", aliases: [], source: "wikidata:Q900002" }]),
+      ...inPack("bollywood", [{ id: "bollywood-1000000100001", answer: "Pyaar Ki Raah", aliases: [], source: null, imdbId: "tt0100001" }]),
+    ]);
+    const batch = buildBatch("b", new Date("2026-12-22T00:00:00.000Z"), { packs: [{ pack: bollywood, loaded: loaded(titles) }], inD1 }, { threshold: 1 });
+    expect(batch.puzzles.map((p) => p.imdbId)).toEqual(["tt0100004"]);
+    // Equally popular: the one with a Wikidata item first (title numbers, title.ts).
+    expect(batch.rejects.map((r) => [r.source, r.imdbId, r.reason])).toEqual([
+      ["wikidata:Q900002", "tt0100002", "already imported"],
+      [null, "tt0100001", "already imported"],
+    ]);
   });
 });
