@@ -96,6 +96,21 @@ Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About 
 
 Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= packs.min_popularity` (#144). Moving the bar is one edit (`UPDATE packs SET min_popularity = … WHERE id = …`); lowering it far writes a row per title newly in. Leave `seq` and `initials` out of an insert: the database numbers the titles at the bar, and the scheduled job computes initials (within the hour).
 
+### Browsing the database
+
+`pnpm db:studio` opens Drizzle Studio on the production D1 in your browser (https://local.drizzle.studio). D1 has no wire protocol, so it goes through Cloudflare's HTTP API with an API token:
+
+1. Cloudflare dashboard → My Profile → API Tokens → Create Custom Token, permission **Account · D1 · Read** (Edit only if you mean to change rows).
+2. Keep the values outside the repo, e.g. in `~/initle-private/.env`:
+   ```
+   CLOUDFLARE_ACCOUNT_ID=<account id>
+   CLOUDFLARE_D1_DATABASE_ID=<database id, apps/server/wrangler.jsonc>
+   CLOUDFLARE_D1_TOKEN=<token>
+   ```
+3. `set -a; . ~/initle-private/.env; set +a; pnpm db:studio`
+
+It reads the schema from `packages/db`; migrations stay hand-written SQL.
+
 ### Analytics
 
 The production PostHog key (`POSTHOG_KEY` secret) lives only on the production Worker. Every other environment uses its own PostHog project key or none: local dev and CI have none (CI uses a stub), and a future staging environment gets a separate project. Never copy the production key into `.dev.vars` or another environment.
