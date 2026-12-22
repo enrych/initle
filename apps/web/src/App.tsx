@@ -19,6 +19,7 @@ const PlayPage = lazyPage(() => import("./features/invites/Play"), "PlayPage");
 const FriendsPage = lazyPage(() => import("./features/friends/Friends"), "FriendsPage");
 const FriendInvitePage = lazyPage(() => import("./features/friends/Friends"), "FriendInvitePage");
 const PrivacyPage = lazyPage(() => import("./features/privacy/Privacy"), "PrivacyPage");
+const AboutPage = lazyPage(() => import("./features/about/About"), "AboutPage");
 
 /** Old face-off links land on /play, with a one-time heads-up. */
 function FaceoffMoved() {
@@ -95,6 +96,7 @@ export const router = createBrowserRouter([
       { path: ROUTES.daily, element: <DailyPage /> },
       { path: ROUTES.solo, element: <SoloPage /> },
       { path: ROUTES.privacy, element: <PrivacyPage /> },
+      { path: ROUTES.about, element: <AboutPage /> },
       { path: ROUTES.play, element: <PlayPage /> },
       { path: ROUTES.friends, element: <FriendsPage /> },
       { path: ROUTES.friendInvite, element: <FriendInvitePage /> },

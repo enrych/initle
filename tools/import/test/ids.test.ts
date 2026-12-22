@@ -1,7 +1,7 @@
 // Fetching a pack against the stand-in: ids in pages by the item number's last digit, then the details.
 import { describe, expect, it } from "vitest";
-import { definitionOf, fetchPack } from "../src/fetch";
-import { findPack } from "../src/packs";
+import { definitionOf, fetchPack } from "../src/wikidata-source";
+import { findPack, wikidataSourceOf } from "../src/packs";
 import { standIn } from "./stand-in";
 
 // Songs (Q7366) and singles (Q134556) in English (P407 Q1860), performer P175, publication date P577. Q7 is both a song
@@ -21,6 +21,7 @@ wd:Q900 rdfs:label "Kim Ray"@en.
 
 describe("fetching a pack", () => {
   const songs = findPack("songs");
+  const songsSource = wikidataSourceOf(songs);
 
   it("gets every item at the floor once, with its details, most popular first", async () => {
     const { query } = standIn(ITEMS);
@@ -40,13 +41,18 @@ describe("fetching a pack", () => {
     await fetchPack(songs, 10, query);
     const pages = sent.filter((q) => q.includes("STRENDS"));
     expect(pages.map((q) => /STRENDS\(STR\(\?item\), "(\d)"\)/.exec(q)![1])).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
-    for (const page of pages) expect(page).toContain(songs.items);
+    for (const page of pages) expect(page).toContain(songsSource.items);
     expect(pages.join()).not.toMatch(/ORDER BY|OFFSET|LIMIT/);
   });
 
   it("fingerprints the pack's queries, so the cache of a changed pack isn't reused", () => {
     expect(definitionOf(songs)).toBe(definitionOf({ ...songs, threshold: 99, hint: { ...songs.hint, noun: () => "tune" } }));
-    expect(definitionOf({ ...songs, items: `${songs.items} ?item wdt:P495 wd:Q30.` })).not.toBe(definitionOf(songs));
-    expect(definitionOf({ ...songs, hint: { ...songs.hint, by: "P86" } })).not.toBe(definitionOf(songs));
+    expect(definitionOf({ ...songs, source: { ...songsSource, items: `${songsSource.items} ?item wdt:P495 wd:Q30.` } })).not.toBe(definitionOf(songs));
+    expect(definitionOf({ ...songs, source: { ...songsSource, by: "P86" } })).not.toBe(definitionOf(songs));
+  });
+
+  it("keeps the fingerprints caches were made with before packs had sources, so they are reused", () => {
+    expect(definitionOf(findPack("movies"))).toBe("446084726ccda5a03a1019941bdba5bdd978e869c8af4ea269b18c97a3af18a6");
+    expect(definitionOf(findPack("tv"))).toBe("cc64c4ae7edcc2fb3d80f735c9bd893b7cc134856a5a69c47e0dbb1a4172ea85");
   });
 });

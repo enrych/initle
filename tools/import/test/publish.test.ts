@@ -37,13 +37,13 @@ describe("publishSql", () => {
     const statements = sql.split("\n").filter((l) => l && !l.startsWith("--"));
     expect(statements).toHaveLength(4);
     for (const s of statements.slice(0, 3)) {
-      expect(s).toMatch(/^INSERT INTO puzzles \(id, pack_id, answer, hint, aliases, about, source, popularity, initials\) SELECT .* WHERE NOT EXISTS \(SELECT 1 FROM puzzles WHERE source = 'wikidata:Q\d+'\);$/);
+      expect(s).toMatch(/^INSERT INTO puzzles \(id, pack_id, answer, hint, aliases, about, source, imdb_id, popularity, initials\) SELECT .* WHERE NOT EXISTS \(SELECT 1 FROM puzzles WHERE source = 'wikidata:Q\d+'\);$/);
     }
     for (const s of statements) expect(s).not.toMatch(/\b(OR\s+(REPLACE|IGNORE)|REPLACE\s+INTO|DELETE|seq\b|daily_date)/i);
     expect(statements[0]).toContain("SELECT 'movies-134773', 'movies', 'Forrest Gump',");
-    expect(statements[0]).toContain(", 'wikidata:Q134773', 90, 'F G' WHERE");
+    expect(statements[0]).toContain(", 'wikidata:Q134773', NULL, 90, 'F G' WHERE");
     expect(statements[2]).toContain("'Schindler''s List'");
-    expect(statements[1]).toContain(", NULL, 'wikidata:Q900001', 90, 'D C H A' WHERE");
+    expect(statements[1]).toContain(", NULL, 'wikidata:Q900001', NULL, 90, 'D C H A' WHERE");
     expect(statements[3]).toBe("UPDATE puzzles SET popularity = 75 WHERE id = 'movies-1' AND popularity <> 75;");
   });
 
@@ -79,6 +79,27 @@ describe("publishSql", () => {
     expect(packRow("movies")).toEqual({ next_seq: before.next_seq + 2, puzzle_count: before.puzzle_count + 1 });
     // A pack that doesn't exist fails the foreign key instead of inserting nothing.
     expect(() => db.exec(publishSql([puzzle({ pack: "nopack", source: "wikidata:Q5" })], "x"))).toThrow();
+  });
+
+  it("keys a title by its IMDb id, alone or beside its source: its id, the column and the guard", () => {
+    const imdbOnly = puzzle({ pack: "bollywood", answer: "Pyaar Ki Raah", hint: "1985 Hindi film by Ravi Mehra", about: null, source: null, imdbId: "tt0100001", sitelinks: 12 });
+    const both = puzzle({ pack: "bollywood", answer: "Dil Ki Baat", hint: "1990 Hindi film by Ravi Mehra", about: null, source: "wikidata:Q900002", imdbId: "tt0100002" });
+    const [first, second] = publishSql([imdbOnly, both], "x").split("\n").filter((l) => l.startsWith("INSERT"));
+    expect(first).toContain("SELECT 'bollywood-1000000100001', 'bollywood', 'Pyaar Ki Raah',");
+    expect(first).toContain(", NULL, NULL, 'tt0100001', 12, 'P K R' WHERE NOT EXISTS (SELECT 1 FROM puzzles WHERE imdb_id = 'tt0100001');");
+    expect(second).toContain("SELECT 'bollywood-900002',");
+    expect(second).toContain("WHERE NOT EXISTS (SELECT 1 FROM puzzles WHERE source = 'wikidata:Q900002' OR imdb_id = 'tt0100002');");
+  });
+
+  it("applies IMDb-keyed titles on the production schema, and skips one D1 has by its IMDb id", () => {
+    const db = freshDb();
+    const imdbOnly = puzzle({ pack: "bollywood", answer: "Pyaar Ki Raah", hint: "1985 Hindi film by Ravi Mehra", about: null, source: null, imdbId: "tt0100001" });
+    db.exec(publishSql([imdbOnly], "x"));
+    const again = { ...imdbOnly, answer: "Pyaar Ki Raah Again" };
+    db.exec(publishSql([again], "x"));
+    expect(db.prepare("SELECT id, source, imdb_id, answer FROM puzzles WHERE imdb_id IS NOT NULL").all()).toEqual([
+      { id: "bollywood-1000000100001", source: null, imdb_id: "tt0100001", answer: "Pyaar Ki Raah" },
+    ]);
   });
 
   it("refuses a pack with no bar (every title would be played) or one D1 doesn't have", () => {
@@ -120,9 +141,11 @@ describe("publishSql", () => {
       'wikidata:Q3 "Forrest  Gump": not normalised',
       'wikidata:Q3 "Forrest  Gump": answer twice in its pack',
       'wikidata:Q134773 "Other Film Entirely": hint gives away an answer word (Film)',
-      'wikidata:Q134773 "Other Film Entirely": source twice in the batch',
+      'wikidata:Q134773 "Other Film Entirely": source or IMDb id twice in the batch',
       'wikidata:Q4 "Long About Here": about over 200 characters',
     ]);
     expect(() => publishSql(bad, "x")).toThrow(/can't be published/);
+    const imdbTwice = [puzzle({ source: null, imdbId: "tt01" }), puzzle({ answer: "Other Picture Twice", hint: "1999 film by Someone", source: "wikidata:Q9", imdbId: "tt01" })];
+    expect(batchProblems(imdbTwice)).toEqual(['wikidata:Q9 "Other Picture Twice": source or IMDb id twice in the batch']);
   });
 });

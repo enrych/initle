@@ -2,12 +2,17 @@
 import { z } from "zod";
 import { isKnownPack } from "./packs";
 import { isSource } from "./source";
+import { isImdbId } from "./title";
 
 // D1's puzzle ids: '<pack>-<n>' (migration 0008).
 const PUZZLE_ID = /^[a-z]{2,16}-[0-9]+$/;
 
 const packId = z.string().refine(isKnownPack, "not a pack");
-const source = z.string().refine(isSource, "not a 'wikidata:Q<n>' source");
+/** A title's keys: its Wikidata item, its IMDb id, or both (an IMDb id alone for a title Wikidata doesn't have). */
+const source = z.string().refine(isSource, "not a 'wikidata:Q<n>' source").nullable();
+const imdbId = z.string().refine(isImdbId, "not an IMDb id 'tt<n>'").optional();
+const hasKey = (keys: { source: string | null; imdbId?: string }) => keys.source !== null || keys.imdbId !== undefined;
+const NO_KEY = "needs a source or an imdbId";
 const sitelinks = z.int().min(0);
 
 const puzzleSchema = z.strictObject({
@@ -17,11 +22,15 @@ const puzzleSchema = z.strictObject({
   about: z.string().nullable(),
   aliases: z.array(z.string()),
   source,
+  imdbId,
+  /** The title's popularity, by its pack's measure (Wikidata sitelinks, TMDB votes). */
   sitelinks,
   year: z.int().nullable(),
-});
+}).refine(hasKey, NO_KEY);
 
-const rejectSchema = z.strictObject({ pack: packId, source, label: z.string(), sitelinks, reason: z.string(), detail: z.string().nullable() });
+const rejectSchema = z
+  .strictObject({ pack: packId, source, imdbId, label: z.string(), sitelinks, reason: z.string(), detail: z.string().nullable() })
+  .refine(hasKey, NO_KEY);
 
 const packSummarySchema = z.strictObject({
   threshold: z.int().min(1),
@@ -33,7 +42,7 @@ const packSummarySchema = z.strictObject({
   fetchedAt: z.string(),
 });
 
-/** A puzzle D1 already has, matched to its Wikidata item (by source, else by answer): its popularity to set. */
+/** A puzzle D1 already has, matched to a fetched title (by source, else by answer): its popularity to set. */
 const refreshSchema = z.strictObject({ pack: packId, id: z.string().regex(PUZZLE_ID), sitelinks });
 
 const batchSchema = z.strictObject({

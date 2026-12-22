@@ -19,9 +19,9 @@ const READ_BUFFER_BYTES = 1 << 30;
 /** Which database: "remote" is production, "local" the dev database. */
 export type Database = "remote" | "local";
 
-export type PuzzleInD1 = { pack: string; id: string; answer: string; aliases: string[]; source: string | null };
+export type PuzzleInD1 = { pack: string; id: string; answer: string; hint: string; aliases: string[]; source: string | null; imdbId: string | null };
 
-type PuzzleRow = { pack_id: string; id: string; answer: string; aliases: string; source: string | null };
+type PuzzleRow = { pack_id: string; id: string; answer: string; hint: string; aliases: string; source: string | null; imdb_id: string | null };
 
 /** Say which database is read before reading it: REMOTE is production. */
 export function announceReads(db: Database): void {
@@ -33,12 +33,14 @@ export function announceReads(db: Database): void {
  * a source is unique across all packs, so an import needs every pack's sources anyway.
  */
 export async function readPuzzles(db: Database): Promise<PuzzleInD1[]> {
-  const rows = await readsOf(db).select({ pack_id: puzzles.pack_id, id: puzzles.id, answer: puzzles.answer, aliases: puzzles.aliases, source: puzzles.source }).from(puzzles);
+  const rows = await readsOf(db)
+    .select({ pack_id: puzzles.pack_id, id: puzzles.id, answer: puzzles.answer, hint: puzzles.hint, aliases: puzzles.aliases, source: puzzles.source, imdb_id: puzzles.imdb_id })
+    .from(puzzles);
   return toPuzzlesInD1(rows);
 }
 
 export function toPuzzlesInD1(rows: readonly PuzzleRow[]): PuzzleInD1[] {
-  return rows.map((row) => ({ pack: row.pack_id, id: row.id, answer: row.answer, aliases: parseAliases(row), source: row.source }));
+  return rows.map((row) => ({ pack: row.pack_id, id: row.id, answer: row.answer, hint: row.hint, aliases: parseAliases(row), source: row.source, imdbId: row.imdb_id }));
 }
 
 function parseAliases(row: PuzzleRow): string[] {

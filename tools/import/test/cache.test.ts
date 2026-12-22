@@ -14,7 +14,7 @@ vi.mock("node:fs/promises", () => ({
   writeFile: async (_: string, text: string) => void disk.written.push(text),
 }));
 
-const { loadPack } = await import("../src/fetch");
+const { loadPack } = await import("../src/wikidata-source");
 
 const ITEMS = `wd:Q7 wdt:P31 wd:Q7366; wdt:P407 wd:Q1860; wikibase:sitelinks 40; rdfs:label "Second Hand Rain"@en.`;
 

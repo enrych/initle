@@ -7,6 +7,7 @@ export const ROUTES = {
   daily: "/daily",
   solo: "/solo",
   privacy: "/privacy",
+  about: "/about",
   play: "/play",
   friends: "/friends",
   friendInvite: "/f/:code",

@@ -273,7 +273,7 @@ function PlayModes() {
   );
 }
 
-/** How to play, hosting on a TV, installing, privacy. */
+/** How to play, hosting on a TV, installing, privacy, about. */
 function HomeFooter() {
   const navigate = useNavigate();
   const [howTo, setHowTo] = useState(false);
@@ -305,6 +305,9 @@ function HomeFooter() {
         )}
         <Link to="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
           Privacy
+        </Link>
+        <Link to="/about" className="underline-offset-4 hover:text-ink hover:underline">
+          About
         </Link>
       </nav>
       <Modal open={installHelp} onClose={() => setInstallHelp(false)} title="Install Initle">

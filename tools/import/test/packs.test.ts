@@ -1,8 +1,9 @@
-// The film and TV packs split Wikidata's films and series between them: each one is in exactly one pack. Run against
-// made-up items with the pack's own queries.
+// The film and TV packs from Wikidata split its films and series between them: each one is in exactly one pack, but
+// Hindi cinema, which the bollywood pack takes from TMDB. Run against made-up items with the packs' own queries.
 import { describe, expect, it } from "vitest";
 import { fetchIds } from "../src/ids";
-import { FLOOR, findPack, PACKS } from "../src/packs";
+import { findPack, PACKS } from "../src/packs";
+import { FLOOR } from "../src/wikidata-source";
 import { standIn } from "./stand-in";
 
 // Film Q11424, TV series Q5398426; country of origin P495, original language P364. USA Q30, UK Q145, Canada Q16,
@@ -41,23 +42,22 @@ wd:Q205 wikibase:sitelinks 11. wd:Q206 wikibase:sitelinks 3. wd:Q301 wikibase:si
 `;
 
 describe("film and TV packs", () => {
-  it("put every film and series with FLOOR+ sitelinks in exactly one pack", async () => {
+  it("put every film and series with FLOOR+ sitelinks in exactly one pack, but Hindi cinema", async () => {
     const { query } = standIn(ITEMS);
     const packOf: Record<string, string[]> = {};
-    for (const id of ["movies", "bollywood", "worldmovies", "tv", "worldtv"]) {
+    for (const id of ["movies", "worldmovies", "tv", "worldtv"]) {
       for (const qid of (await fetchIds(findPack(id), FLOOR, query)).keys()) (packOf[qid] ??= []).push(id);
     }
     expect(packOf).toEqual({
       Q101: ["movies"],
       Q102: ["movies"], // US and British
       Q103: ["movies"], // also Hindi and Indian, but English: not Bollywood
-      Q104: ["bollywood"],
       Q105: ["worldmovies"], // English and Hindi, not American: neither Hollywood nor Bollywood
       Q106: ["worldmovies"],
       Q107: ["worldmovies"], // American, not in English
       Q108: ["worldmovies"], // Indian, in Tamil
       Q109: ["worldmovies"], // no country or language known
-      Q110: ["bollywood"], // Indian and American, Hindi only
+      // Q104 (Indian, Hindi) and Q110 (Indian and American, Hindi only): Hindi cinema, the bollywood pack's from TMDB
       Q112: ["movies"], // American, no original language known (often a silent film)
       Q113: ["movies"], // American and French, no original language known
       Q114: ["worldmovies"], // French, no original language known
@@ -70,6 +70,10 @@ describe("film and TV packs", () => {
       Q207: ["tv"], // British, no original language known
       Q208: ["worldtv"], // Korean, no original language known
     });
+  });
+
+  it("take Bollywood from TMDB, by its vote count", () => {
+    expect(findPack("bollywood").source).toEqual({ adapter: "tmdb", originalLanguage: "hi", originCountry: "IN" });
   });
 
   it("have ids D1 takes (the packs.id CHECK, migration 0008)", () => {
