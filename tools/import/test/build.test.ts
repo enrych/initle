@@ -5,6 +5,7 @@ import type { PuzzleInD1 } from "../src/d1";
 import type { CachedPack, RawItem } from "../src/fetch";
 import { indexPuzzlesInD1 } from "../src/in-d1";
 import { findPack } from "../src/packs";
+import { batchProblems } from "../src/publish";
 import { makeAbout, makeHint, normaliseTitle } from "../src/puzzle";
 
 const item = (over: Partial<RawItem> & { qid: string; label: string }): RawItem => ({
@@ -132,6 +133,23 @@ describe("building a pack", () => {
       ["wikidata:Q101", "same answer as a more popular title in this batch", "wikidata:Q100"],
     ]);
     expect(puzzles[1]).toMatchObject({ pack: "movies", hint: "2018 film by Bradley Cooper", aliases: [], sitelinks: 40, year: 2018 });
+  });
+
+  it("rejects, with publish's reason, a title whose answer would still end in brackets", () => {
+    const titles = [
+      item({ qid: "Q3930017", label: "Randall & Hopkirk (Deceased) (2000 TV series)", sitelinks: 40, creators: ["Dennis Spooner"] }),
+      item({ qid: "Q2655478", label: "Cliché (Hush Hush) (song)", sitelinks: 30, creators: ["Alexandra Stan"] }),
+      item({ qid: "Q102", label: "Forrest Gump", sitelinks: 20 }),
+    ];
+    const { puzzles, rejects } = buildMovies(titles, [], { threshold: 20 });
+    expect(puzzles.map((p) => p.answer)).toEqual(["Forrest Gump"]);
+    expect(batchProblems(puzzles)).toEqual([]);
+    expect(rejects.map((r) => [r.source, r.reason])).toEqual([
+      ["wikidata:Q3930017", "ends in brackets (read as a disambiguation)"],
+      ["wikidata:Q2655478", "ends in brackets (read as a disambiguation)"],
+    ]);
+    const asEdited = { ...puzzles[0]!, source: "wikidata:Q3930017", answer: "Randall & Hopkirk (Deceased)" };
+    expect(batchProblems([asEdited])).toEqual(['wikidata:Q3930017 "Randall & Hopkirk (Deceased)": ends in brackets (read as a disambiguation)']);
   });
 
   it("applies the threshold and the limit", () => {
