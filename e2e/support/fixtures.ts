@@ -7,7 +7,7 @@ import { startPostHog, type PostHogStub } from "./stubs/posthog";
 import { startPush, type PushStub } from "./stubs/push";
 
 /** Stand-in ports of the project's Worker (playwright.config.ts). */
-export type StubPorts = { google?: number; posthog?: number; push?: number; deadPush?: number };
+export type StubPorts = { google?: number; posthog?: number; deadPush?: number };
 export type TestOptions = { stubPorts: StubPorts };
 
 export type DeviceOptions = BrowserContextOptions & { clientIp?: string };
@@ -62,8 +62,8 @@ export const test = base.extend<TestOptions & Fixtures>({
     await stop();
   },
 
-  push: async ({ stubPorts }, use) => {
-    const { stub, stop } = await startPush(stubPorts.push);
+  push: async ({}, use) => {
+    const { stub, stop } = await startPush();
     await use(stub);
     await stop();
   },

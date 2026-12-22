@@ -22,12 +22,16 @@ export async function newSubscription(endpoint: string): Promise<Subscription> {
   return { endpoint, keys: { p256dh: base64url(publicKey), auth: base64url(authSecret) }, privateKey: pair.privateKey, publicKey, authSecret };
 }
 
-/** Checks a push as the push service would (VAPID, headers), then decrypts it as the browser would. */
-export async function openPush(hit: PushHit, subscription: Subscription, { pushService, vapidKey, ttl }: { pushService: string; vapidKey: string; ttl: number }) {
+type PushHeaders = { pushService: string; vapidKey: string; ttl: number; urgency?: PushUrgency };
+type PushUrgency = "high" | "normal";
+
+/** Checks a push as the push service would (VAPID, headers; an invite's urgency unless `urgency` says otherwise), then
+ * decrypts it as the browser would. */
+export async function openPush(hit: PushHit, subscription: Subscription, { pushService, vapidKey, ttl, urgency = "high" }: PushHeaders) {
   await expectValidVapid(String(hit.headers.authorization ?? ""), pushService, vapidKey);
   expect(hit.headers["content-encoding"]).toBe("aes128gcm");
   expect(hit.headers.ttl).toBe(String(ttl));
-  expect(hit.headers.urgency).toBe("high");
+  expect(hit.headers.urgency).toBe(urgency);
   return decrypt(subscription, hit.body);
 }
 

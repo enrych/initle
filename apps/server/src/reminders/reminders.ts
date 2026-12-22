@@ -19,6 +19,7 @@
 import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock, type PushMessage } from "@initle/core";
 import { placeholders } from "../platform/sql";
 import { type Subscription, sendTo } from "../push/push";
+import { calendarNow } from "../platform/calendar";
 import { allZones } from "../platform/time-zones";
 
 /** The local hour reminders go out in. The job runs at :00 UTC, so a zone is due once a day, 3–4 h before midnight. */
@@ -134,7 +135,7 @@ async function claimPage(env: Env, m: Extract<ReminderMessage, { type: "page" }>
 /** "send": push to each still-due player's newest browsers. */
 async function sendReminders(env: Env, m: Extract<ReminderMessage, { type: "send" }>, { send }: StepOptions): Promise<void> {
   // A push lives until the player's midnight (its TTL): after that it would be about a streak already gone.
-  const ttlSec = msToMidnight(m.zone, Date.now()) / 1000;
+  const ttlSec = msToMidnight(m.zone, calendarNow()) / 1000;
   if (m.players.length === 0 || ttlSec < MIN_TTL_SEC) return;
   const subsByPlayer = await stillDueSubscriptions(env.DB, m.players, m.date);
   await Promise.all(

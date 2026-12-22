@@ -3,7 +3,7 @@
 // Each e2e person is a client of their own, as on the real site: a distinct CF-Connecting-IP. Without it every test
 // shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts. Cloudflare's
 // edge always sets this header itself; wrangler dev passes a client's value through.
-import { AVATARS, CONFIG, FRIEND_CODE_RE, TOKEN_HEADER } from "@initle/core";
+import { AVATARS, CONFIG, FRIEND_CODE_RE, TOKEN_HEADER, ZONE_HEADER } from "@initle/core";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 
@@ -81,9 +81,10 @@ export async function createPlayer(baseURL: string, name: string, options: Omit<
   return { name, token, id: me.id, api, me };
 }
 
-/** Today's Daily number and answer, learnt the way a player would: a throwaway device fails it. */
-export async function learnTodaysAnswer(baseURL: string): Promise<{ day: number; answer: string }> {
-  const api = apiClient(baseURL, { token: newToken() });
+/** Today's Daily number and answer in time zone `zone` (none: UTC), learnt the way a player would: a throwaway device
+ * there fails it. */
+export async function learnTodaysAnswer(baseURL: string, zone?: string): Promise<{ day: number; answer: string }> {
+  const api = apiClient(baseURL, { token: newToken(), headers: zone ? { [ZONE_HEADER]: zone } : {} });
   const { day } = okBody(await api.get("/api/daily"), "today's Daily");
   let result = okBody(await api.post("/api/daily/guess", { day, guess: WRONG_GUESS }), "a wrong guess");
   for (let stage = 1; !result.done && stage < CONFIG.STAGES; stage++) {

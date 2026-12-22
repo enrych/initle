@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
+import { KNOWN_ANSWERS_FILE, KNOWN_PACK } from "./catalogue";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
 import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
@@ -66,6 +67,14 @@ async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", ABOUT_SEED]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
+  await saveKnownAnswers();
+}
+
+/** KNOWN_PACK's answers, for the bots that know them (catalogue.ts). */
+async function saveKnownAnswers() {
+  const output = await wrangler(["d1", "execute", "DB", ...localState("default"), "--json", "--command", `SELECT answer FROM puzzles WHERE pack_id = '${KNOWN_PACK}'`]);
+  const [{ results }] = JSON.parse(output) as [{ results: { answer: string }[] }];
+  writeFileSync(KNOWN_ANSWERS_FILE, JSON.stringify(results.map((row) => row.answer)));
 }
 
 function writeSettingsFile(name: WorkerName, settings: Settings) {
@@ -101,9 +110,9 @@ function maintenancePlayerSeed() {
 
 const exec = promisify(execFile);
 
-async function run(cwd: string, args: string[]) {
+async function run(cwd: string, args: string[]): Promise<string> {
   try {
-    await exec("pnpm", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
+    return (await exec("pnpm", args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout;
   } catch (e) {
     const { stdout = "", stderr = "" } = e as { stdout?: string; stderr?: string };
     throw new Error(`pnpm ${args.join(" ")} (in ${cwd}) failed:\n${stdout}${stderr}`);

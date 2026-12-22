@@ -1,10 +1,10 @@
 // Friends and leaderboards in the browser: two players become friends through an invite link, one plays the Daily,
-// both see it on their boards.
+// both see it on their boards. Removing a friend takes each off the other's list and board.
 import type { Locator, Page } from "@playwright/test";
-import { learnTodaysAnswer } from "../support/api";
+import { apiClient, learnTodaysAnswer, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { storedMe } from "../support/storage";
+import { storedMe, storedToken } from "../support/storage";
 
 const FIRST_GUESS = "nothing like it";
 /** Bob's result: solved on the second guess of five. */
@@ -46,6 +46,38 @@ test("friends through an invite link, the Daily on both boards, hiding from glob
   await showGlobalBoard(alice);
   await expect(bobOn(alice.locator("ol li"))).toHaveCount(0);
 });
+
+test("removing a friend takes each off the other's friends list and board", async ({ baseURL, newContext }) => {
+  const alice = await openFriendsPage(await (await newContext(PHONE)).newPage(), baseURL!);
+  const bob = await openFriendsPage(await (await newContext(PHONE)).newPage(), baseURL!);
+  const aliceMe = (await storedMe(alice))!;
+  await bob.getByLabel("Friend code").fill(aliceMe.id);
+  await bob.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(removeButtons(bob)).toHaveCount(1);
+  await alice.reload();
+  await expect(removeButtons(alice)).toHaveCount(1);
+
+  alice.once("dialog", (dialog) => dialog.accept());
+  await removeButtons(alice).click();
+  await expect(removeButtons(alice)).toHaveCount(0);
+  for (const page of [alice, bob]) {
+    await page.reload();
+    await expect(page.getByText("No friends yet")).toBeVisible();
+    await expect(removeButtons(page)).toHaveCount(0);
+    const me = (await storedMe(page))!;
+    const board = okBody(await apiClient(baseURL!, { token: await storedToken(page) }).get("/api/friends"), "the friends board").players;
+    expect(board.map((row: { id: string }) => row.id)).toEqual([me.id]);
+  }
+});
+
+async function openFriendsPage(page: Page, baseURL: string) {
+  await page.goto(`${baseURL}/friends`);
+  await expect(page.getByText("Your friend code")).toBeVisible();
+  return page;
+}
+
+/** The Remove button of each friend on the friends list. */
+const removeButtons = (page: Page) => page.getByRole("button", { name: /^Remove / });
 
 async function acceptInviteLink(page: Page, link: string, shot: (page: Page, name: string) => Promise<void>) {
   await page.goto(link);
