@@ -2,9 +2,10 @@
 // publish reads), batch.csv (for a spreadsheet) and review.md.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseBatch, type Batch } from "./batch";
-import { batchCsv } from "./batch-csv";
+import { parseBatch, type Batch, type Puzzle } from "./batch";
 import { reviewMarkdown } from "./review-markdown";
+
+const CSV_COLUMNS = ["pack", "answer", "hint", "about", "source", "sitelinks", "year"] as const;
 
 export const BATCHES_DIR = join(import.meta.dirname, "..", "batches");
 
@@ -20,4 +21,15 @@ export async function writeBatch(dir: string, batch: Batch, nowInD1?: ReadonlySe
 export async function readBatch(dir: string): Promise<Batch> {
   const file = join(dir, "batch.json");
   return parseBatch(JSON.parse(await readFile(file, "utf8")), file);
+}
+
+/** The batch's puzzles as CSV, for a spreadsheet. */
+function batchCsv(puzzles: readonly Puzzle[]): string {
+  const rows = puzzles.map((p) => CSV_COLUMNS.map((c) => csvCell(p[c])).join(","));
+  return [CSV_COLUMNS.join(","), ...rows].join("\n") + "\n";
+}
+
+function csvCell(value: string | number | null): string {
+  const text = value === null ? "" : String(value);
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
