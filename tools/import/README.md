@@ -65,7 +65,7 @@ Packs (which Wikidata items, default threshold (the bar), hint wording) are the 
   answers, and the repo is public.
 - `src/`: one module per step (`fetch.ts`, `build.ts`, `review.ts`, `publish.ts`, plus `ids.ts`, the paged id query),
   the pack table (`packs.ts`), the rules that make a puzzle from an item (`puzzle.ts`), the batch and its schema
-  (`batch.ts`), its files (`batch-files.ts`, `batch-csv.ts`, `review-markdown.ts`), what D1 has and how a title is
+  (`batch.ts`), its files (`batch-files.ts`, `review-markdown.ts`), what D1 has and how a title is
   matched to it (`d1.ts`, `in-d1.ts`), the source form (`source.ts`), and the Wikidata client (`wikidata.ts`).
   `cli.ts` only reads the command line.
 - Tests: `pnpm --filter @initle/import test`. `test/same-batch.test.ts` proves a fixed cache still gives the same
