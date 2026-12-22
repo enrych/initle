@@ -39,8 +39,9 @@ non-commercial use, with TMDB's notice and logo on the About page.
 - Every answer is cached in `tools/import/.cache/tmdb` (gitignored) and reused for at most six months, the terms' limit;
   an older one is fetched again. `fetch bollywood --refresh` fetches everything again.
 - No images are fetched or used.
-- The answer is the film's romanised original title when TMDB has one in Latin letters (`Prem Sanyas`), else its English
-  title (the original is in Devanagari); the hint names its director, else its lead: "1998 Hindi film by Karan Johar",
+- The answer is the film's romanised title: its original when TMDB has it in Latin letters (`Prem Sanyas`); else a
+  romanised alternative title (India, then Britain, then the US: `Laapataa Ladies`, not the translation `Lost Ladies`),
+  fetched only for such films; else its English title; the hint names its director, else its lead: "1998 Hindi film by Karan Johar",
   "1962 Hindi film starring Shammi Kapoor".
 - Bollywood's popularity is a film's TMDB vote count, not sitelinks: once a TMDB batch is published, set its bar in votes
   (`UPDATE packs SET min_popularity = <votes> WHERE id = 'bollywood'`). The build refreshes the popularity of the

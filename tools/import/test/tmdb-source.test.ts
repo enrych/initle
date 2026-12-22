@@ -31,6 +31,15 @@ describe("a TMDB film as a title", () => {
     expect(titleOf(recorded("Professor"))?.label).toBe("Professor");
   });
 
+  it("takes a romanised alternative title over a translated English one when the original is in Devanagari", () => {
+    const film = recorded("Like Stars on Earth");
+    expect(titleOf(film)?.label).toBe("Taare Zameen Par");
+    const onlyInTheUs = { titles: film.alternative_titles!.titles.filter((alt) => alt.iso_3166_1 !== "IN") };
+    expect(titleOf({ ...film, alternative_titles: onlyInTheUs })?.label).toBe("Taare Zameen Par");
+    const noneRomanised = { titles: film.alternative_titles!.titles.filter((alt) => alt.type) };
+    expect(titleOf({ ...film, alternative_titles: noneRomanised })?.label).toBe("Like Stars on Earth");
+  });
+
   it("keys it by whichever id it has, and leaves out a film with neither", () => {
     const film = recorded("Kuch Kuch Hota Hai");
     expect(titleOf({ ...film, external_ids: { wikidata_id: null } })).toMatchObject({ source: null, imdbId: "tt0172684" });

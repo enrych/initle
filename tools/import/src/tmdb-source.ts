@@ -1,6 +1,7 @@
 // The tmdb source adapter: a pack's films from TMDB. Discover lists them by original language and country of origin,
 // one release year at a time (one month at a time for a year past discover's 500 pages); then each film's details,
-// credits and external ids. Its popularity is the film's vote count. Every answer is cached (tmdb.ts).
+// credits and external ids, and for a film whose original title isn't in Latin letters its alternative titles (to find
+// the romanised one). Its popularity is the film's vote count. Every answer is cached (tmdb.ts).
 import { registerAdapter, type LoadOptions } from "./adapters";
 import { tmdbSourceOf, type Pack, type TmdbSource } from "./packs";
 import { isRomanised } from "./puzzle";
@@ -16,6 +17,8 @@ const MAX_PAGES = 500;
 const DETAILS_AT_ONCE = 8;
 /** Lead actors a hint may name, in billing order. */
 const LEADS = 3;
+/** Where a romanised alternative title is looked for, best first: the film's own country, then English-speaking ones. */
+const ROMANISED_TITLE_COUNTRIES = ["IN", "GB", "US"];
 const PROGRESS_EVERY = 500;
 
 registerAdapter({ key: "tmdb", measure: "votes", floor: 0, load: loadTitles });
@@ -30,7 +33,12 @@ export type TmdbFilm = {
   imdb_id: string | null;
   external_ids: { wikidata_id: string | null };
   credits: { cast: { name: string; order: number }[]; crew: { name: string; job: string }[] };
+  /** Fetched only for a film whose original title isn't romanised. */
+  alternative_titles?: { titles: AlternativeTitle[] };
 };
+
+/** `type` says what kind of title it is, e.g. "informal short title", "Devanagari"; empty for the title itself. */
+type AlternativeTitle = { iso_3166_1: string; title: string; type: string };
 
 type DiscoverPage = { results: { id: number }[]; total_pages: number };
 /** A release-date range for discover: whole days, both ends included. */
@@ -102,7 +110,9 @@ async function fetchFilms(packId: string, ids: readonly number[], get: TmdbGet):
   const worker = async () => {
     while (next < ids.length) {
       const id = ids[next++]!;
-      films.push((await get(`/movie/${id}`, { append_to_response: "credits,external_ids", language: "en-US" })) as TmdbFilm);
+      const film = (await get(`/movie/${id}`, { append_to_response: "credits,external_ids", language: "en-US" })) as TmdbFilm;
+      if (!isRomanised(film.original_title)) film.alternative_titles = (await get(`/movie/${id}/alternative_titles`)) as { titles: AlternativeTitle[] };
+      films.push(film);
       if (films.length % PROGRESS_EVERY === 0) console.error(`  ${packId}: details ${films.length}/${ids.length}`);
     }
   };
@@ -131,11 +141,22 @@ export function titleOf(film: TmdbFilm): Title | null {
 }
 
 /**
- * The title players know: the original when it's romanised ("Kabhi Khushi Kabhie Gham..."), as TMDB's English title
- * is often a translation of it ("Sometimes Happy, Sometimes Sad"); else the English title (the original is in Devanagari).
+ * The title players know, romanised: TMDB's English title is often a translation ("Lost Ladies" for "Laapataa Ladies").
+ * The original when it's in Latin letters; else a romanised alternative title other than the translation (in India,
+ * then Britain, then the US); else the English title.
  */
 function labelOf(film: TmdbFilm): string {
-  return film.original_title.trim() && isRomanised(film.original_title) ? film.original_title : film.title;
+  if (film.original_title.trim() && isRomanised(film.original_title)) return film.original_title;
+  return romanisedAlternative(film) ?? film.title;
+}
+
+function romanisedAlternative(film: TmdbFilm): string | undefined {
+  const titles = film.alternative_titles?.titles ?? [];
+  for (const country of ROMANISED_TITLE_COUNTRIES) {
+    const found = titles.find((alt) => alt.iso_3166_1 === country && !alt.type && alt.title !== film.title && isRomanised(alt.title));
+    if (found) return found.title;
+  }
+  return undefined;
 }
 
 const unique = (names: readonly string[]) => [...new Set(names)];
