@@ -33,6 +33,7 @@ async function rowsOf(id: number) {
     identities: await count("identities", "player_id = ?", id),
     friends: await count("friends", "player_id = ?1 OR friend_id = ?1", id),
     daily_results: await count("daily_results", "player_id = ?", id),
+    daily_guesses: await count("daily_guesses", "player_id = ?", id),
     push_subscriptions: await count("push_subscriptions", "player_id = ?", id),
     room_invites: await count("room_invites", "inviter_id = ?1 OR invitee_id = ?1", id),
     solo_progress: await count("solo_progress", "player_id = ?", id),
@@ -65,7 +66,7 @@ describe("deleteAccount", () => {
     const pal = await makePlayer("Pal");
     const me = await fullPlayer(pal.player);
     expect(await deleteAccount(db, me.token)).toBe(me.player.account_id);
-    expect(await rowsOf(me.player.id)).toEqual({ players: 0, devices: 0, identities: 0, friends: 0, daily_results: 0, push_subscriptions: 0, room_invites: 0, solo_progress: 0 });
+    expect(await rowsOf(me.player.id)).toEqual({ players: 0, devices: 0, identities: 0, friends: 0, daily_results: 0, daily_guesses: 0, push_subscriptions: 0, room_invites: 0, solo_progress: 0 });
     expect(await count("players", "account_id = ?", me.player.account_id)).toBe(0);
     // Neither device finds it any more.
     expect(await findPlayer(db, me.token)).toBeNull();

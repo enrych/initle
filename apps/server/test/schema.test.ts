@@ -10,6 +10,7 @@ describe("schema (#94)", () => {
   it("has the target tables, every one STRICT, and none of the dropped ones", async () => {
     const tables = await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
+      "daily_guesses",
       "daily_results",
       "devices",
       "friends",
@@ -58,6 +59,11 @@ describe("schema (#94)", () => {
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, '[]', 1, 2, 2)", player.id, item.id);
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, ?, '[1,2,3,4,5,6]', 1)", player.id, item.id);
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, 'nope-1', '[]', 1)", player.id);
+    await refused("INSERT INTO daily_results (player_id, puzzle_id, daily_date, started_at, guesses) VALUES (?, ?, '2030-01-01', 1, 6)", player.id, item.id);
+    await db.prepare("INSERT INTO daily_results (player_id, puzzle_id, daily_date, started_at) VALUES (?, ?, '2030-01-01', 1)").bind(player.id, item.id).run();
+    const guess = "INSERT INTO daily_guesses (player_id, daily_date, guess_number, guess, words_found) VALUES (?, '2030-01-01', ?, ?, ?)";
+    for (const [n, text, words] of [[0, "x", 0], [6, "x", 0], [1, "", 0], [1, "x".repeat(121), 0], [1, "x", -1]] as const) await refused(guess, player.id, n, text, words);
+    await db.prepare("DELETE FROM daily_results WHERE player_id = ?").bind(player.id).run();
     await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
     expect(await count("daily_results", "player_id = ?", player.id)).toBe(0);
   });

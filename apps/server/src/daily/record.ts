@@ -12,7 +12,7 @@ const stageColumn = (stage: number) => `s${stage}`;
 const SOLVES_BY_STAGE = Object.fromEntries(
   Array.from({ length: CONFIG.STAGES }, (_, stage) => [
     stageColumn(stage),
-    sql<number>`COALESCE(SUM(${results.solved_at} IS NOT NULL AND ${RANK.attempts(results)} = ${sql.raw(String(stage + 1))}), 0)`.as(stageColumn(stage)),
+    sql<number>`COALESCE(SUM(${results.solved_at} IS NOT NULL AND ${RANK.guesses(results)} = ${sql.raw(String(stage + 1))}), 0)`.as(stageColumn(stage)),
   ]),
 );
 

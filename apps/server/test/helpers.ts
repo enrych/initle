@@ -88,14 +88,21 @@ export async function dailyItem(day: number): Promise<Puzzle> {
   return (await getPuzzle(db, row!.id))!;
 }
 
-/** A finished (or in-progress) Daily row of `guesses` blank attempts, with a time taken of `ms`. */
+/** A finished (or in-progress) Daily game of `guesses` guesses whose text wasn't kept, with a time taken of `ms`. */
 export async function putResult(playerId: number, day: number, r: { guesses: number; solved: boolean; done?: boolean; ms?: number }) {
-  const attempts = JSON.stringify(Array.from({ length: r.guesses }, () => ({ guess: "", newlyLocked: 0 })));
   const at = (r.done ?? true) ? 1000 + (r.ms ?? 5000) : null;
-  await db
-    .prepare("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, ?, 1000, ?, ?)")
-    .bind(playerId, (await dailyItem(day)).id, attempts, r.solved ? at : null, r.solved ? null : at)
-    .run();
+  const date = dayDate(day);
+  await db.batch([
+    db
+      .prepare("INSERT INTO daily_results (player_id, puzzle_id, daily_date, guesses, started_at, solved_at, failed_at) VALUES (?, ?, ?, ?, 1000, ?, ?)")
+      .bind(playerId, (await dailyItem(day)).id, date, r.guesses, r.solved ? at : null, r.solved ? null : at),
+    db
+      .prepare(
+        `WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?3)
+         INSERT INTO daily_guesses (player_id, daily_date, guess_number, guess, words_found) SELECT ?1, ?2, k, NULL, 0 FROM n WHERE ?3 > 0`,
+      )
+      .bind(playerId, date, r.guesses),
+  ]);
 }
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
@@ -113,9 +120,10 @@ export async function explain(sql: string, on: D1Database = db): Promise<string[
 export const count = async (table: string, where = "1=1", ...binds: unknown[]) =>
   (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).bind(...binds).first<{ n: number }>())!.n;
 
-/** D1 trips: every statement run on its own, and every batch, counts one. */
+/** D1 trips: every statement run on its own, and every batch, counts one. `statements`: the SQL of each, in order. */
 export function countingDb(real: D1Database) {
   const trips = { n: 0 };
+  const statements: string[] = [];
   const realOf = new WeakMap<object, D1PreparedStatement>();
   const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
     const w = {
@@ -129,10 +137,10 @@ export function countingDb(real: D1Database) {
     return w;
   };
   const db = {
-    prepare: (q: string) => wrap(real.prepare(q)),
+    prepare: (q: string) => (statements.push(q), wrap(real.prepare(q))),
     batch: (stmts: D1PreparedStatement[]) => (trips.n++, real.batch(stmts.map((s) => realOf.get(s) ?? s))),
     withSession: () => db,
     getBookmark: () => null,
   } as unknown as D1Database;
-  return { db, trips };
+  return { db, trips, statements };
 }

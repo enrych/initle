@@ -20,26 +20,59 @@ type ColumnInfo = { name: string; type: string; notnull: number; dflt_value: str
 type ForeignKeyInfo = { id: number; table: string; from: string; to: string; on_update: string; on_delete: string };
 type IndexInfo = { name: string; unique: number; origin: string };
 
+/**
+ * What the migrations still keep only for the Worker a deploy replaces, already gone from schema.ts: Drizzle names
+ * every schema column in an INSERT, so a column leaves schema.ts one deploy before a migration drops it. Each entry
+ * goes with that migration.
+ */
+const LEGACY: Record<string, { columns: string[]; indexes: string[]; checks: string[] }> = {
+  daily_results: {
+    columns: ["attempts"],
+    indexes: ["daily_results_rank"],
+    checks: ["json_valid(attempts) AND json_type(attempts) = 'array' AND json_array_length(attempts) <= 5"],
+  },
+};
+const NO_LEGACY = { columns: [], indexes: [], checks: [] };
+
 const literal = (value: unknown) => (typeof value === "string" ? `'${value.replaceAll("'", "''")}'` : String(value));
 
-/** What the database says of a table, in the shape the schema is read into below. */
+/** What the database says of a table, in the shape the schema is read into below, but for its LEGACY parts. */
 async function migrated(table: string) {
-  const columns = await all<ColumnInfo>(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid`, table);
+  const legacy = LEGACY[table] ?? NO_LEGACY;
+  const columns = (await all<ColumnInfo>(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid`, table)).filter((c) => !legacy.columns.includes(c.name));
   const indexes = await all<IndexInfo>(`SELECT name, "unique", origin FROM pragma_index_list(?)`, table);
   const uniques: string[][] = [];
   for (const index of indexes.filter((i) => i.origin === "u")) uniques.push((await all<{ name: string }>("SELECT name FROM pragma_index_info(?) ORDER BY seqno", index.name)).map((c) => c.name));
   const foreignKeys = await all<ForeignKeyInfo>(`SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq`, table);
-  const created = await all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table);
+  const created = (await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table)).filter(
+    (i) => !legacy.indexes.includes(i.name),
+  );
   const [ddl] = await all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", table);
+  const legacyChecks = legacy.checks.map(normalize);
+  for (const check of legacyChecks) expect(normalize(ddl!.sql), check).toContain(`check(${check})`);
   return {
     columns: columns.map((c) => ({ name: c.name, type: c.type.toLowerCase(), notNull: c.notnull === 1, default: c.dflt_value })),
     primaryKey: columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name),
     uniques: uniques.map((u) => u.join(",")).sort(),
-    foreignKeys: foreignKeys.map((f) => `${f.from} -> ${f.table}.${f.to} on update ${f.on_update.toLowerCase()} on delete ${f.on_delete.toLowerCase()}`).sort(),
+    foreignKeys: [...foreignKeysById(foreignKeys).values()].map(describeForeignKey).sort(),
     indexes: created.map((i) => normalize(i.sql)).sort(),
-    checks: normalize(ddl!.sql).split("check(").length - 1,
+    checks: normalize(ddl!.sql).split("check(").length - 1 - legacyChecks.length,
     ddl: normalize(ddl!.sql),
   };
+}
+
+/** A foreign key over several columns is a row per column, all with its id. */
+function foreignKeysById(rows: ForeignKeyInfo[]): Map<number, ForeignKeyInfo[]> {
+  const keys = new Map<number, ForeignKeyInfo[]>();
+  for (const row of rows) keys.set(row.id, [...(keys.get(row.id) ?? []), row]);
+  return keys;
+}
+
+function describeForeignKey(columns: ForeignKeyInfo[]): string {
+  const { table, on_update, on_delete } = columns[0]!;
+  const from = columns.map((c) => c.from).join(",");
+  const to = columns.map((c) => c.to).join(",");
+  return `${from} -> ${table}.${to} on update ${on_update.toLowerCase()} on delete ${on_delete.toLowerCase()}`;
 }
 
 /** The same, from the schema. */
