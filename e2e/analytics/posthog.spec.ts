@@ -101,7 +101,7 @@ function expectAccountIdsPrivate(players: TestPlayer[]) {
   expect(seen.filter((text) => /"account_?id"/i.test(text))).toEqual([]);
 }
 
-const countPlayers = () => Number(queryDatabase("analytics", "SELECT COUNT(*) AS n FROM players")[0].n);
+const countPlayers = async () => Number((await queryDatabase("analytics", "SELECT COUNT(*) AS n FROM players"))[0].n);
 
 test("without a token nothing is sent and no player is made", async ({ baseURL, posthog }) => {
   const guest = newPlayer(baseURL!, "Guest", "iphoneSafari");
@@ -162,10 +162,10 @@ test("rooms send nothing: joining, a reconnect, guesses; and a token without a p
 
   // Rooms never create players: a token without one (over the new-player limit, in maintenance, or its GET /api/me
   // too slow) sits as a guest, with no player row and no friend code.
-  const playersBefore = countPlayers();
+  const playersBefore = await countPlayers();
   const eve = await seat(newPlayer(baseURL!, "Eve", "macChrome"));
   expect(eve.view().players.find((player) => player.id === eve.view().me)).toMatchObject({ name: "Eve", friendId: null });
-  expect(countPlayers()).toBe(playersBefore);
+  expect(await countPlayers()).toBe(playersBefore);
   eve.close();
 
   boSeat.send({ type: "settings", mode: "classic", rounds: CONFIG.ROUNDS_MIN, crack: true, fake: false });
@@ -189,7 +189,7 @@ test("account ids are private and unique: never in a response or room message, o
   expect(new Set(accountIds).size).toBe(accountIds.length);
   expectAccountIdsPrivate(players);
 
-  const rows = queryDatabase("analytics", "SELECT friend_code AS id, account_id FROM players") as { id: string; account_id: string | null }[];
+  const rows = (await queryDatabase("analytics", "SELECT friend_code AS id, account_id FROM players")) as { id: string; account_id: string | null }[];
   for (const row of rows) expect(row.account_id ?? "", `player ${row.id}`).toMatch(UUID_V7_RE);
   expect(new Set(rows.map((row) => row.account_id)).size).toBe(rows.length);
   for (const player of players) expect(rows).toContainEqual({ id: player.friendCode, account_id: player.accountId });

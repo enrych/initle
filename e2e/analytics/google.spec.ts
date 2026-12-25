@@ -182,7 +182,7 @@ test("the Google name, email and photo are stored on the sign-in, and never reac
   const device = await newDevice(baseURL!, "Tester A");
   const eventsBefore = posthog.events.length;
   expect(await signIn(baseURL!, device, ada)).toBe("ok");
-  expect(storedProfile(ada)).toEqual([{ email, name, picture_url: picture }]);
+  expect(await storedProfile(ada)).toEqual([{ email, name, picture_url: picture }]);
 
   const responses = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
   for (const res of responses) for (const value of profile) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
