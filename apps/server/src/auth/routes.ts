@@ -10,7 +10,7 @@ import { validEndpoint } from "../push/push";
 import { Endpoint } from "../push/requests";
 import { tooManyPlayersError } from "../players/players";
 import { type PlayerEnv, limit, player, requireToken, resolvePlayer } from "../players/resolve-player";
-import { googleCallback, googleEnabled, googleStart } from "./google";
+import { googleCallback, googleCancel, googleConfirm, googleEnabled, googlePending, googleStart } from "./google";
 import { linkedProviders, signOut } from "./sign-in";
 
 /**
@@ -41,6 +41,10 @@ export const auth = new Hono<PlayerEnv>()
     const { url, cookie } = await googleStart(c.env, c.req.raw, token, secret);
     return json({ url }, 200, { "set-cookie": cookie });
   })
+  // Back from Google with a merge to confirm (google.ts): what the player is asked, then their answer.
+  .get("/api/auth/google/pending", async (c) => json(await googlePending(c.env, c.req.raw, requireToken(c.req.raw))))
+  .post("/api/auth/google/confirm", limit("auth"), (c) => googleConfirm(c.env, c.req.raw, requireToken(c.req.raw), ctxOf(c)))
+  .post("/api/auth/google/cancel", (c) => googleCancel(c.env, c.req.raw, requireToken(c.req.raw)))
   .all(GOOGLE, () => notFound())
   .use("/api/auth/:rest{.*}", player)
   .use("/api/account", player)

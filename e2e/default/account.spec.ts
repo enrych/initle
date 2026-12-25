@@ -107,6 +107,44 @@ test("Google sign-in keeps the device's player; a second device switches to it",
   await shot(b, "account-3-second-device");
 });
 
+test("a guest with friends is asked before merging into an account: Cancel stays a guest, Merge and sign in brings the friends (#172)", async ({ baseURL, newContext, shot, google: _google }) => {
+  const a = await newDevice(newContext);
+  const codeA = await openAsGuest(a, baseURL!);
+  await signInWithGoogle(a);
+  const accountName = okBody(await apiClient(baseURL!).get(`/api/players/${codeA}`), "account A").name as string;
+
+  const b = await newDevice(newContext);
+  const guestCode = await openAsGuest(b, baseURL!);
+  const friend = apiClient(baseURL!, { token: newToken() });
+  okBody(await friend.post("/api/friends", { code: guestCode }), "befriend B's guest");
+  const friendCodes = async () => okBody(await friend.get("/api/friends"), "friends board").players.map((player: { id: string }) => player.id);
+
+  const askToMerge = async () => {
+    await b.getByRole("button", { name: "Sign in" }).click();
+    await expect(b.getByText("Your friends from this device move into your account.")).toBeVisible();
+    await b.getByRole("button", { name: "Continue with Google" }).click();
+    const dialog = b.getByRole("dialog", { name: "Merge this device?" });
+    await expect(dialog.getByText(accountName, { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/1 friend moves into .*guest games and streak are discarded/)).toBeVisible();
+    return dialog;
+  };
+
+  await (await askToMerge()).getByRole("button", { name: "Cancel" }).click();
+  await expect(b.getByRole("dialog", { name: "Merge this device?" })).toHaveCount(0);
+  await expect(b.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect(await storedFriendCode(b)).toBe(guestCode);
+  expect(await friendCodes()).toContain(guestCode);
+  expect(await friendCodes()).not.toContain(codeA);
+
+  const dialog = await askToMerge();
+  await shot(b, "account-2c-merge-confirm");
+  await dialog.getByRole("button", { name: "Merge and sign in" }).click();
+  await expect(b.getByText(/Signed in\. Playing as/)).toBeVisible();
+  await expect.poll(() => storedFriendCode(b)).toBe(codeA);
+  expect(await friendCodes()).toContain(codeA);
+  expect(await friendCodes()).not.toContain(guestCode);
+});
+
 test("the account's Daily: progress on one device shows on the other, finished is finished everywhere, counted once", async ({ baseURL, newContext, shot, google: _google }) => {
   const [a, b] = [await newDevice(newContext), await newDevice(newContext)];
   for (const page of [a, b]) {

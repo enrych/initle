@@ -5,7 +5,7 @@ import { HttpError } from "./errors";
  * the Worker has none. No secret means no way to keep progress: fail closed and loudly rather than let every guess
  * restart the puzzle.
  */
-export function requireProgressSecret(env: Env, mode: string): string {
+export function requireProgressSecret(env: Pick<Env, "PROGRESS_SECRET">, mode: string): string {
   if (env.PROGRESS_SECRET) return env.PROGRESS_SECRET;
   console.error(`PROGRESS_SECRET is not set: ${mode} is unavailable. Add it with \`wrangler secret put PROGRESS_SECRET\`.`);
   throw new HttpError(503, `${mode} is unavailable right now. Try again soon.`);
