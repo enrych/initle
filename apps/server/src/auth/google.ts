@@ -1,8 +1,11 @@
 // Sign in with Google (sign-in.ts holds what every provider shares).
-// We ask Google only for `openid` and store only its opaque user id (`sub`): no email, name or photo.
-import { MINUTE_MS, fromB64url, fromUtf8, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
+// We ask Google for `openid email profile` and keep its opaque user id (`sub`), which the sign-in is keyed on, plus the
+// verified email, name and photo URL from the same ID token (no extra call), refreshed on every sign-in.
+import { MINUTE_MS, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
 import { alias } from "../analytics/analytics";
 import { TtlCache } from "../platform/ttl-cache";
+import { type GoogleAccount, readGoogleIdToken } from "./google-id-token";
+import { saveIdentityProfile } from "./identity-profile";
 import { type Merge, pageOrigin, signInWith } from "./sign-in";
 import { writesPaused } from "../platform/maintenance";
 
@@ -24,7 +27,8 @@ const STATE_TTL_MS = 5 * MINUTE_MS;
 const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
 
-const ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
+/** The OAuth consent screen in Google Cloud must list the same scopes. */
+const SCOPES = "openid email profile";
 /** Google answers in well under a second: past this the sign-in ends "failed" rather than hold the page. */
 const TOKEN_EXCHANGE_TIMEOUT_MS = 5_000;
 
@@ -73,7 +77,7 @@ export async function googleStart(env: GoogleEnv, req: Request, token: string, s
   const nonce = randomHex(16);
   const state: State = { g: 1, h: await sha256Hex(token), n: nonce, o: origin, e: Date.now() + STATE_TTL_MS };
   const url = new URL(cfg.authUrl);
-  url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid", state: nonce, prompt: "select_account" }).toString();
+  url.search = new URLSearchParams({ client_id: cfg.clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: SCOPES, state: nonce, prompt: "select_account" }).toString();
   return { url: url.toString(), cookie: cookie(await signJson(secret, state, STATE_PURPOSE), origin, STATE_TTL_MS / 1000) };
 }
 
@@ -107,8 +111,8 @@ async function readState(env: GoogleEnv, req: Request, nonce: string): Promise<S
   return null;
 }
 
-/** Swap the code for an ID token (straight from Google over TLS, so its signature needn't be checked) and read the user id. */
-async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: string, origin: string): Promise<string | null> {
+/** Swap the code for an ID token and read the account from it. */
+async function fetchGoogleAccount(cfg: NonNullable<ReturnType<typeof config>>, code: string, origin: string): Promise<GoogleAccount | null> {
   try {
     const res = await fetch(cfg.tokenUrl, {
       method: "POST",
@@ -118,14 +122,9 @@ async function googleUserId(cfg: NonNullable<ReturnType<typeof config>>, code: s
     });
     if (!res.ok) return null;
     const { id_token } = (await res.json()) as { id_token?: unknown };
-    const part = typeof id_token === "string" ? id_token.split(".")[1] : undefined;
-    if (!part) return null;
-    const claims = JSON.parse(fromUtf8(fromB64url(part))) as { iss?: unknown; aud?: unknown; sub?: unknown; exp?: unknown };
-    if (claims.aud !== cfg.clientId || typeof claims.iss !== "string" || !ISSUERS.includes(claims.iss)) return null;
-    if (typeof claims.exp !== "number" || claims.exp * 1000 < Date.now()) return null;
-    return typeof claims.sub === "string" && /^[\x21-\x7e]{1,255}$/.test(claims.sub) ? claims.sub : null;
+    return readGoogleIdToken(id_token, cfg.clientId, Date.now());
   } catch (e) {
-    console.warn("Google sign-in: reading the ID token failed", e);
+    console.warn("Google sign-in: the token exchange failed", e);
     return null;
   }
 }
@@ -137,10 +136,11 @@ async function finish(env: GoogleEnv, url: URL, state: State | null): Promise<Re
   const code = url.searchParams.get("code");
   // Writes paused (maintenance.ts): signing in would save to the database.
   if (!code || writesPaused(env)) return "failed";
-  const sub = await googleUserId(cfg, code, state.o);
-  if (!sub) return "failed";
-
-  return signInWith(env.DB, "google", sub, state.h);
+  const account = await fetchGoogleAccount(cfg, code, state.o);
+  if (!account) return "failed";
+  const signedIn = await signInWith(env.DB, "google", account.subject, state.h);
+  if (signedIn.result === "ok") await saveIdentityProfile(env.DB, "google", account.subject, account.profile);
+  return signedIn;
 }
 
 /** Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. */

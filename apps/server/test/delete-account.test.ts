@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
+import { saveIdentityProfile } from "../src/auth/identity-profile";
 import { linkTokenHash, signInWith } from "../src/auth/sign-in";
 import { friendsBoard, globalBoard } from "../src/daily/boards";
 import { BACK_SOON } from "../src/platform/maintenance";
@@ -38,12 +39,13 @@ async function rowsOf(id: number) {
   };
 }
 
-/** A player with something in every table: two devices, a sign-in, a friend, a Daily, push, invites both ways, Solo. */
+/** A player with something in every table: two devices, a sign-in with its Google profile, a friend, a Daily, push, invites both ways, Solo. */
 async function fullPlayer(pal: Player) {
   const me = await makePlayer("Leaving");
   const second = newToken();
   await linkTokenHash(db, await sha256Hex(second), me.player.id);
   await signInWith(db, "google", `sub-${me.player.account_id}`, me.hash);
+  await saveIdentityProfile(db, "google", `sub-${me.player.account_id}`, { email: "leaving@example.com", name: "Leaving Player", pictureUrl: "https://lh3.googleusercontent.com/a/leaving" });
   await addFriend(db, me.player, pal.friend_code);
   await putResult(me.player.id, 300, { guesses: 2, solved: true });
   const now = Date.now();

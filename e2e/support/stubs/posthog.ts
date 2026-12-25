@@ -5,6 +5,9 @@ import { listen, readBody, stop } from "./http";
 
 export const POSTHOG_KEY = "test";
 export const BAD_REQUEST_EVENT = "BAD_REQUEST";
+export const GAME_OPENED = "game_opened";
+/** Every property a game_opened carries: never more. */
+export const COMMON_PROPERTIES = ["$browser", "$device_type", "$geoip_disable", "$ip", "$os", "distinct_id", "is_installed_app", "is_signed_in"];
 
 export type CapturedEvent = { event: string; timestamp?: string; properties: Record<string, unknown> & { distinct_id?: string } };
 export type PostHogStub = {

@@ -2,6 +2,7 @@ import { b64url, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson } fro
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { googleCallback, googleStart } from "../src/auth/google";
+import { saveIdentityProfile } from "../src/auth/identity-profile";
 import { linkedProviders, linkTokenHash, pageOrigin, signInWith, signOut } from "../src/auth/sign-in";
 import { addFriend } from "../src/players/friends";
 import { findPlayer } from "../src/players/player-repo";
@@ -75,6 +76,36 @@ describe("signInWith", () => {
     await signInWith(db, "google", "sub-5", a.hash);
     expect(await signInWith(db, "google", "sub-5", a.hash)).toEqual({ result: "ok", merge: null });
     expect(await hasPlayer(a.player.id)).toBe(true);
+  });
+});
+
+describe("saveIdentityProfile", () => {
+  const ADA = { email: "ada@example.com", name: "Ada Lovelace", pictureUrl: "https://lh3.googleusercontent.com/a/ada" };
+  const profileOf = (subject: string) => db.prepare("SELECT email, name, picture_url FROM identities WHERE provider = 'google' AND subject = ?").bind(subject).first();
+
+  it("stores the name, email and photo URL on the saved sign-in", async () => {
+    const a = await makePlayer("A");
+    await signInWith(db, "google", "sub-p1", a.hash);
+    await saveIdentityProfile(db, "google", "sub-p1", ADA);
+    expect(await profileOf("sub-p1")).toEqual({ email: ADA.email, name: ADA.name, picture_url: ADA.pictureUrl });
+  });
+
+  it("fills in a sign-in saved before profiles were kept, and refreshes it, cleared parts included, on every sign-in", async () => {
+    const a = await makePlayer("A");
+    await db.prepare("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('google', 'sub-p2', ?, 1)").bind(a.player.id).run();
+    expect(await profileOf("sub-p2")).toEqual({ email: null, name: null, picture_url: null });
+    await saveIdentityProfile(db, "google", "sub-p2", ADA);
+    expect(await profileOf("sub-p2")).toEqual({ email: ADA.email, name: ADA.name, picture_url: ADA.pictureUrl });
+    await saveIdentityProfile(db, "google", "sub-p2", { email: "ada@new.example", name: "Ada King", pictureUrl: null });
+    expect(await profileOf("sub-p2")).toEqual({ email: "ada@new.example", name: "Ada King", picture_url: null });
+  });
+
+  it("touches no other sign-in", async () => {
+    const a = await makePlayer("A");
+    await signInWith(db, "google", "sub-p3", a.hash);
+    await saveIdentityProfile(db, "google", "sub-p4", ADA);
+    expect(await profileOf("sub-p3")).toEqual({ email: null, name: null, picture_url: null });
+    expect(await count("identities", "subject = 'sub-p4'")).toBe(0);
   });
 });
 
