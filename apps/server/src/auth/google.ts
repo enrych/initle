@@ -1,20 +1,22 @@
 // Sign in with Google (sign-in.ts holds what every provider shares).
 // We ask Google for `openid email profile` and keep its opaque user id (`sub`), which the sign-in is keyed on, plus the
 // verified email, name and photo URL from the same ID token (no extra call), refreshed on every sign-in.
-import { MINUTE_MS, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
+import { MINUTE_MS, type PendingSignIn, randomHex, readSignedJson, sha256Hex, signJson, timingSafeEqual } from "@initle/core";
 import { alias } from "../analytics/analytics";
 import { TtlCache } from "../platform/ttl-cache";
 import { type GoogleAccount, readGoogleIdToken } from "./google-id-token";
-import { saveIdentityProfile } from "./identity-profile";
-import { type Merge, pageOrigin, signInWith } from "./sign-in";
+import { type IdentityProfile, saveIdentityProfile } from "./identity-profile";
+import { type SignInOutcome, confirmSignIn, describePendingSignIn, pageOrigin, signInWith } from "./sign-in";
+import { HttpError } from "../platform/errors";
 import { writesPaused } from "../platform/maintenance";
+import { requireProgressSecret } from "../platform/progress-secret";
 
 type GoogleEnv = Pick<
   Env,
   "DB" | "PRODUCTION_HOST" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_AUTH_URL" | "GOOGLE_TOKEN_URL" | "POSTHOG_KEY" | "POSTHOG_HOST" | "PROGRESS_SECRET" | "MAINTENANCE"
 >;
-/** What the app is told when the browser comes back (`/friends?google=...`). */
-type Result = "ok" | "denied" | "expired" | "failed";
+/** What the app is told when the browser comes back (`/friends?google=...`); "confirm": asks before merging its guest. */
+type Result = "ok" | "confirm" | "denied" | "expired" | "failed";
 /**
  * A sign-in in flight, kept in the browser as a signed cookie: `g` marks it
  * as this kind of signed value, `h` the device token's hash, `n` the one-time state sent to Google, `o` the page's
@@ -22,7 +24,19 @@ type Result = "ok" | "denied" | "expired" | "failed";
  */
 type State = { g: 1; h: string; n: string; o: string; e: number };
 
+/**
+ * A Google sign-in waiting for the player's yes (it would merge this device's guest, which has progress), kept in the
+ * browser as a signed cookie: `h` the device token's hash it is bound to, `s` the Google user id, `p` the profile read
+ * from Google's ID token (saved on confirming), `u` the guest player it merges, `n` a one-time id, `o` the page's
+ * origin, `e` when it expires. Signed by the server, so the profile is Google's, never the client's. Nothing is saved
+ * until confirmed.
+ */
+type Pending = { h: string; s: string; p: IdentityProfile; u: number; n: string; o: string; e: number };
+
 const STATE_TTL_MS = 5 * MINUTE_MS;
+const PENDING_TTL_MS = 10 * MINUTE_MS;
+const PENDING_PURPOSE = "google-pending";
+const PENDING_EXPIRED = "That took too long. Sign in again.";
 /** Signed for this purpose only (core macInput), so it can never pass as a progress token or the other way round. */
 const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
@@ -60,10 +74,12 @@ function siteOrigin(raw: string, production: string): string {
   return production;
 }
 
-// Over https the __Host- prefix stops any other *.enry.ch site from planting this cookie.
-const cookieName = (origin: string) => (origin.startsWith("https:") ? "__Host-initle_g" : "initle_g");
-const cookie = (value: string, origin: string, maxAge: number) =>
-  `${cookieName(origin)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${origin.startsWith("https:") ? "; Secure" : ""}`;
+const STATE_COOKIE = "initle_g";
+const PENDING_COOKIE = "initle_gp";
+// Over https the __Host- prefix stops any other *.enry.ch site from planting these cookies.
+const cookieName = (origin: string, name = STATE_COOKIE) => (origin.startsWith("https:") ? `__Host-${name}` : name);
+const cookie = (value: string, origin: string, maxAge: number, name = STATE_COOKIE) =>
+  `${cookieName(origin, name)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${origin.startsWith("https:") ? "; Secure" : ""}`;
 
 const redirectUri = (origin: string) => `${origin}/api/auth/google/callback`;
 
@@ -129,7 +145,10 @@ async function fetchGoogleAccount(cfg: NonNullable<ReturnType<typeof config>>, c
   }
 }
 
-async function finish(env: GoogleEnv, url: URL, state: State | null): Promise<Result | { result: Result; merge?: Merge | null }> {
+/** A sign-in that reached the database: the Google account, and what signing in did. */
+type Finished = { account: GoogleAccount; outcome: SignInOutcome };
+
+async function finish(env: GoogleEnv, url: URL, state: State | null): Promise<Result | Finished> {
   const cfg = config(env)!;
   if (!state) return "expired";
   if (url.searchParams.get("error")) return "denied";
@@ -138,27 +157,93 @@ async function finish(env: GoogleEnv, url: URL, state: State | null): Promise<Re
   if (!code || writesPaused(env)) return "failed";
   const account = await fetchGoogleAccount(cfg, code, state.o);
   if (!account) return "failed";
-  const signedIn = await signInWith(env.DB, "google", account.subject, state.h);
-  if (signedIn.result === "ok") await saveIdentityProfile(env.DB, "google", account.subject, account.profile);
-  return signedIn;
+  const outcome = await signInWith(env.DB, "google", account.subject, state.h);
+  if (outcome.result === "ok") await saveIdentityProfile(env.DB, "google", account.subject, account.profile);
+  return { account, outcome };
 }
 
-/** Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. */
+/**
+ * Google sent the browser back. Always ends in a redirect to the Friends page with the outcome. When signing in would
+ * merge a guest with progress, nothing is saved yet: a pending cookie holds the sign-in until the player answers.
+ */
 export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
   const state = await readState(env, req, url.searchParams.get("state") ?? "");
   const origin = siteOrigin(state?.o ?? pageOrigin(req, env.PRODUCTION_HOST), config(env)!.production);
+  const headers = new Headers({ "set-cookie": cookie("", origin, 0), "cache-control": "no-store", "referrer-policy": "no-referrer" });
   let result: Result;
   try {
     const done = await finish(env, url, state);
-    result = typeof done === "string" ? done : done.result;
-    // A guest joined an existing account: analytics merges the guest's history into it.
-    if (typeof done !== "string" && done.merge) ctx.waitUntil(alias(env, done.merge));
+    result = typeof done === "string" ? done : done.outcome.result;
+    if (typeof done !== "string" && state) await followUp(env, ctx, done, state, headers);
   } catch (e) {
     console.error(e);
     result = "failed";
   }
-  return new Response(null, {
-    status: 302,
-    headers: { location: `${origin}/friends?google=${result}`, "set-cookie": cookie("", origin, 0), "cache-control": "no-store", "referrer-policy": "no-referrer" },
-  });
+  headers.set("location", `${origin}/friends?google=${result}`);
+  return new Response(null, { status: 302, headers });
+}
+
+/** A guest joined an existing account: analytics merges its history into it. A merge to confirm: the pending cookie. */
+async function followUp(env: GoogleEnv, ctx: ExecutionContext, { account, outcome }: Finished, state: State, headers: Headers) {
+  if (outcome.result === "ok" && outcome.merge) ctx.waitUntil(alias(env, outcome.merge));
+  if (outcome.result !== "confirm") return;
+  const pending: Pending = { h: state.h, s: account.subject, p: account.profile, u: outcome.guestId, n: randomHex(16), o: state.o, e: Date.now() + PENDING_TTL_MS };
+  headers.append("set-cookie", cookie(await signJson(requireProgressSecret(env, "Sign-in"), pending, PENDING_PURPOSE), state.o, PENDING_TTL_MS / 1000, PENDING_COOKIE));
+}
+
+/** The sign-in waiting for this device's answer: the account and the friends that would move. A 410 when there is none. */
+export async function googlePending(env: GoogleEnv, req: Request, token: string): Promise<PendingSignIn> {
+  const pending = await readPending(env, req, token);
+  const described = pending && (await describePendingSignIn(env.DB, "google", pending.s, pending.u));
+  if (!described) throw new HttpError(410, PENDING_EXPIRED);
+  return described;
+}
+
+/**
+ * Merge and sign in: completes the pending sign-in, once. A 410 when it expired, was used or cancelled, belongs to
+ * another device, or no longer applies (the device left that guest). The pending cookie is cleared either way.
+ */
+export async function googleConfirm(env: GoogleEnv, req: Request, token: string, ctx: ExecutionContext): Promise<Response> {
+  const pending = await readPending(env, req, token);
+  if (!pending || !burnPending(pending.n)) throw new HttpError(410, PENDING_EXPIRED);
+  const outcome = await confirmSignIn(env.DB, "google", pending.s, pending.h, pending.u);
+  if (outcome.result !== "ok") throw new HttpError(410, PENDING_EXPIRED);
+  await saveIdentityProfile(env.DB, "google", pending.s, pending.p);
+  if (outcome.merge) ctx.waitUntil(alias(env, outcome.merge));
+  return Response.json({ ok: true }, { headers: { "set-cookie": clearPending(req, env) } });
+}
+
+/** Cancel: the device stays its guest and nothing is saved; the pending sign-in can't be confirmed any more. */
+export async function googleCancel(env: GoogleEnv, req: Request, token: string): Promise<Response> {
+  const pending = await readPending(env, req, token);
+  if (pending) burnPending(pending.n);
+  return Response.json({ ok: true }, { headers: { "set-cookie": clearPending(req, env) } });
+}
+
+const clearPending = (req: Request, env: GoogleEnv) => cookie("", siteOrigin(pageOrigin(req, env.PRODUCTION_HOST), config(env)!.production), 0, PENDING_COOKIE);
+
+/**
+ * Pending sign-ins confirmed or cancelled in this isolate, until they expire. Single use also rests on the database:
+ * a confirmation applies only while the device is still on the guest it names, which merging deletes.
+ */
+const usedPendings = new TtlCache<string, true>({ ttlMs: PENDING_TTL_MS, maxEntries: 10_000 });
+
+/** Mark this pending sign-in used; false when it already was. */
+function burnPending(nonce: string): boolean {
+  if (usedPendings.get(nonce)) return false;
+  usedPendings.set(nonce, true);
+  return true;
+}
+
+/** This browser's pending sign-in, if its signed cookie is genuine, for this device's token, unexpired and unused. */
+async function readPending(env: GoogleEnv, req: Request, token: string): Promise<Pending | null> {
+  const hash = await sha256Hex(token);
+  for (const [, name, raw] of req.headers.get("cookie")?.matchAll(/(?:^|;\s*)((?:__Host-)?initle_gp)=([\w.-]+)/g) ?? []) {
+    const p = (await readSignedJson(env.PROGRESS_SECRET, raw, PENDING_PURPOSE)) as Partial<Pending> | undefined;
+    if (!p || typeof p !== "object" || typeof p.h !== "string" || typeof p.s !== "string" || typeof p.p !== "object" || p.p === null || typeof p.u !== "number" || typeof p.n !== "string" || typeof p.o !== "string") continue;
+    if (name !== cookieName(p.o, PENDING_COOKIE) || !timingSafeEqual(p.h, hash)) continue;
+    if (typeof p.e !== "number" || p.e < Date.now() || usedPendings.get(p.n)) return null;
+    return p as Pending;
+  }
+  return null;
 }

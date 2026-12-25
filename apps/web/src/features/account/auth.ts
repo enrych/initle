@@ -1,9 +1,9 @@
 // Signing in keeps an Initle player (name, avatar, friends, streaks, scores) on any device. Google is the only
 // provider today; adding one is a server module plus an entry in PROVIDERS.
-import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type AccountStatus, type SignInProvider, type Me } from "@initle/core/client";
+import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type AccountStatus, type Me, type PendingSignIn, type SignInProvider } from "@initle/core/client";
 import { useEffect } from "react";
 import { createExternalStore, useExternalStore } from "../../shared/storage/external-store";
-import { GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult } from "../../shared/player/google-return";
+import { GOOGLE_CONFIRM, GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult } from "../../shared/player/google-return";
 import { ApiError, call } from "../../shared/api/http";
 import { resetIdentity, saveIdentity } from "../../shared/player/identity";
 import { ensureProfile, forgetPlayer, rememberPlayer } from "../../shared/player/player";
@@ -70,21 +70,48 @@ export async function startGoogle(): Promise<void> {
   await new Promise(() => {});
 }
 
-type GoogleOutcome = { ok: true; me: Me; returnTo: string | null } | { ok: false; message: string };
+export type SignedIn = { ok: true; me: Me; returnTo: string | null };
+type GoogleOutcome = SignedIn | { ok: false; message: string } | { ok: false; pending: PendingSignIn };
 
 /**
  * Back from Google? Reads (and removes) the `?google=` result. On success this device's player is fetched
- * and adopted, so call this before anything that sends the local name to the server.
+ * and adopted, so call this before anything that sends the local name to the server. A sign-in that would merge this
+ * device's guest comes back `pending`: nothing changed yet, and confirmGoogle or cancelGoogle answers it.
  * `returnTo` is the page sign-in started from.
  */
 export async function finishGoogle(): Promise<GoogleOutcome | null> {
   const result = readGoogleResult();
   if (!result) return null;
+  if (result === GOOGLE_CONFIRM) return loadPendingSignIn();
   if (result !== GOOGLE_SIGNED_IN) return failGoogle(result);
   // The server has already switched this device. Until we have the new player, nothing may send this
   // device's old name, so on failure keep `?google=ok` and stop: "Try again" (a reload) retries.
-  const me = adoptPlayer(await loadSignedInPlayer());
+  const signedIn = await adoptSignedInPlayer();
   clearGoogleResult();
+  return signedIn;
+}
+
+async function loadPendingSignIn(): Promise<GoogleOutcome> {
+  const pending = await call<PendingSignIn>("/api/auth/google/pending").catch(() => null);
+  if (!pending) return failGoogle("expired");
+  clearGoogleResult();
+  return { ok: false, pending };
+}
+
+/** Merge and sign in: the server merges this device's guest into the account; then this device plays as it. */
+export async function confirmGoogle(): Promise<SignedIn> {
+  await postWithPageOrigin("/api/auth/google/confirm");
+  return adoptSignedInPlayer();
+}
+
+/** Stay a guest: the pending sign-in is dropped and nothing is saved. */
+export async function cancelGoogle(): Promise<void> {
+  sessionStorage.removeItem(RETURN_KEY);
+  await postWithPageOrigin("/api/auth/google/cancel");
+}
+
+async function adoptSignedInPlayer(): Promise<SignedIn> {
+  const me = adoptPlayer(await loadSignedInPlayer());
   // The next page load saves the subscription again.
   syncPush().catch(() => {});
   const returnTo = takeReturnPath();

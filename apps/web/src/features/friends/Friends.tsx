@@ -1,4 +1,4 @@
-import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type Profile } from "@initle/core/client";
+import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type PendingSignIn, type Profile } from "@initle/core/client";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { sortByRecentlySeen } from "./FriendPicker";
 import { FriendsToday, LeaderboardRow } from "./Leaderboard";
@@ -9,7 +9,8 @@ import { NotifyPrompt } from "../notifications/NotifyPrompt";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Segmented, Spinner, Toggle } from "../../shared/ui/ui";
 import { AccountButton } from "../account/Account";
-import { finishGoogle } from "../account/auth";
+import { type SignedIn, finishGoogle } from "../account/auth";
+import { MergeConfirm } from "../account/MergeConfirm";
 import { copyText, shareOrCopy } from "../../shared/share/share";
 import { ensureProfile, savePlayerSettings } from "../../shared/player/player";
 import { friendUrl, lastSeenLabel, resultLabel, social } from "./social";
@@ -31,14 +32,24 @@ export function FriendsPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
+  const [pendingSignIn, setPendingSignIn] = useState<PendingSignIn | null>(null);
   const navigate = useNavigate();
+
+  /** Signed in: say so, and go back to the page sign-in started from. True when leaving this page. */
+  const signedIn = (google: SignedIn) => {
+    toast(`Signed in. Playing as ${google.me.name}`, "good");
+    if (!google.returnTo || google.returnTo === location.pathname) return false;
+    void navigate(google.returnTo, { replace: true });
+    return true;
+  };
 
   const load = async () => {
     try {
       // Back from Google: adopt the signed-in player before ensureProfile sends this device's old name.
       const google = await finishGoogle();
-      if (google) toast(google.ok ? `Signed in. Playing as ${google.me.name}` : google.message, google.ok ? "good" : "bad");
-      if (google?.ok && google.returnTo && google.returnTo !== location.pathname) return navigate(google.returnTo, { replace: true });
+      if (google?.ok && signedIn(google)) return;
+      if (google && !google.ok && "message" in google) toast(google.message, "bad");
+      if (google && !google.ok && "pending" in google) setPendingSignIn(google.pending);
       const m = await ensureProfile();
       setMe(m);
       const [f, b] = await Promise.all([social.friends(), social.leaderboard()]);
@@ -105,6 +116,16 @@ export function FriendsPage() {
   const friends = rows ? sortByRecentlySeen(rows.filter((r) => !r.me)) : [];
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
+      {pendingSignIn && (
+        <MergeConfirm
+          pending={pendingSignIn}
+          onSignedIn={(google) => {
+            setPendingSignIn(null);
+            if (!signedIn(google)) void load();
+          }}
+          onCancelled={() => setPendingSignIn(null)}
+        />
+      )}
       <header className="flex items-center justify-between">
         <Link to="/" aria-label="Home">
           <Logo size="sm" />

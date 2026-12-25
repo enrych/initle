@@ -130,5 +130,11 @@ export type SignInProvider = "google";
 /** GET /api/account: the providers this player signed in with, and those this site offers. */
 export type AccountStatus = { providers: SignInProvider[]; available: SignInProvider[] };
 
+/**
+ * GET /api/auth/google/pending: the sign-in waiting for a yes, back from Google. The account it signs into, and how
+ * many of this device's guest friends would move into it (its guest games and streak would be discarded).
+ */
+export type PendingSignIn = { account: { name: string; avatar: string; streak: number }; friends: number };
+
 /** A row of GET /api/invites: an open invite into a live room. */
 export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: string }; at: number; expiresAt: number };

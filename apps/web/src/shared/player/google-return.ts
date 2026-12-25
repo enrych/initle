@@ -4,6 +4,8 @@
 const GOOGLE_RESULT_PARAM = "google";
 
 export const GOOGLE_SIGNED_IN = "ok";
+/** Signing in would merge this device's guest, which has progress: the player is asked first. */
+export const GOOGLE_CONFIRM = "confirm";
 
 export const isReturningFromGoogle = () => new URLSearchParams(location.search).has(GOOGLE_RESULT_PARAM);
 

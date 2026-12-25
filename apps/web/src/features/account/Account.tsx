@@ -173,7 +173,7 @@ function SignInOptions({ account }: { account: AccountStatus }) {
           Continue with Google
         </button>
       )}
-      <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Signing in to a player you already have replaces this device's unsaved progress.</p>
+      <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Your friends from this device move into your account.</p>
     </>
   );
 }
