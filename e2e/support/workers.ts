@@ -40,6 +40,9 @@ export const TEST_NOW = "2026-12-15T12:00:00.000Z";
 /** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 
+/** Where the test Workers email feedback (FEEDBACK_TO). wrangler dev's local email binding only logs what it is sent. */
+export const FEEDBACK_RECIPIENT = "owner@initle.test";
+
 export const WORKERS_DIR = "e2e/.workers";
 export const workerDir = (name: WorkerName) => `${WORKERS_DIR}/${name}`;
 export const workerUrl = (name: WorkerName) => `http://localhost:${WORKER_PORTS[name]}`;

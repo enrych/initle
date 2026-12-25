@@ -22,13 +22,13 @@
 // - is_signed_in: the account has a saved sign-in (Google).
 // - is_installed_app: the page runs as the installed app (display-mode standalone). The page says so in the
 //   `x-initle-platform` header (`installed_app`); anything else is the browser.
-// - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (useragent.ts).
+// - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (platform/user-agent.ts).
 //   The User-Agent itself is never stored or sent.
 // - the privacy settings: no IP and no GeoIP. A person profile holds only these properties (PostHog Persons and cohorts).
 import { PLATFORM_HEADER, Platform } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
 import type { Player } from "../players/player";
-import { type Browser, type DeviceType, type Os, readDevice } from "./useragent";
+import { type Browser, type DeviceType, type Os, readDevice } from "../platform/user-agent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
 

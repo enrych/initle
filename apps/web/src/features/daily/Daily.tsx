@@ -224,7 +224,7 @@ function DailyResult({ puzzle, st, record, countdown }: { puzzle: DailyPuzzle; s
           </span>
         </button>
       )}
-      <AccountSheet open={saveOpen} onClose={() => setSaveOpen(false)} />
+      <AccountSheet open={saveOpen} onClose={() => setSaveOpen(false)} screen={{ dailyDate: puzzle.date }} />
 
       {isToday && friends && (
         <Card className="space-y-3">
@@ -267,7 +267,7 @@ function DailyHeader({ puzzle }: { puzzle: DailyPuzzle }) {
         </div>
         {puzzle.date}
       </div>
-      <AccountButton compact className="ml-2" />
+      <AccountButton compact className="ml-2" screen={{ dailyDate: puzzle.date }} />
     </header>
   );
 }
