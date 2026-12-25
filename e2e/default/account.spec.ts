@@ -35,8 +35,10 @@ async function signInWithGoogle(page: Page) {
   await expect(page.getByRole("dialog", { name: "Save your progress" })).toBeVisible();
   const backTo = new URL(page.url()).pathname;
   await page.getByRole("button", { name: "Continue with Google" }).click();
-  await page.waitForURL((url) => url.pathname === backTo);
+  // Google returns to /friends?google=ok, which toasts and only then moves on to the starting page. The starting page
+  // matches before the browser has even left, so the URL is checked after the toast proves the round trip.
   await expect(page.getByText(/Signed in\. Playing as/)).toBeVisible();
+  await page.waitForURL((url) => url.pathname === backTo && !url.searchParams.has("google"));
 }
 
 /** A device that has a guest player (its friend code). */
@@ -91,6 +93,8 @@ test("Google sign-in keeps the device's player; a second device switches to it",
   await shot(a, "account-1-sheet");
   await signInWithGoogle(a);
   expect(await storedFriendCode(a)).toBe(codeA);
+  // The URL is /daily before the Daily replaces the Friends page; a sheet opened on the outgoing page would vanish.
+  await expect(a.getByPlaceholder("Your guess")).toBeVisible();
   await a.getByRole("button", { name: "Your account" }).click();
   await expect(a.getByText(/Signed in with Google/)).toBeVisible();
   await shot(a, "account-2-signed-in");
