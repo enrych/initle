@@ -46,7 +46,8 @@ export type Me = { id: string; name: string; avatar: string; hidden: boolean; re
 /** How everyone did on one Daily: `byStage[i]` players solved it at guess i + 1 (one entry per stage). */
 export type DailyStats = { byStage: number[]; failed: number };
 
-export type DailyAttempt = { guess: string; newlyLocked: number };
+/** `guess`: null only for a game whose text was never kept (old games). */
+export type DailyAttempt = { guess: string | null; newlyLocked: number };
 
 /** Today's game as the server keeps it for this account. */
 export type DailyGame = {

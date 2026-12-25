@@ -1,14 +1,18 @@
 // At scale: a player's Daily record after years of play, and the catalogue (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
 // import leaves them. Every catalogue query (catalogue/queries.ts CATALOGUE, solo/progress.ts SOLO_QUERIES) must seek an index, never scan puzzles, and the hot ones
 // read only the rows they need. Rows read, not time, is asserted: it is the same on any machine (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
+import { dayDate } from "@initle/core";
 import { describe, expect, it, vi } from "vitest";
 import { randomPuzzles } from "../src/catalogue/draw";
 import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
 import { CATALOGUE, LOW_UNUSED } from "../src/catalogue/queries";
+import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
+import { FRESH_GAME, playGuess } from "../src/daily/game";
 import { dailyRecordQuery, readDailyRecord } from "../src/daily/record";
+import { findPlayerGame, readGame, saveGuess } from "../src/daily/results-repo";
 import { dailyPuzzle, pickDaily } from "../src/daily/schedule";
 import { soloNext } from "../src/solo/solo";
-import { catalogueQueries, db, explain, forgetCaches, makePlayer, orm, rowsRead, sqlOf } from "./helpers";
+import { catalogueQueries, countingDb, dailyItem, db, explain, forgetCaches, makePlayer, orm, putResult, rowsRead, sqlOf } from "./helpers";
 
 const SECRET = "test-progress-secret";
 
@@ -74,8 +78,8 @@ describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
     await db
       .prepare(
         `WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ?3)
-         INSERT INTO daily_results (player_id, puzzle_id, daily_date, attempts, started_at, solved_at)
-         SELECT ?1, ?2, date('2010-01-01', '+' || k || ' days'), '[1]', k * 1000, k * 1000 + 500 FROM n`,
+         INSERT INTO daily_results (player_id, puzzle_id, daily_date, guesses, started_at, solved_at)
+         SELECT ?1, ?2, date('2010-01-01', '+' || k || ' days'), 1, k * 1000, k * 1000 + 500 FROM n`,
       )
       .bind(player.id, puzzle, GAMES)
       .run();
@@ -85,6 +89,44 @@ describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
     const ms = await time(50, () => readDailyRecord(db, player.id, today));
     console.info(JSON.stringify({ dailyRecord: { games: GAMES, plan, rowsRead: read, avgMs: ms } }));
     expect(read).toBeLessThanOrEqual(READS_PER_ROW * (GAMES + 1));
+  });
+});
+
+describe("every Daily query seeks an index", () => {
+  it("reads a date's games in ranking order from its index, and one game and its guesses by their keys", async () => {
+    const day = 700;
+    const item = await dailyItem(day);
+    const players = [];
+    for (const [guesses, solved] of [[1, true], [3, true], [5, false]] as const) {
+      const { player, token } = await makePlayer();
+      await putResult(player.id, day, { guesses, solved });
+      players.push({ player, token });
+    }
+    const { player: me, token } = players[0]!;
+    const recorded = countingDb(db);
+    forgetBoards();
+    await globalBoard(recorded.db, day, me);
+    await friendsBoard(recorded.db, me, dayDate(day), 0);
+    await readGame(recorded.db, me.id, day, item);
+    await findPlayerGame(recorded.db, token, day, item);
+    const { player: next } = await makePlayer();
+    await saveGuess(recorded.db, next, day, item, null, playGuess(item, FRESH_GAME, item.text).game);
+
+    const plans = new Map<string, string[]>();
+    for (const sql of new Set(recorded.statements)) plans.set(sql, await explain(sql));
+    const steps = [...plans.values()].flat();
+    expect(steps.filter((step) => /^SCAN (r|m|daily_results|daily_guesses)\b/.test(step))).toEqual([]);
+    // The board's top, its count, my rank and the stats: a date's games through the ranking index.
+    const byDate = steps.filter((step) => /^SEARCH r .*\(daily_date=\?\)$/.test(step));
+    expect(byDate).toHaveLength(4);
+    for (const step of byDate) expect(step).toMatch(/^SEARCH r USING (COVERING )?INDEX daily_results_date_ranking \(daily_date=\?\)$/);
+    const top = [...plans].find(([sql]) => /from "daily_results" "r" .* order by/.test(sql))!;
+    expect(top[1].join("; ")).not.toMatch(/TEMP B-TREE/);
+    // One game, and its guesses, by their keys.
+    for (const step of steps.filter((s) => /^SEARCH (daily_results|m) /.test(s))) expect(step).toMatch(/INDEX daily_results_player_date \(player_id=\? AND daily_date=\?\)/);
+    const guesses = steps.filter((step) => /^SEARCH (g|daily_guesses) /.test(step));
+    expect(guesses.length).toBeGreaterThanOrEqual(2);
+    for (const step of guesses) expect(step).toMatch(/INDEX sqlite_autoindex_daily_guesses_1 \(player_id=\? AND daily_date=\?/);
   });
 });
 

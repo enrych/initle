@@ -3,7 +3,7 @@
 // column has one name in SQL and in code. Not here: STRICT and the triggers (Drizzle has no words for them); they
 // live in the migrations only.
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
 
@@ -235,24 +235,37 @@ export const dailyResults = sqliteTable(
       .notNull()
       .references(() => puzzles.id),
     daily_date: text(),
-    attempts: text().notNull().default("[]"),
     started_at: integer().notNull(),
     solved_at: integer(),
     failed_at: integer(),
+    guesses: integer().notNull().default(0),
   },
   (t) => [
     check("daily_results_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
-    check("daily_results_attempts", sql`json_valid(attempts) AND json_type(attempts) = 'array' AND json_array_length(attempts) <= 5`),
     check("daily_results_one_outcome", sql`solved_at IS NULL OR failed_at IS NULL`),
+    check("daily_results_guesses", sql`guesses BETWEEN 0 AND 5`),
     uniqueIndex("daily_results_player_date").on(t.player_id, t.daily_date),
     // The ranking's expressions (apps/server daily/ranking.ts RANK): a query spelling them the same reads this order.
-    index("daily_results_date_rank").on(
-      t.daily_date,
-      sql`solved_at IS NULL`,
-      sql`json_array_length(attempts)`,
-      sql`COALESCE(solved_at, failed_at) - started_at`,
-    ),
-    index("daily_results_rank").on(t.puzzle_id, sql`solved_at IS NULL`, sql`json_array_length(attempts)`, sql`COALESCE(solved_at, failed_at) - started_at`),
+    index("daily_results_date_ranking").on(t.daily_date, sql`solved_at IS NULL`, t.guesses, sql`COALESCE(solved_at, failed_at) - started_at`),
     index("daily_results_player_puzzle").on(t.player_id, t.puzzle_id),
+  ],
+);
+
+export const dailyGuesses = sqliteTable(
+  "daily_guesses",
+  {
+    player_id: integer().notNull(),
+    daily_date: text().notNull(),
+    guess_number: integer().notNull(),
+    // NULL only for a game whose text was never kept (migrations/0027).
+    guess: text(),
+    words_found: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.player_id, t.daily_date, t.guess_number] }),
+    foreignKey({ columns: [t.player_id, t.daily_date], foreignColumns: [dailyResults.player_id, dailyResults.daily_date] }).onDelete("cascade"),
+    check("daily_guesses_guess_number", sql`guess_number BETWEEN 1 AND 5`),
+    check("daily_guesses_guess", sql`guess IS NULL OR length(guess) BETWEEN 1 AND 120`),
+    check("daily_guesses_words_found", sql`words_found >= 0`),
   ],
 );

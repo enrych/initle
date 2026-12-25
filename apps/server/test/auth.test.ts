@@ -15,7 +15,7 @@ const friendIds = async (id: number) =>
 const gamesOf = async (id: number) =>
   (
     await db
-      .prepare("SELECT daily_date date, json_array_length(attempts) guesses, solved_at IS NOT NULL solved FROM daily_results WHERE player_id = ? ORDER BY daily_date")
+      .prepare("SELECT daily_date date, guesses, solved_at IS NOT NULL solved FROM daily_results WHERE player_id = ? ORDER BY daily_date")
       .bind(id)
       .all()
   ).results;

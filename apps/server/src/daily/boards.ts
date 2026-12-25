@@ -32,7 +32,7 @@ const STREAK_COLUMNS = {
 
 /** A game's columns as the boards read them (`t`: daily_results or an alias). Aliased: batched rows are read by name. */
 const resultColumns = (t: GameColumns) => ({
-  guesses: RANK.attempts(t).as("guesses"),
+  guesses: RANK.guesses(t).as("guesses"),
   solved: sql<number>`${t.solved_at} IS NOT NULL`.as("solved"),
   done: finished(t).as("done"),
   ms: RANK.ms(t).as("ms"),
@@ -92,7 +92,7 @@ export async function globalBoard(db: D1Database, day: number, me: Player | null
 
 /**
  * The top of the board, its count, and the streak board's candidates: every streak alive on some date somewhere,
- * longest first (globalBoard keeps those alive on each player's own date). The order is the daily_results_date_rank index's
+ * longest first (globalBoard keeps those alive on each player's own date). The order is the daily_results_date_ranking index's
  * (RANK), so it reads ~BOARD_SIZE entries, in order.
  */
 function readBoards(db: D1Database, date: string, now: number): Promise<Boards> {

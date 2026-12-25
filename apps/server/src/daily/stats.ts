@@ -10,10 +10,10 @@ const results = alias(dailyResults, "r");
 /** The same for every player, so 60 s old is fine; this isolate's own finishes refresh it. */
 const statsCache = new TtlCache<string, DailyStats>({ ttlMs: 60_000, maxEntries: 64 });
 
-/** Solved after n attempts counts in byStage[n - 1]. The daily_results_date_rank index answers it without reading the rows. */
+/** Solved after n guesses counts in byStage[n - 1]. The daily_results_date_ranking index answers it without reading the rows. */
 export const dailyStatsQuery = (orm: Database, date: string) =>
   orm
-    .select({ solved: sql<number>`${results.solved_at} IS NOT NULL`.as("solved"), guesses: RANK.attempts(results).as("guesses"), n: sql<number>`COUNT(*)`.as("n") })
+    .select({ solved: sql<number>`${results.solved_at} IS NOT NULL`.as("solved"), guesses: RANK.guesses(results).as("guesses"), n: sql<number>`COUNT(*)`.as("n") })
     .from(results)
     .where(and(eq(results.daily_date, date), finished(results)))
     .groupBy(sql`1`, sql`2`);

@@ -5,7 +5,7 @@ import { readGame, saveGuess } from "../src/daily/results-repo";
 import { REPEAT_DAYS } from "../src/daily/schedule";
 import { dailyStatsQuery, toDailyStats } from "../src/daily/stats";
 import type { Player } from "../src/players/player";
-import { dailyItem, db, makePlayer, orm, setStreak } from "./helpers";
+import { dailyItem, db, makePlayer, orm, putResult, setStreak } from "./helpers";
 
 const win = (guesses = 1): DailyGame => ({ guesses, locked: [0], attempts: Array.from({ length: guesses }, () => ({ guess: "x", newlyLocked: 1 })), done: true, solved: true });
 const loss: DailyGame = { guesses: 5, locked: [], attempts: Array.from({ length: 5 }, () => ({ guess: "x", newlyLocked: 0 })), done: true, solved: false };
@@ -72,7 +72,7 @@ describe("Daily streaks (saveGuess)", () => {
     const { player } = await makePlayer();
     await save(player, 10, null, win(2));
     await save(player, 11, null, loss);
-    const rows = await db.prepare("SELECT json_array_length(attempts) n, solved_at IS NOT NULL s, failed_at IS NOT NULL f FROM daily_results WHERE player_id = ? ORDER BY puzzle_id").bind(player.id).all();
+    const rows = await db.prepare("SELECT guesses n, solved_at IS NOT NULL s, failed_at IS NOT NULL f FROM daily_results WHERE player_id = ? ORDER BY puzzle_id").bind(player.id).all();
     expect(rows.results.map((r) => [r.n, r.s, r.f]).sort()).toEqual([[2, 1, 0], [5, 0, 1]].sort());
   });
 });
@@ -94,11 +94,10 @@ describe("Daily game state", () => {
     expect(await save(player, 20, one, { ...one, guesses: 2, attempts: [...attempts, { guess: "qqq", newlyLocked: 0 }] })).toBe(true);
   });
 
-  it("reads a game from before the server kept guesses (blank attempts) as its count, with no words found", async () => {
+  it("reads a game from before the server kept guesses (no text) as its count, with no words found", async () => {
     const { player } = await makePlayer();
     const item = await dailyItem(21);
-    const blank = JSON.stringify([{ guess: "", newlyLocked: 0 }, { guess: "", newlyLocked: 0 }]);
-    await db.prepare("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at) VALUES (?, ?, ?, 1, 2)").bind(player.id, item.id, blank).run();
+    await putResult(player.id, 21, { guesses: 2, solved: true });
     expect(await readGame(db, player.id, 21, item)).toMatchObject({ guesses: 2, locked: [], done: true, solved: true });
   });
 });
