@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { KNOWN_ANSWERS_FILE, KNOWN_PACK } from "./catalogue";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
-import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -35,7 +35,7 @@ function buildSettings(): Record<WorkerName, Settings> {
   // Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
   // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
-  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW };
+  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
