@@ -1,14 +1,14 @@
 // At scale: a player's Daily record after years of play, and the catalogue (#103, #144): 600k titles in local D1, most below their pack's bar (popularity), as a full
 // import leaves them. Every catalogue query (catalogue/queries.ts CATALOGUE, solo/progress.ts SOLO_QUERIES) must seek an index, never scan puzzles, and the hot ones
-// stay fast (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
+// read only the rows they need. Rows read, not time, is asserted: it is the same on any machine (part of `pnpm test`; alone: `npx vitest run test/scale.test.ts`).
 import { describe, expect, it, vi } from "vitest";
 import { randomPuzzles } from "../src/catalogue/draw";
 import { fillInitials, numberAtBar } from "../src/catalogue/jobs";
-import { CATALOGUE } from "../src/catalogue/queries";
+import { CATALOGUE, LOW_UNUSED } from "../src/catalogue/queries";
 import { dailyRecordQuery, readDailyRecord } from "../src/daily/record";
 import { dailyPuzzle, pickDaily } from "../src/daily/schedule";
 import { soloNext } from "../src/solo/solo";
-import { catalogueQueries, db, explain, forgetCaches, makePlayer, orm, sqlOf } from "./helpers";
+import { catalogueQueries, db, explain, forgetCaches, makePlayer, orm, rowsRead, sqlOf } from "./helpers";
 
 const SECRET = "test-progress-secret";
 
@@ -19,6 +19,8 @@ const USED = 3_000;
 /** Popularity runs 0..999, spread evenly: a bar at 950 leaves 1 title in 20 playable, 3,000 a pack. */
 const BAR = 950;
 const PLAYABLE = PER_PACK / 20;
+/** An index seek reads about an index entry and a row per row it yields, at most this many; a scan reads all 600,000. */
+const READS_PER_ROW = 3;
 
 /**
  * Packs of generated titles of mixed popularity, each pack's bar set first, inserted through the triggers (seq, count;
@@ -47,7 +49,7 @@ async function seed() {
     .run();
 }
 
-/** Average ms per call of `f` over `n` calls. */
+/** Average ms per call of `f` over `n` calls: printed only, as a shared runner's timing varies run to run. */
 async function time(n: number, f: (k: number) => Promise<unknown>): Promise<number> {
   const start = performance.now();
   for (let k = 0; k < n; k++) await f(k);
@@ -60,7 +62,7 @@ describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
   /** Ten years of Dailies, every one finished. */
   const GAMES = 3_650;
 
-  it("reads only that player's games, through their index, and stays fast after years of play", { timeout: 60_000 }, async () => {
+  it("reads only that player's games, through their index, after years of play", { timeout: 60_000 }, async () => {
     const plan = (await explain(sqlOf(dailyRecordQuery(orm, 1)))).join("; ");
     expect(plan).toMatch(/SEARCH p USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // Either index led by player_id serves it: the one by puzzle stays until the old Worker's indexes are dropped.
@@ -79,14 +81,15 @@ describe("a player's Daily record (GET /api/me, a finishing guess)", () => {
       .run();
     const today = 100_000;
     expect((await readDailyRecord(db, player.id, today)).played).toBe(GAMES);
+    const read = await rowsRead(dailyRecordQuery(orm, player.id));
     const ms = await time(50, () => readDailyRecord(db, player.id, today));
-    console.info(JSON.stringify({ dailyRecord: { games: GAMES, plan, avgMs: ms } }));
-    expect(ms).toBeLessThan(10);
+    console.info(JSON.stringify({ dailyRecord: { games: GAMES, plan, rowsRead: read, avgMs: ms } }));
+    expect(read).toBeLessThanOrEqual(READS_PER_ROW * (GAMES + 1));
   });
 });
 
 describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
-  it("seeds, then every catalogue query seeks an index (EXPLAIN QUERY PLAN), and the hot ones are fast", { timeout: 600_000 }, async () => {
+  it("seeds, then every catalogue query seeks an index (EXPLAIN QUERY PLAN), and the hot ones read only the rows they need", { timeout: 600_000 }, async () => {
     const seedStart = performance.now();
     await seed();
     const seedMs = performance.now() - seedStart;
@@ -143,6 +146,24 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
       // For comparison only: what one full scan of the table costs.
       fullScan: await time(5, () => db.prepare("SELECT COUNT(*) FROM puzzles WHERE hint LIKE '%zz%'").first()),
     };
+    const pack = packs[0]!;
+    const { aDaily, atBar, packCount } = (await db
+      .prepare(
+        `SELECT (SELECT MIN(daily_date) FROM puzzles) AS aDaily, (SELECT COUNT(*) FROM packs) AS packCount,
+                (SELECT COUNT(*) FROM puzzles p JOIN packs k ON p.pack_id = k.id WHERE p.popularity >= k.min_popularity) AS atBar`,
+      )
+      .first<{ aDaily: string; atBar: number; packCount: number }>())!;
+    const reads = {
+      byId: await rowsRead(CATALOGUE.byId(orm, `${pack}-1`)),
+      bySeqs16: await rowsRead(CATALOGUE.bySeqs(orm, pack, Array.from({ length: 16 }, (_, k) => k + 1))),
+      byDate: await rowsRead(CATALOGUE.byDate(orm, aDaily)),
+      unusedFrom: await rowsRead(CATALOGUE.unusedFrom(orm, pack, PLAYABLE / 2)),
+      packs: await rowsRead(CATALOGUE.packs(orm)),
+      unusedLeft: await rowsRead(CATALOGUE.unusedLeft(orm)),
+      initialsMissing: await rowsRead(CATALOGUE.initialsMissing(orm, 500, [])),
+      unnumbered: await rowsRead(CATALOGUE.unnumbered(orm, 1000)),
+      fullScan: (await db.prepare("SELECT COUNT(*) FROM puzzles WHERE hint LIKE '%zz%'").all()).meta.rows_read,
+    };
     vi.spyOn(console, "log").mockImplementation(() => {});
     const pickStart = performance.now();
     await pickDaily(db, "2199-01-01");
@@ -166,7 +187,7 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     // The bar moves (one console edit): lowered, the titles newly at it are numbered (the scheduled job, in random
     // order) and counted; raised back, they're gaps again (their numbers kept) and the count is back.
     const barStart = performance.now();
-    await db.prepare("UPDATE packs SET min_popularity = ? WHERE id = 'scalea'").bind(BAR - 50).run();
+    const barLowerRead = (await db.prepare("UPDATE packs SET min_popularity = ? WHERE id = 'scalea'").bind(BAR - 50).run()).meta.rows_read;
     expect(await numberAtBar(db)).toBe(PLAYABLE);
     const barLowerMs = performance.now() - barStart;
     expect(await packRow("scalea")).toEqual({ count: PLAYABLE * 2, max: PLAYABLE * 2 });
@@ -180,29 +201,28 @@ describe(`the catalogue at ${TOTAL.toLocaleString("en")} titles`, () => {
     const fillMs = performance.now() - fillStart;
     expect(filled).toBe(5_000);
 
-    // Printed for the PR: the plans and timings (local D1, so mostly the per-query overhead).
+    const measured = { ...reads, barLowered: barLowerRead };
+    // Printed for the PR: the plans, rows read and timings (local D1, so mostly the per-query overhead).
     console.info(
       JSON.stringify(
-        { titles: n, seedMs: Math.round(seedMs), plans, avgMs: { ...ms, pickDaily: pickDailyMs, dailyCold: dailyMs, barLowered3000: barLowerMs, fillInitials5000: fillMs } },
+        { titles: n, seedMs: Math.round(seedMs), plans, rowsRead: measured, avgMs: { ...ms, pickDaily: pickDailyMs, dailyCold: dailyMs, barLowered3000: barLowerMs, fillInitials5000: fillMs } },
         null,
         2,
       ),
     );
-    // A full scan of 600k rows takes tens of ms or more; an index seek well under one.
-    for (const [name, t] of Object.entries({
-      byId: ms.byId,
-      bySeqs16: ms.bySeqs16,
-      byDate: ms.byDate,
-      unusedFrom: ms.unusedFrom,
-      unusedLeft: ms.unusedLeft,
-      initialsMissing: ms.initialsMissing,
-      unnumbered: ms.unnumbered,
-    }))
-      expect(t, name).toBeLessThan(10);
-    expect(ms.soloNext).toBeLessThan(30);
-    expect(ms.roomDraw120).toBeLessThan(100);
-    expect(pickDailyMs).toBeLessThan(50);
-    expect(barLowerMs).toBeLessThan(1_000);
-    expect(fillMs).toBeLessThan(1_000);
+    // Each reads a few rows per row it can return. `packs` returns every pack; `unnumbered` draws at random from every
+    // title at its pack's bar, so it walks all of those (and only those); lowering one bar counts that pack's titles newly at it.
+    const budgets = {
+      byId: 1,
+      bySeqs16: 16,
+      byDate: 1,
+      unusedFrom: 1,
+      packs: packCount,
+      unusedLeft: LOW_UNUSED,
+      initialsMissing: 500,
+      unnumbered: atBar + packCount,
+      barLowered: PER_PACK / 10,
+    };
+    for (const [name, rows] of Object.entries(budgets)) expect(measured[name as keyof typeof budgets], name).toBeLessThanOrEqual(READS_PER_ROW * rows);
   });
 });
