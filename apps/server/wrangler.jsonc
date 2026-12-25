@@ -39,8 +39,14 @@
   "ratelimits": [
     { "name": "IP_LIMITER", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } },
     { "name": "PLAY_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
-    { "name": "WRITE_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
+    { "name": "WRITE_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } },
+    { "name": "FEEDBACK_LIMITER", "namespace_id": "1006", "simple": { "limit": 5, "period": 60 } },
+    { "name": "FEEDBACK_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
+  // In-app feedback (src/feedback/), emailed to the owner through Cloudflare Email Sending. The recipient is the
+  // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback is only
+  // stored. The sender is FEEDBACK_FROM (vars), an address on the onboarded sending domain.
+  "send_email": [{ "name": "FEEDBACK_EMAIL" }],
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {
     // The production hostname (no scheme); per-environment. Sign-in origins are built from it.
@@ -50,7 +56,9 @@
     // PostHog region for analytics (src/analytics/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
     "POSTHOG_HOST": "https://eu.i.posthog.com",
     // Daily games older than this many days keep their result, not the guesses typed (src/daily/compact.ts).
-    "COMPACT_AFTER_DAYS": "30"
+    "COMPACT_AFTER_DAYS": "30",
+    // The sender of feedback emails (src/feedback/feedback-email.ts): an address on enry.ch, onboarded for Email Sending.
+    "FEEDBACK_FROM": "initle-feedback@enry.ch"
   },
   // The maintenance switch MAINTENANCE (src/platform/maintenance.ts: "writes" pauses every database write) is set in the
   // dashboard only (Settings → Variables and Secrets), never here: keep_vars stops a deploy from resetting it, so it

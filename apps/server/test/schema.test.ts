@@ -12,6 +12,7 @@ describe("schema (#94)", () => {
     expect(tables.map((t) => t.name)).toEqual([
       "daily_results",
       "devices",
+      "feedback",
       "friends",
       "identities",
       "job_cursors",
@@ -25,13 +26,14 @@ describe("schema (#94)", () => {
     for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
   });
 
-  it("links every player column with a cascading foreign key", async () => {
+  it("links every player column with a cascading foreign key, but feedback's, which outlives the player", async () => {
     const links = await all<{ t: string; from: string; table: string; on_delete: string }>(
       `SELECT m.name AS t, f."from", f."table", f.on_delete FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'players' ORDER BY 1, 2`,
     );
     expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
       "daily_results.player_id CASCADE",
       "devices.player_id CASCADE",
+      "feedback.player_id SET NULL",
       "friends.friend_id CASCADE",
       "friends.player_id CASCADE",
       "identities.player_id CASCADE",
