@@ -101,13 +101,8 @@ Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= p
 `pnpm db:studio` opens Drizzle Studio on the production D1 in your browser (https://local.drizzle.studio). D1 has no wire protocol, so it goes through Cloudflare's HTTP API with an API token:
 
 1. Cloudflare dashboard → My Profile → API Tokens → Create Custom Token, permission **Account · D1 · Read** (Edit only if you mean to change rows).
-2. Keep the values outside the repo, e.g. in `~/initle-private/.env`:
-   ```
-   CLOUDFLARE_ACCOUNT_ID=<account id>
-   CLOUDFLARE_D1_DATABASE_ID=<database id, apps/server/wrangler.jsonc>
-   CLOUDFLARE_D1_TOKEN=<token>
-   ```
-3. `set -a; . ~/initle-private/.env; set +a; pnpm db:studio`
+2. `cp .env.example .env` (gitignored) and fill in `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID` (apps/server/wrangler.jsonc) and `CLOUDFLARE_D1_TOKEN`.
+3. `set -a; . ./.env; set +a; pnpm db:studio`
 
 It reads the schema from `packages/db`; migrations stay hand-written SQL.
 

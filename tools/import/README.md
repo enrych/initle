@@ -31,7 +31,7 @@ IMDb-only title `<pack>-<10^12 + IMDb number>` (`titleNumber`), so the two never
 The bollywood pack uses the TMDB API under its terms of use (https://www.themoviedb.org/api-terms-of-use): free,
 non-commercial use, with TMDB's notice and logo on the About page.
 
-- Set `TMDB_TOKEN` to a TMDB API read access token (v4 "API Read Access Token") in your shell before `fetch` or `build`
+- Set `TMDB_TOKEN` to a TMDB API read access token (v4 "API Read Access Token") in the repo-root `.env` (copy `.env.example`) and load it with `set -a; . ./.env; set +a` before `fetch` or `build`
   of bollywood. It is read from the environment only; never commit it.
 - Discover lists the films one release year at a time (a month at a time for a year past its 500 pages), then each
   film's details, credits and external ids: about 10,000 films, some 10,000 requests, at most 18 a second (a 429 waits

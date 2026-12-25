@@ -13,3 +13,7 @@
 # Raw Wikidata results and import batches (answers) of tools/import (#104): local only, never in this public repo
 tools/import/.cache
 tools/import/batches
+
+# Local secrets for owner tools (import, Drizzle Studio): copy .env.example to .env
+**/.env
+!.env.example
