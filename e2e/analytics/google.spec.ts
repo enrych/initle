@@ -1,11 +1,13 @@
 // Google sign-in over plain HTTP (no browser, no real Google), against the `google` stand-in. Runs on the analytics
-// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias.
+// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias, and the
+// Google profile stored on the sign-in must never reach the app or PostHog.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { randomBytes } from "node:crypto";
 import { AVATAR, apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
+import { queryDatabase } from "../support/database";
 import { expect, test } from "../support/fixtures";
-import { GOOGLE_CLIENT_ID, OTHER_APP_CODE, REJECTED_CODE } from "../support/stubs/google";
-import type { PostHogStub } from "../support/stubs/posthog";
+import { GOOGLE_CLIENT_ID, OTHER_APP_CODE, REJECTED_CODE, googleProfileOf } from "../support/stubs/google";
+import { COMMON_PROPERTIES, GAME_OPENED, type PostHogStub } from "../support/stubs/posthog";
 
 const PRODUCTION_ORIGIN = "https://initle.enry.ch";
 const STATE_COOKIE = "initle_g";
@@ -69,6 +71,9 @@ async function accountIdOf(posthog: PostHogStub, device: Device, signedIn: boole
   return properties.distinct_id!;
 }
 
+/** The profile stored on `googleUser`'s sign-in. The id is one this test made, so it is safe inside the SQL. */
+const storedProfile = (googleUser: string) => queryDatabase("analytics", `SELECT email, name, picture_url FROM identities WHERE provider = 'google' AND subject = '${googleUser}'`);
+
 const aliases = (posthog: PostHogStub) => posthog.events.filter((event) => event.event === ALIAS_EVENT);
 
 test("start: Google's auth URL for this app, its callback on this host", async ({ baseURL, google: _google, stubPorts }) => {
@@ -79,7 +84,7 @@ test("start: Google's auth URL for this app, its callback on this host", async (
   const { url } = await startSignIn(device);
   expect(url.origin + url.pathname).toBe(`http://localhost:${stubPorts.google}/auth`);
   expect(url.searchParams.get("client_id")).toBe(GOOGLE_CLIENT_ID);
-  expect(url.searchParams.get("scope")).toBe("openid");
+  expect(url.searchParams.get("scope")).toBe("openid email profile");
   expect(url.searchParams.get("redirect_uri")).toBe(`http://${new URL(baseURL!).host}/api/auth/google/callback`);
 });
 
@@ -168,4 +173,22 @@ test("a saved player isn't dropped, nor merged, when its device switches to anot
   expect(aliases(posthog).filter((event) => event.properties.alias === carolAccount)).toEqual([]);
   expect(await playerOf(c)).toBe(a.id);
   expect((await apiClient(baseURL!).get(`/api/players/${c.id}`)).status).toBe(200);
+});
+
+test("the Google name, email and photo are stored on the sign-in, and never reach the app or PostHog", async ({ baseURL, google: _google, posthog }) => {
+  const ada = newGoogleUser("ada");
+  const { email, name, picture } = googleProfileOf(ada);
+  const profile = [email, name, picture];
+  const device = await newDevice(baseURL!, "Tester A");
+  const eventsBefore = posthog.events.length;
+  expect(await signIn(baseURL!, device, ada)).toBe("ok");
+  expect(storedProfile(ada)).toEqual([{ email, name, picture_url: picture }]);
+
+  const responses = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
+  for (const res of responses) for (const value of profile) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
+  const accountId = await accountIdOf(posthog, device, true);
+  const opened = posthog.events.filter((event) => event.event === GAME_OPENED && event.properties.distinct_id === accountId);
+  for (const event of opened) expect(Object.keys(event.properties).sort()).toEqual(COMMON_PROPERTIES);
+  const sent = JSON.stringify(posthog.events.slice(eventsBefore));
+  for (const value of profile) expect(sent).not.toContain(value);
 });

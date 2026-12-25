@@ -128,8 +128,18 @@ export const identities = sqliteTable(
       .notNull()
       .references(() => players.id, { onDelete: "cascade" }),
     created_at: integer().notNull(),
+    email: text(),
+    name: text(),
+    picture_url: text(),
   },
-  (t) => [primaryKey({ columns: [t.provider, t.subject] }), check("identities_provider", sql`provider IN ('google')`), index("identities_player_id").on(t.player_id)],
+  (t) => [
+    primaryKey({ columns: [t.provider, t.subject] }),
+    check("identities_provider", sql`provider IN ('google')`),
+    check("identities_email", sql`email IS NULL OR (length(email) BETWEEN 3 AND 254 AND email GLOB '?*@?*')`),
+    check("identities_name", sql`name IS NULL OR length(name) BETWEEN 1 AND 200`),
+    check("identities_picture_url", sql`picture_url IS NULL OR (length(picture_url) <= 2048 AND picture_url GLOB 'https://*')`),
+    index("identities_player_id").on(t.player_id),
+  ],
 );
 
 export const friends = sqliteTable(

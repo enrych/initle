@@ -52,6 +52,9 @@ describe("schema (#94)", () => {
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, ?, 1)", player.id, player.id);
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, 999999999, 1)", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('email', 'x', ?, 1)", player.id);
+    await refused("INSERT INTO identities (provider, subject, player_id, created_at, picture_url) VALUES ('google', 'x', ?, 1, 'http://lh3.googleusercontent.com/a')", player.id);
+    await refused("INSERT INTO identities (provider, subject, player_id, created_at, email) VALUES ('google', 'x', ?, 1, 'no-at-sign')", player.id);
+    await refused("INSERT INTO identities (provider, subject, player_id, created_at, name) VALUES ('google', 'x', ?, 1, '')", player.id);
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, '[]', 1, 2, 2)", player.id, item.id);
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, ?, '[1,2,3,4,5,6]', 1)", player.id, item.id);
     await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, 'nope-1', '[]', 1)", player.id);

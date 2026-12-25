@@ -9,10 +9,10 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 20 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 25 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
-        <p>Initle needs no sign-up and never stores your email, phone number or real name. You pick a nickname and play. Signing in is optional.</p>
+        <p>Initle needs no sign-up. You pick a nickname and play. Signing in is optional; only if you sign in with Google do we store your Google name, email and photo link. We never store your phone number.</p>
 
         <h2 className="font-display text-xl">What we store</h2>
         <ul className="list-disc space-y-1 pl-6">
@@ -35,7 +35,10 @@ export function PrivacyPage() {
             deleted or stops working.
           </li>
           <li>
-            <b>Signing in (optional):</b> if you sign in with Google, we store only the ID number Google gives us for your account: not your email, name or photo. Signing out of a device keeps your saved player.
+            <b>Signing in (optional):</b> if you sign in with Google, we store the ID number Google gives us for your account, and the name, email address (only one Google has
+            verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you; the name, email and photo are for your
+            account, and later for showing your Google photo as your avatar. Today the app shows none of them, and they are never sent to analytics. Signing out of a device keeps
+            your saved player; deleting your account deletes them.
           </li>
           <li>
             <b>Game stats:</b> anonymous totals such as how many people solved today's Daily, and summaries of finished games without names.
@@ -60,8 +63,9 @@ export function PrivacyPage() {
         <h2 className="font-display text-xl">Deleting your account</h2>
         <p>
           Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
-          nickname, avatar, friend code, private account ID, device IDs, Google sign-in, friends list (you also leave your friends' lists), Daily results and streaks (so you leave the
-          leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
+          nickname, avatar, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
+          your friends' lists), Daily results and streaks (so you leave the leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push
+          subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
         </p>
         <p>What is kept after deletion:</p>

@@ -1,5 +1,5 @@
 // Google's sign-in endpoints (GOOGLE_AUTH_URL, GOOGLE_TOKEN_URL): /auth signs everyone in as one Google user, unique
-// to the test; /token turns the code it is handed into that Google user's ID token.
+// to the test; /token turns the code it is handed into that Google user's ID token, with their profile.
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { listen, readBody, stop } from "./http";
@@ -11,6 +11,14 @@ export const REJECTED_CODE = "bad";
 export const OTHER_APP_CODE = "wrong-aud";
 
 export type GoogleStub = { user: string };
+export type GoogleProfile = { email: string; name: string; picture: string };
+
+/** The verified email, name and photo URL the stand-in gives Google user `user`: unique to them. */
+export const googleProfileOf = (user: string): GoogleProfile => ({
+  email: `${user}@example.com`,
+  name: `Google Name ${user}`,
+  picture: `https://lh3.googleusercontent.com/a/${user}=s96-c`,
+});
 
 export const googleSettings = (port: number) => ({
   GOOGLE_CLIENT_ID,
@@ -49,6 +57,6 @@ function redirectBack(authUrl: URL, user: string) {
 function idToken(code: string) {
   const base64url = (claims: object) => Buffer.from(JSON.stringify(claims)).toString("base64url");
   const audience = code === OTHER_APP_CODE ? "someone-else" : GOOGLE_CLIENT_ID;
-  const claims = { iss: "https://accounts.google.com", aud: audience, sub: code, exp: Math.floor(Date.now() / 1000) + 600 };
+  const claims = { iss: "https://accounts.google.com", aud: audience, sub: code, exp: Math.floor(Date.now() / 1000) + 600, email_verified: true, ...googleProfileOf(code) };
   return `${base64url({ alg: "none" })}.${base64url(claims)}.x`;
 }

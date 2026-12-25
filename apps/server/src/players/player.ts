@@ -1,7 +1,7 @@
 // A player is identified by a secret device token (sent as `x-initle-token`, stored hashed in `devices`) and shown
 // to others by a public friend code (`players.friend_code`). Each player also has a private, permanent account id
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
-// leaves the server. No emails.
+// leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here.
 import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
 import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
 import { requestZone, today } from "../platform/time-zones";

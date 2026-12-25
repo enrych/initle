@@ -3,16 +3,12 @@
 // calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
 // events: not the Daily, Solo, profile or room actions. Runs on the analytics Worker, one test at a time.
 import { CONFIG, FRIEND_CODE_RE, PLATFORM_HEADER, Platform } from "@initle/core";
-import { execFileSync } from "node:child_process";
 import { AVATAR, newToken, okBody, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
+import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
-import { BAD_REQUEST_EVENT, type CapturedEvent, type PostHogStub } from "../support/stubs/posthog";
-import { workerDir } from "../support/workers";
-
-const GAME_OPENED = "game_opened";
-const COMMON_PROPERTIES = ["$browser", "$device_type", "$geoip_disable", "$ip", "$os", "distinct_id", "is_installed_app", "is_signed_in"];
+import { BAD_REQUEST_EVENT, COMMON_PROPERTIES, GAME_OPENED, type CapturedEvent, type PostHogStub } from "../support/stubs/posthog";
 
 /** Devices the test players use: a real User-Agent, and the $os/$browser/$device_type the server must read from it. */
 const DEVICES = {
@@ -105,16 +101,7 @@ function expectAccountIdsPrivate(players: TestPlayer[]) {
   expect(seen.filter((text) => /"account_?id"/i.test(text))).toEqual([]);
 }
 
-/** Rows of the analytics Worker's local D1. */
-function queryDatabase(sql: string): Record<string, unknown>[] {
-  const out = execFileSync("pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--local", "--persist-to", `../../${workerDir("analytics")}/state`, "--json", "--command", sql], {
-    cwd: "apps/server",
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  return JSON.parse(out)[0].results;
-}
-const countPlayers = () => Number(queryDatabase("SELECT COUNT(*) AS n FROM players")[0].n);
+const countPlayers = () => Number(queryDatabase("analytics", "SELECT COUNT(*) AS n FROM players")[0].n);
 
 test("without a token nothing is sent and no player is made", async ({ baseURL, posthog }) => {
   const guest = newPlayer(baseURL!, "Guest", "iphoneSafari");
@@ -202,7 +189,7 @@ test("account ids are private and unique: never in a response or room message, o
   expect(new Set(accountIds).size).toBe(accountIds.length);
   expectAccountIdsPrivate(players);
 
-  const rows = queryDatabase("SELECT friend_code AS id, account_id FROM players") as { id: string; account_id: string | null }[];
+  const rows = queryDatabase("analytics", "SELECT friend_code AS id, account_id FROM players") as { id: string; account_id: string | null }[];
   for (const row of rows) expect(row.account_id ?? "", `player ${row.id}`).toMatch(UUID_V7_RE);
   expect(new Set(rows.map((row) => row.account_id)).size).toBe(rows.length);
   for (const player of players) expect(rows).toContainEqual({ id: player.friendCode, account_id: player.accountId });
