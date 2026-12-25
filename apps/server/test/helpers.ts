@@ -17,6 +17,12 @@ const dialect = new SQLiteSyncDialect();
 /** A Drizzle query's SQL text, as D1 is sent it. */
 export const sqlOf = (query: { getSQL(): SQL }) => dialect.sqlToQuery(query.getSQL()).sql;
 
+/** The rows D1 reads to run a Drizzle read query: its cost, the same on any machine (wall-clock time is not). */
+export async function rowsRead(query: { getSQL(): SQL }): Promise<number> {
+  const { sql, params } = dialect.sqlToQuery(query.getSQL());
+  return (await db.prepare(sql).bind(...params).all()).meta.rows_read;
+}
+
 /**
  * Every catalogue and Solo query (catalogue/queries.ts CATALOGUE, solo/progress.ts SOLO_QUERIES), built with sample
  * arguments, `n` values to each list: name and SQL text. Typed on both, so a new query needs its sample here.
