@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
 import { fillInitials, numberAtBar } from "./catalogue/jobs";
-import { compactAfterDays, compactDailyResults } from "./daily/compact";
 import { daily } from "./daily/routes";
 import { pickAhead } from "./daily/schedule";
 import { d1Session } from "./platform/d1-session";
@@ -37,7 +36,7 @@ const api = new Hono<{ Bindings: Env }>()
 
 /**
  * The hourly job, in order: keep the next Dailies picked (so requests only read), fill titles' initials, number the
- * titles a lowered bar let in, queue the streak reminders of the zones where it's evening now, compact old games.
+ * titles a lowered bar let in, queue the streak reminders of the zones where it's evening now.
  * One failing doesn't stop the others.
  */
 const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknown> }[] = [
@@ -45,7 +44,6 @@ const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknow
   { name: "Filling titles' initials", run: (env) => fillInitials(env.DB) },
   { name: "Numbering titles a lowered bar let in", run: (env) => numberAtBar(env.DB) },
   { name: "Queueing streak reminders", run: (env, at) => queueReminders(env, at) },
-  { name: "Compacting old Daily games", run: (env, at) => compactDailyResults(env.DB, at, compactAfterDays(env)) },
 ];
 
 async function runHourlyJobs(env: Env, at: number): Promise<void> {
@@ -83,7 +81,7 @@ export default {
   // The hourly Cron Trigger (wrangler.jsonc).
   async scheduled(controller, env) {
     // Writes paused (the database is being copied): skip; 2 dates are kept ahead, so the next run catches up.
-    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies, reminding or compacting this run");
+    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies or reminding this run");
     await runHourlyJobs(env, controller.scheduledTime);
   },
 

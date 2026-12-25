@@ -87,4 +87,7 @@ describe("schema (#94)", () => {
     for (const bad of ["tt", "tt12a", "nm0000001", "0111161", "TT0111161"]) await expect(add(6, null, bad), bad).rejects.toThrow();
     expect(await count("puzzles", "imdb_id = 'tt0111161'")).toBe(1);
   });
+  it("keeps no compaction cursor: old Daily games keep every guess (#182)", async () => {
+    expect(await count("job_cursors")).toBe(0);
+  });
 });

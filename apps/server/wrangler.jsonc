@@ -7,7 +7,7 @@
   "preview_urls": false,
   // Hourly: keep yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts pickAhead), before any
   // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before), and queue the streak reminders of the
-  // zones where it's 20:00 now (src/reminders/reminders.ts), and compact Daily games older than COMPACT_AFTER_DAYS (src/daily/compact.ts).
+  // zones where it's 20:00 now (src/reminders/reminders.ts).
   "triggers": { "crons": ["0 * * * *"] },
   // Streak reminders: the hourly job queues due players, the consumer (this Worker's queue handler) sends the
   // pushes. One small message per invocation, sized for the Free plan limits too (src/reminders/reminders.ts). Create the queue
@@ -48,9 +48,7 @@
     "VAPID_PUBLIC_KEY": "BFvB503yroxFzV-8534IoLmJN3U5bzPZ5x2A7T-Zwfc4nRBDVv-YYfZcv6Rpvn31HsO6evFtbQ12gp4Oe-iK6bM",
     "VAPID_SUBJECT": "https://initle.enry.ch",
     // PostHog region for analytics (src/analytics/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
-    "POSTHOG_HOST": "https://eu.i.posthog.com",
-    // Daily games older than this many days keep their result, not the guesses typed (src/daily/compact.ts).
-    "COMPACT_AFTER_DAYS": "30"
+    "POSTHOG_HOST": "https://eu.i.posthog.com"
   },
   // The maintenance switch MAINTENANCE (src/platform/maintenance.ts: "writes" pauses every database write) is set in the
   // dashboard only (Settings → Variables and Secrets), never here: keep_vars stops a deploy from resetting it, so it
