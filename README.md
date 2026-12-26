@@ -51,7 +51,7 @@ Requirements: Node 22+, pnpm 10 (pinned in `packageManager`; `corepack enable` p
 
 ```bash
 pnpm install
-pnpm dev     # applies migrations to the local D1, then runs the Worker (:8787) and Vite (:5173)
+pnpm dev     # applies migrations and the names seed to the local D1, then runs the Worker (:8787) and Vite (:5173)
 ```
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
@@ -62,7 +62,7 @@ Daily and Solo need a signing key locally. Create `apps/server/.dev.vars` (git-i
 PROGRESS_SECRET=<any long random string, e.g. openssl rand -hex 32>
 ```
 
-Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) and push (`VAPID_PRIVATE_KEY`). See `apps/server/src/env.d.ts`.
+Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 
@@ -90,7 +90,7 @@ Schema lives in numbered SQL files in `apps/server/migrations/`. `pnpm dev` and 
 
 Queries are written with Drizzle ORM on the TypeScript schema in `packages/db/src/schema.ts` (the Worker and the import tool share it). It mirrors the migrations: a migration changes it in the same PR, and `apps/server/test/drizzle-schema.test.ts` fails when the two differ. STRICT and the triggers live in the migrations only. Migrations stay hand-written: drizzle-kit changes a SQLite column by rebuilding its table, which would drop STRICT and the table's triggers.
 
-After copying or restoring the database (rowids are renumbered), reset the Daily compaction cursor (`apps/server/src/daily/compact.ts`): `UPDATE job_cursors SET value = 0 WHERE name = 'compact_daily_results'`. Safe at any time: compacted rows aren't written again.
+The names index (`names`, `name_spellings`) is filled in production by the yearly import (`tools/import`). Local dev and the e2e Workers load a small seed of real names instead, `apps/server/seeds/names.sql` (a few thousand best-known names, written by `pnpm --filter @initle/import run names seed`); it is never applied to production.
 
 Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
 

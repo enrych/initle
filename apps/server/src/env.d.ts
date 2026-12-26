@@ -14,6 +14,8 @@ interface Env {
   VAPID_PRIVATE_KEY?: string;
   /** HMAC key that signs a sign-in's cookies (secret, required in production). Unset: Google sign-in answers 503. */
   PROGRESS_SECRET?: string;
+  /** Where feedback is emailed (secret): a verified destination address in Cloudflare Email Service. Unset: feedback is only stored. */
+  FEEDBACK_TO?: string;
   /** PostHog project API key (secret). Unset: no analytics are sent. POSTHOG_HOST (wrangler.jsonc) picks the region. */
   POSTHOG_KEY?: string;
   /**

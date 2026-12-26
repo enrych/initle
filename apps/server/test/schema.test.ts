@@ -1,7 +1,7 @@
 // The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, job_cursors, packs,
 // puzzles, solo_progress) stay until one release after the switch (#156): nothing reads or writes them.
 import { describe, expect, it } from "vitest";
-import { db, makePlayer } from "./helpers";
+import { count, db, makePlayer } from "./helpers";
 
 const all = async <T>(sql: string) => (await db.prepare(sql).all<T>()).results;
 const refused = async (sql: string, ...binds: unknown[]) => expect(db.prepare(sql).bind(...binds).run()).rejects.toThrow();
@@ -12,9 +12,12 @@ describe("schema (#94)", () => {
     expect(tables.map((t) => t.name)).toEqual([
       "daily_results",
       "devices",
+      "feedback",
       "friends",
       "identities",
       "job_cursors",
+      "name_spellings",
+      "names",
       "packs",
       "players",
       "push_subscriptions",
@@ -25,13 +28,14 @@ describe("schema (#94)", () => {
     for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
   });
 
-  it("links every player column with a cascading foreign key", async () => {
+  it("links every player column with a cascading foreign key, but feedback's, which outlives the player", async () => {
     const links = await all<{ t: string; from: string; table: string; on_delete: string }>(
       `SELECT m.name AS t, f."from", f."table", f.on_delete FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'players' ORDER BY 1, 2`,
     );
     expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
       "daily_results.player_id CASCADE",
       "devices.player_id CASCADE",
+      "feedback.player_id SET NULL",
       "friends.friend_id CASCADE",
       "friends.player_id CASCADE",
       "identities.player_id CASCADE",
@@ -55,5 +59,9 @@ describe("schema (#94)", () => {
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, email) VALUES ('google', 'x', ?, 1, 'no-at-sign')", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, name) VALUES ('google', 'x', ?, 1, '')", player.id);
     await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
+  });
+
+  it("keeps no compaction cursor: old Daily games keep every guess (#182)", async () => {
+    expect(await count("job_cursors")).toBe(0);
   });
 });

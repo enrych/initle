@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
 import { daily } from "./daily/routes";
+import { feedback } from "./feedback/routes";
 import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
 import { maintenance, writesPaused } from "./platform/maintenance";
@@ -25,6 +26,7 @@ const api = new Hono<{ Bindings: Env }>()
   .route("/", players)
   .route("/", auth)
   .route("/", push)
+  .route("/", feedback)
   .all("/api/health", () => json({ ok: true, day: today() }))
   .notFound(() => notFound())
   .onError(respondToError);

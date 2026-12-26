@@ -1,4 +1,5 @@
 import { CONFIG } from "./config";
+import { stripDiacritics } from "./text";
 
 // Compact blocklist for player names. Keys are compared after normalization (lowercase, no punctuation/diacritics).
 const BLOCKED = new Set([
@@ -30,9 +31,7 @@ function containsBlocked(text: string): boolean {
 
 /** A word as the blocklist spells it: lowercase letters and digits, no diacritics. */
 function blocklistKey(word: string): string {
-  return word
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+  return stripDiacritics(word)
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 }

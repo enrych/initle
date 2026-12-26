@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
 import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
-import { MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -35,7 +35,7 @@ function buildSettings(): Record<WorkerName, Settings> {
   // A sign-in's cookies are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
   // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
-  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW };
+  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
@@ -64,6 +64,7 @@ const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
@@ -73,6 +74,9 @@ function writeSettingsFile(name: WorkerName, settings: Settings) {
   mkdirSync(workerDir(name), { recursive: true });
   writeFileSync(`${workerDir(name)}/.env`, Object.entries(settings).map(([key, value]) => `${key}=${value}\n`).join(""));
 }
+
+/** The names index's seed, as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
+const NAMES_SEED = "seeds/names.sql";
 
 const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readDevice } from "../src/analytics/useragent";
+import { readDevice } from "../src/platform/user-agent";
 
 // Real User-Agent strings, one per bucket that matters.
 const CASES: [string, string, ReturnType<typeof readDevice>][] = [

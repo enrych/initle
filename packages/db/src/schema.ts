@@ -256,3 +256,71 @@ export const dailyResults = sqliteTable(
     index("daily_results_player_puzzle").on(t.player_id, t.puzzle_id),
   ],
 );
+
+/** What a piece of feedback is about (@initle/core FeedbackKind). */
+export const FEEDBACK_KINDS = ["bug", "idea", "other"] as const;
+
+export const feedback = sqliteTable(
+  "feedback",
+  {
+    id: integer().primaryKey(),
+    player_id: integer().references(() => players.id, { onDelete: "set null" }),
+    kind: text({ enum: FEEDBACK_KINDS }).notNull(),
+    message: text().notNull(),
+    contact: text(),
+    page: text().notNull(),
+    app_version: text().notNull(),
+    os: text().notNull(),
+    browser: text().notNull(),
+    room_code: text(),
+    daily_date: text(),
+    created_at: integer().notNull(),
+  },
+  (t) => [
+    check("feedback_kind", sql`kind IN ('bug', 'idea', 'other')`),
+    check("feedback_message", sql`length(message) BETWEEN 1 AND 1000`),
+    check("feedback_contact", sql`contact IS NULL OR length(contact) BETWEEN 1 AND 200`),
+    check("feedback_page", sql`length(page) BETWEEN 1 AND 200 AND page GLOB '/*'`),
+    check("feedback_app_version", sql`length(app_version) BETWEEN 1 AND 40`),
+    check("feedback_os", sql`length(os) BETWEEN 1 AND 32`),
+    check("feedback_browser", sql`length(browser) BETWEEN 1 AND 32`),
+    check("feedback_room_code", sql`room_code IS NULL OR length(room_code) BETWEEN 4 AND 5`),
+    check("feedback_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
+    index("feedback_player_id").on(t.player_id),
+  ],
+);
+
+export const names = sqliteTable(
+  "names",
+  {
+    id: integer().primaryKey(),
+    wikidata_id: integer().notNull().unique(),
+    name: text().notNull(),
+    fame: integer().notNull(),
+  },
+  () => [
+    check("names_wikidata_id", sql`wikidata_id > 0`),
+    check("names_name", sql`trim(name) <> ''`),
+    check("names_fame", sql`fame >= 0`),
+  ],
+);
+
+export const nameSpellings = sqliteTable(
+  "name_spellings",
+  {
+    id: integer().primaryKey(),
+    initials: text().notNull(),
+    match_key: text().notNull(),
+    name_id: integer()
+      .notNull()
+      .references(() => names.id, { onDelete: "cascade" }),
+    sound_key: text().notNull(),
+  },
+  (t) => [
+    uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
+    check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
+    index("name_spellings_sound").on(t.initials, t.sound_key),
+    index("name_spellings_name_id").on(t.name_id),
+  ],
+);
