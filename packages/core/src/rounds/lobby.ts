@@ -15,6 +15,7 @@ export const changeSettings: RoundsHandler<"settings"> = ({ prev, room, action }
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "change settings");
   if (room.phase !== LOBBY_PHASE) return rejected(prev, action.playerId, "BAD_PHASE", "Settings can only change in the lobby.");
   const { roundCount = room.settings.roundCount, roundMs = room.settings.roundMs } = action;
+  if (roundCount === room.settings.roundCount && roundMs === room.settings.roundMs) return unchanged(prev);
   room.settings = { roundCount, roundMs };
   return changed(room);
 };

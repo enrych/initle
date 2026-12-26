@@ -69,6 +69,14 @@ describe("settings", () => {
     expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000 });
   });
 
+  it("a message that changes nothing returns the very room it was given", () => {
+    const sim = lobby({ roundCount: 4 });
+    const before = sim.s;
+    expect(sim.act({ type: "settings", playerId: "p1" })).toEqual({ state: before, events: [] });
+    expect(sim.act({ type: "settings", playerId: "p1", roundCount: 4 }).state).toBe(before);
+    expect(sim.act({ type: "settings", playerId: "p1", roundCount: 4, roundMs: 90_000 }).state).toBe(before);
+  });
+
   it("only the host, and only in the lobby", () => {
     const sim = lobby();
     expect(sim.act({ type: "settings", playerId: "p2", roundCount: 3 }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can change settings." });
