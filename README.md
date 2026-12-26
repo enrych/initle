@@ -32,7 +32,7 @@ This branch (`135-feat-initle-2`) is Initle 2.0 being built ([#135](https://gith
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron queues the streak reminders.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron rebuilds the playable initials when they are due, picks the next Dailies and queues the streak reminders.
 
 ```mermaid
 flowchart LR
@@ -90,6 +90,8 @@ Answers are checked by `apps/server/src/names/`, the only reader of the index. T
 
 - `name_rulings` overrides the index for one spelling under one set of initials. Allow a spelling the index lacks, as a name it has: `INSERT INTO name_rulings (initials, match_key, ruling, name_id) VALUES ('TS', 'tswift', 'allow', <names.id>)`. Deny one it has: `INSERT INTO name_rulings (initials, match_key, ruling) VALUES ('GR', 'goldenretriever', 'deny')`. `match_key` is the text in lowercase letters only. A name the index lacks altogether needs its `names` row first (its Wikidata item's number, display name and fame).
 - `entry_reviews` is the queue that feeds them: entries that were corrected or not counted, and the reveal's reports, counted per kind, initials and text, with no player. The commonest first: `SELECT * FROM entry_reviews WHERE kind = 'not_counted' ORDER BY count DESC LIMIT 100`. An entry with a ruling is no longer queued; delete its old rows when you rule.
+
+Which initials are served is derived, not edited: `playable_initials` holds the initials, of any length, that enough well-known names fit, and the hourly job rebuilds it from the index once a day. What "enough" and "well known" mean is the owner's, in the one row of `playable_settings`: `UPDATE playable_settings SET well_known_fame = 200000, min_well_known = 20` takes effect at the next hourly run. After an import, `UPDATE playable_settings SET rebuilt_at = NULL` rebuilds at the next run instead of within a day. The same job keeps the Daily's initials picked a few dates ahead in `dailies`, never repeating initials within a year while enough are playable. Locally nothing runs on a schedule: `pnpm dev` starts the Worker with `--test-scheduled`, and `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the job once.
 
 The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: production runs that game until 2.0 is released, and they are dropped one release later ([#156](https://github.com/enrych/initle/issues/156)). No code on this branch reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 

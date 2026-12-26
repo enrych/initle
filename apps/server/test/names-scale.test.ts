@@ -4,10 +4,15 @@
 // the same on any machine (part of `pnpm test`; alone: `npx vitest run test/names-scale.test.ts`).
 import { chunk, matchKey, soundKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
+import { DAILIES } from "../src/daily/dailies-repo";
+import { PICK_CANDIDATES, pickDaily } from "../src/daily/schedule";
 import { SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { famousMissed } from "../src/names/famous-missed";
 import { NAMES_INDEX, SPELLINGS_AMONG_MAX } from "../src/names/index-queries";
+import { drawInitials } from "../src/names/initials-draw";
 import { slipsOf } from "../src/names/misspelling";
+import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { PLAYABLE } from "../src/names/playable-initials-repo";
 import { addName, db, explain, loadNamesSeed, orm, rowsRead, sqlOf } from "./helpers";
 import { seedSyntheticNames } from "./synthetic-names";
 
@@ -21,6 +26,8 @@ const MISSED_LIMIT = 10;
 /** Names a ten-player room may have found between them. */
 const FOUND = 400;
 const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
+/** What makes initials playable, as migration 0030 starts it. */
+const BAR = { well_known_fame: 100_000, min_well_known: 15 };
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
 
@@ -70,6 +77,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       spellingsAmong: slipQueries(real.initials, real.misspelt)[0]!,
       spellingsSounding: NAMES_INDEX.spellingsSounding(orm, crowded.initials, loudest.sound_key, SOUND_ALIKES_MAX),
       mostFamous: NAMES_INDEX.mostFamous(orm, crowded.initials, found, MISSED_LIMIT),
+      playableInitials: NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, BAR),
     } satisfies Record<keyof typeof NAMES_INDEX, unknown>;
     const plans: Record<string, string> = {};
     for (const [name, query] of Object.entries(queries)) {
@@ -128,5 +136,69 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       mostFamous: FOUND + READS_PER_ROW * (MISSED_LIMIT + FOUND),
     };
     for (const [name, reads] of Object.entries(budgets)) expect(read[name as keyof typeof budgets], name).toBeLessThanOrEqual(reads);
+  });
+  it("derives the playable initials a first letter at a time, then draws and picks Dailies by seeks", { timeout: 300_000 }, async () => {
+    const letterReads: Record<string, number> = {};
+    let slowestLetterMs = 0;
+    for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+      const start = performance.now();
+      letterReads[letter] = await rowsRead(NAMES_INDEX.playableInitials(orm, { from: letter, before: String.fromCharCode(letter.charCodeAt(0) + 1) }, BAR));
+      slowestLetterMs = Math.max(slowestLetterMs, performance.now() - start);
+    }
+    const { spellings } = await first<{ spellings: number }>("SELECT COUNT(*) AS spellings FROM name_spellings");
+    const allLettersRead = Object.values(letterReads).reduce((sum, read) => sum + read, 0);
+    // Each spelling's index entry is read once, by one letter, and no table row.
+    expect(allLettersRead).toBeLessThanOrEqual(spellings + 26);
+    expect(Math.max(...Object.values(letterReads))).toBeLessThan(spellings / 5);
+    const countPlan = (await explain(sqlOf(NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, BAR)))).join("; ");
+    expect(countPlan).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_fame \(initials>\? AND initials<\?\)/);
+
+    const rebuildStart = performance.now();
+    const playable = await rebuildPlayableInitialsIfDue(db, Date.now());
+    const rebuildMs = performance.now() - rebuildStart;
+    expect(playable).toBeGreaterThan(PICK_CANDIDATES);
+
+    // Ten years of Dailies already picked, then one more.
+    const YEARS_PLAYED_DAYS = 3_650;
+    await db
+      .prepare(
+        `WITH RECURSIVE day(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM day WHERE k < ?1)
+         INSERT INTO dailies (daily_date, initials) SELECT date('2027-01-01', '+' || k || ' days'), (SELECT initials FROM playable_initials WHERE draw_number = 1 + k % ?2) FROM day`,
+      )
+      .bind(YEARS_PLAYED_DAYS, playable)
+      .run();
+    const candidates = await drawInitials(db, PICK_CANDIDATES);
+    expect(new Set(candidates).size).toBe(PICK_CANDIDATES);
+    await pickDaily(db, "2037-06-01");
+    expect(await first<{ n: number }>("SELECT COUNT(*) AS n FROM dailies WHERE daily_date = '2037-06-01'")).toEqual({ n: 1 });
+
+    const queries = {
+      settings: PLAYABLE.settings(orm),
+      count: PLAYABLE.count(orm),
+      byDrawNumbers: PLAYABLE.byDrawNumbers(orm, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+      datesWithout: DAILIES.datesWithout(orm, ["2037-06-01", "2037-06-02", "2037-06-03", "2037-06-04"]),
+      pickAmong: DAILIES.pickAmong(orm, "2037-06-02", candidates, "2036-06-02"),
+    } satisfies Record<keyof typeof PLAYABLE | keyof typeof DAILIES, unknown>;
+    const plans: Record<string, string> = {};
+    for (const [name, query] of Object.entries(queries)) {
+      const plan = await explain(sqlOf(query));
+      plans[name] = plan.join("; ");
+      for (const step of plan) expect(`${name}: ${step}`).not.toMatch(/SCAN (playable_initials|dailies)\b/);
+    }
+    const read = {
+      playableCount: await rowsRead(queries.count),
+      drawOfTen: await rowsRead(queries.byDrawNumbers),
+      datesWithout: await rowsRead(queries.datesWithout),
+      pickAmong: (await queries.pickAmong.run()).meta.rows_read,
+    };
+    const ms = {
+      draw: await averageMs(200, () => drawInitials(db, 10)),
+    };
+    console.info(JSON.stringify({ spellings, playable, playableInitialsRowsRead: allLettersRead, slowestLetterMs: Math.round(slowestLetterMs), rebuildMs: Math.round(rebuildMs), countPlan, plans, rowsRead: read, avgMs: ms }, null, 2));
+    expect(read.playableCount).toBeLessThanOrEqual(READS_PER_ROW);
+    // The numbers given are read as a list, then each one's row.
+    expect(read.drawOfTen).toBeLessThanOrEqual(10 + READS_PER_ROW * 10);
+    expect(read.datesWithout).toBeLessThanOrEqual(4 + READS_PER_ROW * 4);
+    expect(read.pickAmong).toBeLessThanOrEqual(PICK_CANDIDATES + READS_PER_ROW * PICK_CANDIDATES);
   });
 });
