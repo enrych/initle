@@ -32,7 +32,6 @@ export function buildViewInvites(room: RoomBase, me: string, now: number): ViewI
 
 /** The room's seats by score, best first: equal scores share a rank and keep their seat order. */
 export function rankSeatsByScore(room: RoomBase): Standing[] {
-  const scores = room.order.map((id) => ({ id, score: room.players[id]!.score }));
-  const sorted = scores.sort((a, b) => b.score - a.score);
-  return sorted.map(({ id, score }) => ({ id, score, rank: sorted.findIndex((other) => other.score === score) + 1 }));
+  const bestFirst = room.order.map((id) => ({ id, score: room.players[id]!.score })).sort((a, b) => b.score - a.score);
+  return bestFirst.map(({ id, score }) => ({ id, score, rank: bestFirst.findIndex((other) => other.score === score) + 1 }));
 }

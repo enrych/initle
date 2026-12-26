@@ -1,0 +1,358 @@
+import { describe, expect, it } from "vitest";
+import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, initialRoundsRoom, reduceRounds, type RoundsAction } from "../../src";
+import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
+
+describe("a new room", () => {
+  it("waits in the lobby with the default game: 5 rounds of 90 seconds", () => {
+    const sim = new RoundsSim();
+    sim.act({ type: "create", code: "BCDF" });
+    expect(sim.s).toEqual({
+      code: "BCDF",
+      created: true,
+      hostId: null,
+      settings: { rounds: 5, roundMs: 90_000 },
+      players: {},
+      order: [],
+      phase: "lobby",
+      deadline: null,
+      initials: [],
+      round: null,
+      banned: [],
+      bannedAccounts: [],
+      ownerId: null,
+      ownerAccountId: null,
+      invites: [],
+      paused: null,
+    });
+    const created = sim.s;
+    expect(sim.act({ type: "create", code: "ZZZZ" }).state).toBe(created);
+  });
+
+  it("can't be joined before it is created", () => {
+    const join: RoundsAction = { type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: "🦊" };
+    expect(reduceRounds(initialRoundsRoom("BCDF"), join, 0).error).toEqual({ to: "p1", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
+  });
+
+  it("seats players in join order; the first one hosts", () => {
+    const sim = lobby();
+    expect(sim.s).toMatchObject({ order: ["p1", "p2", "p3"], hostId: "p1", ownerId: "p1" });
+    expect(sim.s.players.p2).toEqual({ id: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊", accountId: null, friendId: null, score: 0, connected: true, joinedAt: 0 });
+  });
+
+  it("keeps invites working: friends invited with the room, more by a seated player, shown in the lobby", () => {
+    const friend = (n: number) => ({ id: `inv${n}`, accountId: `acct-${n}`, friendId: `F${n}`, name: `Friend ${n}`, avatar: "🐼" });
+    const sim = new RoundsSim();
+    sim.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A", invites: [friend(1)] });
+    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: "🦊", account: { accountId: "acct-A", friendId: "FA" } });
+    sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(2)] });
+    sim.act({ type: "invite-status", inviteId: "inv2", status: "declined" });
+    expect(sim.view("p1").invites).toEqual([
+      { id: "inv1", friendId: "F1", name: "Friend 1", avatar: "🐼", status: "open", expiresAt: INVITE_TTL_MS, notified: false },
+      { id: "inv2", friendId: "F2", name: "Friend 2", avatar: "🐼", status: "declined", expiresAt: INVITE_TTL_MS, notified: false },
+    ]);
+    sim.act({ type: "join", playerId: "p2", token: "tok-f1-xxxx", name: "Friend 1", avatar: "🐼", account: { accountId: "acct-1", friendId: "F1" } });
+    expect(sim.view("p1").invites.map((invite) => invite.id)).toEqual(["inv2"]);
+    expect(sim.s.hostId).toBe("p1");
+  });
+
+  it("throws on an action it doesn't know", () => {
+    expect(() => reduceRounds(initialRoundsRoom(), { type: "guess" } as unknown as RoundsAction, 0)).toThrow("reduce: unknown action guess");
+  });
+});
+
+describe("settings", () => {
+  it("the host sets the rounds and the round length, together or one at a time", () => {
+    const sim = lobby();
+    sim.act({ type: "settings", playerId: "p1", rounds: 10, roundMs: 120_000 });
+    expect(sim.s.settings).toEqual({ rounds: 10, roundMs: 120_000 });
+    sim.act({ type: "settings", playerId: "p1", rounds: 3 });
+    expect(sim.s.settings).toEqual({ rounds: 3, roundMs: 120_000 });
+    sim.act({ type: "settings", playerId: "p1", roundMs: 60_000 });
+    expect(sim.s.settings).toEqual({ rounds: 3, roundMs: 60_000 });
+  });
+
+  it("only the host, and only in the lobby", () => {
+    const sim = lobby();
+    expect(sim.act({ type: "settings", playerId: "p2", rounds: 3 }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can change settings." });
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    const started = sim.s;
+    expect(sim.act({ type: "settings", playerId: "p1", rounds: 3 }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Settings can only change in the lobby." });
+    expect(sim.s).toBe(started);
+  });
+});
+
+describe("starting a game", () => {
+  it("the round runs for the length the host picked", () => {
+    for (const roundMs of [60_000, 90_000, 120_000] as const) {
+      const sim = lobby({ roundMs });
+      sim.t = 1_000;
+      sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+      expect(sim.s).toMatchObject({ phase: "round", deadline: 1_000 + roundMs, initials: INITIALS.slice(0, 5) });
+    }
+  });
+
+  it("each refusal has its own code and message, and changes nothing", () => {
+    const sim = lobby({ rounds: 4 });
+    const lobbyRoom = sim.s;
+    const initials = INITIALS.slice(0, 4);
+    expect(sim.act({ type: "start", playerId: "p2", initials }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can start." });
+    expect(sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) }).error).toEqual({ to: "p1", code: "TRY_AGAIN", message: "The rounds couldn't be set up, try again." });
+    expect(sim.s).toBe(lobbyRoom);
+    sim.act({ type: "start", playerId: "p1", initials });
+    expect(sim.act({ type: "start", playerId: "p1", initials }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Game already started." });
+
+    const alone = new RoundsSim();
+    alone.act({ type: "create", code: "BCDF" });
+    alone.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: "🦊" });
+    expect(alone.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) }).error).toEqual({ to: "p1", code: "NOT_ENOUGH_PLAYERS", message: "Need at least 2 players." });
+  });
+
+  it("drops the seats of players who are away, and starts everyone at zero", () => {
+    const sim = lobby();
+    sim.act({ type: "leave", playerId: "p2" });
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    expect(sim.s.order).toEqual(["p1", "p3"]);
+    expect(sim.s.round!.playerIds).toEqual(["p1", "p3"]);
+  });
+});
+
+describe("a round's clock", () => {
+  it("only the server's round end closes a round, and only once its clock has run out", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 59_999;
+    const open = sim.s;
+    expect(sim.act({ type: "round-end", misses: [] }).state).toBe(open);
+    expect(sim.act({ type: "next", playerId: "p1" }).state).toBe(open);
+    sim.find("p1", NAMES.breakingBad);
+    expect(sim.s.round!.finds.p1).toEqual([NAMES.breakingBad]);
+    sim.t = 60_000;
+    const due = sim.s;
+    expect(sim.act({ type: "tick" }).state).toBe(due);
+    expect(sim.find("p1", NAMES.bigBang).state).toBe(due);
+    sim.act({ type: "round-end", misses: [] });
+    expect(sim.s.phase).toBe("reveal");
+    const revealed = sim.s;
+    expect(sim.act({ type: "round-end", misses: [NAMES.bugsBunny] }).state).toBe(revealed);
+  });
+
+  it("a round end that comes late starts the reveal from when the round was due to end", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 60_250;
+    sim.act({ type: "round-end", misses: [] });
+    expect(sim.s.deadline).toBe(60_000 + ROUND_REVEAL_MS);
+  });
+
+  it("finds are ignored in the lobby, in a reveal and after the game, and from someone without a seat", () => {
+    const sim = lobby({ rounds: 3 });
+    const ignored = () => {
+      const before = sim.s;
+      expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: before, events: [] });
+    };
+    ignored();
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+    const before = sim.s;
+    expect(sim.find("stranger", NAMES.breakingBad).state).toBe(before);
+    for (let round = 0; round < 3; round++) {
+      sim.endRound();
+      ignored();
+      sim.endReveal();
+    }
+    expect(sim.s.phase).toBe("final");
+    ignored();
+  });
+
+  it("the reveal moves on by itself after a fixed time, or at once when the host says next", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.endRound();
+    sim.t = 60_000 + ROUND_REVEAL_MS - 1;
+    const revealing = sim.s;
+    expect(sim.act({ type: "tick" }).state).toBe(revealing);
+    expect(sim.act({ type: "next", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can skip ahead." });
+    sim.t += 1;
+    sim.act({ type: "tick" });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: 60_000 + ROUND_REVEAL_MS + 60_000, round: { index: 1 } });
+
+    sim.endRound();
+    sim.t += 2_000;
+    sim.act({ type: "next", playerId: "p1" });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: sim.t + 60_000, round: { index: 2 } });
+  });
+
+  it("a test time scale divides the round and the reveal; the setting keeps its real length", () => {
+    const sim = lobby({ roundMs: 60_000 });
+    sim.timeScale = 20;
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    expect(sim.s).toMatchObject({ deadline: 3_000, settings: { roundMs: 60_000 } });
+    sim.endRound();
+    expect(sim.s.deadline).toBe(3_000 + ROUND_REVEAL_MS / 20);
+  });
+});
+
+describe("joining mid-game", () => {
+  it("a new player scores from the next round", () => {
+    const sim = playing();
+    sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
+    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3"]);
+    sim.find("p4", NAMES.breakingBad);
+    sim.find("p1", NAMES.bigBang);
+    sim.endRound();
+    expect(sim.s.round!.reveal!.names).toEqual([{ ...NAMES.bigBang, finderIds: ["p1"], points: 3 }]);
+    expect(sim.s.players.p4!.score).toBe(0);
+    sim.endReveal();
+    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+    sim.find("p4", NAMES.spiderMan);
+    sim.endRound();
+    expect(sim.s.players.p4!.score).toBe(4);
+  });
+
+  it("a new player who joins during a reveal plays the round after it", () => {
+    const sim = playing();
+    sim.endRound();
+    sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
+    sim.endReveal();
+    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+});
+
+describe("leaving", () => {
+  it("keeps the seat and what it found; the player can come back and go on in the same round", () => {
+    const sim = playing();
+    sim.find("p3", NAMES.breakingBad);
+    sim.act({ type: "leave", playerId: "p3" });
+    expect(sim.s.players.p3!.connected).toBe(false);
+    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3"]);
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+    sim.find("p3", NAMES.bigBang);
+    sim.endRound();
+    expect(sim.s.players.p3).toMatchObject({ connected: true, score: 6 });
+  });
+
+  it("when the host leaves, the next player here hosts; mid-game the host doesn't change back", () => {
+    const sim = playing();
+    sim.act({ type: "leave", playerId: "p1" });
+    expect(sim.s.hostId).toBe("p2");
+    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: "🦊" });
+    expect(sim.s.hostId).toBe("p2");
+  });
+
+  it("everyone leaving freezes the round; the first one back resumes it with the time it had left", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 20_000;
+    for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: null, paused: { since: 20_000, remaining: 40_000, auto: true } });
+    sim.t = 3_600_000;
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expect(sim.s).toMatchObject({ paused: null, deadline: 3_600_000 + 40_000, hostId: "p2" });
+    sim.find("p2", NAMES.breakingBad);
+    expect(sim.s.round!.finds.p2).toEqual([NAMES.breakingBad]);
+  });
+
+  it("a rejoin with another token is turned away", () => {
+    const sim = playing();
+    expect(sim.act({ type: "join", playerId: "p2", token: "tok-wrong-xx", name: "Ben", avatar: "🦊" }).error).toEqual({ to: "p2", code: "UNKNOWN_PLAYER", message: "Session mismatch. Reload to rejoin." });
+  });
+});
+
+describe("kicking", () => {
+  it("only the host; the kicked player can't come back, and everyone is told who went", () => {
+    const sim = playing();
+    expect(sim.act({ type: "kick", playerId: "p2", target: "p3" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can remove players." });
+    const before = sim.s;
+    expect(sim.act({ type: "kick", playerId: "p1", target: "p1" }).state).toBe(before);
+    expect(sim.act({ type: "kick", playerId: "p1", target: "nobody" }).state).toBe(before);
+    expect(sim.act({ type: "kick", playerId: "p1", target: "p3" }).events).toEqual([{ type: "kicked", playerId: "p3" }]);
+    expect(sim.s).toMatchObject({ order: ["p1", "p2"], banned: ["tok-p3-xxxx"], hostId: "p1" });
+    expect(sim.act({ type: "join", playerId: "p9", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" }).error).toEqual({ to: "p9", code: "BANNED", message: "The host removed you from this room." });
+  });
+
+  it("mid-round, the kicked player's finds go with them and the round is scored without them", () => {
+    const sim = playing();
+    sim.find("p3", NAMES.breakingBad);
+    sim.find("p2", NAMES.breakingBad);
+    sim.find("p3", NAMES.bigBang);
+    sim.find("p1", NAMES.badBoys);
+    sim.act({ type: "kick", playerId: "p1", target: "p3" });
+    expect(sim.s.round).toMatchObject({ playerIds: ["p1", "p2"] });
+    expect(sim.s.round!.finds).toEqual({ p1: [NAMES.badBoys], p2: [NAMES.breakingBad] });
+    sim.endRound();
+    expect(sim.s.round!.reveal!.names).toEqual([
+      { ...NAMES.badBoys, finderIds: ["p1"], points: 2 },
+      { ...NAMES.breakingBad, finderIds: ["p2"], points: 2 },
+    ]);
+  });
+
+  it("during a reveal, the kicked player leaves it; the points the others scored stand", () => {
+    const sim = playing();
+    sim.find("p3", NAMES.breakingBad);
+    sim.find("p2", NAMES.breakingBad);
+    sim.find("p3", NAMES.bigBang);
+    sim.endRound();
+    sim.act({ type: "kick", playerId: "p1", target: "p3" });
+    expect(sim.view("p1").reveal).toEqual({ names: [{ ...NAMES.breakingBad, finderIds: ["p2"], points: 2 }], misses: [], points: { p1: 0, p2: 2 } });
+    expect(sim.s.players.p2!.score).toBe(2);
+    expect(JSON.stringify(sim.view("p1"))).not.toContain("p3");
+  });
+});
+
+describe("pausing", () => {
+  it("only the host; a pause freezes the clock, a resume gives back what was left", () => {
+    const sim = playing({ roundMs: 60_000 });
+    expect(sim.act({ type: "pause", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can pause." });
+    sim.t = 15_000;
+    sim.act({ type: "pause", playerId: "p1" });
+    const paused = sim.s;
+    expect(sim.act({ type: "pause", playerId: "p1" }).state).toBe(paused);
+    expect(sim.act({ type: "next", playerId: "p1" }).state).toBe(paused);
+    expect(sim.act({ type: "round-end", misses: [] }).state).toBe(paused);
+    sim.t = 900_000;
+    expect(sim.act({ type: "tick" }).state).toBe(paused);
+    expect(sim.act({ type: "resume", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can resume." });
+    sim.act({ type: "resume", playerId: "p1" });
+    expect(sim.s).toMatchObject({ paused: null, deadline: 900_000 + 45_000 });
+    const resumed = sim.s;
+    expect(sim.act({ type: "resume", playerId: "p1" }).state).toBe(resumed);
+  });
+
+  it("a reveal can be paused too, and a lobby has nothing to pause", () => {
+    const sim = lobby();
+    const waiting = sim.s;
+    expect(sim.act({ type: "pause", playerId: "p1" }).state).toBe(waiting);
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.endRound();
+    sim.t += 10_000;
+    sim.act({ type: "pause", playerId: "p1" });
+    expect(sim.s.paused).toMatchObject({ remaining: ROUND_REVEAL_MS - 10_000 });
+    const paused = sim.s;
+    expect(sim.act({ type: "next", playerId: "p1" }).state).toBe(paused);
+    sim.t += 60_000;
+    sim.act({ type: "resume", playerId: "p1" });
+    expect(sim.s.deadline).toBe(sim.t + ROUND_REVEAL_MS - 10_000);
+  });
+
+  it("a game the host paused stays paused when everyone leaves and someone returns", () => {
+    const sim = playing();
+    sim.act({ type: "pause", playerId: "p1" });
+    for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expect(sim.s).toMatchObject({ deadline: null, paused: { auto: false } });
+  });
+});
+
+describe("handing over hosting", () => {
+  it("the new host runs the game from then on", () => {
+    const sim = playing();
+    expect(sim.act({ type: "host", playerId: "p2", target: "p3" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can hand over hosting." });
+    sim.act({ type: "host", playerId: "p1", target: "p2" });
+    expect(sim.s).toMatchObject({ hostId: "p2", ownerId: "p2" });
+    expect(sim.act({ type: "pause", playerId: "p1" }).error?.code).toBe("NOT_HOST");
+    expect(sim.act({ type: "pause", playerId: "p2" }).error).toBeUndefined();
+  });
+});
+
+describe("a full room", () => {
+  it("has ten seats", () => {
+    const sim = lobby();
+    for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, avatar: "🦊" });
+    expect(sim.act({ type: "join", playerId: "late", token: "tok-late-xxx", name: "Late", avatar: "🦊" }).error).toEqual({ to: "late", code: "ROOM_FULL", message: "This room is full." });
+  });
+});
