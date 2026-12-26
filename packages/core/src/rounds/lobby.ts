@@ -14,8 +14,8 @@ export const createRoom: RoundsHandler<"create"> = ({ prev, room, action, now })
 export const changeSettings: RoundsHandler<"settings"> = ({ prev, room, action }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "change settings");
   if (room.phase !== LOBBY_PHASE) return rejected(prev, action.playerId, "BAD_PHASE", "Settings can only change in the lobby.");
-  const { rounds = room.settings.rounds, roundMs = room.settings.roundMs } = action;
-  room.settings = { rounds, roundMs };
+  const { roundCount = room.settings.roundCount, roundMs = room.settings.roundMs } = action;
+  room.settings = { roundCount, roundMs };
   return changed(room);
 };
 
@@ -27,7 +27,7 @@ export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clo
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "start");
   if (room.phase !== LOBBY_PHASE) return rejected(prev, action.playerId, "BAD_PHASE", "Game already started.");
   if (!hasEnoughPlayers(room)) return notEnoughPlayers(prev, action.playerId);
-  if (action.initials.length !== room.settings.rounds) return rejected(prev, action.playerId, "TRY_AGAIN", "The rounds couldn't be set up, try again.");
+  if (action.initials.length !== room.settings.roundCount) return rejected(prev, action.playerId, "TRY_AGAIN", "The rounds couldn't be set up, try again.");
   resetSeatsForNewGame(room);
   room.initials = [...action.initials];
   beginRound(room, 0, now, clock);

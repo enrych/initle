@@ -92,7 +92,7 @@ describe("the reveal shows everything, to everyone", () => {
         { ...NAMES.badBoys, finderIds: ["p2"], points: 3 },
       ],
       misses: [NAMES.bugsBunny],
-      points: { p1: 6, p2: 3, p3: 0 },
+      pointsByPlayer: { p1: 6, p2: 3, p3: 0 },
     };
     for (const viewer of ["p1", "p2", "p3", ""]) {
       const view = sim.view(viewer);
@@ -118,14 +118,14 @@ describe("the reveal shows everything, to everyone", () => {
 
 describe("what every view carries", () => {
   it("the lobby: settings, seats and the host, and no round", () => {
-    const sim = lobby({ rounds: 7, roundMs: 120_000 });
+    const sim = lobby({ roundCount: 7, roundMs: 120_000 });
     sim.t = 42;
     expect(sim.view("p2")).toEqual({
       code: "BCDF",
       me: "p2",
       hostId: "p1",
       phase: "lobby",
-      settings: { rounds: 7, roundMs: 120_000 },
+      settings: { roundCount: 7, roundMs: 120_000 },
       deadline: null,
       paused: null,
       serverNow: 42,

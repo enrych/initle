@@ -27,7 +27,7 @@ export type RoundsView = {
   /** The round being played or revealed. `playerIds`: who plays it; anyone else seated plays from the next round. */
   round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: IndexedName[] };
   /** Once the round has ended: who found what, the names nobody found, and each round player's points for the round. */
-  reveal: null | (RoundReveal & { points: Record<string, number> });
+  reveal: null | (RoundReveal & { pointsByPlayer: Record<string, number> });
   /** The game's leaderboard, once it is over. */
   standings: null | Standing[];
 };
@@ -65,5 +65,5 @@ function buildViewRound(room: RoundsRoom, round: Round, me: string): NonNullable
 }
 
 function buildViewReveal(round: Round, reveal: RoundReveal): NonNullable<RoundsView["reveal"]> {
-  return { ...reveal, points: pointsByPlayer(round.playerIds, reveal.names) };
+  return { ...reveal, pointsByPlayer: pointsByPlayer(round.playerIds, reveal.names) };
 }

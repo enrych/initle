@@ -10,7 +10,7 @@ describe("a new room", () => {
       code: "BCDF",
       created: true,
       hostId: null,
-      settings: { rounds: 5, roundMs: 90_000 },
+      settings: { roundCount: 5, roundMs: 90_000 },
       players: {},
       order: [],
       phase: "lobby",
@@ -63,20 +63,20 @@ describe("a new room", () => {
 describe("settings", () => {
   it("the host sets the rounds and the round length, together or one at a time", () => {
     const sim = lobby();
-    sim.act({ type: "settings", playerId: "p1", rounds: 10, roundMs: 120_000 });
-    expect(sim.s.settings).toEqual({ rounds: 10, roundMs: 120_000 });
-    sim.act({ type: "settings", playerId: "p1", rounds: 3 });
-    expect(sim.s.settings).toEqual({ rounds: 3, roundMs: 120_000 });
+    sim.act({ type: "settings", playerId: "p1", roundCount: 10, roundMs: 120_000 });
+    expect(sim.s.settings).toEqual({ roundCount: 10, roundMs: 120_000 });
+    sim.act({ type: "settings", playerId: "p1", roundCount: 3 });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 120_000 });
     sim.act({ type: "settings", playerId: "p1", roundMs: 60_000 });
-    expect(sim.s.settings).toEqual({ rounds: 3, roundMs: 60_000 });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000 });
   });
 
   it("only the host, and only in the lobby", () => {
     const sim = lobby();
-    expect(sim.act({ type: "settings", playerId: "p2", rounds: 3 }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can change settings." });
+    expect(sim.act({ type: "settings", playerId: "p2", roundCount: 3 }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can change settings." });
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
     const started = sim.s;
-    expect(sim.act({ type: "settings", playerId: "p1", rounds: 3 }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Settings can only change in the lobby." });
+    expect(sim.act({ type: "settings", playerId: "p1", roundCount: 3 }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Settings can only change in the lobby." });
     expect(sim.s).toBe(started);
   });
 });
@@ -92,7 +92,7 @@ describe("starting a game", () => {
   });
 
   it("each refusal has its own code and message, and changes nothing", () => {
-    const sim = lobby({ rounds: 4 });
+    const sim = lobby({ roundCount: 4 });
     const lobbyRoom = sim.s;
     const initials = INITIALS.slice(0, 4);
     expect(sim.act({ type: "start", playerId: "p2", initials }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can start." });
@@ -143,7 +143,7 @@ describe("a round's clock", () => {
   });
 
   it("finds are ignored in the lobby, in a reveal and after the game, and from someone without a seat", () => {
-    const sim = lobby({ rounds: 3 });
+    const sim = lobby({ roundCount: 3 });
     const ignored = () => {
       const before = sim.s;
       expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: before, events: [] });
@@ -288,7 +288,7 @@ describe("kicking", () => {
     sim.find("p3", NAMES.bigBang);
     sim.endRound();
     sim.act({ type: "kick", playerId: "p1", target: "p3" });
-    expect(sim.view("p1").reveal).toEqual({ names: [{ ...NAMES.breakingBad, finderIds: ["p2"], points: 2 }], misses: [], points: { p1: 0, p2: 2 } });
+    expect(sim.view("p1").reveal).toEqual({ names: [{ ...NAMES.breakingBad, finderIds: ["p2"], points: 2 }], misses: [], pointsByPlayer: { p1: 0, p2: 2 } });
     expect(sim.s.players.p2!.score).toBe(2);
     expect(JSON.stringify(sim.view("p1"))).not.toContain("p3");
   });

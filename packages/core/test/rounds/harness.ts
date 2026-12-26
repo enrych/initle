@@ -64,6 +64,6 @@ export function lobby(settings: Partial<RoundsSettings> = {}) {
 /** The lobby's game, started: its first round is being played. */
 export function playing(settings: Partial<RoundsSettings> = {}) {
   const sim = lobby(settings);
-  sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, sim.s.settings.rounds) });
+  sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, sim.s.settings.roundCount) });
   return sim;
 }

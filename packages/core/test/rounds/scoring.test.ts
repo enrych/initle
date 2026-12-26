@@ -29,7 +29,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     sim.endRound([NAMES.bugsBunny]);
     expect(sim.s.round!.reveal).toEqual({ names: [], misses: [NAMES.bugsBunny] });
     expect(scores(sim)).toEqual({ p1: 0, p2: 0, p3: 0 });
-    expect(sim.view("p1").reveal!.points).toEqual({ p1: 0, p2: 0, p3: 0 });
+    expect(sim.view("p1").reveal!.pointsByPlayer).toEqual({ p1: 0, p2: 0, p3: 0 });
   });
 
   it("a name only one player found is worth the size of the round", () => {
@@ -68,14 +68,14 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     sim.find("p1", NAMES.steveMartin);
     sim.find("p2", NAMES.steveMartin);
     sim.endRound();
-    expect(sim.view("").reveal!.points).toEqual({ p1: 2, p2: 2, p3: 3 });
+    expect(sim.view("").reveal!.pointsByPlayer).toEqual({ p1: 2, p2: 2, p3: 3 });
     expect(scores(sim)).toEqual({ p1: 4, p2: 4, p3: 3 });
   });
 });
 
 describe("the leaderboard", () => {
   it("equal scores share a rank and keep their seat order", () => {
-    const sim = playing({ rounds: 3 });
+    const sim = playing({ roundCount: 3 });
     sim.find("p3", NAMES.breakingBad);
     sim.find("p3", NAMES.bigBang);
     sim.find("p1", NAMES.badBoys);

@@ -96,11 +96,11 @@ function playWholeGame(sim: RoundsSim) {
 
 describe("a whole game", () => {
   it("three players, three rounds: every find, the scores after each round, and the leaderboard", () => {
-    playWholeGame(lobby({ rounds: 3, roundMs: ROUND_MS }));
+    playWholeGame(lobby({ roundCount: 3, roundMs: ROUND_MS }));
   });
 
   it("plays out the same when the room is saved and loaded as JSON after every action", () => {
-    const sim = lobby({ rounds: 3, roundMs: ROUND_MS });
+    const sim = lobby({ roundCount: 3, roundMs: ROUND_MS });
     const act = sim.act.bind(sim);
     sim.act = (action: RoundsAction) => {
       const result = act(action);
@@ -113,7 +113,7 @@ describe("a whole game", () => {
   });
 
   it("an action that changes nothing returns the very room it was given, and nothing is ever changed in place", () => {
-    const sim = lobby({ rounds: 3 });
+    const sim = lobby({ roundCount: 3 });
     const before = structuredClone(sim.s);
     const given = sim.s;
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
@@ -123,7 +123,7 @@ describe("a whole game", () => {
   });
 
   it("the host takes everyone still here back to the lobby for another game", () => {
-    const sim = lobby({ rounds: 3, roundMs: ROUND_MS });
+    const sim = lobby({ roundCount: 3, roundMs: ROUND_MS });
     expect(sim.act({ type: "again", playerId: "p1" }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "The game isn't over yet." });
     playWholeGame(sim);
     expect(sim.act({ type: "again", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can restart." });

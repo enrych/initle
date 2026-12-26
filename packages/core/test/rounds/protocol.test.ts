@@ -5,8 +5,8 @@ const accepts = (message: unknown) => RoundsSettingsMessage.safeParse(message).s
 
 describe("the host's settings message", () => {
   it("takes 3 to 10 rounds", () => {
-    for (const rounds of [3, 5, 10]) expect(accepts({ type: "settings", rounds })).toBe(true);
-    for (const rounds of [2, 11, 4.5, "5", null]) expect(accepts({ type: "settings", rounds })).toBe(false);
+    for (const roundCount of [3, 5, 10]) expect(accepts({ type: "settings", roundCount })).toBe(true);
+    for (const roundCount of [2, 11, 4.5, "5", null]) expect(accepts({ type: "settings", roundCount })).toBe(false);
   });
 
   it("takes a round of 60, 90 or 120 seconds, nothing in between", () => {
@@ -15,9 +15,9 @@ describe("the host's settings message", () => {
   });
 
   it("takes either setting alone or both, and no field it doesn't know", () => {
-    expect(RoundsSettingsMessage.parse({ type: "settings", rounds: 7, roundMs: 120_000 })).toEqual({ type: "settings", rounds: 7, roundMs: 120_000 });
+    expect(RoundsSettingsMessage.parse({ type: "settings", roundCount: 7, roundMs: 120_000 })).toEqual({ type: "settings", roundCount: 7, roundMs: 120_000 });
     expect(accepts({ type: "settings" })).toBe(true);
-    expect(accepts({ type: "settings", rounds: 7, packs: ["movies"] })).toBe(false);
-    expect(accepts({ type: "settings", rounds: 7, playerId: "p1" })).toBe(false);
+    expect(accepts({ type: "settings", roundCount: 7, packs: ["movies"] })).toBe(false);
+    expect(accepts({ type: "settings", roundCount: 7, playerId: "p1" })).toBe(false);
   });
 });
