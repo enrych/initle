@@ -1,9 +1,11 @@
 // A room's lobby, held by bots (plain WebSockets): who sits, who hosts, what the host sets, and what the stage screen
-// is shown.
+// is shown, a TV's browser included.
 import { ROUND_COUNT, ROUND_LENGTHS_MS } from "@initle/core";
-import { AVATAR, newToken } from "../support/api";
+import type { WebSocketRoute } from "@playwright/test";
+import { AVATAR, createPlayer, newToken, okBody } from "../support/api";
+import { TV } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { joinRoom, openRoom, openStage, seatBots } from "../support/room-bot";
+import { joinRoom, openRoom, openStage, ownSeat, seatBots } from "../support/room-bot";
 
 test("seats: a kicked player can't come back, hosting is handed over and passes on when the host leaves", async ({ baseURL }) => {
   const [ana, ben, cy] = await seatBots(baseURL!, ["Ana", "Ben", "Cy"]);
@@ -50,4 +52,39 @@ test("the host's settings reach every seat and the stage screen; nobody else's d
   await expect.poll(() => ben.errors.map((error) => error.code), { message: "a round count nobody can pick" }).toEqual(["NOT_HOST", "BAD_MESSAGE"]);
   expect(ana.view().settings).toEqual(settings);
   for (const bot of [ana, ben, stage]) bot.close();
+});
+
+test("the stage screen is shown who is seated, never a friend code: anyone with the room's code can open it", async ({ baseURL }) => {
+  const ada = await createPlayer(baseURL!, "Ada");
+  const { code } = okBody(await ada.api.post("/api/rooms"), "create a room");
+  const adaBot = await joinRoom(baseURL!, code, { name: "Ada", token: ada.token });
+  expect(ownSeat(adaBot)!.friendId).toBe(ada.id);
+
+  const stage = await openStage(baseURL!, code);
+  const shown = await stage.waitForView((view) => view.players.length === 1, "the stage screen shows Ada");
+  expect(shown.players).toMatchObject([{ name: "Ada", friendId: null }]);
+  expect(stage.received.join("")).not.toContain(ada.id);
+  for (const bot of [adaBot, stage]) bot.close();
+});
+
+test("a TV's stage screen shows the lobby, and reconnects on its own after its connection drops", async ({ baseURL, newContext }) => {
+  const [ana] = await seatBots(baseURL!, ["Ana"]);
+  const code = ana.view().code;
+  const tv = await (await newContext(TV)).newPage();
+  const tvSockets: WebSocketRoute[] = [];
+  await tv.routeWebSocket(/\/parties\/room\//, (socket) => {
+    socket.connectToServer();
+    tvSockets.push(socket);
+  });
+  await tv.goto(`${baseURL}/stage/${code}`);
+  await expect(tv.getByText("Ana", { exact: true })).toBeVisible();
+
+  await tvSockets[0]!.close();
+  await expect(tv.getByText("Reconnecting…")).toBeVisible();
+  const ben = await joinRoom(baseURL!, code, { name: "Ben", token: newToken() });
+  await expect(tv.getByText("Ben", { exact: true }), "the TV, back, shows who joined meanwhile").toBeVisible();
+  await expect(tv.getByText("Reconnecting…")).toBeHidden();
+  expect(tvSockets).toHaveLength(2);
+
+  for (const bot of [ana, ben]) bot.close();
 });
