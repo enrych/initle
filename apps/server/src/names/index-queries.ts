@@ -1,6 +1,6 @@
 // Every read of the names index (names, name_spellings) and of the owner's rulings over it. Each is an index seek:
 // test/names-scale.test.ts checks the plans and the rows read on a production-sized index.
-import { type SQL, and, desc, eq, nameRulings, nameSpellings, names, sql } from "@initle/db";
+import { type SQL, and, desc, eq, gte, lt, nameRulings, nameSpellings, names, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A name as a game credits it (@initle/core IndexedName). */
@@ -20,6 +20,9 @@ const valuesRows = (values: readonly string[]): SQL =>
     values.map((value) => sql`(${value})`),
     sql`, `,
   );
+
+/** What makes initials playable (playable_settings): a name is well known from `well_known_fame` on, and initials need `min_well_known` of those. */
+export type PlayableBar = { well_known_fame: number; min_well_known: number };
 
 export const NAMES_INDEX = {
   /** The name the owner allowed this spelling to count as: a list of 0 or 1. */
@@ -74,5 +77,19 @@ export const NAMES_INDEX = {
       .limit(limit)
       .as("top");
     return orm.select(NAME_COLUMNS).from(top).innerJoin(names, eq(names.id, top.name_id)).orderBy(desc(top.fame), top.name_id);
+  },
+  /**
+   * The initials from `from` up to, not including, `before` that are playable by `bar`, with the names that fit them
+   * counted: the well-known ones, and all. Denied spellings are counted too: a handful of rulings can't move a count
+   * that needs `min_well_known`, and checking every spelling against them would read each one's row, not just the index.
+   */
+  playableInitials: (orm: Database, range: { from: string; before: string }, bar: PlayableBar) => {
+    const wellKnown = sql<number>`COUNT(DISTINCT CASE WHEN ${nameSpellings.fame} >= ${bar.well_known_fame} THEN ${nameSpellings.name_id} END)`;
+    return orm
+      .select({ initials: nameSpellings.initials, well_known: wellKnown, total: sql<number>`COUNT(DISTINCT ${nameSpellings.name_id})` })
+      .from(nameSpellings)
+      .where(and(gte(nameSpellings.initials, range.from), lt(nameSpellings.initials, range.before)))
+      .groupBy(nameSpellings.initials)
+      .having(sql`${wellKnown} >= ${bar.min_well_known}`);
   },
 };

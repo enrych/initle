@@ -15,3 +15,6 @@ export const randomHex = (bytes: number): string => toHex(randomBytes(bytes));
  * divide 256, slightly biased otherwise).
  */
 export const randomString = (alphabet: string, length: number): string => [...randomBytes(length)].map((b) => alphabet[b % alphabet.length]).join("");
+
+/** A cryptographically random whole number from 0 up to, not including, `limit` (at most 2^32): for server-side draws. */
+export const randomBelow = (limit: number): number => Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32) * limit);
