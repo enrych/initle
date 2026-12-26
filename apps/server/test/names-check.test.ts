@@ -1,7 +1,7 @@
 // Answer checking (#190), through the names feature's public functions, on the dev seed of real names plus the made-up
 // names each test adds.
 import { ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { famousMissed } from "../src/names/famous-missed";
 import { recordReport } from "../src/names/review-queue";
@@ -31,6 +31,7 @@ beforeAll(loadNamesSeed);
 
 // One database for the whole file: each test leaves the seed as it found it.
 afterEach(async () => {
+  vi.restoreAllMocks();
   await db.batch([
     db.prepare("DELETE FROM name_rulings"),
     db.prepare("DELETE FROM entry_reviews"),
@@ -72,7 +73,7 @@ describe("an entry that spells a name", () => {
     for (const text of typed) expect(await check(counted, "TS", text), text).toEqual(NOT_COUNTED);
     // Nothing is looked up for them; each is queued, as what players type is what the owner wants to see.
     expect(trips).toMatchObject({ n: typed.length, statements: typed.length });
-    expect((await reviews()).map((r) => r.text).sort()).toEqual(["?!", "taylor sw1ft", "taylor swift 2", "тейлор свифт"].sort());
+    expect((await reviews()).map((r) => r.text).sort()).toEqual(["?!", "taylor sw1ft", "taylor swift 2", "Тейлор Свифт"].sort());
   });
 
   it("takes one D1 trip", async () => {
@@ -354,6 +355,27 @@ describe("the review queue", () => {
     await check(db, "TS", "Tina Sparkle");
     await recordReport(db, "should_count", { initials: "TS", text: "tina sparkle" }, AT);
     await recordReport(db, "should_not_count", { initials: "TS", text: "T Swift" }, AT);
+    expect(await reviews()).toEqual([]);
+  });
+
+  it("takes any entry the check takes: letters that grow when lowercased stay within the queue's length", async () => {
+    const dotted = "İ".repeat(ENTRY_MAX_LENGTH);
+    expect(dotted.toLowerCase().length).toBeGreaterThan(ENTRY_MAX_LENGTH);
+    expect(await check(db, "I", dotted)).toEqual(NOT_COUNTED);
+    expect(await check(db, "TS", `  ${"T".repeat(ENTRY_MAX_LENGTH)}  `)).toEqual(NOT_COUNTED);
+    expect((await reviews()).map((r) => r.text)).toEqual([dotted, "t".repeat(ENTRY_MAX_LENGTH)]);
+  });
+
+  it("never fails an entry: a queue that can't be written is logged, and the check stands", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failingQueue = {
+      prepare: (query: string) => (query.includes("entry_reviews") ? db.prepare("INSERT INTO no_such_table VALUES (1)") : db.prepare(query)),
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    } as unknown as D1Database;
+    expect(await check(failingQueue, "TS", "Tailor Swift")).toMatchObject({ result: "corrected", name: "Taylor Swift" });
+    expect(await check(failingQueue, "TS", "Tina Sparkle")).toEqual(NOT_COUNTED);
+    expect(logged).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledWith("Queueing an entry for review failed:", expect.stringContaining("no_such_table"));
     expect(await reviews()).toEqual([]);
   });
 

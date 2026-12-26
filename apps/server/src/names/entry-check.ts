@@ -3,6 +3,7 @@
 // index.
 import { EntryText, type IndexedName, chunk, initialsReadings, matchKey, soundKey } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
+import { logFailure } from "../platform/log";
 import { NAMES_INDEX, SPELLINGS_AMONG_MAX } from "./index-queries";
 import { canBeMisspelt, nearCertainSpelling, slipsOf } from "./misspelling";
 import { type EntryReviewKind, queueCheckedEntry } from "./review-queue";
@@ -17,6 +18,9 @@ export type Entry = { initials: string; text: string };
 export type EntryCheck = ({ result: "accepted" } & IndexedName) | ({ result: CorrectedKind } & IndexedName) | { result: NotCountedKind };
 type CorrectedKind = Extract<EntryReviewKind, "corrected">;
 type NotCountedKind = Extract<EntryReviewKind, "not_counted">;
+
+/** A check that didn't accept its entry: what the review queue takes. */
+export type UnacceptedCheck = Exclude<EntryCheck, { result: "accepted" }>;
 
 const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 
@@ -37,8 +41,17 @@ export async function checkEntry(db: D1Database, entry: Entry, at: number): Prom
   if (!text.success) return NOT_COUNTED;
   const typed = { initials: entry.initials, text: text.data };
   const check = await checkTyped(database(db), typed);
-  if (check.result !== "accepted") await queueCheckedEntry(db, typed, check, at);
+  if (check.result !== "accepted") await queueForReview(db, typed, check, at);
   return check;
+}
+
+/** The queue is the owner's reading list, not part of the game: a write that fails is logged and the check stands. */
+async function queueForReview(db: D1Database, typed: Entry, check: UnacceptedCheck, at: number): Promise<void> {
+  try {
+    await queueCheckedEntry(db, typed, check, at);
+  } catch (e) {
+    logFailure("Queueing an entry for review failed", e);
+  }
 }
 
 async function checkTyped(orm: Database, { initials, text }: Entry): Promise<EntryCheck> {
