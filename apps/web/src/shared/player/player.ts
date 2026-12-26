@@ -9,7 +9,10 @@ import { store } from "../storage/storage";
 
 export type PlayerSettings = { showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
 
-export const ME_KEY = "initle:me";
+/** `:2`: the saved player's avatar is an emoji or a photo. */
+export const ME_KEY = "initle:me:2";
+/** Where builds kept the player while an avatar was only an emoji: a shape this build can't show. */
+const ME_KEY_BEFORE_PHOTOS = "initle:me";
 
 /** How long anything waits for the startup check before going on in quiet guest mode. */
 const READY_MS = 3000;
@@ -29,16 +32,7 @@ const ready = new Promise<void>((resolve) => {
 });
 
 /** The player as last sent by the server, kept on this device so screens can show it at once. */
-const player = createExternalStore<Me | null>(readSavedPlayer());
-
-/**
- * A player saved by the app from before an avatar could be a photo holds an emoji where an avatar now is: it reads as
- * none saved, and the startup check saves it again as the server sends it today.
- */
-function readSavedPlayer(): Me | null {
-  const saved = store.get<Me | null>(ME_KEY, null);
-  return saved && typeof saved.avatar === "object" ? saved : null;
-}
+const player = createExternalStore<Me | null>(store.get<Me | null>(ME_KEY, null));
 
 export const cachedMe = () => player.get();
 
@@ -59,8 +53,16 @@ export function forgetPlayer() {
 /** Another tab saved or forgot the player. */
 function followOtherTabs() {
   window.addEventListener("storage", (e) => {
-    if (e.key === ME_KEY) player.set(readSavedPlayer());
+    if (e.key === ME_KEY) player.set(store.get<Me | null>(ME_KEY, null));
   });
+}
+
+/**
+ * At startup: drop the player older builds saved under their own key. Nothing reads it (the startup check saves the
+ * player again under ME_KEY); this can go once every device has opened a build that has it.
+ */
+export function forgetPlayerSavedBeforePhotos() {
+  store.remove(ME_KEY_BEFORE_PHOTOS);
 }
 
 /**
