@@ -1,16 +1,9 @@
-import { matchKey, spellingsOf } from "@initle/core";
+import { matchKey } from "@initle/core";
 import { and, eq, names, nameSpellings } from "@initle/db";
 import { describe, expect, it } from "vitest";
-import { db, orm } from "./helpers";
+import { addName, db, orm } from "./helpers";
 
 // The names index's tables take exactly what core's rules write, and refuse what they never would.
-async function addName(wikidataId: number, name: string, fame: number): Promise<number> {
-  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
-  const spellings = spellingsOf(name).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id }));
-  await orm.insert(nameSpellings).values(spellings);
-  return row!.id;
-}
-
 const findIn = (initials: string, typed: string) =>
   orm
     .select({ id: nameSpellings.name_id })

@@ -12,7 +12,7 @@ export * from "./account";
 export * from "./clock";
 export * from "./api";
 export * from "./room/types";
-export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
+export { ENTRY_MAX_LENGTH, initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";
 export { reduceRounds } from "./rounds/reducer";
 export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type IndexedName, type NameId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsRoom, type ScoredName } from "./rounds/room";
