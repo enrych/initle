@@ -3,7 +3,7 @@ import { and, eq, playableInitials, playableSettings, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import type { PlayableBar } from "./index-queries";
 
-/** The owner's settings, and when the playable initials were last rebuilt from them (null: due now). */
+/** The owner's settings, and when the playable initials were last rebuilt from them (null: a rebuild is asked for). */
 export type PlayableSettings = PlayableBar & { rebuilt_at: number | null };
 
 /** Initials good enough to serve, with the names that fit them counted. */
@@ -27,13 +27,13 @@ export const PLAYABLE = {
 /** The owner's settings row. */
 export async function readPlayableSettings(db: D1Database): Promise<PlayableSettings> {
   const [settings] = await PLAYABLE.settings(database(db));
-  if (!settings) throw new Error("playable_settings has no row: migration 0030 inserts it");
+  if (!settings) throw new Error("playable_settings has no row: migration 0031 inserts it");
   return settings;
 }
 
 /**
  * Make `playable` the playable initials, numbered 1 to their count, and note the rebuild, all in one transaction: a
- * draw never sees half of them. Settings the owner changed meanwhile stay due.
+ * draw never sees half of them. Settings the owner changed meanwhile still ask for theirs.
  */
 export async function replacePlayableInitials(db: D1Database, playable: readonly PlayableInitials[], builtBy: PlayableBar, now: number): Promise<void> {
   const orm = database(db);

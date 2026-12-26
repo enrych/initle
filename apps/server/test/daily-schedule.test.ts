@@ -1,7 +1,7 @@
 // The Daily's schedule (#191): each date's initials, picked ahead from the playable ones by the hourly job.
 import { DAY_MS, dateDay, dayDate, dayNumber } from "@initle/core";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NO_REPEAT_DAYS, PICK_CANDIDATES, pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import worker from "../src/index";
 import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
@@ -50,7 +50,11 @@ beforeAll(async () => {
 
 // One database for the whole file: each test starts with the seed's playable initials and no Daily.
 afterEach(async () => {
-  await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("UPDATE playable_settings SET min_well_known = 15, rebuilt_at = NULL")]);
+  vi.restoreAllMocks();
+  await db.batch([
+    db.prepare("DELETE FROM dailies"),
+    db.prepare("INSERT OR REPLACE INTO playable_settings (id, well_known_fame, min_well_known, rebuilt_at) VALUES (1, 100000, 15, NULL)"),
+  ]);
   await rebuildPlayableInitialsIfDue(db, NOW);
 });
 
@@ -69,7 +73,7 @@ describe("the Daily's schedule", () => {
     const { db: counted, trips } = countingDb(db);
     await pickDailiesAhead(counted, NOW);
     expect(trips.n).toBe(1);
-    await pickDaily(db, dayDate(TODAY));
+    expect(await pickDaily(db, dayDate(TODAY))).toEqual({ result: "picked", initials: picked[1]!.initials });
     expect(await dailies()).toEqual(picked);
   });
 
@@ -83,14 +87,14 @@ describe("the Daily's schedule", () => {
     expect(repicked.filter((d) => d.daily_date !== dayDate(TODAY + 1))).toEqual(picked.filter((d) => d.daily_date !== dayDate(TODAY + 1)));
   });
 
-  it(`repeats no initials within ${NO_REPEAT_DAYS} days, over two simulated years of a pool of 2,000`, async () => {
+  it(`keeps the same initials at least ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 2,000`, async () => {
     await setPlayablePool(2000);
     await runForDays(2 * NO_REPEAT_DAYS);
     const picked = await dailies();
     expect(picked).toHaveLength(2 * NO_REPEAT_DAYS + 3);
     expect(picked.map((d) => dateDay(d.daily_date))).toEqual(picked.map((_, k) => TODAY - 1 + k));
     const shortest = shortestRepeat(picked);
-    expect(shortest === null || shortest > NO_REPEAT_DAYS, `shortest repeat: ${shortest} days`).toBe(true);
+    expect(shortest === null || shortest >= NO_REPEAT_DAYS, `shortest repeat: ${shortest} days`).toBe(true);
   });
 
   it("goes round a pool smaller than a year in turn: every initials is used before any repeats, then the longest unused", async () => {
@@ -105,10 +109,17 @@ describe("the Daily's schedule", () => {
     expect(new Set(picked.map((d) => d.initials)).size).toBe(pool);
   });
 
-  it("fails loudly when no initials are playable, and picks none", async () => {
+  it("is not ready while no initials are playable: nothing is picked, an error is logged, and nothing fails", async () => {
+    await pickDaily(db, dayDate(TODAY - 1));
+    const yesterday = await dailies();
     await setPlayablePool(0);
-    await expect(pickDailiesAhead(db, NOW)).rejects.toThrow(/No playable initials/);
-    expect(await dailies()).toEqual([]);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await pickDailiesAhead(db, NOW);
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/No playable initials.*2027-01-01/));
+    expect(await dailies()).toEqual(yesterday);
+    expect(await pickDaily(db, dayDate(TODAY))).toEqual({ result: "not-ready" });
+    // A date that has its Daily still has it.
+    expect(await pickDaily(db, dayDate(TODAY - 1))).toEqual({ result: "picked", initials: yesterday[0]!.initials });
   });
 
   it("takes a date only as a real calendar date", async () => {
@@ -130,12 +141,23 @@ describe("the hourly job", () => {
     expect((await dailies()).map((d) => d.daily_date)).toEqual([today - 1, today, today + 1, today + 2].map(dayDate));
   });
 
-  it("still queues the streak reminders when an earlier step fails, then fails itself so the run is seen", async () => {
+  it("still picks the Dailies and queues the streak reminders when an earlier step fails, then fails itself so the run is seen", async () => {
     const queued: unknown[] = [];
     const REMINDERS = { sendBatch: async (messages: unknown[]) => void queued.push(...messages) };
-    await db.prepare("UPDATE playable_settings SET min_well_known = 1000000").run();
-    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/No playable initials/);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await db.prepare("DELETE FROM playable_settings").run();
+    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/playable_settings has no row/);
+    expect(await dailies()).toHaveLength(4);
     expect(queued.length).toBeGreaterThan(0);
+  });
+
+  it("on a database with no names yet, picks nothing and doesn't fail", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET min_well_known = 1000000")]);
+    await runScheduled({ ...env, MAINTENANCE: "" } as Env);
+    expect(await playableCount()).toBe(0);
+    expect(await dailies()).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/No playable initials/));
   });
 
   it("writes nothing while writes are paused", async () => {

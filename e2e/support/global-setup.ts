@@ -60,11 +60,15 @@ function newVapidKeys() {
 
 const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 
-/** Each Worker's settings file and local state: the schema as the deploy creates it, migrated once and copied. */
+/**
+ * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed and the playable
+ * initials built from it (no cron runs here to build them), migrated once and copied.
+ */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
+  await run("apps/server", ["exec", "tsx", "scripts/rebuild-playable-initials.ts", "--persist-to", localStateDirectory("default")]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
@@ -78,7 +82,9 @@ function writeSettingsFile(name: WorkerName, settings: Settings) {
 /** The names index's seed, as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
 const NAMES_SEED = "seeds/names.sql";
 
-const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
+/** A Worker's local state, relative to apps/server. */
+const localStateDirectory = (name: WorkerName) => `../../${workerDir(name)}/state`;
+const localState = (name: WorkerName) => ["--local", "--persist-to", localStateDirectory(name)];
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
 
 /** The maintenance Worker's one existing player, named "Known". */

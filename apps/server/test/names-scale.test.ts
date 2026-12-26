@@ -26,7 +26,7 @@ const MISSED_LIMIT = 10;
 /** Names a ten-player room may have found between them. */
 const FOUND = 400;
 const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
-/** What makes initials playable, as migration 0030 starts it. */
+/** What makes initials playable, as migration 0031 starts it. */
 const BAR = { well_known_fame: 100_000, min_well_known: 15 };
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
@@ -165,15 +165,16 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       )
       .bind(YEARS_PLAYED_DAYS, playable)
       .run();
-    const candidates = await drawInitials(db, PICK_CANDIDATES);
+    const draw = await drawInitials(db, PICK_CANDIDATES);
+    const candidates = draw.result === "drawn" ? draw.initials : [];
     expect(new Set(candidates).size).toBe(PICK_CANDIDATES);
-    await pickDaily(db, "2037-06-01");
-    expect(await first<{ n: number }>("SELECT COUNT(*) AS n FROM dailies WHERE daily_date = '2037-06-01'")).toEqual({ n: 1 });
+    expect(await pickDaily(db, "2037-06-01")).toMatchObject({ result: "picked" });
 
     const queries = {
       settings: PLAYABLE.settings(orm),
       count: PLAYABLE.count(orm),
       byDrawNumbers: PLAYABLE.byDrawNumbers(orm, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+      byDate: DAILIES.byDate(orm, "2037-06-01"),
       datesWithout: DAILIES.datesWithout(orm, ["2037-06-01", "2037-06-02", "2037-06-03", "2037-06-04"]),
       pickAmong: DAILIES.pickAmong(orm, "2037-06-02", candidates, "2036-06-02"),
     } satisfies Record<keyof typeof PLAYABLE | keyof typeof DAILIES, unknown>;
@@ -184,7 +185,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       for (const step of plan) expect(`${name}: ${step}`).not.toMatch(/SCAN (playable_initials|dailies)\b/);
     }
     const read = {
+      settings: await rowsRead(queries.settings),
       playableCount: await rowsRead(queries.count),
+      drawOfPickCandidates: await rowsRead(PLAYABLE.byDrawNumbers(orm, Array.from({ length: PICK_CANDIDATES }, (_, k) => k + 1))),
       drawOfTen: await rowsRead(queries.byDrawNumbers),
       datesWithout: await rowsRead(queries.datesWithout),
       pickAmong: (await queries.pickAmong.run()).meta.rows_read,
@@ -193,6 +196,8 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       draw: await averageMs(200, () => drawInitials(db, 10)),
     };
     console.info(JSON.stringify({ spellings, playable, playableInitialsRowsRead: allLettersRead, slowestLetterMs: Math.round(slowestLetterMs), rebuildMs: Math.round(rebuildMs), countPlan, plans, rowsRead: read, avgMs: ms }, null, 2));
+    // An hour of the job when nothing is asked for: the settings row, and which dates have no Daily.
+    expect(read.settings + read.datesWithout).toBeLessThanOrEqual(1 + 4 + READS_PER_ROW * 4);
     expect(read.playableCount).toBeLessThanOrEqual(READS_PER_ROW);
     // The numbers given are read as a list, then each one's row.
     expect(read.drawOfTen).toBeLessThanOrEqual(10 + READS_PER_ROW * 10);
