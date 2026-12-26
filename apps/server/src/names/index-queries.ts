@@ -52,15 +52,21 @@ export const NAMES_INDEX = {
     orm
       .select({ match_key: sql<string>`k.column1` })
       .from(sql`(VALUES ${valuesRows(keys)}) AS k`)
-      .where(sql`EXISTS (SELECT 1 FROM ${nameSpellings} WHERE ${nameSpellings.initials} = ${initials} AND ${nameSpellings.match_key} = k.column1 AND ${WELL_KNOWN} AND ${NOT_DENIED})`),
+      .where(
+        // The index is named: for a fame bar the planner would walk every well-known spelling under the initials per key.
+        sql`EXISTS (
+          SELECT 1 FROM ${nameSpellings} INDEXED BY name_spellings_spelling
+          WHERE ${nameSpellings.initials} = ${initials} AND ${nameSpellings.match_key} = k.column1 AND ${WELL_KNOWN} AND ${NOT_DENIED}
+        )`,
+      ),
   /**
-   * The spellings of well-known names under these initials that sound like `soundKey`, namesakes repeated; none when more than `max`
-   * spellings do: the caller can't tell one of that many apart.
+   * The spellings of well-known names under these initials that sound like `soundKey`, each once however many names
+   * share it; none when more than `max` do: the caller can't tell one of that many apart.
    */
   spellingsSounding: (orm: Database, initials: string, soundKey: string, max: number) => {
     const soundAlikes = and(eq(nameSpellings.initials, initials), eq(nameSpellings.sound_key, soundKey), WELL_KNOWN, NOT_DENIED);
     // One past `max` is read, to know there are too many, and no more however many there are.
-    const upToOnePastMax = sql`SELECT ${nameSpellings.match_key} FROM ${nameSpellings} WHERE ${soundAlikes} LIMIT ${max + 1}`;
+    const upToOnePastMax = sql`SELECT DISTINCT ${nameSpellings.match_key} FROM ${nameSpellings} WHERE ${soundAlikes} LIMIT ${max + 1}`;
     return orm
       .select({ match_key: sql<string>`match_key` })
       .from(sql`(SELECT match_key, COUNT(*) OVER () AS spellings FROM (${upToOnePastMax}))`)

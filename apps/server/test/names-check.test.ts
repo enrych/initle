@@ -2,7 +2,7 @@
 // names each test adds.
 import { ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { type EntryCheck, checkEntry } from "../src/names/entry-check";
+import { type EntryCheck, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { famousMissed } from "../src/names/famous-missed";
 import { recordCheckedEntry, recordReport } from "../src/names/review-queue";
 import { addName, countingDb, db, loadNamesSeed } from "./helpers";
@@ -158,6 +158,21 @@ describe("a misspelt entry", () => {
     expect(soundKey("lorenecastellano")).toBe(soundKey("loreencastelano"));
     expect(soundKey("loriencastelanno")).toBe(soundKey("loreencastelano"));
     expect(await checkEntry(db, "LC", "Loreen Castelano")).toEqual(NOT_COUNTED);
+  });
+
+  it("is corrected to a sound-alike however many names share its spelling", async () => {
+    for (let namesake = 0; namesake < SOUND_ALIKES_MAX + 50; namesake++) await add("Shawn Mcallister");
+    expect(soundKey("shonmcalistar")).toBe(soundKey("shawnmcallister"));
+    expect(await checkEntry(db, "SM", "Shon Mcalistar")).toMatchObject({ result: "correction", name: "Shawn Mcallister" });
+  });
+
+  it("is not corrected by sound when more spellings sound the same than can be told apart", async () => {
+    const vowels = [..."aeiou"];
+    const soundAlikes = vowels.flatMap((a) => vowels.flatMap((b) => vowels.flatMap((c) => vowels.map((d) => `B${a}n${b} R${c}l${d}`))));
+    for (const name of soundAlikes.slice(0, SOUND_ALIKES_MAX)) await add(name);
+    expect(await checkEntry(db, "BR", "Baana Raala")).toMatchObject({ result: "correction", name: "Bana Rala" });
+    await add(soundAlikes[SOUND_ALIKES_MAX]!);
+    expect(await checkEntry(db, "BR", "Baana Raala")).toEqual(NOT_COUNTED);
   });
 
   it("is never corrected to a name that isn't well known: an obscure name must be typed right", async () => {

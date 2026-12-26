@@ -14,8 +14,8 @@ export type EntryCheck = ({ result: "accepted" } & IndexedName) | ({ result: "co
 const NOT_COUNTED: EntryCheck = { result: "not-counted" };
 
 /**
- * More spellings than this that sound like an entry, and none of them is offered for how it sounds. It also bounds
- * the rows that search reads under initials where thousands of names share a sound.
+ * More well-known spellings than this that sound like an entry, and none of them is offered for how it sounds. It
+ * also bounds what that search reads under initials where hundreds of names share a sound.
  */
 export const SOUND_ALIKES_MAX = 100;
 

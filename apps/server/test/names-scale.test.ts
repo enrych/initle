@@ -55,6 +55,8 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       crowded.initials,
     );
     expect(loudest.spellings).toBeGreaterThan(SOUND_ALIKES_MAX);
+    // With every name well known, that sound has more spellings than the search will tell apart.
+    await db.prepare("UPDATE name_settings SET well_known_fame = 0").run();
     const found = (await db.prepare("SELECT DISTINCT name_id FROM name_spellings WHERE initials = ? ORDER BY fame DESC LIMIT ?").bind(crowded.initials, FOUND).all<{ name_id: number }>()).results.map((r) => r.name_id);
 
     // A real name from the seed, a made-up one with many namesakes, and a misspelling of each.
@@ -76,8 +78,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       for (const step of plan) expect(`${name}: ${step}`).not.toMatch(/SCAN (names|name_spellings|name_rulings)\b/);
     }
     expect(plans.mostFamousSpelt).toMatch(/SEARCH name_spellings USING (COVERING )?INDEX name_spellings_spelling \(initials=\? AND match_key=\?\)/);
-    expect(plans.spellingsAmong).toMatch(/SEARCH name_spellings EXISTS USING COVERING INDEX name_spellings_spelling \(initials=\? AND match_key=\?\)/);
-    expect(plans.spellingsSounding).toMatch(/SEARCH name_spellings USING INDEX name_spellings_sound \(initials=\? AND sound_key=\?\)/);
+    expect(plans.spellingsAmong).toMatch(/SEARCH name_spellings EXISTS USING INDEX name_spellings_spelling \(initials=\? AND match_key=\?\)/);
+    // Sound-alikes stop at the fame bar and are read from the index alone.
+    expect(plans.spellingsSounding).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_sound \(initials=\? AND sound_key=\? AND fame>\?\)/);
     // The best-known names come off the index in order: no sort, so the limit stops the read.
     expect(plans.mostFamous).toMatch(/SEARCH name_spellings USING INDEX name_spellings_fame \(initials=\?\)/);
     expect(plans.mostFamous).not.toMatch(/TEMP B-TREE/);
