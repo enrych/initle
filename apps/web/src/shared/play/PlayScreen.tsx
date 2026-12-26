@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
 import { Board } from "../game/Board";
@@ -62,14 +62,12 @@ function useFoundSound(found: number) {
 function CorrectionLine({ correction }: { correction: Correction | null }) {
   return (
     <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold" aria-live="polite">
-      <AnimatePresence>
-        {correction && (
-          <motion.span key={correction.name} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-            <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-set">{correction.name}?</b>{" "}
-            <span className="text-xs text-muted">Enter to accept</span>
-          </motion.span>
-        )}
-      </AnimatePresence>
+      {correction && (
+        <motion.span key={correction.name} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+          <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-set">{correction.name}?</b>{" "}
+          <span className="text-xs text-muted">Enter to accept</span>
+        </motion.span>
+      )}
     </p>
   );
 }
