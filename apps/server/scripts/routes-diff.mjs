@@ -64,10 +64,8 @@ add({ method: "POST", path: "/api/friends", token: T2, body: (s) => ({ code: s.m
 // Every path x method x token / no token, with an empty JSON body on the writes.
 const PATHS = [
   "/api/rooms", "/api/rooms/ABCDEF", "/api/rooms/abcdef", "/api/rooms/ABC", "/api/rooms/%41BCDEF", "/api/rooms/ABCDEF/invites", "/api/rooms/bad/invites", "/api/rooms/%41BCDE/invites",
-  "/api/packs", "/api/daily", "/api/daily?day=1", "/api/daily?day=x", "/api/daily?day=99999", "/api/daily/", "/api/daily/guess",
-  "/api/solo/next", "/api/solo/guess", "/api/solo/giveup", "/api/solo",
   "/api/me", "/api/me/", "/api/players/ABCDEF", "/api/players/abcdef", "/api/players/ABC", "/api/players/%41BCDEF",
-  "/api/friends", "/api/friends?day=1", "/api/friends/ABCDEF", "/api/friends/abc", "/api/leaderboard", "/api/leaderboard?day=1",
+  "/api/friends", "/api/friends/ABCDEF", "/api/friends/abc", "/api/leaderboard",
   "/api/push", "/api/push/", "/api/push/key", "/api/pushx", "/api/push/a/b",
   "/api/invites", "/api/invitesx", "/api/invites/0123456789abcdef0123/accept", "/api/invites/0123456789abcdef0123/decline", "/api/invites/bad/accept", "/api/invites/%30123/accept", "/api/invites/x/y",
   "/api/auth", "/api/auth/", "/api/auth/x", "/api/auth/google", "/api/auth/google/", "/api/auth/google/x", "/api/auth/googlex", "/api/auth/google/start", "/api/auth/google/callback", "/api/auth/signout",
@@ -78,35 +76,16 @@ for (const path of PATHS)
   for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     for (const token of [undefined, T3]) {
       // Room creation and Google start are random; their bodies are checked by shape.
-      const shape = /^\/api\/(rooms|solo\/next|auth\/google\/start)$/.test(path);
+      const shape = /^\/api\/(rooms|auth\/google\/start)$/.test(path);
       add({ method, path, token, body: ["GET", "HEAD"].includes(method) ? undefined : "{}", shape });
     }
 
 // Bodies, valid and not.
-const today = { day: 0 };
-add({ method: "GET", path: "/api/health", learn: (_, j) => (today.day = j.day) });
 const bodies = [
   ["/api/rooms", T1, { invite: "x" }],
   ["/api/rooms", T1, { invite: ["ZZZZZZ"] }],
   ["/api/rooms", undefined, { invite: [] }],
   ["/api/rooms", T1, "not json"],
-  ["/api/daily/guess", undefined, () => ({ day: today.day, guess: "nope" })],
-  ["/api/daily/guess", undefined, () => ({ day: today.day + 5, guess: "nope" })],
-  ["/api/daily/guess", undefined, () => ({ day: 3, guess: "nope" })],
-  ["/api/daily/guess", undefined, { guess: 1 }],
-  ["/api/daily/guess", T1, () => ({ day: today.day, guess: "nope" })],
-  ["/api/daily/guess", T1, () => ({ day: today.day, guess: "nope", made: 0 })],
-  ["/api/daily/guess", T1, () => ({ day: today.day, guess: "nope", made: 1 })],
-  ["/api/solo/next", undefined, { packs: [] }],
-  ["/api/solo/next", undefined, { packs: ["nope"] }],
-  ["/api/solo/guess", undefined, { id: "idioms-1", guess: "a" }],
-  ["/api/solo/guess", undefined, { id: "idioms-1", guess: "" }],
-  ["/api/solo/guess", undefined, { id: "idioms-1", reveal: true }],
-  ["/api/solo/guess", undefined, { id: "nope-1", guess: "a" }],
-  ["/api/solo/guess", undefined, { id: "x" }],
-  ["/api/solo/giveup", undefined, { id: "idioms-1" }],
-  ["/api/solo/giveup", undefined, { id: "nope-1" }],
-  ["/api/solo/giveup", undefined, { id: 5 }],
   ["/api/me", T1, { name: "", avatar: "🦊" }],
   ["/api/me", T1, { name: "Ana2", avatar: "🦊", hidden: true }],
   ["/api/me", T1, { name: 1 }],
@@ -118,7 +97,7 @@ const bodies = [
   ["/api/auth/google/start", T1, {}],
   ["/api/invites/0123456789abcdef0123/accept", T1, {}],
 ];
-for (const [path, token, body] of bodies) add({ method: "POST", path, token, body, shape: path === "/api/solo/next" || path === "/api/rooms" });
+for (const [path, token, body] of bodies) add({ method: "POST", path, token, body, shape: path === "/api/rooms" });
 add({ method: "DELETE", path: "/api/push", token: T1, body: { endpoint: 5 } });
 add({ method: "DELETE", path: "/api/push", token: T1, body: { endpoint: "https://x.example/1" } });
 add({ method: "DELETE", path: (s) => `/api/friends/${s.me2}`, token: T1 });
@@ -128,7 +107,6 @@ add({ method: "GET", path: "/api/friends", token: T1 });
 add({ method: "GET", path: "/api/me", token: T1 });
 add({ method: "GET", path: "/api/account", token: T1 });
 add({ method: "GET", path: "/api/leaderboard", token: T1 });
-add({ method: "GET", path: "/api/daily", token: T1 });
 add({ method: "GET", path: "/api/auth/google/callback?state=x&code=y" });
 
 // Invites: a room with T2 invited, then T2 lists and answers it; invites to a real room.
@@ -140,7 +118,7 @@ add({ method: "POST", path: (s) => `/api/rooms/${s.room}/invites`, token: T1, bo
 add({ method: "GET", path: (s) => `/api/rooms/${s.room}`, shape: true });
 
 // 429s: one IP over each per-IP limit (statuses compared request by request), and the new-player cap.
-for (const [path, n, body] of [["/api/rooms", 23, {}], ["/api/friends", 23, {}], ["/api/auth/google/start", 23, {}], ["/api/daily/guess", 63, { guess: 1 }], ["/api/solo/next", 63, { packs: [] }]]) {
+for (const [path, n, body] of [["/api/rooms", 23, {}], ["/api/friends", 23, {}], ["/api/auth/google/start", 23, {}]]) {
   const ip = freshIp();
   for (let i = 0; i < n; i++) add({ method: "POST", path, ip, token: path === "/api/rooms" ? undefined : T1, body, shape: true });
 }

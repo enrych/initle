@@ -2,14 +2,13 @@ import { UUID_V7_RE, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
 import { addFriend, removeFriend } from "../src/players/friends";
-import { liveStreak, type Player } from "../src/players/player";
+import { liveStreak } from "../src/players/player";
 import { findPlayer } from "../src/players/player-repo";
 import { saveProfile, TOO_MANY } from "../src/players/players";
-import { count, dailyItem, db, makePlayer, newToken, putResult, setStreak } from "./helpers";
+import { count, db, makePlayer, newToken, setStreak } from "./helpers";
 
 /** Noon UTC of day `day`: players without a time zone are on that day. */
 const noon = (day: number) => Date.parse(`${dayDate(day)}T12:00:00Z`);
-const boardOf = async (day: number, today: number, me: Player | null) => (await dailyItem(day), globalBoard(db, day, me, noon(today)));
 
 describe("liveStreak", () => {
   it("survives until the day after the last day played ends", () => {
@@ -71,71 +70,23 @@ describe("friends", () => {
 });
 
 describe("friendsBoard", () => {
-  it("lists me and my friends only, with today's result and live streaks", async () => {
+  it("lists me and my friends only, with their live streaks", async () => {
     const me = (await makePlayer("Me")).player;
     const pal = (await makePlayer("Pal")).player;
-    const stranger = (await makePlayer("Stranger")).player;
+    await makePlayer("Stranger");
     await addFriend(db, me, pal.friend_code);
-    await setStreak(pal.id, 3, 5, 99); // solved yesterday (today = 100): alive
+    await setStreak(pal.id, 3, 5, 99); // played yesterday (today = 100): alive
     await setStreak(me.id, 2, 2, 90); // lapsed
-    await putResult(pal.id, 100, { guesses: 2, solved: true, ms: 7000 });
-    await putResult(stranger.id, 100, { guesses: 1, solved: true });
 
-    const friends = await friendsBoard(db, me, (await dailyItem(100), dayDate(100)), noon(100));
+    const friends = await friendsBoard(db, me, noon(100));
     expect(friends.map((r) => r.id).sort()).toEqual([me.friend_code, pal.friend_code].sort());
-    const mine = friends.find((r) => r.me)!;
-    const theirs = friends.find((r) => r.id === pal.friend_code)!;
-    expect(mine).toMatchObject({ id: me.friend_code, streak: 0, best: 2, today: null });
-    expect(theirs).toMatchObject({ me: false, streak: 3, best: 5, today: { guesses: 2, solved: true, done: true, ms: 7000 } });
+    expect(friends.find((r) => r.me)).toMatchObject({ id: me.friend_code, streak: 0, best: 2 });
+    expect(friends.find((r) => r.id === pal.friend_code)).toMatchObject({ me: false, streak: 3, best: 5 });
   });
 });
 
 describe("globalBoard", () => {
-  const DAY = 500; // each test below uses its own day (DAY, +1, +2, +3) and its own streak window, so none sees another's rows
-
-  it("ranks solved first, then fewest guesses, then fastest; leaves out hidden and unfinished", async () => {
-    const slowTwo = (await makePlayer("slowTwo")).player;
-    const fastTwo = (await makePlayer("fastTwo")).player;
-    const one = (await makePlayer("one")).player;
-    const failed = (await makePlayer("failed")).player;
-    const hidden = (await makePlayer("hidden", { hidden: true })).player;
-    const playing = (await makePlayer("playing")).player;
-    await putResult(failed.id, DAY, { guesses: 1, solved: false, ms: 1 }); // fewer guesses but not solved: last
-    await putResult(slowTwo.id, DAY, { guesses: 2, solved: true, ms: 9000 });
-    await putResult(fastTwo.id, DAY, { guesses: 2, solved: true, ms: 3000 });
-    await putResult(one.id, DAY, { guesses: 1, solved: true, ms: 20000 });
-    await putResult(hidden.id, DAY, { guesses: 1, solved: true, ms: 1 });
-    await putResult(playing.id, DAY, { guesses: 1, solved: true, done: false, ms: 1 });
-
-    const board = await boardOf(DAY, DAY, null);
-    expect(board.top.map((r) => r.name)).toEqual(["one", "fastTwo", "slowTwo", "failed"]);
-    expect(board.top.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
-    expect(board.total).toBe(4);
-    expect(board.me).toBeNull();
-  });
-
-  it("gives me my rank (hidden players don't push me down) and marks my row", async () => {
-    const day = DAY + 1;
-    const a = (await makePlayer("a")).player;
-    const me = (await makePlayer("me")).player;
-    const hidden = (await makePlayer("h", { hidden: true })).player;
-    await putResult(a.id, day, { guesses: 1, solved: true, ms: 1000 });
-    await putResult(hidden.id, day, { guesses: 1, solved: true, ms: 1 });
-    await putResult(me.id, day, { guesses: 3, solved: true, ms: 1000 });
-
-    const board = await boardOf(day, day, me);
-    expect(board.me).toMatchObject({ rank: 2, today: { guesses: 3, solved: true, done: true } });
-    expect(board.top.find((r) => r.me)?.rank).toBe(2);
-  });
-
-  it("gives no rank to someone who hasn't finished", async () => {
-    const day = DAY + 2;
-    const me = (await makePlayer("me")).player;
-    await putResult(me.id, day, { guesses: 1, solved: false, done: false });
-    expect((await boardOf(day, day, me)).me).toBeNull();
-  });
-
-  it("lists live streaks longest first, ties by most recent solve, without hidden or lapsed", async () => {
+  it("lists live streaks longest first, ties by the latest day played, without hidden or lapsed, and marks my row", async () => {
     const today = 700;
     const long = (await makePlayer("long")).player;
     const tieOld = (await makePlayer("tieOld")).player;
@@ -148,33 +99,25 @@ describe("globalBoard", () => {
     await setStreak(lapsed.id, 20, 20, today - 2);
     await setStreak(hid.id, 30, 30, today);
 
-    const names = (await boardOf(DAY + 3, today, null)).streaks.map((r) => r.name);
-    expect(names).toEqual(["long", "tieNew", "tieOld"]);
-  });
-
-  it("keeps the boards 30 s for every viewer (#93), but my rank is always fresh", async () => {
-    const day = DAY + 4;
-    const a = (await makePlayer("a")).player;
-    const me = (await makePlayer("me")).player;
-    await putResult(a.id, day, { guesses: 2, solved: true });
-    expect((await boardOf(day, day, null)).top.map((r) => r.name)).toEqual(["a"]);
-    await putResult(me.id, day, { guesses: 1, solved: true });
-    const cached = await boardOf(day, day, me);
-    expect(cached.top.map((r) => r.name)).toEqual(["a"]);
-    expect(cached.total).toBe(1);
-    expect(cached.me).toMatchObject({ rank: 1, today: { guesses: 1, solved: true } });
-    // A finish or a hide in this isolate drops its copy (saveGuess, saveProfile).
     forgetBoards();
-    const fresh = await boardOf(day, day, me);
-    expect(fresh.top.map((r) => [r.name, r.me])).toEqual([["me", true], ["a", false]]);
+    const board = await globalBoard(db, tieNew, noon(today));
+    expect(board.streaks.map((r) => [r.rank, r.name, r.streak, r.best, r.me])).toEqual([
+      [1, "long", 9, 9, false],
+      [2, "tieNew", 4, 6, true],
+      [3, "tieOld", 4, 4, false],
+    ]);
   });
 
-  it("drops this isolate's boards when a player hides", async () => {
-    const day = DAY + 5;
+  it("keeps the board 10 s for every viewer (#93), and drops this isolate's copy when a player hides", async () => {
+    const today = 900;
     const { player: shy, token } = await makePlayer("shy");
-    await putResult(shy.id, day, { guesses: 1, solved: true });
-    expect((await boardOf(day, day, null)).top.map((r) => r.name)).toEqual(["shy"]);
+    await setStreak(shy.id, 5, 5, today);
+    forgetBoards();
+    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
+    const late = (await makePlayer("late")).player;
+    await setStreak(late.id, 8, 8, today);
+    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     await saveProfile(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
-    expect((await boardOf(day, day, null)).top).toEqual([]);
+    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["late"]);
   });
 });

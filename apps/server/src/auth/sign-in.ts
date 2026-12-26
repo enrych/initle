@@ -3,7 +3,7 @@
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type PendingSignIn, sha256Hex, type SignInProvider } from "@initle/core";
-import { QueryBuilder, type SQLiteColumn, alias, and, dailyResults, devices, eq, exists, friends, identities, ne, notExists, or, players, pushSubscriptions, soloProgress, sql } from "@initle/db";
+import { QueryBuilder, type SQLiteColumn, alias, and, devices, eq, exists, friends, identities, isNotNull, ne, notExists, or, players, pushSubscriptions, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import { forgetToken } from "../players/accounts";
 import { carriedFriendCount, moveFriends } from "../players/friends";
@@ -63,13 +63,13 @@ async function switchDevice(orm: Database, hash: string, playerId: number, devic
 
 type DeviceSwitch = NonNullable<Awaited<ReturnType<typeof findDeviceSwitch>>>;
 
-/** Switching would merge the device's guest into `playerId`, and the guest has something to lose: friends, or Daily or Solo games. */
+/** Switching would merge the device's guest into `playerId`, and the guest has something to lose: friends, or a Daily played. */
 const isMergeWithProgress = (device: DeviceSwitch | undefined, playerId: number) =>
   device !== undefined && device.player_id !== playerId && !device.guest_in_use && device.guest_has_progress;
 
 /**
  * The player the device with this token hash has now, its account id, whether anything else can still sign into
- * it, whether it has friends or games, and the account id of `playerId` it switches to. Null for a device not seen before.
+ * it, whether it has friends or has played a Daily, and the account id of `playerId` it switches to. Null for a device not seen before.
  */
 function findDeviceSwitch(orm: Database, hash: string, playerId: number) {
   const query = new QueryBuilder();
@@ -80,7 +80,7 @@ function findDeviceSwitch(orm: Database, hash: string, playerId: number) {
       player_id: devices.player_id,
       account_id: players.account_id,
       guest_in_use: sql<boolean>`NOT ${isOrphanedGuest(devices.player_id, hash)}`.mapWith(Boolean),
-      guest_has_progress: sql<boolean>`${hasProgress(devices.player_id)}`.mapWith(Boolean),
+      guest_has_progress: sql<boolean>`${hasProgress()}`.mapWith(Boolean),
       into_account_id: sql<string>`${intoAccountId}`,
     })
     .from(devices)
@@ -105,13 +105,10 @@ function isOrphanedGuest(guestId: number | SQLiteColumn, hash: string) {
   return and(notExists(otherDevices), notExists(signIns))!;
 }
 
-/** The player has friends, or a Daily or Solo game. */
-function hasProgress(playerId: SQLiteColumn) {
-  const query = new QueryBuilder();
-  const friend = query.select({ one: sql`1` }).from(friends).where(eq(friends.player_id, playerId));
-  const daily = query.select({ one: sql`1` }).from(dailyResults).where(eq(dailyResults.player_id, playerId));
-  const solo = query.select({ one: sql`1` }).from(soloProgress).where(eq(soloProgress.player_id, playerId));
-  return or(exists(friend), exists(daily), exists(solo))!;
+/** The `players` row being read has friends, or has played a Daily (a streak, alive or not). */
+function hasProgress() {
+  const friend = new QueryBuilder().select({ one: sql`1` }).from(friends).where(eq(friends.player_id, players.id));
+  return or(exists(friend), isNotNull(players.last_played_date))!;
 }
 
 /**

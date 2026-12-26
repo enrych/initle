@@ -10,7 +10,7 @@
 // - `$`-prefixed properties are PostHog's standard ones ($os, $browser, $device_type, $ip...): their names and
 //   values follow PostHog, so its built-in breakdowns work.
 // - Our own fixed-choice values are lowercase strings.
-// - Use the game's own words: deck, hint, clue, attempt.
+// - Use the game's own words.
 // - Every occurrence is sent, and PostHog does the counting: no server-side de-duplication.
 // - A new event needs an issue that says what decision it informs.
 //

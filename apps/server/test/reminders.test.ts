@@ -1,11 +1,11 @@
 // Streak reminders (#91): who is due, once a day, and what is sent, through the whole chain of queue messages.
-import { dateDay, type PushMessage } from "@initle/core";
+import type { PushMessage } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { allZones, validZone } from "../src/platform/time-zones";
 import type { Subscription } from "../src/push/push";
 import { claimDuePlayers, deliverReminders, dueZones, handleReminder, ONCE_MS, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, zonesWithStreaks } from "../src/reminders/reminders";
-import { dailyItem, db, explain, makePlayer, orm, sqlOf } from "./helpers";
+import { db, explain, makePlayer, orm, sqlOf } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;
 const H = 3_600_000;
@@ -87,9 +87,8 @@ describe("streak reminders", () => {
     expect(ONCE_MS).toBeLessThan(23 * H); // a DST day's run is still 23 h after the last
   });
 
-  it("skip a player who played (or opted out) between being queued and the send, also from a message the previous Worker queued", async () => {
+  it("skip a player who played (or opted out) between being queued and the send", async () => {
     const at = Date.parse("2027-07-01T15:00:00Z");
-    const yesterday = (await dailyItem(dateDay("2027-06-30"))).id;
     const a = await streaker(INDIA, 6, "2027-06-30");
     const playedSince = await streaker(INDIA, 3, "2027-06-30");
     const optedOut = await streaker(INDIA, 3, "2027-06-30");
@@ -99,7 +98,7 @@ describe("streak reminders", () => {
     const acks: string[] = [];
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
-    const message = { body: { type: "send", zone: INDIA, puzzleId: yesterday, players: [a, playedSince, optedOut] }, ack: () => acks.push("ack"), retry: () => acks.push("retry") };
+    const message = { body: { type: "send", zone: INDIA, date: "2027-06-30", players: [a, playedSince, optedOut] }, ack: () => acks.push("ack"), retry: () => acks.push("retry") };
     await deliverReminders(env, { messages: [message] } as unknown as MessageBatch<ReminderMessage>, async (_e, subs, msg, ttl) => void sent.push({ subs, msg, ttl }));
     vi.useRealTimers();
     expect(sent.map((s) => s.msg.title)).toEqual(["Your 6-day streak ends at midnight"]);

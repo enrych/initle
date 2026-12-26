@@ -1,4 +1,4 @@
-import { dayDate, sha256Hex } from "@initle/core";
+import { sha256Hex } from "@initle/core";
 // Deleting an account (#105): one statement removes the player, and the foreign keys remove everything else.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -13,7 +13,7 @@ import type { Player } from "../src/players/player";
 import { findPlayer } from "../src/players/player-repo";
 import { deleteAccount } from "../src/players/players";
 import { accountFor } from "../src/players/resolve-player";
-import { count, dailyItem, db, makePlayer, newToken, putResult } from "./helpers";
+import { count, db, makePlayer, newToken, setStreak } from "./helpers";
 
 let n = 0;
 async function call(path: string, init: { method?: string; token?: string; env?: Env } = {}) {
@@ -39,7 +39,10 @@ async function rowsOf(id: number) {
   };
 }
 
-/** A player with something in every table: two devices, a sign-in with its Google profile, a friend, a Daily, push, invites both ways, Solo. */
+/**
+ * A player with something in every table: two devices, a sign-in with its Google profile, a friend, push, invites both
+ * ways, and what the game before 2.0 kept (a Daily game, Solo progress), which stays in D1 until those tables are dropped.
+ */
 async function fullPlayer(pal: Player) {
   const me = await makePlayer("Leaving");
   const second = newToken();
@@ -47,12 +50,13 @@ async function fullPlayer(pal: Player) {
   await signInWith(db, "google", `sub-${me.player.account_id}`, me.hash);
   await saveIdentityProfile(db, "google", `sub-${me.player.account_id}`, { email: "leaving@example.com", name: "Leaving Player", pictureUrl: "https://lh3.googleusercontent.com/a/leaving" });
   await addFriend(db, me.player, pal.friend_code);
-  await putResult(me.player.id, 300, { guesses: 2, solved: true });
+  await setStreak(me.player.id, 3, 3, 300);
   const now = Date.now();
   await db.batch([
     db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES (?, ?, 'k', 'a', ?)").bind(`https://push.example/${me.player.account_id}`, me.player.id, now),
     db.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, created_at) VALUES (?, 'ABCD', ?, ?, ?)").bind(crypto.randomUUID(), me.player.id, pal.id, now),
     db.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, created_at) VALUES (?, 'ABCD', ?, ?, ?)").bind(crypto.randomUUID(), pal.id, me.player.id, now),
+    db.prepare("INSERT INTO daily_results (player_id, puzzle_id, daily_date, started_at, solved_at) SELECT ?, id, '2027-08-27', 1, 2 FROM puzzles LIMIT 1").bind(me.player.id),
     db.prepare("INSERT INTO solo_progress (player_id, pack_id, cycle, cycle_size, position, played, updated_at) SELECT ?, id, 0, 1, 0, 0, ? FROM packs LIMIT 1").bind(me.player.id, now),
   ]);
   const rows = await rowsOf(me.player.id);
@@ -74,17 +78,16 @@ describe("deleteAccount", () => {
 
   it("leaves other players alone, and is gone from friends' boards and the leaderboard", async () => {
     const pal = await makePlayer("Pal");
-    await putResult(pal.player.id, 300, { guesses: 3, solved: true });
     const me = await fullPlayer(pal.player);
-    const date = dayDate(300);
-    expect((await friendsBoard(db, pal.player, date)).map((r) => r.id)).toContain(me.player.friend_code);
-    expect((await globalBoard(db, 300, pal.player)).top.map((r) => r.id)).toContain(me.player.friend_code);
+    const streakDay = Date.parse("2027-08-27T12:00:00Z");
+    expect((await friendsBoard(db, pal.player, streakDay)).map((r) => r.id)).toContain(me.player.friend_code);
+    expect((await globalBoard(db, pal.player, streakDay)).streaks.map((r) => r.id)).toContain(me.player.friend_code);
     const palBefore = await rowsOf(pal.player.id);
 
     await deleteAccount(db, me.token);
     // The boards cache was dropped in this isolate: the next view reads again.
-    expect((await friendsBoard(db, pal.player, date)).map((r) => r.id)).toEqual([pal.player.friend_code]);
-    expect((await globalBoard(db, 300, pal.player)).top.map((r) => r.id)).not.toContain(me.player.friend_code);
+    expect((await friendsBoard(db, pal.player, streakDay)).map((r) => r.id)).toEqual([pal.player.friend_code]);
+    expect((await globalBoard(db, pal.player, streakDay)).streaks.map((r) => r.id)).not.toContain(me.player.friend_code);
     // Pal keeps everything that was only theirs; only rows shared with the deleted player (friendship, invites) go.
     expect(await rowsOf(pal.player.id)).toEqual({ ...palBefore, friends: 0, room_invites: 0 });
     expect((await findPlayer(db, pal.token))?.name).toBe("Pal");

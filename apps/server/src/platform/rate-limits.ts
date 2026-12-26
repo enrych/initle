@@ -23,14 +23,12 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
 
 /**
  * Every limited action, its key and its binding. `account` is a new player row; the others are named for the routes
- * that use them: daily (guess), solo (next, guess, giveup), invite-answer, room (create), invite (a room's invites,
+ * that use them: invite-answer, room (create), invite (a room's invites,
  * or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me), push
  * (subscribe, unsubscribe), auth (Google start, sign out).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
-  daily: { key: "account", binding: "PLAY_LIMITER" },
-  solo: { key: "account", binding: "PLAY_LIMITER" },
   "invite-answer": { key: "account", binding: "PLAY_LIMITER" },
   room: { key: "account", binding: "WRITE_LIMITER" },
   invite: { key: "account", binding: "WRITE_LIMITER" },

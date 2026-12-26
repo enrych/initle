@@ -1,12 +1,11 @@
-import { HttpError } from "./errors";
+import { HttpError } from "../platform/errors";
 
 /**
- * The signing secret of progress tokens (and sign-in state), or a 503 for `mode` ("Daily", "Solo", "Sign-in") when
- * the Worker has none. No secret means no way to keep progress: fail closed and loudly rather than let every guess
- * restart the puzzle.
+ * The secret that signs a sign-in's cookies (its state, a merge waiting for a yes), or a 503 when the Worker has
+ * none: fail closed and loudly rather than start a sign-in that can't come back.
  */
-export function requireProgressSecret(env: Pick<Env, "PROGRESS_SECRET">, mode: string): string {
+export function requireSignInSecret(env: Pick<Env, "PROGRESS_SECRET">): string {
   if (env.PROGRESS_SECRET) return env.PROGRESS_SECRET;
-  console.error(`PROGRESS_SECRET is not set: ${mode} is unavailable. Add it with \`wrangler secret put PROGRESS_SECRET\`.`);
-  throw new HttpError(503, `${mode} is unavailable right now. Try again soon.`);
+  console.error("PROGRESS_SECRET is not set: sign-in is unavailable. Add it with `wrangler secret put PROGRESS_SECRET`.");
+  throw new HttpError(503, "Sign-in is unavailable right now. Try again soon.");
 }
