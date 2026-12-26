@@ -2,7 +2,7 @@
   <a href="https://initle.enry.ch"><img src="apps/web/public/og.png" alt="Initle" width="600"></a>
 </p>
 
-<h3 align="center">Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.</h3>
+<h3 align="center">Name as many proper names as you can for the initials. Solo, daily, or with your friends.</h3>
 
 <p align="center">
   <a href="https://initle.enry.ch"><strong>Play now</strong></a>
@@ -21,29 +21,29 @@ From there it grew into a party game for game nights, where half the evening use
 
 ## How it plays
 
-Every puzzle is a phrase you already know (an idiom, a film, a song, a quote), shown only as its first letters. The longer you wait, the more is revealed; solve early to score more.
+Every game shows a set of initials, like **B B**. Name as many proper names as you can that fit them before the time runs out: Breaking Bad, Big Ben, Bugs Bunny.
 
-- **Daily** (`/daily`): one puzzle a day, the same for everyone, five guesses. Share an emoji grid, keep a streak, compare with friends.
-- **Solo** (`/solo`): endless puzzles from the packs you choose.
-- **Rooms**: 2 to 10 players join with a 4-letter code or a link.
-  - **Classic** mixes two round types. **Crack it**: race to guess while hints appear; correct words lock in green. **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
-  - **Race**: everyone gets the same puzzles against one clock; most solved wins.
-- **Stage screen** (`/stage/CODE`): a big read-only board for a TV or laptop while phones act as controllers.
+This branch (`135-feat-initle-2`) is Initle 2.0 being built ([#135](https://github.com/enrych/initle/issues/135)). The game before it (Crack it, Fake it, Race, hints and packs) is removed; the new modes arrive one by one:
+
+- **Rooms**: 2 to 10 players join with a 4-letter code or a link. The lobby works: seats, the host, invites, the stage screen. The rules of a game of rounds are in `packages/core/src/rounds` (each name scores 1, plus 1 for every player in the round who missed it); starting and playing one in a room is [#193](https://github.com/enrych/initle/issues/193).
+- **Daily** (`/daily`): a placeholder until [#192](https://github.com/enrych/initle/issues/192). Streaks, their reminders and the streak board are kept.
+- **Solo** (`/solo`): a placeholder until [#194](https://github.com/enrych/initle/issues/194).
+- **Stage screen** (`/stage/CODE`): a big read-only screen for a TV or laptop while phones act as controllers.
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative game state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so answers never reach the client early. D1 (SQLite) holds players, friends, Daily results and the puzzle catalogue. A daily cron picks upcoming Dailies.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron queues the streak reminders.
 
 ```mermaid
 flowchart LR
   B["Browser / PWA<br/>React app"] --> W["Worker<br/>Hono API on /api<br/>static assets"]
   W -->|"WebSocket"| R["Room Durable Object<br/>one per room code"]
-  W --> D[("D1<br/>players, results, puzzles")]
+  W --> D[("D1<br/>players, friends, names")]
   R --> D
-  C["Cron, 18:00 UTC<br/>picks Dailies"] --> D
+  C["Cron, hourly<br/>streak reminders"] --> Q["Queue"] --> W
 ```
 
-Full design, request flows, schema and decisions: [#82](https://github.com/enrych/initle/issues/82).
+The design of the app's foundations (players, devices, rooms, the database): [#82](https://github.com/enrych/initle/issues/82). The design of 2.0: [#135](https://github.com/enrych/initle/issues/135).
 
 ## Getting started
 
@@ -56,23 +56,17 @@ pnpm dev     # applies migrations and the names seed to the local D1, then runs 
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
 
-Daily and Solo need a signing key locally. Create `apps/server/.dev.vars` (git-ignored):
-
-```
-PROGRESS_SECRET=<any long random string, e.g. openssl rand -hex 32>
-```
-
-Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
+Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `PROGRESS_SECRET`, any long random string, which signs its cookies), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 
 ```bash
 pnpm typecheck   # all packages and the e2e tests
-pnpm test        # unit tests: engine (packages/core) and Worker with a real local D1 (apps/server)
+pnpm test        # unit tests: engine and rules (packages/core), Worker with a real local D1 (apps/server), web, import tool
 pnpm e2e         # Playwright Test: builds once, starts local Workers, runs every e2e test in parallel
 ```
 
-`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`, and have Google Chrome installed for the push subscribe test. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, novapid) with a fresh local D1 and its specs in `e2e/<name>/`; shared helpers are in `e2e/support/`. The Workers' calendar is pinned to `TEST_NOW` (`e2e/support/workers.ts`), so a run never crosses midnight. Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. There are no retries: a flaky test fails. Failures keep a trace and screenshots: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `E2E_PORT_BASE` moves every port.
+`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`, and have Google Chrome installed for the push subscribe test. It takes the usual Playwright arguments: `pnpm e2e room friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, novapid) with a fresh local D1 and its specs in `e2e/<name>/`; shared helpers are in `e2e/support/`. The Workers' calendar is pinned to `TEST_NOW` (`e2e/support/workers.ts`), so a run never crosses midnight. Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. There are no retries: a flaky test fails. Failures keep a trace and screenshots: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `E2E_PORT_BASE` moves every port.
 
 ### Scripts
 
@@ -92,9 +86,7 @@ Queries are written with Drizzle ORM on the TypeScript schema in `packages/db/sr
 
 The names index (`names`, `name_spellings`) is filled in production by the yearly import (`tools/import`). Local dev and the e2e Workers load a small seed of real names instead, `apps/server/seeds/names.sql` (a few thousand best-known names, written by `pnpm --filter @initle/import run names seed`); it is never applied to production.
 
-Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
-
-Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= packs.min_popularity` (#144). Moving the bar is one edit (`UPDATE packs SET min_popularity = … WHERE id = …`); lowering it far writes a row per title newly in. Leave `seq` and `initials` out of an insert: the database numbers the titles at the bar, and the scheduled job computes initials (within the hour).
+The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: production runs that game until 2.0 is released, and they are dropped one release later ([#156](https://github.com/enrych/initle/issues/156)). No code on this branch reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 
 ### Browsing the database
 
@@ -114,20 +106,23 @@ The production PostHog key (`POSTHOG_KEY` secret) lives only on the production W
 
 ```
 apps/
-  web/        React 19 + Vite + Tailwind 4 app: phones, stage screen, Daily, Solo
-    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications, privacy)
+  web/        React 19 + Vite + Tailwind 4 app: phones and the stage screen
+    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications,
+                   feedback, privacy, about)
     src/shared/    what several features use, by concern (api, player, storage, time, ui, game, routing, ...)
   server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
-    src/           one folder per feature (daily, solo, rooms, players, auth, push, reminders, catalogue,
-                   analytics), platform/ for what they share
+    src/           one folder per feature (daily, rooms, players, auth, push, reminders, feedback, analytics),
+                   platform/ for what they share
     migrations/   D1 schema, applied in order
+    seeds/        the names seed for local dev and tests
     test/         Worker tests (Vitest in workerd)
 packages/
-  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol, and the HTTP API's
-              contract (src/api.ts: headers, error codes, response types)
+  core/       Pure TypeScript shared by both: the room's mechanics (src/room), the game of rounds (src/rounds:
+              reducer, views, socket protocol), the names rules (src/names), and the HTTP API's contract
+              (src/api.ts: headers, error codes, response types)
   db/         The D1 schema in TypeScript and Drizzle ORM, for the Worker and the import tool
 tools/
-  import/     Wikidata → puzzles import tool: fetch, build, review, publish (see its README)
+  import/     The names index's import, and the D1 client and chunked apply it is built on (see its README)
 e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts
 ```
 
