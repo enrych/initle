@@ -4,13 +4,14 @@ import { castVote, hideOption, skipRound, submitFake, submitGuess } from "./clas
 import { playRaceTurn } from "./race/actions";
 import { nextByHost, tick } from "./room/advance";
 import { answerInvite, inviteFriends } from "./room/invites";
-import { pauseByHost, resumeByHost } from "./room/pause";
-import { createRoom, endByHost, handOverHost, joinRoom, kickPlayer, leaveRoom, playAgain, react } from "./room/seats";
+import { pauseByHost } from "./room/pause";
+import { resumeByHost } from "./room/resume";
+import { handOverHost } from "./room/seating";
+import { createRoom, endByHost, joinRoom, kickPlayer, leaveRoom, playAgain, react } from "./room/seats";
 import { changeSettings } from "./room/settings";
 import { startGame } from "./room/start";
-import type { ActionContext, ActionHandler } from "./room-state/action-handler";
-import { phaseClock } from "./room-state/phases";
-import type { Action, ReduceResult, Room } from "./types";
+import { type ActionHandler, buildReducer } from "./room-state/action-handler";
+import type { Action, GameEvent, Room } from "./types";
 
 export { buildPlan, type RoundTypes } from "./classic/plan";
 export { optionDisplay } from "./classic/rounds";
@@ -47,16 +48,4 @@ const HANDLERS: { [T in Action["type"]]: ActionHandler<T> } = {
  * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides every room timer: intro,
  * hint stages, voting, reveal, scoreboard and the race clock. Settings keep their real lengths.
  */
-export function reduce(prev: Room, action: Action, now: number, opts: { timeScale?: number } = {}): ReduceResult {
-  const handler = HANDLERS[action.type] as ActionHandler<Action["type"]> | undefined;
-  if (!handler) throw new Error(`reduce: unknown action ${String(action.type)}`);
-  const room = structuredClone(prev);
-  const context: ActionContext = {
-    prev,
-    room,
-    action,
-    now,
-    clock: phaseClock(opts.timeScale),
-  };
-  return handler(context);
-}
+export const reduce = buildReducer<Room, Action, GameEvent>(HANDLERS);

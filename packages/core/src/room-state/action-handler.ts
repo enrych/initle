@@ -1,12 +1,15 @@
-import type { Action, ErrorCode, GameEvent, ReduceResult, Room } from "../types";
-import type { PhaseClock } from "./phases";
+import { CONFIG } from "../config";
+import type { Action, ErrorCode, ReduceResult, Room, RoomAction, RoomBase } from "../types";
+import { type PhaseClock, phaseClock } from "./phases";
 
 export type ActionOf<T extends Action["type"]> = Extract<Action, { type: T }>;
 
+export type RoomActionOf<T extends RoomAction["type"]> = Extract<RoomAction, { type: T }>;
+
 /** What every action handler gets: the room before (`prev`), a copy it may change (`room`), and the request's clock. */
-export type ActionContext<A extends Action = Action> = {
-  prev: Room;
-  room: Room;
+export type ActionContext<A = Action, R = Room> = {
+  prev: R;
+  room: R;
   action: A;
   now: number;
   clock: PhaseClock;
@@ -14,8 +17,29 @@ export type ActionContext<A extends Action = Action> = {
 
 export type ActionHandler<T extends Action["type"]> = (context: ActionContext<ActionOf<T>>) => ReduceResult;
 
+/** A handler that works the same in every room, whatever game it plays. */
+export type RoomActionHandler<T extends RoomAction["type"]> = <R extends RoomBase>(context: ActionContext<RoomActionOf<T>, R>) => ReduceResult<R, never>;
+
+/** One handler per action type of a game. */
+type ActionHandlers<R, A extends { type: string }, E> = {
+  [T in A["type"]]: (context: ActionContext<Extract<A, { type: T }>, R>) => ReduceResult<R, E>;
+};
+
+/**
+ * A game's rules as one pure function, from its handler per action type. Each handler gets a copy of the room to
+ * change, so `prev` is never changed. `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client)
+ * divides every room timer.
+ */
+export function buildReducer<R, A extends { type: string }, E>(handlers: ActionHandlers<R, A, E>) {
+  return (prev: R, action: A, now: number, opts: { timeScale?: number } = {}): ReduceResult<R, E> => {
+    const handler = handlers[action.type as A["type"]] as ((context: ActionContext<A, R>) => ReduceResult<R, E>) | undefined;
+    if (!handler) throw new Error(`reduce: unknown action ${String(action.type)}`);
+    return handler({ prev, room: structuredClone(prev), action, now, clock: phaseClock(opts.timeScale) });
+  };
+}
+
 /** The action is refused: the room stays as it was and only `to` hears why. */
-export function rejected(prev: Room, to: string | null, code: ErrorCode, message: string): ReduceResult {
+export function rejected<R>(prev: R, to: string | null, code: ErrorCode, message: string): ReduceResult<R, never> {
   return { state: prev, events: [], error: { to, code, message } };
 }
 
@@ -25,20 +49,24 @@ export function refusedTry(room: Room, to: string, code: ErrorCode, message: str
 }
 
 /** The action had nothing to do: the same room object, so the caller can tell nothing changed. */
-export function unchanged(prev: Room): ReduceResult {
+export function unchanged<R>(prev: R): ReduceResult<R, never> {
   return { state: prev, events: [] };
 }
 
-export function changed(room: Room, events: GameEvent[] = []): ReduceResult {
+export function changed<R, E = never>(room: R, events: E[] = []): ReduceResult<R, E> {
   return { state: room, events };
 }
 
-export function notHost(prev: Room, playerId: string, what: string): ReduceResult {
+export function notHost<R>(prev: R, playerId: string, what: string): ReduceResult<R, never> {
   return rejected(prev, playerId, "NOT_HOST", `Only the host can ${what}.`);
 }
 
-export function notSeated(prev: Room, playerId: string | null): ReduceResult {
+export function notSeated<R>(prev: R, playerId: string | null): ReduceResult<R, never> {
   return rejected(prev, playerId, "UNKNOWN_PLAYER", "Join the room first.");
+}
+
+export function notEnoughPlayers<R>(prev: R, playerId: string): ReduceResult<R, never> {
+  return rejected(prev, playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
 }
 
 export function gamePaused(prev: Room, playerId: string): ReduceResult {

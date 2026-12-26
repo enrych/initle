@@ -1,8 +1,9 @@
 // What one player (or the stage screen, me = "") may see of the authoritative room. This file is in the browser
 // bundle: it never touches the packs; a race run carries its current puzzle.
-import { CONFIG, INVITE_TTL_MS } from "./config";
+import { CONFIG } from "./config";
 import { raceRanking } from "./race/rules";
 import { isRoundLive, isRoundRevealed } from "./room-state/phases";
+import { buildViewInvites, buildViewSeats, rankSeatsByScore } from "./room-state/view";
 import { areLengthsShown, isHintShown, revealedPositions } from "./stages";
 import { tokenize } from "./text";
 import type { Award, BoardTile, Room, RoundState, View } from "./types";
@@ -42,20 +43,11 @@ export function toView(room: Room, me: string, now: number): View {
 function buildViewPlayers(room: Room): View["players"] {
   const round = room.round;
   const progressShown = round !== null && isRoundLive(room.phase);
-  return room.order.map((id) => {
-    const player = room.players[id]!;
-    return {
-      id,
-      name: player.name,
-      avatar: player.avatar,
-      friendId: player.friendId,
-      score: player.score,
-      connected: player.connected,
-      host: room.hostId === id,
-      progress: progressShown ? (round.locked[id]?.length ?? 0) : 0,
-      ready: hasDoneTask(room, id),
-    };
-  });
+  return buildViewSeats(room).map((seat) => ({
+    ...seat,
+    progress: progressShown ? (round.locked[seat.id]?.length ?? 0) : 0,
+    ready: hasDoneTask(room, seat.id),
+  }));
 }
 
 /** Done with the current phase's task: solved, wrote a fake, or voted. */
@@ -66,25 +58,6 @@ function hasDoneTask(room: Room, playerId: string): boolean {
   if (room.phase === "write") return !!round.fakes[playerId];
   if (room.phase === "vote") return !!round.votes[playerId];
   return false;
-}
-
-/**
- * Invites for the lobby; a friend who holds a seat is in the player list instead. Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
- */
-function buildViewInvites(room: Room, me: string, now: number): View["invites"] {
-  const seated = new Set(room.order.map((id) => room.players[id]!.accountId).filter(Boolean));
-  const myAccount = room.players[me]?.accountId;
-  return room.invites
-    .filter((invite) => !seated.has(invite.accountId))
-    .map((invite) => ({
-      id: invite.id,
-      friendId: invite.friendId,
-      name: invite.name,
-      avatar: invite.avatar,
-      status: invite.status === "open" && now - invite.at > INVITE_TTL_MS ? "expired" : invite.status,
-      expiresAt: invite.at + INVITE_TTL_MS,
-      ...(myAccount && myAccount === invite.inviterAccountId ? { notified: invite.notified } : {}),
-    }));
 }
 
 function buildViewRound(room: Room, round: RoundState, me: string): NonNullable<View["round"]> {
@@ -206,15 +179,7 @@ function buildRacePuzzle(room: Room, run: NonNullable<Room["race"]>["runs"][stri
 function buildStandings(room: Room, race: View["race"]): View["standings"] {
   if (room.race && room.phase === "final") return race!.scores.map((score) => ({ id: score.id, score: score.points, delta: 0, rank: score.rank }));
   if (!isRoundRevealed(room.phase)) return null;
-  const sorted = [...room.order].sort((a, b) => room.players[b]!.score - room.players[a]!.score);
-  let rank = 0;
-  let lastScore: number | null = null;
-  return sorted.map((id, i) => {
-    const score = room.players[id]!.score;
-    if (score !== lastScore) rank = i + 1;
-    lastScore = score;
-    return { id, score, delta: score - (room.prevScores[id] ?? score), rank };
-  });
+  return rankSeatsByScore(room).map(({ id, score, rank }) => ({ id, score, delta: score - (room.prevScores[id] ?? score), rank }));
 }
 
 /** End-of-game titles for the best at each award counter (fastest: lowest; the rest: highest above zero). */

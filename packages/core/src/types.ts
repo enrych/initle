@@ -24,7 +24,8 @@ export type Phase =
   | "race"
   | "final";
 
-export type Player = {
+/** A seat in a room, whatever game it plays: who sits there and their score in the game. */
+export type Seat = {
   id: string;
   /**
    * What finds this seat again: the server keeps a hash of the device token here, never the token itself. The reducer
@@ -43,6 +44,10 @@ export type Player = {
   score: number;
   connected: boolean;
   joinedAt: number;
+};
+
+/** A seat in a Classic or Race room. */
+export type Player = Seat & {
   /** Timestamps of recent guesses, for rate limiting. */
   guessTimes: number[];
   /** When the player last reacted, for rate limiting; null for never. */
@@ -135,26 +140,18 @@ export type InviteTarget = { id: string; accountId: string; friendId: string; na
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
 
-export type Room = {
+/** What every room keeps, whatever game it plays: its seats, host, invites and the current phase's timer. */
+export type RoomBase<S extends Seat = Seat> = {
   code: string;
   created: boolean;
   hostId: string | null;
-  settings: Settings;
-  /** Display names of packs in settings (resolved by the server). */
-  packNames: Record<PackId, string>;
-  players: Record<string, Player>;
+  players: Record<string, S>;
   /** Player ids in join order. */
   order: string[];
-  phase: Phase;
+  /** "lobby" while the room waits for a game; each game names its own phases after that. */
+  phase: string;
   deadline: number | null;
-  round: RoundState | null;
-  plan: RoundType[];
-  pool: Puzzle[];
-  seed: number;
-  /** Scores before the last reveal, for scoreboard deltas. */
-  prevScores: Record<string, number>;
-  gamesPlayed: number;
-  /** Seat tokens (hashes, as `Player.token`) of kicked players. */
+  /** Seat tokens (hashes, as `Seat.token`) of kicked players. */
   banned: string[];
   /** Kicked accounts, so they can't rejoin from another device. */
   bannedAccounts: string[];
@@ -164,19 +161,45 @@ export type Room = {
   ownerAccountId: string | null;
   invites: RoomInvite[];
   paused: Paused | null;
+};
+
+/** A Classic or Race room. */
+export type Room = RoomBase<Player> & {
+  settings: Settings;
+  /** Display names of packs in settings (resolved by the server). */
+  packNames: Record<PackId, string>;
+  phase: Phase;
+  round: RoundState | null;
+  plan: RoundType[];
+  pool: Puzzle[];
+  seed: number;
+  /** Scores before the last reveal, for scoreboard deltas. */
+  prevScores: Record<string, number>;
+  gamesPlayed: number;
   race: RaceState | null;
 };
 
-export type Action =
+/** The actions every room takes, whatever game it plays. */
+export type RoomAction =
   | { type: "create"; code: string; ownerAccountId?: string; invites?: InviteTarget[] }
   | { type: "join"; playerId: string; token: string; name: string; avatar: string; account?: SeatAccount | null }
   /**
-   * Server-only (Worker RPC): inviterToken (a seat token, as `Player.token`) must hold a seat in this room. `inviter` is the account the Worker
+   * Server-only (Worker RPC): inviterToken (a seat token, as `Seat.token`) must hold a seat in this room. `inviter` is the account the Worker
    * verified for that token: it refreshes a seat taken before the profile existed.
    */
   | { type: "invite"; inviterToken: string; list: InviteTarget[]; inviter?: SeatAccount }
   | { type: "invite-status"; inviteId: string; status: "accepted" | "declined" }
   | { type: "leave"; playerId: string }
+  | { type: "pause"; playerId: string }
+  | { type: "resume"; playerId: string }
+  | { type: "next"; playerId: string }
+  | { type: "host"; playerId: string; target: string }
+  | { type: "kick"; playerId: string; target: string }
+  | { type: "again"; playerId: string }
+  | { type: "tick" };
+
+export type Action =
+  | RoomAction
   | {
       type: "settings";
       playerId: string;
@@ -193,11 +216,7 @@ export type Action =
       /** Server-resolved puzzles when packs change mid-game. */
       pool?: Puzzle[];
     }
-  | { type: "pause"; playerId: string }
-  | { type: "resume"; playerId: string }
-  | { type: "next"; playerId: string }
   | { type: "end"; playerId: string }
-  | { type: "host"; playerId: string; target: string }
   | { type: "start"; playerId: string; items: Puzzle[]; seed: number; packNames?: Record<PackId, string> }
   | { type: "guess"; playerId: string; text: string }
   | { type: "fake"; playerId: string; text: string }
@@ -205,16 +224,16 @@ export type Action =
   | { type: "react"; playerId: string; emoji: string }
   | { type: "hide"; playerId: string; target: string }
   | { type: "skip"; playerId: string }
-  | { type: "kick"; playerId: string; target: string }
-  | { type: "race"; playerId: string; index: number; guess?: string; reveal?: boolean; skip?: boolean }
-  | { type: "again"; playerId: string }
-  | { type: "tick" };
+  | { type: "race"; playerId: string; index: number; guess?: string; reveal?: boolean; skip?: boolean };
+
+/** The host removed this seat: the server closes its sockets. */
+export type KickedEvent = { type: "kicked"; playerId: string };
 
 export type GameEvent =
   | { type: "guess-result"; to: string; newlyLocked: number; solved: boolean; points: number }
   | { type: "solve"; playerId: string; stage: number; first: boolean }
   | { type: "reaction"; playerId: string; emoji: string }
-  | { type: "kicked"; playerId: string }
+  | KickedEvent
   | { type: "accepted"; to: string; what: "fake" | "vote"; slot?: number };
 
 export type ErrorCode =
@@ -238,7 +257,7 @@ export type ErrorCode =
 /** `to`: the player to tell; null when the action came from no seat (a Worker call). */
 export type ReduceError = { to: string | null; code: ErrorCode; message: string };
 
-export type ReduceResult = { state: Room; events: GameEvent[]; error?: ReduceError };
+export type ReduceResult<R = Room, E = GameEvent> = { state: R; events: E[]; error?: ReduceError };
 
 export type BoardTile =
   | {
@@ -255,7 +274,8 @@ export type BoardTile =
     }
   | { kind: "punct"; text: string };
 
-export type ViewPlayer = {
+/** A seat as every client sees it, whatever game the room plays. */
+export type ViewSeat = {
   id: string;
   name: string;
   avatar: string;
@@ -264,11 +284,21 @@ export type ViewPlayer = {
   score: number;
   connected: boolean;
   host: boolean;
+};
+
+export type ViewPlayer = ViewSeat & {
   /** Words locked during play. */
   progress: number;
   /** Done with the current phase's task (solved / wrote / voted). */
   ready: boolean;
 };
+
+/**
+ * An invite as the lobby shows it. "expired" = open past INVITE_TTL_MS. friendId lets the picker leave out who's
+ * already invited; expiresAt shows the time left; notified (only in the inviter's own view) says whether the friend
+ * got a push ("Notified ✓"), or to share the link too.
+ */
+export type ViewInvite = { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean };
 
 export type Award = { title: string; playerId: string; detail: string };
 
@@ -284,12 +314,8 @@ export type View = {
   paused: Paused | null;
   serverNow: number;
   players: ViewPlayer[];
-  /**
-   * Invites for the lobby; gone once the friend holds a seat. "expired" = open past INVITE_TTL_MS.
-   * friendId lets the picker leave out who's already invited; expiresAt shows the time left; notified (only
-   * in the inviter's own view) says whether the friend got a push ("Notified ✓"), or to share the link too.
-   */
-  invites: { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean }[];
+  /** Invites for the lobby; gone once the friend holds a seat. */
+  invites: ViewInvite[];
   round: null | {
     index: number;
     total: number;

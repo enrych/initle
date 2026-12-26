@@ -2,10 +2,11 @@ import { CONFIG } from "../config";
 import { beginRounds } from "../classic/rounds";
 import { containsBlocked } from "../moderation";
 import { racePool } from "../race/rules";
-import { type ActionHandler, changed, notHost, rejected } from "../room-state/action-handler";
+import { type ActionHandler, changed, notEnoughPlayers, notHost, rejected } from "../room-state/action-handler";
 import { type PhaseClock, phaseDeadline } from "../room-state/phases";
-import { connectedIds, isHost, resetPlayersForNewGame } from "../room-state/seats";
+import { isHost, resetPlayersForNewGame } from "../room-state/seats";
 import type { Puzzle, Room } from "../types";
+import { hasEnoughPlayers } from "./seating";
 
 /**
  * The host starts a game with `items`, the server's sample of the packs' puzzles. A race freezes their ids as its
@@ -14,8 +15,7 @@ import type { Puzzle, Room } from "../types";
 export const startGame: ActionHandler<"start"> = ({ prev, room, action, now, clock }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "start");
   if (room.phase !== "lobby") return rejected(prev, action.playerId, "BAD_PHASE", "Game already started.");
-  if (connectedIds(room).length < CONFIG.MIN_PLAYERS)
-    return rejected(prev, action.playerId, "NOT_ENOUGH_PLAYERS", `Need at least ${CONFIG.MIN_PLAYERS} players.`);
+  if (!hasEnoughPlayers(room)) return notEnoughPlayers(prev, action.playerId);
   const isRace = room.settings.mode === "race";
   const raceIds = isRace ? racePool(action.items, room.settings.family) : [];
   const classicPool = isRace ? [] : playablePuzzles(action.items, room.settings.family);
