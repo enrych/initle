@@ -35,6 +35,14 @@ describe("the names index", () => {
     await expect(insert("S", "")).rejects.toThrow(/CHECK/);
   });
 
+  it("gives each spelling its own row id, and keeps a spelling once per name", async () => {
+    const id = await addName("Q30", "United States", 1);
+    const [row] = await orm.select({ id: spellingsTable.id }).from(spellingsTable).where(eq(spellingsTable.name_id, id));
+    expect(row!.id).toBeGreaterThan(0);
+    const again = db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key) VALUES ('US', 'unitedstates', ?, 'X')").bind(id).run();
+    await expect(again).rejects.toThrow(/UNIQUE/);
+  });
+
   it("keeps one row per Wikidata item, and deletes its spellings with it", async () => {
     const id = await addName("Q42", "Douglas Adams", 5);
     await expect(db.prepare("INSERT INTO names (wikidata_id, name) VALUES ('Q42', 'Again')").run()).rejects.toThrow(/UNIQUE/);

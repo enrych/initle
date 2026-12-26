@@ -308,6 +308,7 @@ export const names = sqliteTable(
 export const nameSpellings = sqliteTable(
   "name_spellings",
   {
+    id: integer().primaryKey(),
     initials: text().notNull(),
     match_key: text().notNull(),
     name_id: integer()
@@ -316,7 +317,7 @@ export const nameSpellings = sqliteTable(
     sound_key: text().notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.initials, t.match_key, t.name_id] }),
+    uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     index("name_spellings_sound").on(t.initials, t.sound_key),
