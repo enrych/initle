@@ -262,7 +262,7 @@ function PlayModes() {
         <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-surface-2 px-4 py-3 transition group-hover:-translate-y-0.5">
           <span>
             <span className="block font-display text-xl">🏆 Friends &amp; leaderboards</span>
-            <span className="block text-sm font-bold text-muted">See who cracked today's Daily fastest</span>
+            <span className="block text-sm font-bold text-muted">See your friends and the longest streaks</span>
           </span>
           <span className="text-2xl" aria-hidden>
             →

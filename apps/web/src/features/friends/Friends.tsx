@@ -1,7 +1,7 @@
-import { CONFIG, FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type PendingSignIn, type Profile } from "@initle/core/client";
+import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type PendingSignIn, type Profile } from "@initle/core/client";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { sortByRecentlySeen } from "./FriendPicker";
-import { FriendsToday, LeaderboardRow } from "./Leaderboard";
+import { LeaderboardRow } from "./Leaderboard";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -13,14 +13,15 @@ import { type SignedIn, finishGoogle } from "../account/auth";
 import { MergeConfirm } from "../account/MergeConfirm";
 import { copyText, shareOrCopy } from "../../shared/share/share";
 import { ensureProfile, savePlayerSettings } from "../../shared/player/player";
-import { friendUrl, lastSeenLabel, resultLabel, social } from "./social";
+import { friendUrl, lastSeenLabel, social } from "./social";
 import { getIdentity, saveIdentity } from "../../shared/player/identity";
+import { ROUTES } from "../../shared/routing/routes";
 
 const NOT_FRIEND_CODE_CHARS = new RegExp(`[^${FRIEND_CODE_ALPHABET}]`, "g");
 const STREAK_BOARD_SIZE = 20;
 
 function inviteText(me: Me) {
-  return `Add me on Initle and let's see who cracks today's puzzle first. My code: ${me.id}`;
+  return `Add me on Initle and let's play. My code: ${me.id}`;
 }
 
 export function FriendsPage() {
@@ -148,14 +149,7 @@ export function FriendsPage() {
         </div>
       ) : tab === "Friends" ? (
         <>
-          <Card className="space-y-3">
-            <h1 className="font-display text-2xl">Today with friends</h1>
-            {friends.length === 0 ? (
-              <p className="text-muted">No friends yet. Send your link and you'll see each other's Daily results and streaks here.</p>
-            ) : (
-              <FriendsToday rows={rows} />
-            )}
-          </Card>
+          <FriendList friends={friends} onRemove={remove} />
 
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
@@ -184,7 +178,6 @@ export function FriendsPage() {
           </Card>
 
           {added && <NotifyPrompt />}
-          {friends.length > 0 && <FriendList friends={friends} onRemove={remove} />}
         </>
       ) : (
         <GlobalBoards board={board} me={me} onHiddenChange={setHidden} />
@@ -228,7 +221,7 @@ export function FriendInvitePage() {
       await ensureProfile();
       await social.addFriend(code);
       toast(`You and ${friend?.name ?? "your friend"} are now friends`, "good");
-      navigate("/daily");
+      navigate(ROUTES.friends);
     } catch (e) {
       toast(errorMessage(e), "bad");
       setBusy(false);
@@ -254,10 +247,10 @@ export function FriendInvitePage() {
         <Card className="space-y-4 text-center">
           <div className="text-6xl">{friend.avatar}</div>
           <p className="font-display text-2xl">{friend.name} wants to be friends</p>
-          <p className="text-muted">See each other's Daily results and streaks, and find out who cracks it first.{friend.streak > 1 ? ` ${friend.name} is on a 🔥 ${friend.streak}-day streak.` : ""}</p>
+          <p className="text-muted">See each other's streaks and play together.{friend.streak > 1 ? ` ${friend.name} is on a 🔥 ${friend.streak}-day streak.` : ""}</p>
           <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} />
           <Button size="lg" className="w-full" onClick={accept} disabled={busy}>
-            {busy ? <Spinner /> : "Add friend & play"}
+            {busy ? <Spinner /> : "Add friend"}
           </Button>
         </Card>
       )}
@@ -265,12 +258,13 @@ export function FriendInvitePage() {
   );
 }
 
-/** My friends, most recently seen first, each with Play and Remove. */
+/** My friends, most recently seen first, each with their streak, Play and Remove. */
 function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (friend: FriendRow) => void }) {
   const now = Date.now();
   return (
     <Card className="space-y-2">
-      <h2 className="font-display text-xl">Friends</h2>
+      <h1 className="font-display text-2xl">Friends</h1>
+      {friends.length === 0 && <p className="text-muted">No friends yet. Send your link and you'll see each other's streaks here.</p>}
       <ul className="divide-y divide-white/10">
         {friends.map((f) => (
           <li key={f.id} className="flex items-center gap-3 py-2">
@@ -293,33 +287,12 @@ function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (fr
   );
 }
 
-/** Today's top finishers, the longest streaks, and whether I show up on them. */
+/** The longest streaks, and whether I show up on them. */
 function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: Me; onHiddenChange: (hidden: boolean) => void }) {
   return (
     <>
       <Card className="space-y-3">
-        <div className="flex items-baseline justify-between">
-          <h1 className="font-display text-2xl">Daily #{board.day}</h1>
-          <span className="text-sm text-muted">{board.total} finished</span>
-        </div>
-        {board.me && !board.top.some((t) => t.me) && (
-          <p className="text-sm font-bold">
-            You're #{board.me.rank} of {board.total} today.
-          </p>
-        )}
-        {board.top.length === 0 ? (
-          <p className="text-muted">Nobody has finished today's puzzle yet. Be first.</p>
-        ) : (
-          <ol className="space-y-2">
-            {board.top.map((t) => (
-              <LeaderboardRow key={t.id} rank={t.rank} avatar={t.avatar} name={t.name} me={t.me} right={resultLabel(t.today, CONFIG.STAGES)} />
-            ))}
-          </ol>
-        )}
-      </Card>
-
-      <Card className="space-y-3">
-        <h2 className="font-display text-xl">Longest streaks</h2>
+        <h1 className="font-display text-2xl">Longest streaks</h1>
         {board.streaks.length === 0 ? (
           <p className="text-muted">No streaks yet.</p>
         ) : (
@@ -332,7 +305,7 @@ function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: M
       </Card>
 
       <Card>
-        <Toggle checked={!me.hidden} onChange={(v) => onHiddenChange(!v)} label="Show me on global boards" description="Friends always see your results." />
+        <Toggle checked={!me.hidden} onChange={(v) => onHiddenChange(!v)} label="Show me on global boards" description="Friends always see your streak." />
       </Card>
     </>
   );

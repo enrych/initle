@@ -73,11 +73,3 @@ export const call = <T>(path: string, init?: RequestInit): Promise<T> => request
 
 /** `call` with a JSON body. */
 export const callWithBody = <T>(path: string, method: "POST" | "DELETE", body: unknown): Promise<T> => call<T>(path, { method, body: JSON.stringify(body) });
-
-/** `path` with the query parameters that have a value. */
-export function withQuery(path: string, params: Record<string, string | number | undefined>): string {
-  const query = new URLSearchParams();
-  for (const [name, value] of Object.entries(params)) if (value) query.set(name, String(value));
-  const text = query.toString();
-  return text ? `${path}?${text}` : path;
-}
