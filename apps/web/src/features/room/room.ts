@@ -1,4 +1,4 @@
-import { type ClientMessage, parseJson, RoomCloseCode, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
+import { type ClientMessage, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
@@ -122,3 +122,6 @@ export function roomRoles(view: RoundsView) {
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   return { isHost, inGame, canPause };
 }
+
+/** The full length of the phase the room's clock is timing: a round runs the length the host picked, its reveal a fixed time. */
+export const timedPhaseMs = (view: RoundsView): number => (view.phase === "round" ? view.settings.roundMs : ROUND_REVEAL_MS);

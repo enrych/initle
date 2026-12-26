@@ -18,12 +18,12 @@ function tileStyle(tiles: number, size: Size): React.CSSProperties {
   return { width, height: `calc(${width} * 1.2)`, fontSize: `calc(${width} * 0.6)`, borderRadius: `calc(${width} * 0.2)` };
 }
 
-/** The initials board: one tile per initial ("B B" is two tiles). */
+/** The initials board: one tile per initial ("BB" is two tiles), as the names index writes initials. */
 export function Board({ initials, size = "md", className }: { initials: string; size?: Size; className?: string }) {
-  const letters = initials.split(" ");
+  const letters = [...initials];
   const tile = tileStyle(letters.length, size);
   return (
-    <div className={cn("flex w-full items-center justify-center [container-type:inline-size]", className)} style={{ gap: GAP_PX[size] }} role="img" aria-label={initials}>
+    <div className={cn("flex w-full items-center justify-center [container-type:inline-size]", className)} style={{ gap: GAP_PX[size] }} role="img" aria-label={letters.join(" ")}>
       {letters.map((letter, i) => (
         <motion.span
           key={`${i}-${letter}`}
