@@ -7,7 +7,7 @@ import { buildReducer } from "../room-state/action-handler";
 import type { KickedEvent } from "../types";
 import { changeSettings, createRoom, playAgain, startGame } from "./lobby";
 import type { RoundsAction, RoundsHandler, RoundsRoom } from "./room";
-import { endRound, nextByHost, recordFind, tick } from "./round";
+import { endByHost, endRound, nextByHost, recordFind, tick } from "./round";
 import { joinRoom, kickPlayer } from "./seats";
 
 const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
@@ -20,6 +20,7 @@ const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
   pause: pauseByHost,
   resume: resumeTimerByHost,
   next: nextByHost,
+  end: endByHost,
   host: handOverHost,
   start: startGame,
   find: recordFind,

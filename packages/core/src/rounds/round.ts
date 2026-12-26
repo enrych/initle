@@ -47,6 +47,14 @@ export const nextByHost: RoundsHandler<"next"> = ({ prev, room, action, now, clo
   return changed(endReveal(room, now, clock));
 };
 
+/** The host ends the game now: straight to the leaderboard with the scores so far. A round being played isn't scored. */
+export const endByHost: RoundsHandler<"end"> = ({ prev, room, action }) => {
+  if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "end the game");
+  if (room.phase !== "round" && room.phase !== "reveal") return unchanged(prev);
+  const { round, ...game } = room;
+  return changed(finishGame(game));
+};
+
 /** The game's round at `index`, starting at `at`; the leaderboard when the game has no initials left for one. */
 export function beginRoundOrFinish(game: GameTable, index: number, at: number, clock: PhaseClock): RoundsRoom {
   const initials = game.initials[index];
@@ -69,5 +77,5 @@ function endReveal(room: RoundsRoomIn<"reveal">, at: number, clock: PhaseClock):
 
 function finishGame(game: GameTable): RoundsRoom {
   const { initials, ...table } = game;
-  return { ...table, phase: "final", deadline: null };
+  return { ...table, phase: "final", deadline: null, paused: null };
 }

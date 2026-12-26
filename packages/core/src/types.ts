@@ -193,6 +193,7 @@ export type RoomAction =
   | { type: "pause"; playerId: string }
   | { type: "resume"; playerId: string }
   | { type: "next"; playerId: string }
+  | { type: "end"; playerId: string }
   | { type: "host"; playerId: string; target: string }
   | { type: "kick"; playerId: string; target: string }
   | { type: "again"; playerId: string }
@@ -216,7 +217,6 @@ export type Action =
       /** Server-resolved puzzles when packs change mid-game. */
       pool?: Puzzle[];
     }
-  | { type: "end"; playerId: string }
   | { type: "start"; playerId: string; items: Puzzle[]; seed: number; packNames?: Record<PackId, string> }
   | { type: "guess"; playerId: string; text: string }
   | { type: "fake"; playerId: string; text: string }

@@ -458,6 +458,57 @@ describe("handing over hosting", () => {
   });
 });
 
+describe("ending the game early", () => {
+  it("only the host; nothing to end in the lobby or once the game is over", () => {
+    const sim = lobby({ roundCount: 3 });
+    const waiting = sim.s;
+    expect(sim.act({ type: "end", playerId: "p1" }).state).toBe(waiting);
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+    expect(sim.act({ type: "end", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can end the game." });
+    sim.act({ type: "end", playerId: "p1" });
+    const over = sim.s;
+    expect(sim.act({ type: "end", playerId: "p1" }).state).toBe(over);
+  });
+
+  it("mid-round: straight to the leaderboard with the scores so far; the round being played isn't scored", () => {
+    const sim = playing();
+    sim.find("p2", NAMES.breakingBad);
+    sim.endRound();
+    sim.endReveal();
+    sim.find("p3", NAMES.spiderMan);
+    sim.act({ type: "end", playerId: "p1" });
+    expect(sim.s).toMatchObject({ phase: "final", deadline: null, paused: null });
+    expect(sim.s).not.toHaveProperty("round");
+    expect(sim.s).not.toHaveProperty("initials");
+    expect(sim.view(null)).toMatchObject({ round: null, reveal: null, standings: [{ id: "p2", score: 3, rank: 1 }, { id: "p1", score: 0, rank: 2 }, { id: "p3", score: 0, rank: 2 }] });
+  });
+
+  it("from a reveal, and from a paused game, which is no longer paused", () => {
+    const revealing = playing();
+    revealing.find("p1", NAMES.breakingBad);
+    revealing.endRound();
+    revealing.act({ type: "end", playerId: "p1" });
+    expect(revealing.s).toMatchObject({ phase: "final", deadline: null });
+    expect(revealing.s.players.p1!.score).toBe(3);
+
+    const paused = playing();
+    paused.act({ type: "pause", playerId: "p1" });
+    paused.act({ type: "end", playerId: "p1" });
+    expect(paused.s).toMatchObject({ phase: "final", deadline: null, paused: null });
+  });
+
+  it("lets a group restart with a latecomer", () => {
+    const sim = playing();
+    const dee: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" };
+    expect(sim.act(dee).error?.code).toBe("GAME_IN_PROGRESS");
+    sim.act({ type: "end", playerId: "p1" });
+    sim.act({ type: "again", playerId: "p1" });
+    expect(sim.act(dee).error).toBeUndefined();
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+});
+
 describe("a full room", () => {
   it("has ten seats", () => {
     const sim = lobby();
