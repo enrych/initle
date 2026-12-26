@@ -1,39 +1,82 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { displayNameOf, indexName } from "../src/names/indexed-name";
 import { namesSql } from "../src/names/names-sql";
 
-const D1_STATEMENT_BYTES = 100_000;
-
 describe("names SQL", () => {
-  it("keeps every statement under D1's 100 KB, however many spellings a name has", () => {
-    const alternates = Array.from({ length: 3000 }, (_, i) => `Alternate Name Number ${String.fromCharCode(65 + (i % 26))}${"x".repeat(i % 40)} ${i.toString(36).replace(/[0-9]/g, "q")}`);
-    const name = indexName(30, "United States", alternates, 1)!;
-    const statements = namesSql([name]);
+  it("keeps every statement under D1's 100 KB, each name's spellings in one statement", () => {
+    const many = Array.from({ length: 5000 }, (_, i) => nameOf(i + 1, `Name ${letters(i)}`, Array.from({ length: 30 }, (_, j) => `Alias ${letters(i)} ${letters(j)}`)));
+    const statements = namesSql(many);
     for (const statement of statements) expect(Buffer.byteLength(statement)).toBeLessThan(D1_STATEMENT_BYTES);
-    expect(statements.length).toBeGreaterThan(3);
-    expect(statements.join("\n").match(/\('[A-Z]+', '[a-z]+', 30, '[A-Z0-9]*'\)/g)?.length).toBe(name.spellings.length);
+    const inserts = statements.filter((statement) => statement.includes("INSERT INTO name_spellings"));
+    expect(inserts.length).toBeGreaterThan(1);
+    for (const name of many.slice(0, 50)) expect(inserts.filter((insert) => insert.includes(`, ${name.wikidataId}, '`)).length).toBe(1);
   });
 
-  it("upserts a name by its Wikidata item and replaces its spellings, so a file can be applied again", () => {
-    const [upsert, deleteSpellings, insert] = namesSql([indexName(42, "Douglas Adams", [], 7)!]);
-    expect(upsert).toBe("INSERT INTO names (wikidata_id, name, fame) VALUES (42, 'Douglas Adams', 7) ON CONFLICT (wikidata_id) DO UPDATE SET name = excluded.name, fame = excluded.fame;");
-    expect(deleteSpellings).toBe("DELETE FROM name_spellings WHERE name_id IN (SELECT id FROM names WHERE wikidata_id IN (42));");
-    expect(insert).toContain("JOIN names n ON n.wikidata_id = v.column3");
+  it("refuses a name with too many spellings for one statement, rather than splitting it", () => {
+    const huge = nameOf(30, "United States", Array.from({ length: 3000 }, (_, i) => `Alternate ${letters(i)} ${"x".repeat(i % 40)}`));
+    expect(() => namesSql([huge])).toThrow(/Q30 has too many spellings/);
+  });
+
+  it("applied twice leaves the same rows, and a spelling that stays keeps its row id", () => {
+    const db = migrated();
+    const adams = nameOf(42, "Douglas Adams", ["DNA"]);
+    apply(db, namesSql([adams]));
+    const before = spellingRows(db);
+    apply(db, namesSql([adams]));
+    expect(spellingRows(db)).toEqual(before);
+    expect(db.prepare("SELECT wikidata_id, name, fame FROM names").all()).toEqual([{ wikidata_id: 42, name: "Douglas Adams", fame: 7 }]);
+  });
+
+  it("on a new build, deletes the spellings no longer made, adds the new ones, and keeps the rest", () => {
+    const db = migrated();
+    apply(db, namesSql([nameOf(42, "Douglas Adams", ["DNA"])]));
+    const [kept] = spellingRows(db).filter((row) => row.match_key === "douglasadams");
+    apply(db, namesSql([{ ...nameOf(42, "Douglas Adams", ["Douglas Noel Adams"]), fame: 9 }]));
+    expect(spellingRows(db).map((row) => `${row.initials}:${row.match_key}`)).toEqual(["DA:douglasadams", "DNA:douglasnoeladams"]);
+    expect(spellingRows(db).find((row) => row.match_key === "douglasadams")!.id).toBe(kept!.id);
+    expect(db.prepare("SELECT fame FROM names").get()).toEqual({ fame: 9 });
   });
 });
 
+const D1_STATEMENT_BYTES = 100_000;
+const MIGRATION = join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", "0028_names_index.sql");
+
+const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, label: title, aliases, fame: 7 })!;
+
+/** Letters for a number, so made-up names have no digits: 0 → "A", 27 → "BB". */
+const letters = (n: number) => n.toString(26).replace(/./g, (digit) => String.fromCharCode(65 + parseInt(digit, 26)));
+
+function migrated(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(MIGRATION, "utf8"));
+  return db;
+}
+
+const apply = (db: DatabaseSync, statements: readonly string[]) => statements.forEach((statement) => db.exec(statement));
+
+const spellingRows = (db: DatabaseSync) =>
+  db.prepare("SELECT id, initials, match_key FROM name_spellings ORDER BY initials, match_key").all() as { id: number; initials: string; match_key: string }[];
+
 describe("indexName", () => {
   it("shows a title without its disambiguation", () => {
-    expect(displayNameOf("Thriller_(album)")).toBe("Thriller");
-    expect(displayNameOf("(I Can't Get No) Satisfaction")).toBe("(I Can't Get No) Satisfaction");
+    expect(displayNameOf("Thriller_(album)", "Thriller")).toBe("Thriller");
+    expect(displayNameOf("John Smith (footballer)", null)).toBe("John Smith");
+    expect(displayNameOf("(I Can't Get No) Satisfaction", "(I Can't Get No) Satisfaction")).toBe("(I Can't Get No) Satisfaction");
+  });
+
+  it("keeps brackets that are part of the name, as the item's label has them", () => {
+    expect(displayNameOf("Don't You (Forget About Me)", "Don't You (Forget About Me)")).toBe("Don't You (Forget About Me)");
   });
 
   it("leaves out a name with digits, even when an alternate name has none", () => {
-    expect(indexName(1, "Blink-182", ["Blink"], 1)).toBeNull();
+    expect(indexName({ wikidataId: 1, title: "Blink-182", label: "Blink-182", aliases: ["Blink"], fame: 1 })).toBeNull();
   });
 
   it("keeps each spelling once and drops alternate names with digits", () => {
-    const name = indexName(8337, "Shah Rukh Khan", ["SRK", "Shahrukh Khan", "shah rukh khan", "SRK 2"], 1)!;
+    const name = indexName({ wikidataId: 8337, title: "Shah Rukh Khan", label: "Shah Rukh Khan", aliases: ["SRK", "Shahrukh Khan", "shah rukh khan", "SRK 2"], fame: 1 })!;
     expect(name.spellings.map((s) => `${s.initials}:${s.matchKey}`)).toEqual(["SRK:shahrukhkhan", "S:srk", "SK:shahrukhkhan"]);
   });
 });

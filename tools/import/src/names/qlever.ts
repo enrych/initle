@@ -1,6 +1,13 @@
 // Wikidata (CC0) through QLever (https://qlever.dev, University of Freiburg): the same SPARQL as the Wikidata Query
 // Service, but it answers queries over millions of items in seconds instead of timing out at 60 s. Used politely: a
 // descriptive User-Agent, one query at a time, and its query-time budget (600 s an hour per client) waited out.
+// Answers come from its export action: millions of rows in seconds, where the same query sent as an ordinary SPARQL
+// request streams at a few thousand rows a second and runs out of budget.
+import { createReadStream, createWriteStream } from "node:fs";
+import { rename } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { pause } from "../pause";
 import { USER_AGENT } from "./user-agent";
 
@@ -9,33 +16,60 @@ const TIMEOUT_MS = 30 * 60_000;
 const TOO_MANY_REQUESTS = 429;
 const ATTEMPTS = 10;
 const DEFAULT_RETRY_S = 60;
+const NEWLINE = 0x0a;
 
 export const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
-PREFIX schema: <http://schema.org/>`;
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>`;
 
 /** The answer's rows as tab-separated values, the header row first. */
 export async function queryTsv(sparql: string): Promise<string[][]> {
-  let response = await post(sparql);
-  for (let attempt = 1; response.status === TOO_MANY_REQUESTS && attempt < ATTEMPTS; attempt++) {
-    const waitS = retryAfterS(await response.text());
-    console.error(`  QLever: over its query-time budget; retrying in ${waitS} s`);
-    await pause(waitS * 1000);
-    response = await post(sparql);
-  }
-  if (!response.ok) throw new Error(`QLever query failed (${response.status} ${response.statusText}): ${(await response.text()).slice(0, 500)}`);
+  const response = await exportAnswer(sparql);
   return (await response.text())
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split("\t"));
 }
 
-const post = (sparql: string) =>
-  fetch(ENDPOINT, {
-    method: "POST",
-    headers: { "User-Agent": USER_AGENT, Accept: "text/tab-separated-values", "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ query: `${PREFIXES}\n${sparql}` }),
+/**
+ * The answer to `SELECT <select> WHERE { <where> }`, as tab-separated values with a header row, written to a file: for
+ * answers of millions of rows. An export can end early without an error, so its rows are counted against a COUNT of
+ * the same query before the file is kept.
+ */
+export async function exportTsv({ select, where }: { select: string; where: string }, file: string): Promise<void> {
+  const part = `${file}.part`;
+  const response = await exportAnswer(`SELECT ${select} WHERE { ${where} }`);
+  await pipeline(Readable.fromWeb(response.body! as WebReadableStream), createWriteStream(part));
+  const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
+  const rows = (await lineCount(part)) - 1;
+  if (rows !== Number(expected)) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
+  await rename(part, file);
+}
+
+async function lineCount(file: string): Promise<number> {
+  let lines = 0;
+  for await (const chunk of createReadStream(file)) for (const byte of chunk as Buffer) if (byte === NEWLINE) lines++;
+  return lines;
+}
+
+async function exportAnswer(sparql: string): Promise<Response> {
+  let response = await get(sparql);
+  for (let attempt = 1; response.status === TOO_MANY_REQUESTS && attempt < ATTEMPTS; attempt++) {
+    const waitS = retryAfterS(await response.text());
+    console.error(`  QLever: over its query-time budget; retrying in ${waitS} s`);
+    await pause(waitS * 1000);
+    response = await get(sparql);
+  }
+  if (!response.ok) throw new Error(`QLever query failed (${response.status} ${response.statusText}): ${(await response.text()).slice(0, 500)}`);
+  return response;
+}
+
+const get = (sparql: string) =>
+  fetch(`${ENDPOINT}?${new URLSearchParams({ query: `${PREFIXES}\n${sparql}`, action: "tsv_export" })}`, {
+    headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 

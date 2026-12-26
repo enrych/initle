@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db, orm } from "./helpers";
 
 // The committed seed (seeds/names.sql) must stay what the rules make: this fails when core's rules change and the seed
-// isn't written again (`pnpm --filter @initle/import run names seed`).
+// isn't written again (`pnpm --filter @initle/import run names seed <batch>`).
 const seed = (env as unknown as { TEST_NAMES_SEED: string }).TEST_NAMES_SEED;
 
 describe("the names seed", () => {

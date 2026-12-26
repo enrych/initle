@@ -1,67 +1,87 @@
 // The SQL that writes names to D1: idempotent, so a file applied twice, or a run stopped partway and started
-// again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); its spellings are replaced.
-// wrangler applies files and can't bind parameters, so values are written as SQL literals (Drizzle's).
-import { chunk, type NameSpelling } from "@initle/core";
-import { getTableName, names, nameSpellings, type SQL, type SQLiteColumn, SQLiteSyncDialect, sql } from "@initle/db";
+// again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); of its spellings, those no
+// longer made are deleted and new ones inserted, so a spelling that stays keeps its row (and its id) and costs no write.
+import { names, nameSpellings, type SQL, sql } from "@initle/db";
+import { columnName, literalSql, statement, tableName } from "../sql-literals";
 import type { IndexedName } from "./indexed-name";
 
-// D1 takes statements of up to 100 KB (https://developers.cloudflare.com/d1/platform/limits/). A name is at most
-// a few hundred bytes; a famous one can have hundreds of spellings, so those are split by size.
-const NAMES_PER_STATEMENT = 100;
-const STATEMENT_BYTES = 90_000;
-/** A spelling row's bytes beyond its values: quotes, commas, brackets. */
-const ROW_OVERHEAD_BYTES = 16;
+// D1 takes statements of up to 100 KB (https://developers.cloudflare.com/d1/platform/limits/); rows are measured as
+// written, and a statement's rows stop before this, which leaves room for its own words.
+const ROWS_BYTES = 90_000;
+const ROW_SEPARATOR_BYTES = ", ".length;
 
-const dialect = new SQLiteSyncDialect();
-const statement = (query: SQL) => `${dialect.sqlToQuery(query.inlineParams()).sql};`;
-const column = (c: SQLiteColumn) => sql.raw(c.name);
-const NAMES = sql.raw(getTableName(names));
-const SPELLINGS = sql.raw(getTableName(nameSpellings));
+const NAMES = tableName(names);
+const SPELLINGS = tableName(nameSpellings);
+const INITIALS = columnName(nameSpellings.initials);
+const MATCH_KEY = columnName(nameSpellings.match_key);
+const SOUND_KEY = columnName(nameSpellings.sound_key);
+const NAME_ID = columnName(nameSpellings.name_id);
+const WIKIDATA_ID = columnName(names.wikidata_id);
 
-/** The statements writing these names, in order: per group, the names, then their spellings replaced. */
+/** A group of names written together: their rows and their spellings' rows, as SQL, each under the statement limit. */
+type Group = { wikidataIds: number[]; nameRows: string[]; spellingRows: string[] };
+
+/** The statements writing these names, in order: per group, the names upserted, then their spellings brought up to date. */
 export function namesSql(indexed: readonly IndexedName[]): string[] {
-  return chunk(indexed, NAMES_PER_STATEMENT).flatMap((group) => [upsertNames(group), deleteSpellings(group), ...spellingRowsBySize(group).map(insertSpellings)]);
+  return groupsOf(indexed).flatMap((group) => [upsertNames(group), deleteOldSpellings(group), insertNewSpellings(group)]);
 }
 
-type SpellingRow = NameSpelling & { wikidataId: number };
-
-/** The group's spellings, in parts that each make a statement under D1's limit. */
-function spellingRowsBySize(group: readonly IndexedName[]): SpellingRow[][] {
-  const parts: SpellingRow[][] = [[]];
-  let bytes = 0;
-  for (const row of group.flatMap((n) => n.spellings.map((s) => ({ ...s, wikidataId: n.wikidataId })))) {
-    const rowBytes = Buffer.byteLength(row.initials + row.matchKey + row.soundKey + String(row.wikidataId)) + ROW_OVERHEAD_BYTES;
-    if (bytes + rowBytes > STATEMENT_BYTES) {
-      parts.push([]);
-      bytes = 0;
+/** Names in order, in groups whose name rows and spelling rows each fit one statement. */
+function groupsOf(indexed: readonly IndexedName[]): Group[] {
+  const groups: Group[] = [];
+  let group: Group | null = null;
+  for (const name of indexed) {
+    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.fame})`);
+    const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey})`));
+    if (bytesOf(spellingRows) > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
+    if (!group || bytesOf([...group.nameRows, nameRow]) > ROWS_BYTES || bytesOf([...group.spellingRows, ...spellingRows]) > ROWS_BYTES) {
+      group = { wikidataIds: [], nameRows: [], spellingRows: [] };
+      groups.push(group);
     }
-    parts.at(-1)!.push(row);
-    bytes += rowBytes;
+    group.wikidataIds.push(name.wikidataId);
+    group.nameRows.push(nameRow);
+    group.spellingRows.push(...spellingRows);
   }
-  return parts.filter((part) => part.length);
+  return groups;
 }
 
-function upsertNames(group: readonly IndexedName[]): string {
-  const rows = group.map((n) => sql`(${n.wikidataId}, ${n.name}, ${n.fame})`);
-  return statement(
-    sql`INSERT INTO ${NAMES} (${column(names.wikidata_id)}, ${column(names.name)}, ${column(names.fame)}) VALUES ${sql.join(rows, sql`, `)} ON CONFLICT (${column(names.wikidata_id)}) DO UPDATE SET ${column(names.name)} = excluded.${column(names.name)}, ${column(names.fame)} = excluded.${column(names.fame)}`,
+const bytesOf = (rows: readonly string[]) => rows.reduce((sum, row) => sum + Buffer.byteLength(row) + ROW_SEPARATOR_BYTES, 0);
+
+const values = (rows: readonly string[]) => sql.raw(rows.join(", "));
+
+/** Parts of one statement, a space between: it stays on one line. */
+const words = (...parts: SQL[]) => sql.join(parts, sql.raw(" "));
+
+const upsertNames = (group: Group) =>
+  statement(
+    words(
+      sql`INSERT INTO ${NAMES} (${WIKIDATA_ID}, ${columnName(names.name)}, ${columnName(names.fame)}) VALUES ${values(group.nameRows)}`,
+      sql`ON CONFLICT (${WIKIDATA_ID}) DO UPDATE SET ${columnName(names.name)} = excluded.${columnName(names.name)}, ${columnName(names.fame)} = excluded.${columnName(names.fame)}`,
+    ),
   );
-}
 
-function deleteSpellings(group: readonly IndexedName[]): string {
-  return statement(sql`DELETE FROM ${SPELLINGS} WHERE ${column(nameSpellings.name_id)} IN (${idsOf(group)})`);
-}
-
-function insertSpellings(spellings: readonly SpellingRow[]): string {
-  const rows = spellings.map((s) => sql`(${s.initials}, ${s.matchKey}, ${s.wikidataId}, ${s.soundKey})`);
-  return statement(
-    sql`INSERT INTO ${SPELLINGS} (${column(nameSpellings.initials)}, ${column(nameSpellings.match_key)}, ${column(nameSpellings.name_id)}, ${column(nameSpellings.sound_key)}) SELECT v.column1, v.column2, n.${column(names.id)}, v.column4 FROM (VALUES ${sql.join(rows, sql`, `)}) v JOIN ${NAMES} n ON n.${column(names.wikidata_id)} = v.column3`,
+/** The group's new spellings, as a table to read from, with each one's name id. */
+const newSpellings = (group: Group): SQL =>
+  words(
+    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}) AS (VALUES ${values(group.spellingRows)}),`,
+    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY} FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
   );
-}
 
-/** The rows' ids, looked up by their Wikidata items. */
-const idsOf = (group: readonly IndexedName[]) =>
-  sql`SELECT ${column(names.id)} FROM ${NAMES} WHERE ${column(names.wikidata_id)} IN (${sql.join(
-    group.map((n) => sql`${n.wikidataId}`),
-    sql`, `,
-  )})`;
+const deleteOldSpellings = (group: Group) =>
+  statement(
+    words(
+      newSpellings(group),
+      sql`DELETE FROM ${SPELLINGS} WHERE ${NAME_ID} IN (SELECT ${columnName(names.id)} FROM ${NAMES} WHERE ${WIKIDATA_ID} IN (${sql.raw(group.wikidataIds.join(", "))}))`,
+      sql`AND NOT EXISTS (SELECT 1 FROM made WHERE made.${NAME_ID} = ${SPELLINGS}.${NAME_ID} AND made.${INITIALS} = ${SPELLINGS}.${INITIALS} AND made.${MATCH_KEY} = ${SPELLINGS}.${MATCH_KEY})`,
+    ),
+  );
+
+// "WHERE true" lets SQLite read the ON CONFLICT clause after an INSERT … SELECT as the upsert's.
+const insertNewSpellings = (group: Group) =>
+  statement(
+    words(
+      newSpellings(group),
+      sql`INSERT INTO ${SPELLINGS} (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}) SELECT ${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY} FROM made WHERE true`,
+      sql`ON CONFLICT (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}) DO UPDATE SET ${SOUND_KEY} = excluded.${SOUND_KEY} WHERE ${SOUND_KEY} IS NOT excluded.${SOUND_KEY}`,
+    ),
+  );

@@ -4,9 +4,10 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseJson } from "@initle/core";
-import { packs, puzzles } from "@initle/db";
+import { packs, puzzles, type SQL } from "@initle/db";
 import { type ProxyDatabase, proxyDatabase } from "@initle/db/proxy";
 import { pause } from "./pause";
+import { literalSql } from "./sql-literals";
 
 const SERVER_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server");
 const WRANGLER = join(SERVER_DIR, "node_modules", ".bin", "wrangler");
@@ -58,6 +59,11 @@ export async function readBars(db: Database): Promise<Map<string, number>> {
 /** Apply a SQL file. Only publish calls this, after a typed confirmation. */
 export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", `--${db}`, "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });
+}
+
+/** The rows of one SELECT built with Drizzle, its values written in (wrangler can't bind them). */
+export async function readRows<T>(query: { getSQL(): SQL }, db: Database): Promise<T[]> {
+  return (await select(literalSql(query.getSQL()), db)) as T[];
 }
 
 /** Drizzle on `db`, each query run as one wrangler SELECT. Its rows go back in column order, as Drizzle reads them. */
