@@ -8,7 +8,7 @@ import { FriendPicker } from "../friends/FriendPicker";
 import { liveInvites } from "./liveInvites";
 import { NotifyPrompt } from "../notifications/NotifyPrompt";
 import { toast } from "../../shared/ui/Toasts";
-import { Avatar } from "./Players";
+import { RoomAvatar } from "./Players";
 import { plural } from "../../shared/ui/plural";
 import { Button, Modal } from "../../shared/ui/ui";
 
@@ -78,7 +78,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
               <ul className="space-y-2">
                 {live.map((i) => (
                   <li key={i.id} className="flex items-center gap-2">
-                    <Avatar player={i} dim />
+                    <RoomAvatar player={i} dim />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{i.name}</div>
                       {i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}

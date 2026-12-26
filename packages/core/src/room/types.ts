@@ -1,3 +1,5 @@
+import type { Avatar } from "../avatar";
+
 /** A room waits in the lobby between games; a game plays rounds, each followed by its reveal, and ends on the leaderboard. */
 export type RoomPhase = "lobby" | "round" | "reveal" | "final";
 
@@ -10,7 +12,7 @@ export type Seat = {
    */
   token: string;
   name: string;
-  avatar: string;
+  avatar: Avatar;
   /**
    * The account's private id (players.account_id): one seat per account. Null for guests. Server-only: never in a
    * view.
@@ -35,7 +37,7 @@ export type RoomInvite = {
   accountId: string;
   friendId: string;
   name: string;
-  avatar: string;
+  avatar: Avatar;
   at: number;
   status: InviteStatus;
   /** Null when the inviting seat has no account (a guest). */
@@ -45,7 +47,7 @@ export type RoomInvite = {
 };
 
 /** An invite as the Worker hands it over: who, under which D1 id, and whether it pushes them. */
-export type InviteTarget = { id: string; accountId: string; friendId: string; name: string; avatar: string; notified?: boolean };
+export type InviteTarget = { id: string; accountId: string; friendId: string; name: string; avatar: Avatar; notified?: boolean };
 
 /** Set while the host has paused: how much time the current phase had left. */
 export type Paused = { since: number; remaining: number | null; auto: boolean };
@@ -75,7 +77,7 @@ export type RoomBase = {
 /** The actions of the room itself: its seats, host, invites and timer. The game adds its own. */
 export type RoomAction =
   | { type: "create"; code: string; ownerAccountId?: string; invites?: InviteTarget[] }
-  | { type: "join"; playerId: string; token: string; name: string; avatar: string; account?: SeatAccount | null }
+  | { type: "join"; playerId: string; token: string; name: string; avatar: Avatar; account?: SeatAccount | null }
   /**
    * Server-only (Worker RPC): inviterToken (a seat token, as `Seat.token`) must hold a seat in this room. `inviter` is the account the Worker
    * verified for that token: it refreshes a seat taken before the profile existed.
@@ -120,7 +122,7 @@ export type ReduceResult<R, E> = { state: R; events: E[]; error?: ReduceError };
 export type ViewSeat = {
   id: string;
   name: string;
-  avatar: string;
+  avatar: Avatar;
   /** Friend code, so the invite picker can grey out who's already here. */
   friendId: string | null;
   score: number;
@@ -133,4 +135,4 @@ export type ViewSeat = {
  * already invited; expiresAt shows the time left; notified (only in the inviter's own view) says whether the friend
  * got a push ("Notified ✓"), or to share the link too.
  */
-export type ViewInvite = { id: string; friendId: string; name: string; avatar: string; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean };
+export type ViewInvite = { id: string; friendId: string; name: string; avatar: Avatar; status: InviteStatus | "expired"; expiresAt: number; notified?: boolean };

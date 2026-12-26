@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AccountLine } from "../account/Account";
 import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import { Avatar } from "../../shared/ui/Avatar";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
 import { roomPath, stagePath } from "../../shared/routing/routes";
@@ -171,9 +172,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
       <ul className="space-y-2">
         {invites.map((i) => (
           <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
-            <span className="text-2xl" aria-hidden>
-              {i.from.avatar}
-            </span>
+            <Avatar avatar={i.from.avatar} className="size-8 text-2xl" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{i.from.name} invited you</span>
               <span className="block text-xs text-muted">

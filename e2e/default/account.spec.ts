@@ -1,15 +1,17 @@
 // Signing in, in the browser: the profile button, Continue with Google (the `google` stand-in signs everyone in as one
-// Google account, unique to the test), signing in on a second device, signing out, deleting the account; and a
-// visitor over the new-player limit, and one whose GET /api/me never answers, browsing on quietly as guests.
+// Google account, unique to the test), signing in on a second device, the Google photo as the avatar, signing out,
+// deleting the account; and a visitor over the new-player limit, and one whose GET /api/me never answers, browsing on
+// quietly as guests.
 import { ROOM_CODE_RE } from "@initle/core";
 import type { Locator, Page } from "@playwright/test";
 import { apiClient, newClientIp, newToken, okBody } from "../support/api";
-import { PHONE } from "../support/devices";
+import { PHONE, TV } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 import { LAST_ROOM_KEY } from "../../apps/web/src/features/room/lastRoom";
-import { readStored, storedFriendCode, storedToken, type StoredIdentity } from "../support/storage";
+import { readStored, storedFriendCode, storedMe, storedToken, type StoredIdentity } from "../support/storage";
+import { googleProfileOf } from "../support/stubs/google";
 
 const GUEST_LINE = "Guest · sign in to play on any device";
 
@@ -96,6 +98,58 @@ test("Google sign-in keeps the device's player; a second device switches to it",
   await expect(b.getByText(codeA!, { exact: true }).first()).toBeVisible();
   await shot(b, "account-3-second-device");
 });
+
+test("a signed-in player's avatar is their Google photo, to a friend and in a room too; Use my Google photo off brings their emoji back (#201)", async ({ baseURL, newContext, shot, google }) => {
+  const photo = googleProfileOf(google.user).picture;
+  const ada = await newDevice(newContext);
+  const adaCode = await openAsGuest(ada, baseURL!);
+  const { name, avatar } = (await storedMe(ada))!;
+  const friend = await newDevice(newContext);
+  await openAsGuest(friend, baseURL!);
+  await friend.getByLabel("Friend code").fill(adaCode);
+  await friend.getByRole("button", { name: "Add", exact: true }).click();
+  const adaOnFriendsList = friend.getByRole("listitem").filter({ hasText: name });
+  await expect(adaOnFriendsList).toContainText(avatar.emoji);
+
+  await signInWithGoogle(ada);
+  await expectPhoto(ada.getByRole("button", { name: "Your account" }), photo);
+  await friend.reload();
+  await expectPhoto(adaOnFriendsList, photo);
+  await expect(adaOnFriendsList).not.toContainText(avatar.emoji);
+  await shot(friend, "avatar-1-friend-sees-photo");
+
+  // In a room, the seat of a signed-in player shows the photo to everyone: here a TV that has no player at all.
+  await ada.goto(`${baseURL}/`);
+  await ada.getByRole("button", { name: "Create a room" }).click();
+  await ada.waitForURL(isRoomUrl);
+  await expectPhoto(ada.getByRole("img", { name }), photo);
+  await shot(ada, "avatar-2-lobby", 800);
+  const tv = await (await newContext(TV)).newPage();
+  await tv.goto(`${baseURL}/stage/${new URL(ada.url()).pathname.replace("/r/", "")}`);
+  await expectPhoto(tv.getByRole("img", { name }), photo);
+  await shot(tv, "avatar-3-stage", 800);
+
+  await ada.goto(`${baseURL}/friends`);
+  await ada.getByRole("button", { name: "Your account" }).click();
+  const sheet = ada.getByRole("dialog", { name: "Your account" });
+  await expectPhoto(sheet, photo);
+  await shot(ada, "avatar-4-sheet-photo", 800);
+  await sheet.getByRole("switch", { name: "Use my Google photo" }).click();
+  await expect(sheet.getByRole("switch", { name: "Use my Google photo", checked: false })).toBeVisible();
+  await expect(sheet.locator("img")).toHaveCount(0);
+  await expect(sheet).toContainText(avatar.emoji);
+  await shot(ada, "avatar-5-sheet-emoji", 800);
+  await friend.reload();
+  await expect(adaOnFriendsList).toContainText(avatar.emoji);
+  await expect(adaOnFriendsList.locator("img")).toHaveCount(0);
+});
+
+/** `photo` is on screen inside `within`, loaded: the Content-Security-Policy let it through. */
+async function expectPhoto(within: Locator, photo: string) {
+  const image = within.locator(`img[src="${photo}"]`);
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth), { message: `${photo} loaded` }).toBeGreaterThan(0);
+}
 
 test("a guest with friends is asked before merging into an account: Cancel stays a guest, Merge and sign in brings the friends (#172)", async ({ baseURL, newContext, shot, google: _google }) => {
   const a = await newDevice(newContext);

@@ -3,7 +3,7 @@
 // Each e2e person is a client of their own, as on the real site: a distinct CF-Connecting-IP. Without it every test
 // shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts. Cloudflare's
 // edge always sets this header itself; wrangler dev passes a client's value through.
-import { AVATARS, FRIEND_CODE_RE, TOKEN_HEADER } from "@initle/core";
+import { AVATARS, FRIEND_CODE_RE, TOKEN_HEADER, type Me } from "@initle/core";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 
@@ -68,7 +68,7 @@ export function okBody(res: ApiResponse, what: string) {
   return res.body;
 }
 
-export type ApiPlayer = { name: string; token: string; id: string; api: ApiClient; me: { id: string; name: string; avatar: string } };
+export type ApiPlayer = { name: string; token: string; id: string; api: ApiClient; me: Me };
 
 /** A player made over HTTP: a fresh token and its profile. */
 export async function createPlayer(baseURL: string, name: string, options: Omit<ApiClientOptions, "token"> = {}): Promise<ApiPlayer> {

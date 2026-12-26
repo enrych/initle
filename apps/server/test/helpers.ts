@@ -2,6 +2,8 @@ import { dayDate, sha256Hex, spellingsOf } from "@initle/core";
 import { SQLiteSyncDialect, type SQL, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
+import { saveIdentityProfile } from "../src/auth/identity-profile";
+import { signInWith } from "../src/auth/sign-in";
 import type { Player } from "../src/players/player";
 import { saveProfile } from "../src/players/players";
 
@@ -42,6 +44,12 @@ export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {
   const token = newToken();
   const player = await saveProfile(db, token, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
   return { player, token, hash: await sha256Hex(token) };
+}
+
+/** The device with this token hash signs in with Google as `subject`, whose profile has this photo (null: none). */
+export async function signInWithGoogle(hash: string, subject: string, pictureUrl: string | null) {
+  await signInWith(db, "google", subject, hash);
+  await saveIdentityProfile(db, "google", subject, { email: `${subject}@example.com`, name: `Google Name ${subject}`, pictureUrl });
 }
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {

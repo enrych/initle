@@ -1,4 +1,4 @@
-import { b64url, dateDay, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson, TOKEN_HEADER } from "@initle/core";
+import { b64url, dateDay, emojiAvatar, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson, TOKEN_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { googleCallback, googleStart } from "../src/auth/google";
@@ -332,7 +332,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
 
     const res = await ask("GET", "/api/auth/google/pending", guest.token, pending);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ account: { name: "Home", avatar: home.player.avatar, streak: expect.any(Number) }, friends: 1 });
+    expect(await res.json()).toEqual({ account: { name: "Home", avatar: emojiAvatar(home.player.emoji), streak: expect.any(Number) }, friends: 1 });
   });
 
   it("a clean guest, or any guest into a new Google account, signs in at once with no question", async () => {

@@ -10,6 +10,9 @@ export const GOOGLE_CLIENT_SECRET = "test-secret";
 export const REJECTED_CODE = "bad";
 export const OTHER_APP_CODE = "wrong-aud";
 
+/** Where Google serves profile photos from: the stand-in's photo URLs are on it, and no test loads from it (fixtures.ts). */
+export const GOOGLE_PHOTO_ORIGIN = "https://lh3.googleusercontent.com";
+
 export type GoogleStub = { user: string };
 export type GoogleProfile = { email: string; name: string; picture: string };
 
@@ -17,7 +20,7 @@ export type GoogleProfile = { email: string; name: string; picture: string };
 export const googleProfileOf = (user: string): GoogleProfile => ({
   email: `${user}@example.com`,
   name: `Google Name ${user}`,
-  picture: `https://lh3.googleusercontent.com/a/${user}=s96-c`,
+  picture: `${GOOGLE_PHOTO_ORIGIN}/a/${user}=s96-c`,
 });
 
 export const googleSettings = (port: number) => ({

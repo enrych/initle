@@ -5,7 +5,7 @@ import { BuzzNote, useRoomInvite } from "../InviteSheet";
 import { isInviteLive, liveInvites } from "../liveInvites";
 import { useNow } from "../../../shared/time/time";
 import { stagePath } from "../../../shared/routing/routes";
-import { Avatar } from "../Players";
+import { RoomAvatar } from "../Players";
 import { QR } from "../QR";
 import { Button, Card } from "../../../shared/ui/ui";
 import { cn } from "../../../shared/ui/cn";
@@ -52,7 +52,7 @@ export function LobbyScreen() {
               key={p.id}
               className={cn("panel-sm flex items-center gap-2 p-2.5", p.id === view.me && "bg-surface-2")}
             >
-              <Avatar player={p} dim={!p.connected} />
+              <RoomAvatar player={p} dim={!p.connected} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{p.name}</div>
                 <div className="text-xs text-muted">{p.host ? "👑 Host" : p.id === view.me ? "You" : p.connected ? "Ready" : "Away"}</div>
@@ -70,7 +70,7 @@ export function LobbyScreen() {
           ))}
           {view.invites.map((i) => (
             <li key={i.id} className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5">
-              <Avatar player={i} dim />
+              <RoomAvatar player={i} dim />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{i.name}</div>
                 <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>

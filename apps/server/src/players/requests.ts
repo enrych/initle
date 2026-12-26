@@ -10,6 +10,7 @@ export const ProfileRequest = z
   .object({
     name: z.string().max(MAX_NAME_INPUT),
     avatar: z.enum(AVATARS),
+    showPhoto: z.boolean().optional(),
     hidden: z.boolean().optional(),
     reminders: z.boolean().optional(),
   })
