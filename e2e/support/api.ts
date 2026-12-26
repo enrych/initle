@@ -14,6 +14,8 @@ export const AVATAR = AVATARS[0];
 
 const ipFrom = (bytes: Uint8Array) => `10.${bytes[0]}.${bytes[1]}.${bytes[2]}`;
 export const newClientIp = () => ipFrom(randomBytes(3));
+/** A random IPv6 /64, as its four groups: the block one IPv6 customer holds. */
+export const newIpv6Network = () => `2001:db8:${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}`;
 /** The client IP of the device holding `token`: stable for that token. */
 export const ipForToken = (token: string) => ipFrom(createHash("sha256").update(token).digest());
 export const newToken = () => randomBytes(16).toString("hex");

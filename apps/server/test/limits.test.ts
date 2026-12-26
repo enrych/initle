@@ -79,6 +79,28 @@ describe("the limit middleware", { retry: 1 }, () => {
     expect(ok).toBe(BUDGETS.IP_LIMITER.limit);
   });
 
+  it("counts an IPv6 /64 as one IP: a script changing its address inside its own /64 gets one budget (#212)", async () => {
+    const subnet = `2001:db8:${(++n).toString(16)}:1`;
+    const addressIn = (network: string, host: number) => `${network}::${host.toString(16)}`;
+    let made = 0;
+    for (let host = 1; host <= BUDGETS.IP_LIMITER.limit + 5; host++) {
+      const res = await call("/api/me", { method: "GET", token: newToken(), ip: addressIn(subnet, host) });
+      if ((await res.json()) !== null) made++;
+    }
+    expect(made).toBe(BUDGETS.IP_LIMITER.limit);
+    // The same /64 written out in full is still that /64; the next customer's /64 has a budget of its own.
+    expect(await allowed(env, "account", { ip: `${subnet.replace("2001:db8", "2001:0DB8")}:0:0:0:ffff` })).toBe(false);
+    expect(await allowed(env, "account", { ip: addressIn(subnet.replace(/:1$/, ":2"), 1) })).toBe(true);
+  });
+
+  it("still counts each IPv4 address on its own", async () => {
+    const ip = freshIp();
+    const neighbour = freshIp();
+    for (let i = 0; i < BUDGETS.FEEDBACK_IP_LIMITER.limit; i++) expect(await allowed(env, "feedback-ip", { ip })).toBe(true);
+    expect(await allowed(env, "feedback-ip", { ip })).toBe(false);
+    expect(await allowed(env, "feedback-ip", { ip: neighbour })).toBe(true);
+  });
+
   /** Spend `ip`'s new-account budget down to `left`. */
   const leave = async (ip: string, left: number) => {
     for (let i = 0; i < BUDGETS.IP_LIMITER.limit - left; i++) await allowed(env, "account", { ip });
