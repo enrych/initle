@@ -25,10 +25,10 @@ export async function loadNamesSeed(): Promise<void> {
   for (const statement of seed.split("\n").filter((line) => line.trim() && !line.startsWith("--"))) await db.prepare(statement).run();
 }
 
-/** Add a name to the index as the import would: its own spellings, and those of its alternate names. Returns its id. */
+/** Add a name to the index as the import would: its own spellings and those of its alternate names, each with its fame. Returns its id. */
 export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = []): Promise<number> {
   const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
-  const spellings = [name, ...alternateNames].flatMap(spellingsOf).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id }));
+  const spellings = [name, ...alternateNames].flatMap(spellingsOf).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id, fame }));
   await orm.insert(nameSpellings).values(spellings).onConflictDoNothing();
   return row!.id;
 }

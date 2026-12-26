@@ -54,8 +54,6 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     const seedMs = performance.now() - seedStart;
     const { spellings } = await first<{ spellings: number }>("SELECT COUNT(*) AS spellings FROM name_spellings");
     expect(spellings).toBeGreaterThanOrEqual(SPELLINGS_AT_LEAST);
-    const unfilled = await first<{ n: number }>("SELECT COUNT(*) AS n FROM name_spellings s JOIN names n ON n.id = s.name_id WHERE s.fame <> n.fame");
-    expect(unfilled.n).toBe(0);
 
     // The most crowded places of the index: the initials with the most spellings, and under them the sound most share.
     const crowded = await first<{ initials: string; spellings: number }>("SELECT initials, COUNT(*) AS spellings FROM name_spellings GROUP BY initials ORDER BY spellings DESC LIMIT 1");

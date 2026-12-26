@@ -1,7 +1,6 @@
--- Initle 2.0's answer checking (#190): the owner's rulings over the names index, the review queue that feeds them,
--- and each spelling's fame beside its initials, so the best-known names for a round's initials are an index seek.
+-- Initle 2.0's answer checking (#190): the owner's rulings over the names index, and the review queue that feeds them.
 --
--- Expand only: new tables, and one new column with a default that the import and the running Worker never name.
+-- Expand only: new tables the running Worker never names.
 
 -- The owner's rulings, read before the index: a spelling that counts though the index lacks it (allow), or that
 -- doesn't though the index has it (deny). Written by hand in the D1 console; the yearly import never writes here.
@@ -37,24 +36,3 @@ CREATE TABLE entry_reviews (
 ) STRICT;
 -- Deleting a name looks for the entries corrected to it.
 CREATE INDEX entry_reviews_corrected_name_id ON entry_reviews(corrected_name_id) WHERE corrected_name_id IS NOT NULL;
-
--- A copy of names.fame on each spelling: an index can't span two tables, and the best-known names for a round's
--- initials must not read every spelling under them. The two triggers below are its only writers, so the import
--- keeps writing names and spellings as it does. No CHECK of its own: names.fame has it, and adding one would read
--- every spelling already imported.
-ALTER TABLE name_spellings ADD COLUMN fame INTEGER NOT NULL DEFAULT 0;
-UPDATE name_spellings SET fame = (SELECT fame FROM names WHERE names.id = name_spellings.name_id);
-
-CREATE TRIGGER name_spellings_fame_insert AFTER INSERT ON name_spellings
-BEGIN
-  UPDATE name_spellings SET fame = (SELECT fame FROM names WHERE names.id = NEW.name_id) WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER name_spellings_fame_follows AFTER UPDATE OF fame ON names WHEN NEW.fame <> OLD.fame
-BEGIN
-  UPDATE name_spellings SET fame = NEW.fame WHERE name_id = NEW.id;
-END;
-
--- The best-known names for a round's initials, most famous first; a name's spellings under the same initials sit
--- together, so it is read once.
-CREATE INDEX name_spellings_fame ON name_spellings(initials, fame DESC, name_id);

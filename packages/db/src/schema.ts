@@ -321,6 +321,7 @@ export const nameSpellings = sqliteTable(
     uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
+    check("name_spellings_fame", sql`fame >= 0`),
     index("name_spellings_sound").on(t.initials, t.sound_key),
     index("name_spellings_name_id").on(t.name_id),
     index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),
