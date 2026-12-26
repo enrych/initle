@@ -294,12 +294,12 @@ export const names = sqliteTable(
   "names",
   {
     id: integer().primaryKey(),
-    wikidata_id: text().notNull().unique(),
+    wikidata_id: integer().notNull().unique(),
     name: text().notNull(),
-    fame: integer().notNull().default(0),
+    fame: integer().notNull(),
   },
   () => [
-    check("names_wikidata_id", sql`wikidata_id GLOB 'Q[1-9]*' AND substr(wikidata_id, 2) NOT GLOB '*[^0-9]*'`),
+    check("names_wikidata_id", sql`wikidata_id > 0`),
     check("names_name", sql`trim(name) <> ''`),
     check("names_fame", sql`fame >= 0`),
   ],

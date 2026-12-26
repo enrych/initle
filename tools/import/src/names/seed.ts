@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type IndexedName, indexName } from "./indexed-name";
 import { namesSql } from "./names-sql";
-import { qidOfIri, queryTsv, textOfLiteral } from "./qlever";
+import { itemNumberOfIri, queryTsv, textOfLiteral } from "./qlever";
 import { redirectsOf, viewsOf } from "./wikipedia-api";
 
 export const SEED_FILE = join(import.meta.dirname, "..", "..", "..", "..", "apps", "server", "seeds", "names.sql");
@@ -38,7 +38,7 @@ const PER_CLASS = 200;
 const VIEWS_FROM = "20251201";
 const VIEWS_TO = "20261130";
 
-type SeedItem = { wikidataId: string; title: string; redirects: string[]; views: number };
+type SeedItem = { wikidataId: number; title: string; redirects: string[]; views: number };
 
 export async function seedStep({ refresh }: { refresh: boolean }): Promise<void> {
   const items = refresh ? await fetchItems() : ((await readCachedItems()) ?? (await fetchItems()));
@@ -68,16 +68,16 @@ async function fetchItems(): Promise<SeedItem[]> {
 
 /** Each class's items with the most sitelinks that have an English Wikipedia article, each item once. */
 async function bestKnownItems(): Promise<Pick<SeedItem, "wikidataId" | "title">[]> {
-  const items = new Map<string, Pick<SeedItem, "wikidataId" | "title">>();
+  const items = new Map<number, Pick<SeedItem, "wikidataId" | "title">>();
   for (const seedClass of SEED_CLASSES) {
     const [, ...rows] = await queryTsv(`SELECT ?item ?title WHERE {
   ?item wdt:P31 wd:${seedClass.id} ; wikibase:sitelinks ?links .
   ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?title .
 } ORDER BY DESC(?links) LIMIT ${PER_CLASS}`);
-    for (const [iri, title] of rows) items.set(qidOfIri(iri!), { wikidataId: qidOfIri(iri!), title: textOfLiteral(title!) });
+    for (const [iri, title] of rows) items.set(itemNumberOfIri(iri!), { wikidataId: itemNumberOfIri(iri!), title: textOfLiteral(title!) });
     console.log(`${seedClass.label}: ${rows.length}`);
   }
-  return [...items.values()].sort((a, b) => Number(a.wikidataId.slice(1)) - Number(b.wikidataId.slice(1)));
+  return [...items.values()].sort((a, b) => a.wikidataId - b.wikidataId);
 }
 
 function seedSql(indexed: readonly IndexedName[]): string {

@@ -45,8 +45,8 @@ function retryAfterS(refusal: string): number {
   return (seconds ? Number(seconds) : DEFAULT_RETRY_S) + 1;
 }
 
-/** "<http://www.wikidata.org/entity/Q42>" → "Q42". */
-export const qidOfIri = (iri: string) => iri.slice(iri.lastIndexOf("/") + 1, -1);
+/** "<http://www.wikidata.org/entity/Q42>" → 42. */
+export const itemNumberOfIri = (iri: string) => Number(iri.slice(iri.lastIndexOf("/Q") + 2, -1));
 
 /** A TSV literal ("Douglas Adams"@en, with \" and \\ escaped) → its text. */
 export const textOfLiteral = (literal: string) => literal.slice(1, literal.lastIndexOf('"')).replace(/\\(.)/g, "$1");

@@ -6,12 +6,12 @@
 -- One specific thing: a person, place, work, brand or product, organisation, team, event or character.
 CREATE TABLE names (
   id INTEGER PRIMARY KEY,
-  -- Its Wikidata item: the import's key, so a yearly refresh updates the same row and keeps its id.
-  wikidata_id TEXT NOT NULL UNIQUE CHECK (wikidata_id GLOB 'Q[1-9]*' AND substr(wikidata_id, 2) NOT GLOB '*[^0-9]*'),
+  -- Its Wikidata item's number (Q42 is 42): the import's key, so a yearly refresh updates the same row and keeps its id.
+  wikidata_id INTEGER NOT NULL UNIQUE CHECK (wikidata_id > 0),
   -- As shown: the English Wikipedia title without its disambiguation ("Thriller", not "Thriller (album)").
   name TEXT NOT NULL CHECK (trim(name) <> ''),
   -- English Wikipedia views in the year before the import.
-  fame INTEGER NOT NULL DEFAULT 0 CHECK (fame >= 0)
+  fame INTEGER NOT NULL CHECK (fame >= 0)
 ) STRICT;
 
 -- One accepted way to type a name under one initials reading, made by core spellingsOf(): a hyphenated name has a

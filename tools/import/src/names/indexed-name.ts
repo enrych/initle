@@ -1,7 +1,8 @@
 // A name as the import writes it: the thing, its fame and every accepted spelling (its title and its alternate names).
 import { spellingsOf, type NameSpelling } from "@initle/core";
 
-export type IndexedName = { wikidataId: string; name: string; fame: number; spellings: NameSpelling[] };
+/** A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42). */
+export type IndexedName = { wikidataId: number; name: string; fame: number; spellings: NameSpelling[] };
 
 /** "Thriller (album)" → "Thriller": a Wikipedia title without the disambiguation in brackets at its end. */
 export function displayNameOf(title: string): string {
@@ -12,7 +13,7 @@ export function displayNameOf(title: string): string {
  * The name with the spellings of its title and alternate names, each kept once; null when its own name is left out
  * (#135: a name with digits doesn't count, even if an alternate name has none).
  */
-export function indexName(wikidataId: string, title: string, alternates: readonly string[], fame: number): IndexedName | null {
+export function indexName(wikidataId: number, title: string, alternates: readonly string[], fame: number): IndexedName | null {
   const name = displayNameOf(title);
   const own = spellingsOf(name);
   if (!own.length) return null;

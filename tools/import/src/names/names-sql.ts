@@ -23,14 +23,14 @@ export function namesSql(indexed: readonly IndexedName[]): string[] {
   return chunk(indexed, NAMES_PER_STATEMENT).flatMap((group) => [upsertNames(group), deleteSpellings(group), ...spellingRowsBySize(group).map(insertSpellings)]);
 }
 
-type SpellingRow = NameSpelling & { wikidataId: string };
+type SpellingRow = NameSpelling & { wikidataId: number };
 
 /** The group's spellings, in parts that each make a statement under D1's limit. */
 function spellingRowsBySize(group: readonly IndexedName[]): SpellingRow[][] {
   const parts: SpellingRow[][] = [[]];
   let bytes = 0;
   for (const row of group.flatMap((n) => n.spellings.map((s) => ({ ...s, wikidataId: n.wikidataId })))) {
-    const rowBytes = Buffer.byteLength(row.initials + row.matchKey + row.soundKey + row.wikidataId) + ROW_OVERHEAD_BYTES;
+    const rowBytes = Buffer.byteLength(row.initials + row.matchKey + row.soundKey + String(row.wikidataId)) + ROW_OVERHEAD_BYTES;
     if (bytes + rowBytes > STATEMENT_BYTES) {
       parts.push([]);
       bytes = 0;
