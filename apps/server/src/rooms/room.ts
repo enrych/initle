@@ -122,7 +122,7 @@ export class Room extends Server<Env> {
   /** RPC: lightweight status for the join screen. */
   async status(): Promise<RoomStatus> {
     if (!this.state.created) return { exists: false };
-    return { exists: true, phase: this.state.phase, players: this.state.order.length, full: this.state.order.length >= CONFIG.MAX_PLAYERS };
+    return { exists: true, phase: this.state.phase, full: this.state.order.length >= CONFIG.MAX_PLAYERS };
   }
 
   /** Each socket's message count in its current window (SOCKET_LIMIT). In memory: hibernation only follows quiet. */

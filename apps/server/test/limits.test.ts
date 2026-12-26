@@ -31,11 +31,11 @@ async function spend(binding: LimiterBinding, key: string, max: number) {
   return ok;
 }
 
-const IP_ACTIONS: string[] = ["account", "feedback-ip", "player-socket", "stage-socket", "player-lookup"] satisfies IpAction[];
+const IP_ACTIONS: string[] = ["account", "feedback-ip", "player-socket", "stage-socket", "player-lookup", "room-status"] satisfies IpAction[];
 
 // retry: the limiter counts in fixed windows, so a test that crosses into the next one sees a fresh budget (fresh keys per try).
 describe("the limits table", { retry: 1 }, () => {
-  it("names a real binding for every action, and IP keys only for new accounts, feedback, room sockets and player lookups", () => {
+  it("names a real binding for every action, and IP keys only for new accounts, feedback, room sockets, room status and player lookups", () => {
     for (const [action, l] of Object.entries(LIMITS)) {
       expect(env[l.binding], action).toBeDefined();
       expect(l.key === "ip", action).toBe(IP_ACTIONS.includes(action));
@@ -234,6 +234,27 @@ describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
 
     expect(await refusal(await connect(code, ip, "player"))).toEqual(TOO_FAST_RESPONSE);
     expect((await connectAndClose(code, ip, "stage")).status).toBe(101);
+  });
+
+  /** What a phone asks getting into a room: Home's check of its recent room, the join form's, the room page's. */
+  const STATUS_CHECKS_PER_JOIN = 3;
+  const checkRoom = (code: string, from: string) => call(`/api/rooms/${code}`, { method: "GET", ip: from });
+
+  it("answers every status check of a full room's phones getting in from one home IP", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    for (let check = 0; check < CONFIG.MAX_PLAYERS * STATUS_CHECKS_PER_JOIN; check++) {
+      expect(await (await checkRoom(code, ip)).json(), `check ${check + 1}`).toEqual({ exists: true, phase: "lobby", full: false });
+    }
+  });
+
+  it("refuses an IP's room status checks past the NAT-sized budget, a room's code or not; other IPs still check (#211)", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    expect(await (await checkRoom("ZZZZ", ip)).json()).toEqual({ exists: false });
+    for (let i = 1; i < BUDGETS.IP_LIMITER.limit; i++) await allowed(env, "room-status", { ip });
+
+    expect(await refusal(await checkRoom(code, ip))).toEqual(TOO_FAST_RESPONSE);
+    expect(await refusal(await checkRoom("ZZZZ", ip))).toEqual(TOO_FAST_RESPONSE);
+    expect((await checkRoom(code, freshIp())).status).toBe(200);
   });
 
   it("refuses an IP's player lookups past the NAT-sized budget, found or not; other IPs still look players up", async () => {

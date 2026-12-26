@@ -5,9 +5,9 @@
 // IP (carrier NAT, college Wi-Fi) never share a budget. IP is a key only where there is no account (creating one, or
 // a request that has none: no token, or its IP is over the new-account backstop), and for feedback, which counts per
 // IP too: each one is an email to the owner, so a script can't send one from a fresh token every time. What needs no
-// account at all is also counted per IP: opening a room's socket and looking a player up take only a room code or a
-// friend code, so a script could walk every code. Every IP budget is NAT-sized, so an IP is never held to a
-// per-person number.
+// account at all is also counted per IP: asking whether a room exists, opening its socket and looking a player up
+// take only a room code or a friend code, so a script could walk every code. Every IP budget is NAT-sized, so an IP
+// is never held to a per-person number.
 //
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
 import { createMiddleware } from "hono/factory";
@@ -42,8 +42,8 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
  * that use them: solo-game (start, reveal), solo-entry, solo-report, invite-answer, room (create), invite (a room's
  * invites, or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me),
  * push (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per
- * account and per IP), player-socket and stage-socket (a room socket's connect, by its role), player-lookup
- * (GET /api/players/:code).
+ * account and per IP), player-socket and stage-socket (a room socket's connect, by its role), room-status
+ * (GET /api/rooms/:code), player-lookup (GET /api/players/:code).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
@@ -63,6 +63,8 @@ export const LIMITS = {
   // A full room is 10 phones on one home IP: all of them stuck reconnecting (9 times a minute each) is 90 connects.
   "player-socket": { key: "ip", binding: "IP_LIMITER" },
   "stage-socket": { key: "ip", binding: "STAGE_LIMITER" },
+  // A phone asks at most 3 times getting into a room (Home, the join form, the room page): 30 for a full room.
+  "room-status": { key: "ip", binding: "IP_LIMITER" },
   "player-lookup": { key: "ip", binding: "IP_LIMITER" },
 } as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;
 

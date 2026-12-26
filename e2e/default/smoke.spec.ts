@@ -12,7 +12,7 @@ test("room codes: a new room exists, unknown and malformed codes don't", async (
   const api = apiClient(baseURL!);
   const { code } = okBody(await api.post("/api/rooms"), "create a room");
   expect(code).toMatch(ROOM_CODE_RE);
-  expect(okBody(await api.get(`/api/rooms/${code}`), "the new room")).toEqual({ exists: true, phase: "lobby", players: 0, full: false });
+  expect(okBody(await api.get(`/api/rooms/${code}`), "the new room")).toEqual({ exists: true, phase: "lobby", full: false });
   for (const unknown of ["BBBB", "BBBBB", "BBBBBB"]) expect((await api.get(`/api/rooms/${unknown}`)).body.exists, unknown).toBe(false);
 });
 

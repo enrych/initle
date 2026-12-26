@@ -35,8 +35,8 @@ export type PushMessage =
   | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }
   | { kind: "streak"; tag: string; url: string; title: string; body: string };
 
-/** GET /api/rooms/:code. */
-export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; players: number; full: boolean };
+/** GET /api/rooms/:code. Anyone can ask, so it answers only what the app reads before it opens a room. */
+export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; full: boolean };
 
 /**
  * GET and POST /api/me: the player as the app keeps it. `streak`: as it stands on the player's own today.

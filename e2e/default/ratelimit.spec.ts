@@ -120,6 +120,15 @@ test("stage screens per IP: capped, so room codes can't be walked; the IP's phon
   for (const socket of [phone, otherTv]) socket.close();
 });
 
+test("room status per IP: capped, so live rooms can't be found by walking the codes; other IPs still check a room", async ({ baseURL }) => {
+  const { code } = okBody(await apiClient(baseURL!, { token: newToken() }).post("/api/rooms"), "create a room");
+  const walker = apiClient(baseURL!, { ip: newClientIp() });
+  await expectFirst429After(BUDGETS.IP_LIMITER, 200, "room status checks", async () => (await walker.get("/api/rooms/ZZZZ")).status);
+  const refused = await walker.get(`/api/rooms/${code}`);
+  expect([refused.status, refused.body]).toEqual([429, { error: "Too many requests. Take a breath and try again in a minute." }]);
+  expect(okBody(await apiClient(baseURL!, { ip: newClientIp() }).get(`/api/rooms/${code}`), "another IP's check")).toEqual({ exists: true, phase: "lobby", full: false });
+});
+
 test("player lookups per IP: capped, so friend codes can't be walked; other IPs still look players up", async ({ baseURL }) => {
   const ada = await createPlayer(baseURL!, "Ada");
   const walker = apiClient(baseURL!, { ip: newClientIp() });

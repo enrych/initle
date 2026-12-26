@@ -2,7 +2,7 @@ import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE, type InviteTarget, 
 import { Hono } from "hono";
 import { getServerByName } from "partyserver";
 import { HttpError, respondToError } from "../platform/errors";
-import { TOO_FAST, allowed } from "../platform/rate-limits";
+import { TOO_FAST, allowed, limitIp } from "../platform/rate-limits";
 import { parseBody, readJson, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import type { Player } from "../players/player";
@@ -45,7 +45,7 @@ export const rooms = new Hono<PlayerEnv>()
     await recordInvites(c.env, ctxOf(c), owner.me, code, owner.targets);
     return json({ code, invited: owner.targets.map((t) => t.friendId) });
   })
-  .get("/api/rooms/:code{[A-Z]+}", async (c) => {
+  .get("/api/rooms/:code{[A-Z]+}", limitIp("room-status"), async (c) => {
     const code = c.req.param("code");
     if (!ROOM_CODE_RE.test(code)) return json({ exists: false });
     return json(await (await getServerByName(c.env.Room, code)).status());
