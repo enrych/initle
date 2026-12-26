@@ -322,6 +322,44 @@ describe("pausing", () => {
     expect(sim.act({ type: "resume", playerId: "p1" }).state).toBe(resumed);
   });
 
+  it("a pause after the round's clock ran out doesn't reopen the round when it is resumed", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 60_200;
+    sim.act({ type: "pause", playerId: "p1" });
+    expect(sim.s.paused).toMatchObject({ remaining: 0 });
+    sim.t = 500_000;
+    sim.act({ type: "resume", playerId: "p1" });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: 500_000, paused: null });
+    const due = sim.s;
+    expect(sim.find("p1", NAMES.breakingBad).state).toBe(due);
+    sim.act({ type: "round-end", misses: [] });
+    expect(sim.s.phase).toBe("reveal");
+    expect(sim.revealed.names).toEqual([]);
+  });
+
+  it("nor does everyone leaving after the clock ran out, and the first one coming back", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 60_200;
+    for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
+    expect(sim.s.paused).toMatchObject({ remaining: 0, auto: true });
+    sim.t = 500_000;
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: 500_000, paused: null });
+    const due = sim.s;
+    expect(sim.find("p2", NAMES.breakingBad).state).toBe(due);
+    sim.act({ type: "round-end", misses: [] });
+    expect(sim.s.phase).toBe("reveal");
+  });
+
+  it("a resume with under a second left still gives a second", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 59_800;
+    sim.act({ type: "pause", playerId: "p1" });
+    sim.t = 500_000;
+    sim.act({ type: "resume", playerId: "p1" });
+    expect(sim.s.deadline).toBe(501_000);
+  });
+
   it("a reveal can be paused too, and a lobby has nothing to pause", () => {
     const sim = lobby();
     const waiting = sim.s;

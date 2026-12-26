@@ -2,7 +2,7 @@ import { type RoomActionHandler, changed, notHost, unchanged } from "../room-sta
 import { isHost } from "../room-state/seats";
 import type { RoomBase } from "../types";
 
-/** A resumed timer always gives at least this long, so nobody resumes into an instant timeout. */
+/** A resumed timer with time left gives at least this long, so nobody resumes into an instant timeout. */
 const MIN_RESUMED_MS = 1_000;
 
 export const pauseByHost: RoomActionHandler<"pause"> = ({ prev, room, action, now }) => {
@@ -34,5 +34,10 @@ export function resumeTimer(room: RoomBase, now: number): void {
   room.deadline = paused.remaining === null ? null : resumedTimerEnd(paused.remaining, now);
 }
 
-/** When a timer frozen with `remaining` ms left ends, once resumed at `now`. */
-export const resumedTimerEnd = (remaining: number, now: number): number => now + Math.max(MIN_RESUMED_MS, remaining);
+/**
+ * When a timer frozen with `remaining` ms left ends, once resumed at `now`. A timer that had already run out when it
+ * was frozen ends at once: resuming never reopens a phase that was over.
+ */
+export function resumedTimerEnd(remaining: number, now: number): number {
+  return remaining === 0 ? now : now + Math.max(MIN_RESUMED_MS, remaining);
+}
