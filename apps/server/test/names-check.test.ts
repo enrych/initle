@@ -112,9 +112,20 @@ describe("a misspelt entry", () => {
     expect(await checkEntry(db, "MJ", "Michael Jackso")).toEqual(NOT_COUNTED);
   });
 
-  it("is not corrected to a name of four letters or fewer", async () => {
+  it("is not corrected to a name of four letters or fewer, however long the entry", async () => {
     expect(await checkEntry(db, "D", "Dune")).toMatchObject({ result: "accepted" });
-    for (const typed of ["Dunn", "Duen", "Dne"]) expect(await checkEntry(db, "D", typed), typed).toEqual(NOT_COUNTED);
+    for (const typed of ["Dunn", "Duen", "Dne", "Dunes", "Dunne", "Duune"]) expect(await checkEntry(db, "D", typed), typed).toEqual(NOT_COUNTED);
+    await add("Nike", 5_000_000);
+    await add("Cher", 5_000_000);
+    expect(await checkEntry(db, "N", "Nikes")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "C", "Chera")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected when it is four letters or fewer itself", async () => {
+    await add("Paris Qx", 5_000_000);
+    expect(await checkEntry(db, "PQ", "Pari Qx")).toMatchObject({ result: "correction", name: "Paris Qx" });
+    await add("Zorba", 5_000_000);
+    expect(await checkEntry(db, "Z", "Zrba")).toEqual(NOT_COUNTED);
   });
 
   it("is not corrected when two names are a slip away", async () => {
