@@ -4,14 +4,19 @@ import { INITIALS, NAMES, RoundsSim, lobby } from "./harness";
 
 const ROUND_MS = 60_000;
 
-/**
- * A whole game: three players, three rounds. Unique and shared finds, a duplicate, a find after the clock, a player
- * who joins mid-game, one who leaves, and a pause. `act` runs every action, so a test can wrap it.
- */
-function playWholeGame(sim: RoundsSim) {
-  const scores = () => sim.s.order.map((id) => sim.s.players[id]!.score);
+const scores = (sim: RoundsSim) => sim.s.order.map((id) => sim.s.players[id]!.score);
 
-  // Round 1, "B B": Ana finds a name alone, shares one with Ben, and all three share another.
+/** Three players, three rounds. Every action goes through `sim.act`, so a test can wrap it. */
+function playWholeGame(sim: RoundsSim) {
+  playRoundOfUniqueSharedDuplicateAndLateFinds(sim);
+  hostMovesOnBeforeTheRevealRunsOut(sim);
+  playRoundWithAJoinerAPauseAndALeaver(sim);
+  revealRunsOutByItself(sim);
+  playLastRoundWithTheJoinerAndTheEmptySeat(sim);
+  lastRevealEndsInTheLeaderboard(sim);
+}
+
+function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
   sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
   expect(sim.s).toMatchObject({ phase: "round", deadline: ROUND_MS, round: { index: 0, initials: "B B", playerIds: ["p1", "p2", "p3"] } });
   sim.t = 5_000;
@@ -22,7 +27,7 @@ function playWholeGame(sim: RoundsSim) {
   for (const id of ["p1", "p2", "p3"]) sim.find(id, NAMES.babyBoom);
   const beforeDuplicate = sim.s;
   expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: beforeDuplicate, events: [] });
-  expect(scores()).toEqual([0, 0, 0]);
+  expect(scores(sim)).toEqual([0, 0, 0]);
 
   sim.toDeadline();
   const beforeLateFind = sim.s;
@@ -38,14 +43,16 @@ function playWholeGame(sim: RoundsSim) {
     ],
     misses: [NAMES.bugsBunny],
   });
-  expect(scores()).toEqual([6, 3, 4]);
+  expect(scores(sim)).toEqual([6, 3, 4]);
+}
 
-  // The host moves on before the reveal's time is up.
+function hostMovesOnBeforeTheRevealRunsOut(sim: RoundsSim) {
   sim.t = 70_000;
   sim.act({ type: "next", playerId: "p1" });
   expect(sim.s).toMatchObject({ phase: "round", deadline: 70_000 + ROUND_MS, round: { index: 1, initials: "S M", playerIds: ["p1", "p2", "p3"], finds: {}, reveal: null } });
+}
 
-  // Round 2, "S M": Dee joins and sits this round out; the host pauses for five minutes; Cy finds a name, then leaves.
+function playRoundWithAJoinerAPauseAndALeaver(sim: RoundsSim) {
   sim.t = 75_000;
   sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
   const beforeJoinerFind = sim.s;
@@ -68,11 +75,15 @@ function playWholeGame(sim: RoundsSim) {
     { ...NAMES.spiderMan, finderIds: ["p1", "p3"], points: 2 },
     { ...NAMES.steveMartin, finderIds: ["p2"], points: 3 },
   ]);
-  expect(scores()).toEqual([8, 6, 6, 0]);
+  expect(scores(sim)).toEqual([8, 6, 6, 0]);
+}
 
-  // The reveal runs out by itself. Round 3, "T D K": Dee plays now, and Cy's empty seat still counts as a miss.
+function revealRunsOutByItself(sim: RoundsSim) {
   sim.endReveal();
   expect(sim.s).toMatchObject({ phase: "round", deadline: 460_000 + ROUND_MS, round: { index: 2, initials: "T D K", playerIds: ["p1", "p2", "p3", "p4"] } });
+}
+
+function playLastRoundWithTheJoinerAndTheEmptySeat(sim: RoundsSim) {
   sim.find("p4", NAMES.darkKnight);
   sim.find("p1", NAMES.daVinciKid);
   sim.find("p2", NAMES.daVinciKid);
@@ -81,9 +92,10 @@ function playWholeGame(sim: RoundsSim) {
     { ...NAMES.daVinciKid, finderIds: ["p1", "p2"], points: 3 },
     { ...NAMES.darkKnight, finderIds: ["p4"], points: 4 },
   ]);
-  expect(scores()).toEqual([11, 9, 6, 4]);
+  expect(scores(sim)).toEqual([11, 9, 6, 4]);
+}
 
-  // After the last reveal, the leaderboard.
+function lastRevealEndsInTheLeaderboard(sim: RoundsSim) {
   sim.endReveal();
   expect(sim.s).toMatchObject({ phase: "final", deadline: null, round: null, initials: [] });
   expect(sim.view("p2").standings).toEqual([
