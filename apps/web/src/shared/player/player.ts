@@ -7,9 +7,12 @@ import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "../storage/storage";
 
-export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
+export type PlayerSettings = { showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
 
-export const ME_KEY = "initle:me";
+/** `:2`: the saved player's avatar is an emoji or a photo. */
+export const ME_KEY = "initle:me:2";
+/** Where builds kept the player while an avatar was only an emoji: a shape this build can't show. */
+const ME_KEY_BEFORE_PHOTOS = "initle:me";
 
 /** How long anything waits for the startup check before going on in quiet guest mode. */
 const READY_MS = 3000;
@@ -55,6 +58,14 @@ function followOtherTabs() {
 }
 
 /**
+ * At startup: drop the player older builds saved under their own key. Nothing reads it (the startup check saves the
+ * player again under ME_KEY); this can go once every device has opened a build that has it.
+ */
+export function forgetPlayerSavedBeforePhotos() {
+  store.remove(ME_KEY_BEFORE_PHOTOS);
+}
+
+/**
  * Resolves once startup has made sure this device has a player, gave up, or took longer than READY_MS. Never hangs.
  * A room join waits for it: rooms only seat players made here, over HTTP; a token without one sits as a guest.
  */
@@ -66,7 +77,7 @@ export const playerReady = () => ready;
  */
 export const ensureProfile = (): Promise<Me> => ready.then(() => saveProfile({}));
 
-/** Save the player's leaderboard and reminder settings (with their current name and avatar), after the startup check. */
+/** Save the player's photo, leaderboard and reminder settings (with their current name and avatar), after the startup check. */
 export const savePlayerSettings = (settings: PlayerSettings): Promise<Me> => ready.then(() => saveProfile(settings));
 
 function saveProfile(settings: PlayerSettings): Promise<Me> {
@@ -74,8 +85,8 @@ function saveProfile(settings: PlayerSettings): Promise<Me> {
   if (guest) return Promise.reject(new ApiError(guest.reason));
   const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
-  const upToDate = cached && cached.name === identity.name && cached.avatar === identity.avatar;
-  if (upToDate && settings.hidden === undefined && settings.reminders === undefined) return Promise.resolve(cached);
+  const upToDate = cached && cached.name === identity.name && cached.avatar.emoji === identity.avatar;
+  if (upToDate && Object.keys(settings).length === 0) return Promise.resolve(cached);
   if (profileSave) return profileSave.then(() => saveProfile(settings));
   profileSave = callWithBody<Me>("/api/me", "POST", { name: identity.name, avatar: identity.avatar, ...settings })
     .then((me) => {

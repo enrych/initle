@@ -1,14 +1,16 @@
 // A player is identified by a secret device token (sent as `x-initle-token`, stored hashed in `devices`) and shown
 // to others by a public friend code (`players.friend_code`). Each player also has a private, permanent account id
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
-// leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here.
+// leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here:
+// a query reads the photo from there for the player's avatar (avatar.ts).
 import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
 import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
 import { requestZone, today } from "../platform/time-zones";
+import { type AvatarSource, avatarColumns } from "./avatar";
 
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
 
-export type Player = {
+export type Player = AvatarSource & {
   /** Internal: never in a response, a room or analytics. */
   id: number;
   /** Private: never put this in a response or a room view. */
@@ -16,7 +18,6 @@ export type Player = {
   /** Public: the only id the browser sees. */
   friend_code: string;
   name: string;
-  avatar: string;
   show_on_leaderboard: number;
   cur_streak: number;
   best_streak: number;
@@ -41,7 +42,7 @@ export const PLAYER_COLUMNS = {
   account_id: playersAsP.account_id,
   friend_code: playersAsP.friend_code,
   name: playersAsP.name,
-  avatar: playersAsP.avatar,
+  ...avatarColumns(playersAsP),
   show_on_leaderboard: playersAsP.show_on_leaderboard,
   cur_streak: playersAsP.cur_streak,
   best_streak: playersAsP.best_streak,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { emojiAvatar } from "../../src";
 import { NAMES, RoundsSim, lobby, playing } from "./harness";
 
 /** Whether a serialised view gives the name away, by its text or its id. */
@@ -63,14 +64,14 @@ describe("answers stay hidden until the round ends", () => {
   it("hidden from a player who comes back to their seat, who still sees their own finds", () => {
     const sim = midRound();
     sim.act({ type: "leave", playerId: "p2" });
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
     expectAnswersHidden(sim);
   });
 
   it("a view never carries a seat's token or account", () => {
     const sim = new RoundsSim();
     sim.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A" });
-    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: "🦊", account: { accountId: "acct-A", friendId: "FA" } });
+    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: emojiAvatar("🦊"), account: { accountId: "acct-A", friendId: "FA" } });
     for (const viewer of ["p1", null]) {
       const json = JSON.stringify(sim.view(viewer));
       expect(json).not.toContain("acct-");
@@ -130,9 +131,9 @@ describe("what every view carries", () => {
       paused: null,
       serverNow: 42,
       players: [
-        { id: "p1", name: "Ana", avatar: "🦊", friendId: null, score: 0, connected: true, host: true, foundCount: 0 },
-        { id: "p2", name: "Ben", avatar: "🦊", friendId: null, score: 0, connected: true, host: false, foundCount: 0 },
-        { id: "p3", name: "Cy", avatar: "🦊", friendId: null, score: 0, connected: true, host: false, foundCount: 0 },
+        { id: "p1", name: "Ana", avatar: emojiAvatar("🦊"), friendId: null, score: 0, connected: true, host: true, foundCount: 0 },
+        { id: "p2", name: "Ben", avatar: emojiAvatar("🦊"), friendId: null, score: 0, connected: true, host: false, foundCount: 0 },
+        { id: "p3", name: "Cy", avatar: emojiAvatar("🦊"), friendId: null, score: 0, connected: true, host: false, foundCount: 0 },
       ],
       invites: [],
       round: null,

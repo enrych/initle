@@ -2,6 +2,7 @@ import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { sortByRecentlySeen } from "./FriendPicker";
 import { LeaderboardRow } from "./Leaderboard";
+import { Avatar } from "../../shared/ui/Avatar";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -70,7 +71,7 @@ export function FriendsPage() {
     setBusy(true);
     try {
       const res = await social.addFriend(code);
-      toast(`${res.friend.avatar} ${res.friend.name} added`, "good");
+      toast(`${res.friend.name} added`, "good");
       setCode("");
       setAdded(true);
       setRows((await social.friends()).players);
@@ -245,7 +246,7 @@ export function FriendInvitePage() {
         <Spinner className="mx-auto h-8 w-8" />
       ) : (
         <Card className="space-y-4 text-center">
-          <div className="text-6xl">{friend.avatar}</div>
+          <Avatar avatar={friend.avatar} className="size-16 text-6xl" />
           <p className="font-display text-2xl">{friend.name} wants to be friends</p>
           <p className="text-muted">See each other's streaks and play together.{friend.streak > 1 ? ` ${friend.name} is on a 🔥 ${friend.streak}-day streak.` : ""}</p>
           <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} />
@@ -268,7 +269,7 @@ function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (fr
       <ul className="divide-y divide-white/10">
         {friends.map((f) => (
           <li key={f.id} className="flex items-center gap-3 py-2">
-            <span className="text-2xl">{f.avatar}</span>
+            <Avatar avatar={f.avatar} className="size-8 text-2xl" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{f.name}</span>
               {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}

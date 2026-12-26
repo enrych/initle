@@ -1,7 +1,7 @@
 // Room invites and push subscriptions through the HTTP API: the responses, byte for byte, and what is stored.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { INVITE_TTL_MS } from "@initle/core";
+import { INVITE_TTL_MS, emojiAvatar } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { count, db, makePlayer } from "./helpers";
@@ -45,7 +45,7 @@ describe("room invites", () => {
     expect(list.body.invites).toHaveLength(1);
     const [invite] = list.body.invites;
     expect(Object.keys(invite)).toEqual(["id", "room", "from", "at", "expiresAt"]);
-    expect(invite).toMatchObject({ room: made.body.code, from: { id: host.player.friend_code, name: "Host", avatar: "fox" } });
+    expect(invite).toMatchObject({ room: made.body.code, from: { id: host.player.friend_code, name: "Host", avatar: emojiAvatar("fox") } });
     expect(invite.expiresAt - invite.at).toBe(INVITE_TTL_MS);
     expect((await call("/api/invites", { token: stranger.token })).text).toBe('{"invites":[]}');
   });

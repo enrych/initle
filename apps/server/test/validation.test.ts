@@ -1,5 +1,5 @@
 // Every request body is checked against a strict schema at the route: known fields only, bounded, avatars from the set.
-import { AVATARS, sha256Hex } from "@initle/core";
+import { AVATARS, emojiAvatar, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -24,9 +24,10 @@ describe("request bodies", () => {
     expect(await call("/api/me", { token, body: { name: "x".repeat(200), avatar: AVATARS[0] } })).toEqual({ status: 400, body: { error: "Pick a name." } });
     expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], admin: true } })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], hidden: "yes" } })).toEqual({ status: 400, body: { error: "Bad request." } });
+    expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], showPhoto: "yes" } })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await count("devices", "token_hash = ?", await sha256Hex(token))).toBe(0);
-    const ok = await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[1], hidden: true, reminders: false } });
-    expect(ok).toMatchObject({ status: 200, body: { name: "Ann", avatar: AVATARS[1], hidden: true, reminders: false } });
+    const ok = await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[1], showPhoto: false, hidden: true, reminders: false } });
+    expect(ok).toMatchObject({ status: 200, body: { name: "Ann", avatar: emojiAvatar(AVATARS[1]), showPhoto: false, hidden: true, reminders: false } });
   });
 
   it("friends, push and sign-out take only their own fields", async () => {

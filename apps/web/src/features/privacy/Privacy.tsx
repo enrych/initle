@@ -9,10 +9,13 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 25 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 27 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
-        <p>Initle needs no sign-up. You pick a nickname and play. Signing in is optional; only if you sign in with Google do we store your Google name, email and photo link. We never store your phone number.</p>
+        <p>
+          Initle needs no sign-up. You pick a nickname and play. Signing in is optional; only if you sign in with Google do we store your Google name, email and photo link, and other
+          players then see your Google photo as your avatar unless you turn that off. We never store your phone number.
+        </p>
 
         <h2 className="font-display text-xl">What we store</h2>
         <ul className="list-disc space-y-1 pl-6">
@@ -40,8 +43,12 @@ export function PrivacyPage() {
           </li>
           <li>
             <b>Signing in (optional):</b> if you sign in with Google, we store the ID number Google gives us for your account, and the name, email address (only one Google has
-            verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you; the name, email and photo are for your
-            account, and later for showing your Google photo as your avatar. Today the app shows none of them, and they are never sent to analytics. Signing out of a device keeps
+            verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you, and the name and email for your
+            account: they are never shown to anyone. Your Google photo is your avatar, in place of the emoji you picked. Other players see it on your seat in a room (and on
+            that room's big screen), on their friends lists, on invites you send and on the leaderboards. Turn off <b>Use my Google photo</b> in the account sheet (the avatar
+            button) to show your emoji instead: friends lists and invites change at once, leaderboards within a few seconds. A room you have already joined keeps showing the
+            photo until you join it again or it is wiped, 6 hours after its last activity at most. We store only the link: each player's browser loads the photo from Google,
+            which sees that browser's IP address as any website does, but not which page it is shown on. None of the three is sent to analytics. Signing out of a device keeps
             your saved player; deleting your account deletes them.
           </li>
           <li>
@@ -82,8 +89,8 @@ export function PrivacyPage() {
         <p>What is kept after deletion:</p>
         <ul className="list-disc space-y-1 pl-6">
           <li>
-            <b>A room you are playing in:</b> your nickname, avatar and guesses stay in that room until it is wiped, 6 hours after its last activity at most. Nothing from a room is
-            saved to your player.
+            <b>A room you are playing in:</b> your nickname, avatar (the link to your Google photo, if you show it) and guesses stay in that room until it is wiped, 6 hours after
+            its last activity at most. Nothing from a room is saved to your player.
           </li>
           <li>
             <b>Analytics:</b> the "game opened" signals already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
