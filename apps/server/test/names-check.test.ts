@@ -11,8 +11,10 @@ const NOT_COUNTED: EntryCheck = { result: "not-counted" };
 
 const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
 let wikidataId = FIRST_MADE_UP_WIKIDATA_ID;
-/** A made-up name, added to the index. */
-const add = (name: string, fame = 1000, alternateNames: string[] = []) => addName(++wikidataId, name, fame, alternateNames);
+const WELL_KNOWN = 500_000;
+const OBSCURE = 5_000;
+/** A made-up name, added to the index: well known unless given another fame. */
+const add = (name: string, fame = WELL_KNOWN, alternateNames: string[] = []) => addName(++wikidataId, name, fame, alternateNames);
 
 const idOf = async (name: string, fame?: number) =>
   (await db.prepare("SELECT id FROM names WHERE name = ?1 AND (?2 IS NULL OR fame = ?2)").bind(name, fame ?? null).first<{ id: number }>())!.id;
@@ -30,6 +32,7 @@ afterEach(async () => {
     db.prepare("DELETE FROM name_rulings"),
     db.prepare("DELETE FROM entry_reviews"),
     db.prepare("DELETE FROM names WHERE wikidata_id > ?").bind(FIRST_MADE_UP_WIKIDATA_ID),
+    db.prepare("UPDATE name_settings SET well_known_fame = 100000"),
   ]);
 });
 
@@ -115,16 +118,16 @@ describe("a misspelt entry", () => {
   it("is not corrected to a name of four letters or fewer, however long the entry", async () => {
     expect(await checkEntry(db, "D", "Dune")).toMatchObject({ result: "accepted" });
     for (const typed of ["Dunn", "Duen", "Dne", "Dunes", "Dunne", "Duune"]) expect(await checkEntry(db, "D", typed), typed).toEqual(NOT_COUNTED);
-    await add("Nike", 5_000_000);
-    await add("Cher", 5_000_000);
+    await add("Nike");
+    await add("Cher");
     expect(await checkEntry(db, "N", "Nikes")).toEqual(NOT_COUNTED);
     expect(await checkEntry(db, "C", "Chera")).toEqual(NOT_COUNTED);
   });
 
   it("is not corrected when it is four letters or fewer itself", async () => {
-    await add("Paris Qx", 5_000_000);
+    await add("Paris Qx");
     expect(await checkEntry(db, "PQ", "Pari Qx")).toMatchObject({ result: "correction", name: "Paris Qx" });
-    await add("Zorba", 5_000_000);
+    await add("Zorba");
     expect(await checkEntry(db, "Z", "Zrba")).toEqual(NOT_COUNTED);
   });
 
@@ -155,6 +158,33 @@ describe("a misspelt entry", () => {
     expect(soundKey("lorenecastellano")).toBe(soundKey("loreencastelano"));
     expect(soundKey("loriencastelanno")).toBe(soundKey("loreencastelano"));
     expect(await checkEntry(db, "LC", "Loreen Castelano")).toEqual(NOT_COUNTED);
+  });
+
+  it("is never corrected to a name that isn't well known: an obscure name must be typed right", async () => {
+    const johnSmith = await add("John Smith", OBSCURE);
+    await add("Bon Roy", OBSCURE);
+    await add("Shaun Mcallister", OBSCURE);
+    expect(await checkEntry(db, "JS", "Jon Smith")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "BR", "Ron Roy")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "BR", "Rob Roy")).toEqual(NOT_COUNTED);
+    expect(soundKey("shawnmcalister")).toBe(soundKey("shaunmcallister"));
+    expect(await checkEntry(db, "SM", "Shawn Mcalister")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "JS", "John Smith")).toEqual({ result: "accepted", nameId: johnSmith, name: "John Smith" });
+  });
+
+  it("is corrected to the well-known name when an obscure one shares its spelling or is as close", async () => {
+    await add("John Smith", OBSCURE);
+    const famous = await add("John Smith");
+    expect(await checkEntry(db, "JS", "Jon Smith")).toEqual({ result: "correction", nameId: famous, name: "John Smith" });
+    await add("Marla Pentek");
+    await add("Marlo Pentek", OBSCURE);
+    expect(await checkEntry(db, "MP", "Marle Pentek")).toMatchObject({ result: "correction", name: "Marla Pentek" });
+  });
+
+  it("follows the owner's bar for well known", async () => {
+    await add("Bon Roy", OBSCURE);
+    await db.prepare("UPDATE name_settings SET well_known_fame = ?").bind(OBSCURE).run();
+    expect(await checkEntry(db, "BR", "Ron Roy")).toMatchObject({ result: "correction", name: "Bon Roy" });
   });
 
   it("is not corrected to an alternate name: only a name written that way can be shown", async () => {
@@ -201,7 +231,7 @@ describe("the owner's rulings", () => {
   });
 
   it("deny a spelling the index has: not counted, and never offered as a correction", async () => {
-    await add("Golden Retriever", 5_000_000);
+    await add("Golden Retriever");
     expect(await checkEntry(db, "GR", "Golden Retriever")).toMatchObject({ result: "accepted" });
     expect(await checkEntry(db, "GR", "Golden Retreiver")).toMatchObject({ result: "correction" });
     await deny("GR", "goldenretriever");
@@ -210,7 +240,7 @@ describe("the owner's rulings", () => {
   });
 
   it("deny one spelling only: the name still counts by its others", async () => {
-    const id = await add("Golden Retriever", 5_000_000, ["Goldie Retriever"]);
+    const id = await add("Golden Retriever", WELL_KNOWN, ["Goldie Retriever"]);
     await deny("GR", "goldenretriever");
     expect(await checkEntry(db, "GR", "Goldie Retriever")).toEqual({ result: "accepted", nameId: id, name: "Golden Retriever" });
   });

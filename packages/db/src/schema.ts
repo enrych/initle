@@ -330,6 +330,15 @@ export const nameSpellings = sqliteTable(
   ],
 );
 
+export const nameSettings = sqliteTable(
+  "name_settings",
+  {
+    id: integer().primaryKey(),
+    well_known_fame: integer().notNull(),
+  },
+  () => [check("name_settings_id", sql`id = 1`), check("name_settings_well_known_fame", sql`well_known_fame >= 0`)],
+);
+
 /** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
 export const NAME_RULINGS = ["allow", "deny"] as const;
 

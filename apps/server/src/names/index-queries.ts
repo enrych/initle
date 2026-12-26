@@ -1,6 +1,6 @@
 // Every read of the names index (names, name_spellings) and of the owner's rulings over it. Each is an index seek:
 // test/names-scale.test.ts checks the plans and the rows read on a production-sized index.
-import { type SQL, and, desc, eq, nameRulings, nameSpellings, names, sql } from "@initle/db";
+import { type SQL, and, desc, eq, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A name as a game credits it (@initle/core IndexedName). */
@@ -11,6 +11,12 @@ const NOT_DENIED = sql`NOT EXISTS (
   SELECT 1 FROM ${nameRulings}
   WHERE ${nameRulings.initials} = ${nameSpellings.initials} AND ${nameRulings.match_key} = ${nameSpellings.match_key} AND ${nameRulings.ruling} = 'deny'
 )`;
+
+/**
+ * A spelling of a well-known name, by the owner's bar (name_settings). Corrections and famous names missed come only
+ * from these: an obscure name counts when typed right, and is never offered.
+ */
+const WELL_KNOWN = sql`${nameSpellings.fame} >= (SELECT ${nameSettings.well_known_fame} FROM ${nameSettings})`;
 
 /** The most keys one spellingsAmong takes: D1 binds at most 100 values to a statement, and one is the initials. */
 export const SPELLINGS_AMONG_MAX = 99;
@@ -39,20 +45,20 @@ export const NAMES_INDEX = {
       .orderBy(desc(names.fame), names.id)
       .limit(1),
   /**
-   * Which of `keys` are spellings under these initials. The keys are bound as VALUES rows, not a JSON list or an IN
+   * Which of `keys` are spellings of well-known names under these initials. The keys are bound as VALUES rows, not a JSON list or an IN
    * list: D1 counts a row read for each element of those, and none for a seek that finds nothing.
    */
   spellingsAmong: (orm: Database, initials: string, keys: readonly string[]) =>
     orm
       .select({ match_key: sql<string>`k.column1` })
       .from(sql`(VALUES ${valuesRows(keys)}) AS k`)
-      .where(sql`EXISTS (SELECT 1 FROM ${nameSpellings} WHERE ${nameSpellings.initials} = ${initials} AND ${nameSpellings.match_key} = k.column1 AND ${NOT_DENIED})`),
+      .where(sql`EXISTS (SELECT 1 FROM ${nameSpellings} WHERE ${nameSpellings.initials} = ${initials} AND ${nameSpellings.match_key} = k.column1 AND ${WELL_KNOWN} AND ${NOT_DENIED})`),
   /**
-   * The spellings under these initials that sound like `soundKey`, namesakes repeated; none when more than `max`
+   * The spellings of well-known names under these initials that sound like `soundKey`, namesakes repeated; none when more than `max`
    * spellings do: the caller can't tell one of that many apart.
    */
   spellingsSounding: (orm: Database, initials: string, soundKey: string, max: number) => {
-    const soundAlikes = and(eq(nameSpellings.initials, initials), eq(nameSpellings.sound_key, soundKey), NOT_DENIED);
+    const soundAlikes = and(eq(nameSpellings.initials, initials), eq(nameSpellings.sound_key, soundKey), WELL_KNOWN, NOT_DENIED);
     // One past `max` is read, to know there are too many, and no more however many there are.
     const upToOnePastMax = sql`SELECT ${nameSpellings.match_key} FROM ${nameSpellings} WHERE ${soundAlikes} LIMIT ${max + 1}`;
     return orm
