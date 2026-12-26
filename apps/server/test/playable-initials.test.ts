@@ -26,6 +26,19 @@ function changingSettingsBeforeTheBatch(real: D1Database): D1Database {
   } as unknown as D1Database;
 }
 
+/** A database whose playable initials shrink to their first `keep` right after the first read of them; `reads` counts the reads. */
+function shrinkingPoolAfterTheFirstRead(real: D1Database, keep: number) {
+  const reads = { n: 0 };
+  const shrinkAfterFirst = async <T>(read: Promise<T>): Promise<T> => {
+    const result = await read;
+    if (++reads.n === 1) await real.prepare("DELETE FROM playable_initials WHERE draw_number > ?").bind(keep).run();
+    return result;
+  };
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+    ({ bind: (...values: unknown[]) => wrap(statement.bind(...values)), raw: () => shrinkAfterFirst(statement.raw()), all: () => shrinkAfterFirst(statement.all()) }) as unknown as D1PreparedStatement;
+  return { db: { prepare: (query: string) => wrap(real.prepare(query)) } as unknown as D1Database, reads };
+}
+
 /** `count` made-up names that all fit `initials`, of `fame`. */
 async function addNamesFitting(initials: string, count: number, fame: number) {
   for (let k = 0; k < count; k++) {
@@ -126,58 +139,67 @@ describe("the playable initials", () => {
 });
 
 describe("a game's draw of initials", () => {
-  /** The initials of a draw that must be ready. */
-  async function initialsDrawn(count: number): Promise<string[]> {
-    const draw = await drawInitials(db, count);
-    if (draw.result !== "drawn") throw new Error("The draw isn't ready");
-    return draw.initials;
+  /** A random source that gives `numbers` in turn, then starts again. */
+  function inTurn(numbers: readonly number[]) {
+    let next = 0;
+    return () => numbers[next++ % numbers.length]!;
   }
-  const drawn10 = () => initialsDrawn(10);
 
-  it("is that many different playable initials", async () => {
+  /** The initials whose draw number a random number in [0, 1) lands on, of `pool` playable ones. */
+  const landsOn = (pool: readonly Playable[], random: number) => pool[Math.floor(random * pool.length)]!.initials;
+
+  it("is exactly that many different playable initials, in the order drawn", async () => {
     await rebuildPlayableInitialsIfDue(db, NOW);
-    const pool = new Set((await playable()).map((p) => p.initials));
-    for (let game = 0; game < 50; game++) {
-      const drawn = await drawn10();
-      expect(drawn).toHaveLength(10);
-      expect(new Set(drawn).size).toBe(10);
-      for (const initials of drawn) expect(pool).toContain(initials);
-    }
+    const pool = await playable();
+    const random = [0.99, 0, 0.5, 0.25];
+    expect(await drawInitials(db, 4, inTurn(random))).toEqual({ result: "drawn", initials: random.map((r) => landsOn(pool, r)) });
+    expect(new Set(random.map((r) => landsOn(pool, r))).size).toBe(4);
   });
 
-  it("gives every playable initials the same chance, in no fixed order", async () => {
+  it("draws again when a number comes up twice, so no initials are drawn twice", async () => {
     await rebuildPlayableInitialsIfDue(db, NOW);
-    const pool = (await playable()).map((p) => p.initials);
-    const GAMES = 400;
-    const PER_GAME = 10;
-    const timesDrawn = new Map(pool.map((initials) => [initials, 0]));
-    let gamesInTableOrder = 0;
-    for (let game = 0; game < GAMES; game++) {
-      const drawn = await initialsDrawn(PER_GAME);
-      for (const initials of drawn) timesDrawn.set(initials, timesDrawn.get(initials)! + 1);
-      if (drawn.join() === [...drawn].sort().join()) gamesInTableOrder++;
+    const pool = await playable();
+    const draw = await drawInitials(db, 3, inTurn([0.5, 0.5, 0.5, 0.1, 0.1, 0.9]));
+    expect(draw).toEqual({ result: "drawn", initials: [landsOn(pool, 0.5), landsOn(pool, 0.1), landsOn(pool, 0.9)] });
+  });
+
+  it("can land on every playable initials, each on an equal share of the random numbers", async () => {
+    await rebuildPlayableInitialsIfDue(db, NOW);
+    const pool = await playable();
+    const drawn: string[] = [];
+    for (let k = 0; k < pool.length; k++) {
+      const draw = await drawInitials(db, 1, inTurn([(k + 0.5) / pool.length]));
+      drawn.push(...(draw.result === "drawn" ? draw.initials : []));
     }
-    // Each is expected (GAMES × PER_GAME ÷ pool) times; half to double that is over 5 standard deviations either way.
-    const expected = (GAMES * PER_GAME) / pool.length;
-    for (const [initials, times] of timesDrawn) expect(times, initials).toBeGreaterThan(expected / 2);
-    for (const [initials, times] of timesDrawn) expect(times, initials).toBeLessThan(expected * 2);
-    expect(gamesInTableOrder).toBeLessThan(GAMES / 100);
+    expect(drawn).toEqual(pool.map((p) => p.initials));
   });
 
-  it("is not ready while no initials are playable, as before the index is imported", async () => {
-    expect(await drawInitials(db, 10)).toEqual({ result: "not-ready" });
-    await setSettings(1_000_000, 1000);
-    expect(await rebuildPlayableInitialsIfDue(db, NOW)).toBe(0);
-    expect(await drawInitials(db, 10)).toEqual({ result: "not-ready" });
+  it("draws at random when given no source: different games get different initials", async () => {
+    await rebuildPlayableInitialsIfDue(db, NOW);
+    const games = new Set<string>();
+    for (let game = 0; game < 20; game++) games.add(JSON.stringify(await drawInitials(db, 10)));
+    expect(games.size).toBeGreaterThan(15);
   });
 
-  it("is all of them, once each, when fewer are playable than asked for", async () => {
+  it("is not ready while fewer initials are playable than asked for, as before the index is imported", async () => {
+    expect(await drawInitials(db, 10)).toEqual({ result: "not-ready" });
     await setSettings(1_000_000, 30);
     await rebuildPlayableInitialsIfDue(db, NOW);
-    const pool = (await playable()).map((p) => p.initials);
+    const pool = await playable();
     expect(pool.length).toBeGreaterThan(0);
     expect(pool.length).toBeLessThan(10);
-    expect((await initialsDrawn(10)).sort()).toEqual(pool);
+    expect(await drawInitials(db, pool.length + 1)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, pool.length)).toMatchObject({ result: "drawn" });
+  });
+
+  it("draws once more when a rebuild lands between its two reads", async () => {
+    await rebuildPlayableInitialsIfDue(db, NOW);
+    const { db: rebuiltMeanwhile, reads } = shrinkingPoolAfterTheFirstRead(db, 5);
+    const draw = await drawInitials(rebuiltMeanwhile, 3, inTurn([0.99, 0.5, 0]));
+    const after = await playable();
+    expect(after).toHaveLength(5);
+    expect(draw).toEqual({ result: "drawn", initials: [landsOn(after, 0.99), landsOn(after, 0.5), landsOn(after, 0)] });
+    expect(reads.n).toBe(4);
   });
 
   it("takes two D1 trips", async () => {
