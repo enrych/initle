@@ -1,9 +1,9 @@
 // Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted.
 // The Daily, rooms and Solo call this; nothing else reads the names index.
-import { type IndexedName, chunk, initialsReadings, matchKey, soundKey } from "@initle/core";
+import { EntryText, type IndexedName, chunk, initialsReadings, matchKey, soundKey } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { NAMES_INDEX, SPELLINGS_AMONG_MAX } from "./index-queries";
-import { nearCertainSpelling, slipsOf } from "./misspelling";
+import { canBeMisspelt, nearCertainSpelling, slipsOf } from "./misspelling";
 
 /**
  * What a check made of an entry. `correction` is an offer, not a find: the player sends `name` back as a new entry,
@@ -20,16 +20,18 @@ const NOT_COUNTED: EntryCheck = { result: "not-counted" };
 export const SOUND_ALIKES_MAX = 100;
 
 /**
- * Check `text` (at most core ENTRY_MAX_LENGTH characters) against the names that fit `initials`: accepted when it
- * spells one, the most famous when several are spelt that way; else a correction when it is a near-certain
- * misspelling of exactly one; else not counted.
+ * Check `text` against the names that fit `initials`: accepted when it spells one, the most famous when several are
+ * spelt that way; else a correction when it is a near-certain misspelling of exactly one; else not counted, as is
+ * text that is no entry (core EntryText).
  */
 export async function checkEntry(db: D1Database, initials: string, text: string): Promise<EntryCheck> {
-  if (!canBeName(text)) return NOT_COUNTED;
-  const typedKey = matchKey(text);
+  const entry = EntryText.safeParse(text);
+  if (!entry.success || !canBeName(entry.data)) return NOT_COUNTED;
+  const typedKey = matchKey(entry.data);
   const orm = database(db);
   const spelt = await findNameSpelt(orm, initials, typedKey);
   if (spelt) return { result: "accepted", ...spelt };
+  if (!canBeMisspelt(typedKey)) return NOT_COUNTED;
   const misspelt = await findNameMisspelt(orm, initials, typedKey);
   return misspelt ? { result: "correction", ...misspelt } : NOT_COUNTED;
 }

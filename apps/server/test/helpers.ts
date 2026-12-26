@@ -67,24 +67,34 @@ export async function explain(sql: string, on: D1Database = db): Promise<string[
 export const count = async (table: string, where = "1=1", ...binds: unknown[]) =>
   (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).bind(...binds).first<{ n: number }>())!.n;
 
-/** D1 trips: every statement run on its own, and every batch, counts one. */
+/**
+ * What `real` is asked while a test runs: D1 trips (every statement run on its own, and every batch, is one), the
+ * statements in them, and the rows D1 read for them.
+ */
 export function countingDb(real: D1Database) {
-  const trips = { n: 0 };
+  const trips = { n: 0, statements: 0, rowsRead: 0 };
+  const count = <R extends { meta: { rows_read: number } }>(results: R[]): R[] => {
+    trips.n++;
+    trips.statements += results.length;
+    for (const result of results) trips.rowsRead += result.meta.rows_read;
+    return results;
+  };
   const realOf = new WeakMap<object, D1PreparedStatement>();
   const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
     const w = {
       bind: (...a: unknown[]) => wrap(s.bind(...a)),
-      first: (...a: [string?]) => (trips.n++, s.first(...(a as []))),
-      all: () => (trips.n++, s.all()),
-      run: () => (trips.n++, s.run()),
-      raw: (...a: unknown[]) => (trips.n++, (s.raw as (...x: unknown[]) => unknown)(...a)),
+      first: (...a: [string?]) => (trips.n++, trips.statements++, s.first(...(a as []))),
+      all: async () => count([await s.all()])[0],
+      run: async () => count([await s.run()])[0],
+      // raw() reports no rows read, so the statement runs as a batch of one, whose rows come in column order too.
+      raw: async () => count(await real.batch<Record<string, unknown>>([s]))[0]!.results.map((row) => Object.values(row)),
     } as unknown as D1PreparedStatement;
     realOf.set(w, s);
     return w;
   };
   const db = {
     prepare: (q: string) => wrap(real.prepare(q)),
-    batch: (stmts: D1PreparedStatement[]) => (trips.n++, real.batch(stmts.map((s) => realOf.get(s) ?? s))),
+    batch: async (stmts: D1PreparedStatement[]) => count(await real.batch(stmts.map((s) => realOf.get(s) ?? s))),
     withSession: () => db,
     getBookmark: () => null,
   } as unknown as D1Database;

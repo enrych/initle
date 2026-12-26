@@ -5,10 +5,18 @@ import { soundKey } from "@initle/core";
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 /** Shorter entries and names are never corrected: one letter off a four-letter name is another name as often as a slip. */
 const CORRECTED_MIN_LENGTH = 5;
+/**
+ * Longer entries are never corrected: the slips to look up grow with every letter, and a name that long is typed by
+ * the few who know it well.
+ */
+const CORRECTED_MAX_LENGTH = 40;
 /** A slip is one letter dropped, added or replaced, or two neighbours swapped. */
 const SLIP_DISTANCE = 1;
 /** A sound-alike may differ in up to a third of its letters: its vowels and doubled letters, not its consonants. */
 const SOUND_ALIKE_LETTERS_PER_EDIT = 3;
+
+/** Whether an entry of this key can be a misspelling at all: outside these lengths nothing is looked up for it. */
+export const canBeMisspelt = (key: string) => key.length >= CORRECTED_MIN_LENGTH && key.length <= CORRECTED_MAX_LENGTH;
 
 /** Every text one slip away from `key`: where its misspelt spellings are looked up. */
 export function slipsOf(key: string): string[] {

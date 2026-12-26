@@ -74,6 +74,13 @@ describe("an entry that spells a name", () => {
     await checkEntry(counted, "TS", "Taylor Swift");
     expect(trips.n).toBe(1);
   });
+
+  it("is not counted, without reading anything, when it is no entry: blank, or longer than an entry may be", async () => {
+    const { db: counted, trips } = countingDb(db);
+    for (const typed of ["", "   ", `Taylor Swift${" and Friends".repeat(7)}`]) expect(await checkEntry(counted, "TS", typed), typed).toEqual(NOT_COUNTED);
+    expect(trips.n).toBe(0);
+    expect(await checkEntry(db, "TS", "  Taylor Swift  ")).toMatchObject({ result: "accepted" });
+  });
 });
 
 describe("a misspelt entry", () => {
@@ -220,14 +227,38 @@ describe("a misspelt entry", () => {
     expect(await checkEntry(db, "W", "Wwewwi")).toMatchObject({ result: "correction", name: "Wwewwe" });
   });
 
-  it("takes two D1 trips when nothing is near, three for a correction, whatever its length", async () => {
+  it("takes two D1 trips when nothing is near, three for a correction", async () => {
     const { db: counted, trips } = countingDb(db);
     await checkEntry(counted, "TS", "Nobody At All");
     expect(trips.n).toBe(2);
     await checkEntry(counted, "TS", "Tailor Swift");
     expect(trips.n).toBe(5);
-    await checkEntry(counted, "TS", "x".repeat(ENTRY_MAX_LENGTH));
-    expect(trips.n).toBe(7);
+  });
+
+  it("is searched for only from 5 to 40 letters: one D1 trip for a shorter or longer entry", async () => {
+    await add("Qadir");
+    await add(`Q${"a".repeat(39)}`);
+    await add(`Z${"a".repeat(40)}`);
+    expect(await checkEntry(db, "Q", "Qadyr")).toMatchObject({ result: "correction", name: "Qadir" });
+    expect(await checkEntry(db, "Q", `Q${"a".repeat(38)}e`)).toMatchObject({ result: "correction" });
+    const { db: counted, trips } = countingDb(db);
+    expect(await checkEntry(counted, "Q", "Qadr")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(counted, "Z", `Z${"a".repeat(39)}e`)).toEqual(NOT_COUNTED);
+    expect(trips.n).toBe(2);
+  });
+
+  it("does bounded work on the longest entry, whatever its letters expand to", async () => {
+    const expanding = "ß & æ ".repeat(13) + "ß";
+    expect(expanding).toHaveLength(ENTRY_MAX_LENGTH - 1);
+    const letters = "a".repeat(40);
+    const { db: counted, trips } = countingDb(db);
+    expect(await checkEntry(counted, "SAA", expanding)).toEqual(NOT_COUNTED);
+    expect(trips).toMatchObject({ n: 1, statements: 2 });
+    expect(await checkEntry(counted, "A", letters)).toEqual(NOT_COUNTED);
+    // 40 letters have 2,185 slips: 23 statements of 98 or 99 keys, the sound-alikes, and the two of the exact check.
+    expect(trips.n).toBe(3);
+    expect(trips.statements).toBeLessThanOrEqual(2 + 2 + 24);
+    expect(trips.rowsRead).toBeLessThanOrEqual(10);
   });
 });
 
