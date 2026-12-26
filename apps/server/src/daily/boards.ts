@@ -5,6 +5,7 @@ import { QueryBuilder, and, desc, eq, friends, gt, gte, inArray, or } from "@ini
 import { database } from "@initle/db/d1";
 import { calendarNow } from "../platform/calendar";
 import { TtlCache } from "../platform/ttl-cache";
+import { type AvatarSource, avatarColumns, avatarOf } from "../players/avatar";
 import { onShownPlayerChange } from "../players/events";
 import { type Player, playersAsP, streakOnOwnDate } from "../players/player";
 
@@ -17,7 +18,7 @@ const STREAK_SLACK = 25;
 const STREAK_CANDIDATE_DAYS = 2;
 
 /** How a player shows on a board. */
-const SHOWN_COLUMNS = { friend_code: playersAsP.friend_code, name: playersAsP.name, avatar: playersAsP.avatar };
+const SHOWN_COLUMNS = { friend_code: playersAsP.friend_code, name: playersAsP.name, ...avatarColumns(playersAsP) };
 /** What their streak is on their own date. */
 const STREAK_COLUMNS = {
   cur_streak: playersAsP.cur_streak,
@@ -26,7 +27,7 @@ const STREAK_COLUMNS = {
   time_zone: playersAsP.time_zone,
 };
 
-type StreakRow = { friend_code: string; name: string; avatar: string; cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
+type StreakRow = AvatarSource & { friend_code: string; name: string; cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
 
 /**
  * The global board is the same for every viewer, so each isolate keeps it 10 s per UTC day: views cost no D1 reads
@@ -49,7 +50,7 @@ export async function friendsBoard(db: D1Database, me: Player, now = calendarNow
   return rows.map((r) => ({
     id: r.friend_code,
     name: r.name,
-    avatar: r.avatar,
+    avatar: avatarOf(r),
     me: r.friend_code === me.friend_code,
     lastSeen: r.last_seen_at ?? 0,
     streak: streakOnOwnDate(r, now),
@@ -62,7 +63,7 @@ export async function globalBoard(db: D1Database, me: Player | null, now = calen
   const candidates = await readStreakCandidates(db, dayNumber(now));
   const alive = candidates.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);
   return {
-    streaks: alive.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: r.avatar, me: r.friend_code === me?.friend_code, streak: r.cur_streak, best: r.best_streak })),
+    streaks: alive.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: avatarOf(r), me: r.friend_code === me?.friend_code, streak: r.cur_streak, best: r.best_streak })),
   };
 }
 

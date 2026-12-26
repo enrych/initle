@@ -1,6 +1,7 @@
 import { type FriendRow } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
 import { lastSeenLabel, social } from "./social";
 import { errorMessage } from "../../shared/ui/errorMessage";
@@ -117,9 +118,7 @@ function FriendChoice({ friend: f, on, full, now, onToggle }: { friend: FriendRo
         onClick={onToggle}
         className={cn("flex w-full items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2 text-left transition", on ? "bg-set text-outline" : "bg-surface-2", off && "opacity-40")}
       >
-        <span className="text-2xl" aria-hidden>
-          {f.avatar}
-        </span>
+        <Avatar avatar={f.avatar} className="size-8 text-2xl" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-extrabold">{f.name}</span>
           <span className={cn("block text-xs", on ? "opacity-70" : "text-muted")}>{lastSeenLabel(f.lastSeen, now) || "not seen lately"}</span>

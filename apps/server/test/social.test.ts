@@ -31,7 +31,7 @@ describe("players", () => {
     const { player, token } = await makePlayer("Ann");
     expect((await findPlayer(db, token))?.id).toBe(player.id);
     const res = await saveProfile(db, token, { name: "Annie", avatar: "cat", hidden: true }, async () => true);
-    expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie", avatar: "cat", show_on_leaderboard: 0 });
+    expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie", emoji: "cat", show_on_leaderboard: 0 });
     expect((await findPlayer(db, token))?.name).toBe("Annie");
     expect(await count("devices", "player_id = ?", player.id)).toBe(1);
   });

@@ -3,13 +3,14 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { router } from "./App";
 import "./index.css";
-import { startPlayer } from "./shared/player/player";
+import { forgetPlayerSavedBeforePhotos, startPlayer } from "./shared/player/player";
 import { initPush } from "./features/notifications/push";
 import { registerApp } from "./shared/pwa/pwa";
 import { forgetDeviceStreakCopy } from "./features/daily/streak";
 
 registerApp();
 forgetDeviceStreakCopy();
+forgetPlayerSavedBeforePhotos();
 startPlayer();
 initPush();
 
