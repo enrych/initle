@@ -1,52 +1,43 @@
-import { raceDeadline } from "../race/runs";
-import { type ActionHandler, changed, notHost, unchanged } from "../room-state/action-handler";
-import { type PhaseClock, isTimedBySetting, phaseTimerMs } from "../room-state/phases";
+import { type RoomActionHandler, changed, notHost, unchanged } from "../room-state/action-handler";
 import { isHost } from "../room-state/seats";
-import type { Room } from "../types";
+import type { RoomBase } from "../types";
 
-/** A resumed timer always gives at least this long, so nobody resumes into an instant timeout. */
+/** A resumed timer with time left gives at least this long, so nobody resumes into an instant timeout. */
 const MIN_RESUMED_MS = 1_000;
 
-export const pauseByHost: ActionHandler<"pause"> = ({ prev, room, action, now }) => {
+export const pauseByHost: RoomActionHandler<"pause"> = ({ prev, room, action, now }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "pause");
   if (room.paused || room.deadline === null) return unchanged(prev);
   pauseGame(room, now, false);
   return changed(room);
 };
 
-export const resumeByHost: ActionHandler<"resume"> = ({ prev, room, action, now, clock }) => {
+/** The host resumes a room whose game needs nothing but its phase timer back. */
+export const resumeTimerByHost: RoomActionHandler<"resume"> = ({ prev, room, action, now }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "resume");
   if (!room.paused) return unchanged(prev);
-  resumeGame(room, now, clock);
+  resumeTimer(room, now);
   return changed(room);
 };
 
 /** Freeze the phase timer, keeping how much it had left. `auto`: everyone left, so the next one back resumes it. */
-export function pauseGame(room: Room, now: number, auto: boolean): void {
+export function pauseGame(room: RoomBase, now: number, auto: boolean): void {
   room.paused = { since: now, remaining: room.deadline === null ? null : Math.max(0, room.deadline - now), auto };
   room.deadline = null;
 }
 
-export function resumeGame(room: Room, now: number, clock: PhaseClock): void {
+/** Unfreeze the phase timer with the time it had left. */
+export function resumeTimer(room: RoomBase, now: number): void {
   const paused = room.paused;
   if (!paused) return;
   room.paused = null;
-  room.deadline = resumedDeadline(room, paused.remaining, now, clock);
-  const pausedFor = now - paused.since;
-  // Keep "solve speed" fair: the pause doesn't count as thinking time.
-  if (room.round) room.round.startedAt += pausedFor;
-  // Race: the total clock stops while paused.
-  if (room.race) {
-    room.race.endsAt += pausedFor;
-    if (room.phase === "race") room.deadline = raceDeadline(room.race, clock);
-  }
+  room.deadline = paused.remaining === null ? null : resumedTimerEnd(paused.remaining, now);
 }
 
-/** The timer setting may have changed while paused: the current setting wins. */
-function resumedDeadline(room: Room, remaining: number | null, now: number, clock: PhaseClock): number | null {
-  const timedBySetting = isTimedBySetting(room.phase);
-  if (timedBySetting && room.settings.speed === "untimed") return null;
-  if (remaining !== null) return now + Math.max(MIN_RESUMED_MS, remaining);
-  if (timedBySetting) return clock.after(now, phaseTimerMs(room)!);
-  return room.deadline;
+/**
+ * When a timer frozen with `remaining` ms left ends, once resumed at `now`. A timer that had already run out when it
+ * was frozen ends at once: resuming never reopens a phase that was over.
+ */
+export function resumedTimerEnd(remaining: number, now: number): number {
+  return remaining === 0 ? now : now + Math.max(MIN_RESUMED_MS, remaining);
 }

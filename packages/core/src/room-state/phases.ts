@@ -1,6 +1,9 @@
 import { CONFIG, type Timers } from "../config";
 import type { Phase, Room, RoundType, Settings } from "../types";
 
+/** The phase every room waits in between games, whatever it plays. */
+export const LOBBY_PHASE = "lobby" satisfies Phase;
+
 /** Phases timed by the host's speed setting. Writing fakes is never timed: it ends when everyone has written. */
 const PHASE_TIMERS: Partial<Record<Phase, keyof Timers>> = { play: "stageMs", vote: "voteMs" };
 

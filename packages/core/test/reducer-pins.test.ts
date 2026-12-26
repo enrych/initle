@@ -199,6 +199,17 @@ describe("pause", () => {
     expect(sim.s.deadline! - sim.t).toBe(1_000);
   });
 
+  it("resuming a timer that had already run out when it was paused ends the phase at once", () => {
+    const sim = lobby({ fake: false });
+    sim.act({ type: "start", playerId: "p1", items, seed: 1 });
+    sim.next();
+    sim.t = sim.s.deadline! + 200;
+    sim.act({ type: "pause", playerId: "p1" });
+    sim.t += 50_000;
+    sim.act({ type: "resume", playerId: "p1" });
+    expect(sim.s.deadline).toBe(sim.t);
+  });
+
   it("in an untimed game, pause has nothing to freeze", () => {
     const sim = lobby({ fake: false, speed: "untimed" });
     sim.act({ type: "start", playerId: "p1", items, seed: 1 });
