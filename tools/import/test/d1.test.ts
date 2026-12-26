@@ -1,12 +1,14 @@
 // Reading D1 through a stubbed wrangler.
+import { players } from "@initle/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const wrangler = vi.hoisted(() => ({ execFileSync: vi.fn() }));
 vi.mock("node:child_process", () => wrangler);
 
-const { readPuzzles, toPuzzlesInD1 } = await import("../src/d1");
+const { readsOf } = await import("../src/d1");
 
-const row = { pack_id: "movies", id: "movies-1", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: '["Gump"]', source: null, imdb_id: "tt0109830" };
+/** Starts the read at once: a Drizzle query otherwise waits to be awaited. */
+const readNames = async () => readsOf("local").select({ id: players.id, name: players.name }).from(players);
 
 describe("reading D1", () => {
   afterEach(() => {
@@ -15,15 +17,17 @@ describe("reading D1", () => {
     wrangler.execFileSync.mockReset();
   });
 
-  it("reads each puzzle with its pack, hint, aliases and keys", () => {
-    expect(toPuzzlesInD1([row])).toEqual([
-      { pack: "movies", id: "movies-1", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: ["Gump"], source: null, imdbId: "tt0109830" },
-    ]);
+  it("runs a Drizzle query as one wrangler SELECT on the named database, and reads its rows back", async () => {
+    wrangler.execFileSync.mockReturnValueOnce(JSON.stringify([{ results: [{ id: 1, name: "Ada" }] }]));
+    expect(await readNames()).toEqual([{ id: 1, name: "Ada" }]);
+    const [, args] = wrangler.execFileSync.mock.calls[0]!;
+    expect(args).toEqual(["d1", "execute", "DB", "--local", "--json", "--command", 'select "id", "name" from "players"']);
   });
 
-  it("refuses aliases that aren't a JSON list of text, instead of reading them as none", () => {
-    expect(() => toPuzzlesInD1([{ ...row, aliases: "not json" }])).toThrow("D1 puzzle movies-1: aliases aren't a JSON list of text.");
-    expect(() => toPuzzlesInD1([{ ...row, aliases: "[1]" }])).toThrow("aliases aren't a JSON list of text");
+  it("refuses a query with a value in it: wrangler can't bind parameters", async () => {
+    const refused = { cause: expect.objectContaining({ message: expect.stringContaining("can't bind parameters") }) };
+    await expect(readsOf("local").select({ id: players.id }).from(players).limit(5)).rejects.toMatchObject(refused);
+    expect(wrangler.execFileSync).not.toHaveBeenCalled();
   });
 
   it("retries a failed read after a pause that grows", async () => {
@@ -36,10 +40,10 @@ describe("reading D1", () => {
       .mockImplementationOnce(() => {
         throw new Error("network");
       })
-      .mockReturnValueOnce(JSON.stringify([{ results: [row] }]));
-    const puzzles = readPuzzles("local");
+      .mockReturnValueOnce(JSON.stringify([{ results: [{ id: 1, name: "Ada" }] }]));
+    const rows = readNames();
     await vi.runAllTimersAsync();
-    expect(await puzzles).toHaveLength(1);
+    expect(await rows).toHaveLength(1);
     expect(wrangler.execFileSync).toHaveBeenCalledTimes(3);
     expect(timeout.mock.calls.map(([, ms]) => ms)).toEqual([2_000, 4_000]);
   });

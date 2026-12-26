@@ -1,109 +1,17 @@
 # Import tool
 
-Turns titles from two sources into new puzzles: Wikidata (CC0) for the movies, worldmovies (World Cinema), tv, worldtv
-(World TV), songs and books packs, and TMDB for bollywood. It finds popular titles (Wikidata: by sitelinks, how many
-Wikipedias have a page on them; TMDB: by vote count), makes each title an answer and its director, author or performer
-the hint, checks both with the game's own rules, and leaves out anything D1 already has. Nothing reaches the game until
-the owner reviews the batch and publishes it.
+What an import into D1 is built on. No import lives here on this branch: the old puzzle pipeline is gone, and the names
+index's import (#189) arrives with its own PR, built on these two pieces.
 
-One pipeline (build, review, publish: `build.ts`, `puzzle.ts`, `review.ts`, `publish.ts`) holds every rule; a pack's
-titles come from its source adapter (`adapters.ts`), named in `packs.ts`. Each adapter registers itself under its key
-(`wikidata-source.ts`, `tmdb-source.ts`; `sources.ts` loads them) and turns its source into the same `Title`
-(`title.ts`).
+- `src/d1.ts`: D1 through wrangler in `apps/server` (its `wrangler.jsonc` names the database). Reads are single
+  SELECTs built with Drizzle (`readsOf`); a failed read is retried after a pause that grows. The one write is
+  `applySql`, which applies a SQL file. "remote" is production, "local" the dev database.
+- `src/apply.ts`: an import's SQL statements go into files (`planSqlFiles`: one, or numbered parts), are written
+  (`writeSqlFiles`) and are applied in order (`applySqlFiles`) only once the owner has typed a confirmation
+  (`confirmed`). Every statement must be safe to run again, so a run stopped partway is simply started again.
 
-Every title gets its popularity (sitelinks) and initials (the board's, core `initials()`). Since #144 (D20) `puzzles`
-holds every title above a low bar, but Solo, rooms and the Daily play only a pack's titles at its bar
-(`packs.min_popularity`); the rest are Daily 2.0's accepted answers (#135). The same run refreshes the popularity of
-the puzzles D1 has, matched by source, else (written by hand) by answer; one with no match keeps what it has.
+Before applying to production, take a restore point and note the bookmark it prints:
+`pnpm --filter server exec wrangler d1 time-travel info DB`. To go back:
+`pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`.
 
-On Wikidata, every film is in exactly one of movies (American, in English or with no original language on Wikidata) and
-worldmovies (every other film but Hindi cinema: Indian, in Hindi, not in English); every TV series in exactly one of tv
-(in English or with no original language, from the US, UK, Canada, Australia, New Zealand or Ireland) and worldtv (every
-other series). Bollywood is every film TMDB lists with Hindi as its original language and India as its country of origin.
-
-A title is keyed by its Wikidata item (`puzzles.source`, `wikidata:Q…`) and, from TMDB, its IMDb id (`puzzles.imdb_id`,
-migration 0023); a TMDB film Wikidata has no item for has the IMDb id alone. Each key is unique across all packs: build,
-review and publish check both against every pack in D1 and the batch. A puzzle's id is `<pack>-<item number>`, or for an
-IMDb-only title `<pack>-<10^12 + IMDb number>` (`titleNumber`), so the two never meet.
-
-## TMDB
-
-The bollywood pack uses the TMDB API under its terms of use (https://www.themoviedb.org/api-terms-of-use): free,
-non-commercial use, with TMDB's notice and logo on the About page.
-
-- Set `TMDB_TOKEN` to a TMDB API read access token (v4 "API Read Access Token") in the repo-root `.env` (copy `.env.example`) and load it with `set -a; . ./.env; set +a` before `fetch` or `build`
-  of bollywood. It is read from the environment only; never commit it.
-- Discover lists the films one release year at a time (a month at a time for a year past its 500 pages), then each
-  film's details, credits and external ids: about 10,000 films, some 10,000 requests, at most 18 a second (a 429 waits
-  out its Retry-After).
-- Every answer is cached in `tools/import/.cache/tmdb` (gitignored) and reused for at most six months, the terms' limit;
-  an older one is fetched again. `fetch bollywood --refresh` fetches everything again.
-- No images are fetched or used.
-- The answer is the film's romanised title: its original when TMDB has it in Latin letters (`Prem Sanyas`); else, of
-  the English title and the plain-Latin alternative titles of India, Britain and the US (fetched only for such films),
-  the one that sounds most like the Devanagari original (`Laapataa Ladies`, not the translation `Lost Ladies`;
-  `Bajrangi Bhaijaan`, not `Brother Bajrangi`); the hint names its director, else its lead: "1998 Hindi film by Karan Johar",
-  "1962 Hindi film starring Shammi Kapoor".
-- Bollywood's popularity is a film's TMDB vote count, not sitelinks: once a TMDB batch is published, set its bar in votes
-  (`UPDATE packs SET min_popularity = <votes> WHERE id = 'bollywood'`). The build refreshes the popularity of the
-  bollywood puzzles D1 has to their vote count: matched by Wikidata item or IMDb id, else by the only film with the same
-  answer and year. One with no match keeps its sitelinks.
-
-**When:** once a year, to add what became popular since the last run.
-
-## Steps
-
-Run from the repo root. Reads of D1 are SELECTs on production unless you add `--local` (the dev database).
-
-| Step | Command | What it does |
-|---|---|---|
-| 1. fetch | `pnpm --filter @initle/import import fetch all --refresh` | Fetches each pack's titles from its source (Wikidata: every title with 3+ sitelinks; TMDB: every film), cached in `tools/import/.cache`. Prints counts per threshold. |
-| 2. build | `pnpm --filter @initle/import import build all` | Makes puzzles from the cache, drops what D1 has, writes a batch. |
-| 3. review | `pnpm --filter @initle/import import review tools/import/batches/<batch>` | Checks the batch against D1 again and rewrites `review.md`. |
-| 4. publish | `pnpm --filter @initle/import import publish tools/import/batches/<batch>` | Writes `publish.sql` (`publish-1.sql`, `publish-2.sql`, … past 10,000 titles). With `--remote`, applies them in order after you type a confirmation. |
-
-- Name packs instead of `all` to do only some: `build movies tv`.
-- `build --threshold N` sets the fewest sitelinks (or votes, for bollywood) for a puzzle (each pack has a default); `--limit N` caps puzzles
-  per pack; `--out DIR` names the batch directory.
-- Fetch takes every title with 3+ sitelinks (`FLOOR` in `src/packs.ts`); `--floor N` fetches only titles with N+ sitelinks, for a quick try.
-  Ids come in ten pages per pack, one per last digit of the item number, so each page of the biggest list (every film,
-  about 130k) stays well inside Wikidata's 60 s limit; a page that fails is retried with a growing pause. It is slow by
-  design: a full run takes hours (each page scans the whole list, then details come 250 items a query).
-- A pack's cache is reused only while the pack's queries are unchanged; change its items or hint and it's fetched again.
-- The full import (#144): `fetch all --refresh`, then `build all --threshold 3` (every title with 3+ sitelinks). Only
-  the ones at each pack's bar are played. Numbers must be whole and 1 or more; anything else is an error.
-
-Packs (which source and titles, default threshold (the bar), hint wording) are the table in `src/packs.ts`.
-
-## Owner steps
-
-1. Run fetch, then build. Read `review.md` in the batch: what's new per pack, the counts at each threshold, and every
-   reject with its reason. If a threshold looks wrong, build again with `--threshold`.
-2. Remove any puzzle you don't want from `batch.json` (and fix a hint or about line if needed), then run review.
-3. Take a restore point, and note the bookmark it prints:
-   `pnpm --filter server exec wrangler d1 time-travel info DB`
-4. Publish: `pnpm --filter @initle/import import publish tools/import/batches/<batch> --remote`, then type the
-   confirmation it asks for. It reads `batch.json` strictly (a hand edit that isn't a batch is refused before any SQL is
-   written), leaves out puzzles D1 already has, refuses a batch the game would reject, and
-   refuses a pack whose bar (`packs.min_popularity`) is 0. Each INSERT is skipped if D1 has its source, so a run
-   stopped partway (e.g. at the D1 Free plan's 100k rows written a day) can be run again: it adds only what's missing.
-   Each title written counts its row plus its indexes.
-5. If something is wrong, restore:
-   `pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`
-
-## Where things live
-
-- `tools/import/.cache/<pack>.json`: raw Wikidata results; `tools/import/.cache/tmdb/`: TMDB's answers, one file each. `tools/import/batches/<date>-<packs>/`: `batch.json`
-  (what publish reads), `batch.csv` (for a spreadsheet), `review.md`, `publish*.sql`. Both are gitignored: they hold
-  answers, and the repo is public.
-- `src/`: one module per step (`fetch.ts`, `build.ts`, `review.ts`, `publish.ts`), the pack table (`packs.ts`), the
-  source adapters (`adapters.ts`, `sources.ts`; `wikidata-source.ts` with `ids.ts`, the paged id query, and the
-  Wikidata client `wikidata.ts`; `tmdb-source.ts` with the TMDB client `tmdb.ts`), a title and its keys (`title.ts`),
-  the rules that make a puzzle from a title (`puzzle.ts`), the batch and its schema (`batch.ts`), its files
-  (`batch-files.ts`, `review-markdown.ts`), what D1 has and how a title is matched to it (`d1.ts`, `in-d1.ts`), and the
-  source form (`source.ts`).
-  `cli.ts` only reads the command line.
-- Tests: `pnpm --filter @initle/import test`. `test/same-batch.test.ts` proves a fixed cache still gives the same
-  batch, review and SQL, byte for byte. `test/packs.test.ts` and `test/ids.test.ts` run the packs' real queries on a
-  SPARQL engine (Oxigraph) over made-up items: every film and series lands in exactly one pack. `test/tmdb-source.test.ts`
-  runs the TMDB adapter on answers recorded from TMDB (`test/fixtures/tmdb`); no test calls TMDB.
+Tests: `pnpm --filter @initle/import test` (no test calls wrangler or the network).
