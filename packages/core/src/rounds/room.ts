@@ -59,7 +59,7 @@ export type RoundsHandler<T extends RoundsAction["type"]> = (
   context: ActionContext<Extract<RoundsAction, { type: T }>, RoundsRoom>,
 ) => ReduceResult<RoundsRoom, KickedEvent>;
 
-export function initialRoundsRoom(code = ""): RoundsRoom {
+export function initialRoundsRoom(code: string): RoundsRoom {
   return {
     code,
     created: false,

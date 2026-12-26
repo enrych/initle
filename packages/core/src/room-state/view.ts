@@ -14,9 +14,9 @@ export function buildViewSeats(room: RoomBase): ViewSeat[] {
 /**
  * Invites for the lobby; a friend who holds a seat is in the player list instead. Whether a friend got a push says whether they have notifications on: only the one who invited them sees it.
  */
-export function buildViewInvites(room: RoomBase, me: string, now: number): ViewInvite[] {
+export function buildViewInvites(room: RoomBase, me: string | null, now: number): ViewInvite[] {
   const seated = new Set(room.order.map((id) => room.players[id]!.accountId).filter(Boolean));
-  const myAccount = room.players[me]?.accountId;
+  const myAccount = me === null ? null : room.players[me]?.accountId;
   return room.invites
     .filter((invite) => !seated.has(invite.accountId))
     .map((invite) => ({

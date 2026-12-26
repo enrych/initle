@@ -19,7 +19,7 @@ export const INITIALS = ["B B", "S M", "T D K", "R P", "J K R", "M B", "T A J", 
 
 /** Tiny harness: tracks time and dispatches actions. */
 export class RoundsSim {
-  s: RoundsRoom = initialRoundsRoom();
+  s: RoundsRoom = initialRoundsRoom("BCDF");
   t = 0;
   last!: ReturnType<typeof reduceRounds>;
   /** Tests only: divides every room timer (TEST_TIME_SCALE on the Worker). */
@@ -56,7 +56,7 @@ export class RoundsSim {
     if (this.s.phase !== "reveal") throw new Error("no round is revealed in " + this.s.phase);
     return this.s.round;
   }
-  view(me: string) {
+  view(me: string | null) {
     return toRoundsView(this.s, me, this.t);
   }
 }

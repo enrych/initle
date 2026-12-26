@@ -1,4 +1,4 @@
-// What one player (or the stage screen, me = "") may see of a room that plays rounds. While a round is played, a
+// What one player (or the stage screen, me = null) may see of a room that plays rounds. While a round is played, a
 // view carries the viewer's own finds and, of everyone else, only how many they have.
 import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room-state/view";
 import type { Paused, ViewInvite, ViewSeat } from "../types";
@@ -13,8 +13,8 @@ export type RoundsViewPlayer = ViewSeat & {
 
 export type RoundsView = {
   code: string;
-  /** "" for the stage screen. */
-  me: string;
+  /** Null for the stage screen. */
+  me: string | null;
   hostId: string | null;
   phase: RoundsPhase;
   settings: RoundsSettings;
@@ -32,7 +32,7 @@ export type RoundsView = {
   standings: null | Standing[];
 };
 
-export function toRoundsView(room: RoundsRoom, me: string, now: number): RoundsView {
+export function toRoundsView(room: RoundsRoom, me: string | null, now: number): RoundsView {
   const players = buildViewSeats(room).map((seat) => ({ ...seat, foundCount: findsOf(room, seat.id).length }));
   const invites = buildViewInvites(room, me, now);
   const round = room.phase === "round" || room.phase === "reveal" ? buildViewRound(room, me) : null;
@@ -55,9 +55,9 @@ export function toRoundsView(room: RoundsRoom, me: string, now: number): RoundsV
   };
 }
 
-function buildViewRound(room: RoundsRoomIn<"round" | "reveal">, me: string): NonNullable<RoundsView["round"]> {
+function buildViewRound(room: RoundsRoomIn<"round" | "reveal">, me: string | null): NonNullable<RoundsView["round"]> {
   const { index, initials, playerIds } = room.round;
-  return { index, total: room.initials.length, initials, playerIds, myFinds: findsOf(room, me) };
+  return { index, total: room.initials.length, initials, playerIds, myFinds: me === null ? [] : findsOf(room, me) };
 }
 
 function buildViewReveal(round: RevealedRound): NonNullable<RoundsView["reveal"]> {

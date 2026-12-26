@@ -22,13 +22,13 @@ function expectAnswersHidden(sim: RoundsSim) {
   expect(sim.view("p2").round!.myFinds).toEqual([NAMES.badBoys]);
   expect(sim.view("p3").round!.myFinds).toEqual([]);
   expect(shows(sim.view("p1"), NAMES.badBoys)).toBe(false);
-  for (const viewer of ["p2", "p3", ""]) {
+  for (const viewer of ["p2", "p3", null]) {
     expect(shows(sim.view(viewer), NAMES.breakingBad)).toBe(false);
     expect(shows(sim.view(viewer), NAMES.bigBang)).toBe(false);
   }
   expect(shows(sim.view("p3"), NAMES.badBoys)).toBe(false);
-  expect(shows(sim.view(""), NAMES.badBoys)).toBe(false);
-  for (const viewer of ["p1", "p2", "p3", ""]) {
+  expect(shows(sim.view(null), NAMES.badBoys)).toBe(false);
+  for (const viewer of ["p1", "p2", "p3", null]) {
     expect(sim.view(viewer).reveal).toBeNull();
     expect(sim.view(viewer).players.map((player) => [player.id, player.foundCount])).toEqual([["p1", 2], ["p2", 1], ["p3", 0]]);
   }
@@ -40,8 +40,8 @@ describe("answers stay hidden until the round ends", () => {
   });
 
   it("the stage screen never shows an answer during a round", () => {
-    const stage = midRound().view("");
-    expect(stage.me).toBe("");
+    const stage = midRound().view(null);
+    expect(stage.me).toBeNull();
     expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [] });
     for (const found of Object.values(NAMES)) expect(shows(stage, found)).toBe(false);
   });
@@ -73,7 +73,7 @@ describe("answers stay hidden until the round ends", () => {
     const sim = new RoundsSim();
     sim.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A" });
     sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: "🦊", account: { accountId: "acct-A", friendId: "FA" } });
-    for (const viewer of ["p1", ""]) {
+    for (const viewer of ["p1", null]) {
       const json = JSON.stringify(sim.view(viewer));
       expect(json).not.toContain("acct-");
       expect(json).not.toContain("tok-");
@@ -94,7 +94,7 @@ describe("the reveal shows everything, to everyone", () => {
       misses: [NAMES.bugsBunny],
       pointsByPlayer: { p1: 6, p2: 3, p3: 0 },
     };
-    for (const viewer of ["p1", "p2", "p3", ""]) {
+    for (const viewer of ["p1", "p2", "p3", null]) {
       const view = sim.view(viewer);
       expect(view.phase).toBe("reveal");
       expect(view.reveal).toEqual(reveal);
@@ -108,7 +108,7 @@ describe("the reveal shows everything, to everyone", () => {
     const sim = midRound();
     sim.endRound();
     sim.endReveal();
-    for (const viewer of ["p1", ""]) {
+    for (const viewer of ["p1", null]) {
       const view = sim.view(viewer);
       expect(view.reveal).toBeNull();
       expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [] });
@@ -145,9 +145,9 @@ describe("what every view carries", () => {
 
   it("the clock: the round's deadline, and the pause that froze it", () => {
     const sim = playing({ roundMs: 90_000 });
-    expect(sim.view("")).toMatchObject({ phase: "round", deadline: 90_000, paused: null });
+    expect(sim.view(null)).toMatchObject({ phase: "round", deadline: 90_000, paused: null });
     sim.t = 30_000;
     sim.act({ type: "pause", playerId: "p1" });
-    expect(sim.view("")).toMatchObject({ deadline: null, paused: { since: 30_000, remaining: 60_000, auto: false }, serverNow: 30_000 });
+    expect(sim.view(null)).toMatchObject({ deadline: null, paused: { since: 30_000, remaining: 60_000, auto: false }, serverNow: 30_000 });
   });
 });

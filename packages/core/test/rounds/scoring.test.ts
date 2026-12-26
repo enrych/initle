@@ -68,7 +68,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     sim.find("p1", NAMES.steveMartin);
     sim.find("p2", NAMES.steveMartin);
     sim.endRound();
-    expect(sim.view("").reveal!.pointsByPlayer).toEqual({ p1: 2, p2: 2, p3: 3 });
+    expect(sim.view(null).reveal!.pointsByPlayer).toEqual({ p1: 2, p2: 2, p3: 3 });
     expect(scores(sim)).toEqual({ p1: 4, p2: 4, p3: 3 });
   });
 });

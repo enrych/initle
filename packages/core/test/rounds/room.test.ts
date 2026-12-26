@@ -54,7 +54,7 @@ describe("a new room", () => {
   });
 
   it("throws on an action it doesn't know", () => {
-    expect(() => reduceRounds(initialRoundsRoom(), { type: "guess" } as unknown as RoundsAction, 0)).toThrow("reduce: unknown action guess");
+    expect(() => reduceRounds(initialRoundsRoom("BCDF"), { type: "guess" } as unknown as RoundsAction, 0)).toThrow("reduce: unknown action guess");
   });
 });
 
