@@ -6,7 +6,7 @@ import { StageScreen } from "../../shared/ui/screenSize";
 import { TimerRing } from "../../shared/ui/TimerRing";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
 import { inviteUrl } from "../../shared/share/share";
-import { Avatar } from "./Players";
+import { RoomAvatar } from "./Players";
 import { QR } from "./QR";
 import { RoomContext, timedPhaseMs, useRoomConnection } from "./room";
 import { PausedOverlay } from "./screens/PausedOverlay";
@@ -88,7 +88,7 @@ function StageLobby({ view, url, host }: { view: RoundsView; url: string; host: 
       <div className="flex flex-wrap justify-center gap-6">
         {view.players.map((p) => (
           <motion.div key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} className="flex flex-col items-center gap-2">
-            <Avatar player={p} size="xl" dim={!p.connected} />
+            <RoomAvatar player={p} size="xl" dim={!p.connected} />
             <span className="text-2xl font-semibold">{p.name}</span>
           </motion.div>
         ))}

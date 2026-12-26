@@ -1,10 +1,10 @@
 // The Room Durable Object: what it saves, who it seats, and which messages it takes.
-import { type RoundsRoom, initialRoundsRoom, sha256Hex } from "@initle/core";
+import { type RoundsRoom, emojiAvatar, initialRoundsRoom, sha256Hex, toRoundsView } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { describe, expect, it } from "vitest";
-import { count, makePlayer, newToken } from "./helpers";
+import { count, countingDb, db, makePlayer, newToken, signInWithGoogle } from "./helpers";
 
 type RoomInternals = { state: RoundsRoom; onMessage: (conn: unknown, raw: string) => Promise<void> };
 type Sent = { type: string; code?: string; message?: string };
@@ -62,6 +62,57 @@ describe("Room join (#72)", () => {
     });
     expect(await count("players")).toBe(players);
     expect(await count("devices", "token_hash = ?", await sha256Hex(fresh))).toBe(0);
+  });
+});
+
+describe("Room avatars (#201)", () => {
+  const PHOTO = "https://lh3.googleusercontent.com/a/ada=s96-c";
+
+  it("a seat shows its player's Google photo to the room, with the emoji the device picked; a guest's is that emoji", async () => {
+    const code = "PHTV";
+    await (await getServerByName(env.Room, code)).create(code);
+    const ada = await makePlayer("Ada");
+    await signInWithGoogle(ada.hash, "room-ada", PHOTO);
+    await runInDurableObject(roomStub(code), async (instance) => {
+      const room = instance as unknown as RoomInternals;
+      const guest = await join(room, "c1", newToken(), "Gus");
+      const signedIn = await join(room, "c2", ada.token, "Ada");
+      const shownToGuest = toRoundsView(room.state, guest.seatId(), Date.now()).players;
+      expect(shownToGuest.map((seat) => [seat.id, seat.avatar])).toEqual([
+        [guest.seatId(), emojiAvatar(AVATAR)],
+        [signedIn.seatId(), { kind: "photo", photoUrl: PHOTO, emoji: AVATAR }],
+      ]);
+    });
+  });
+
+  it("a player who turned the photo off sits with their emoji; rejoining after turning it on shows the photo", async () => {
+    const code = "PHTF";
+    await (await getServerByName(env.Room, code)).create(code);
+    const ada = await makePlayer("Ada");
+    await signInWithGoogle(ada.hash, "room-ada-off", PHOTO);
+    const showPhoto = (on: number) => db.prepare("UPDATE players SET show_photo = ? WHERE id = ?").bind(on, ada.player.id).run();
+    await showPhoto(0);
+    await runInDurableObject(roomStub(code), async (instance) => {
+      const room = instance as unknown as RoomInternals;
+      const first = await join(room, "c1", ada.token, "Ada");
+      expect(room.state.players[first.seatId()]!.avatar).toEqual(emojiAvatar(AVATAR));
+      await showPhoto(1);
+      const again = await join(room, "c2", ada.token, "Ada");
+      expect(room.state.players[again.seatId()]!.avatar).toEqual({ kind: "photo", photoUrl: PHOTO, emoji: AVATAR });
+    });
+  });
+
+  it("joining still reads D1 once", async () => {
+    const code = "PHTT";
+    await (await getServerByName(env.Room, code)).create(code);
+    const ada = await makePlayer("Ada");
+    await signInWithGoogle(ada.hash, "room-ada-trips", PHOTO);
+    await runInDurableObject(roomStub(code), async (instance) => {
+      const { db: counted, trips } = countingDb(db);
+      (instance as unknown as { env: Env }).env = { ...env, DB: counted } as Env;
+      await join(instance as unknown as RoomInternals, "c1", ada.token, "Ada");
+      expect(trips.n).toBe(1);
+    });
   });
 });
 

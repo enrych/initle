@@ -5,7 +5,7 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
-  // Hourly (src/index.ts HOURLY_JOBS): rebuild the playable initials when due (src/names/playable-initials.ts), keep
+  // Hourly (src/index.ts HOURLY_JOBS): rebuild the playable initials when asked (src/names/playable-initials.ts), keep
   // yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts) before any time zone reaches
   // them, and queue the streak reminders of the zones where it's 20:00 now (src/reminders/reminders.ts).
   "triggers": { "crons": ["0 * * * *"] },

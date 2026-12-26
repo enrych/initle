@@ -12,6 +12,7 @@ export * from "./account";
 export * from "./clock";
 export { phaseClock } from "./room/phase-clock";
 export * from "./api";
+export * from "./avatar";
 export * from "./room/types";
 export { ENTRY_MAX_LENGTH, initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";

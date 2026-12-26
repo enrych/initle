@@ -132,9 +132,9 @@ function loadSignedInPlayer(): Promise<Me> {
   });
 }
 
-/** This device now plays as `me`: adopt their name and avatar so nothing overwrites them. */
+/** This device now plays as `me`: adopt their name and emoji so nothing overwrites them. */
 function adoptPlayer(me: Me): Me {
-  saveIdentity({ name: me.name, avatar: me.avatar });
+  saveIdentity({ name: me.name, avatar: me.avatar.emoji });
   rememberPlayer(me);
   return me;
 }

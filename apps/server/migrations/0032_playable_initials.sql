@@ -9,19 +9,21 @@ CREATE TABLE playable_settings (
   well_known_fame INTEGER NOT NULL CHECK (well_known_fame >= 0),
   -- Initials are served when at least this many well-known names fit them.
   min_well_known INTEGER NOT NULL CHECK (min_well_known >= 1),
-  -- When playable_initials was last rebuilt from the index. NULL: it is rebuilt at the next hourly run.
+  -- When playable_initials was last rebuilt from the index. NULL asks for a rebuild at the next hourly run: a new
+  -- database starts that way, the import sets it when it finishes, and the trigger below does for a changed setting.
+  -- Nothing rebuilds otherwise: the index doesn't change between imports.
   rebuilt_at INTEGER
 ) STRICT;
 INSERT INTO playable_settings (id, well_known_fame, min_well_known) VALUES (1, 100000, 15);
 
--- A changed setting takes effect at the next hourly run, not at the next daily rebuild.
+-- A changed setting asks for a rebuild, so it takes effect at the next hourly run.
 CREATE TRIGGER playable_settings_changed AFTER UPDATE OF well_known_fame, min_well_known ON playable_settings
 WHEN NEW.well_known_fame <> OLD.well_known_fame OR NEW.min_well_known <> OLD.min_well_known
 BEGIN
   UPDATE playable_settings SET rebuilt_at = NULL;
 END;
 
--- The initials good enough to serve, of any length: derived from the index by the hourly job, replaced whole.
+-- The initials good enough to serve, of any length: derived from the index when a rebuild is asked for, replaced whole.
 CREATE TABLE playable_initials (
   initials TEXT PRIMARY KEY CHECK (length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'),
   -- Names that fit them: those at or above the fame bar, and all of them.

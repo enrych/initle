@@ -311,12 +311,6 @@ describe("famous names you missed", () => {
     ]);
   });
 
-  it("follow a name's fame when it changes, as a yearly import changes it", async () => {
-    const [first, , , , last] = await addNamesUnderQz();
-    await db.prepare("UPDATE names SET fame = 5000 WHERE id = ?").bind(last).run();
-    expect((await famousMissed(db, "QZ", [], 2)).map((n) => n.nameId)).toEqual([last, first]);
-  });
-
   it("leave out a name the owner denied, unless another of its spellings counts", async () => {
     await addNamesUnderQz();
     const denied = await add("Quartz Zone", 2000);
