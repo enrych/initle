@@ -1,4 +1,4 @@
-import { initialRoundsRoom, reduceRounds, toRoundsView, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
+import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
 export const name = (nameId: number, text: string): IndexedName => ({ nameId, name: text });
 
@@ -14,6 +14,9 @@ export const NAMES = {
   darkKnight: name(777_020, "The Dark Knight"),
   daVinciKid: name(777_021, "The Da Vinci Kid"),
 };
+
+/** What a find's typist is told, and nobody else. */
+export const told = (to: string, outcome: FindOutcome) => [{ type: "find-result", to, outcome }];
 
 export const INITIALS = ["B B", "S M", "T D K", "R P", "J K R", "M B", "T A J", "S R K", "A B", "C D"];
 

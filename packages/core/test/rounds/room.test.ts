@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, initialRoundsRoom, reduceRounds, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, playing, told } from "./harness";
 
 describe("a new room", () => {
   it("waits in the lobby with the default game: 5 rounds of 90 seconds", () => {
@@ -175,23 +175,46 @@ describe("a round's clock", () => {
     expect(sim.s).toMatchObject({ phase: "round", deadline: sim.t + 60_000, round: { index: 1 } });
   });
 
-  it("finds are ignored in the lobby, in a reveal and after the game, and from someone without a seat", () => {
+  it("a find is too late in the lobby, in a reveal and after the game", () => {
     const sim = lobby({ roundCount: 3 });
-    const ignored = () => {
+    const tooLate = () => {
       const before = sim.s;
-      expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: before, events: [] });
+      expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: before, events: told("p1", "too-late") });
     };
-    ignored();
+    tooLate();
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
-    const before = sim.s;
-    expect(sim.find("stranger", NAMES.breakingBad).state).toBe(before);
     for (let round = 0; round < 3; round++) {
       sim.endRound();
-      ignored();
+      tooLate();
       sim.endReveal();
     }
     expect(sim.s.phase).toBe("final");
-    ignored();
+    tooLate();
+  });
+
+  it("the typist, and nobody else, is told what became of each find", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.act({ type: "leave", playerId: "p3" });
+    sim.endRound();
+    sim.endReveal();
+    expect(sim.find("p1", NAMES.spiderMan).events).toEqual(told("p1", "counted"));
+    expect(sim.find("p2", NAMES.spiderMan).events).toEqual(told("p2", "counted"));
+    const before = sim.s;
+    expect(sim.find("p1", NAMES.spiderMan)).toEqual({ state: before, events: told("p1", "already-found") });
+    expect(sim.find("stranger", NAMES.spiderMan)).toEqual({ state: before, events: told("stranger", "not-in-round") });
+    sim.toDeadline();
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+    const due = sim.s;
+    expect(sim.find("p3", NAMES.steveMartin, sim.t - 1)).toEqual({ state: due, events: told("p3", "not-in-round") });
+    expect(sim.find("p1", NAMES.steveMartin)).toEqual({ state: due, events: told("p1", "too-late") });
+  });
+
+  it("a find received while the game is paused is answered as paused", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 20_000;
+    sim.act({ type: "pause", playerId: "p1" });
+    const paused = sim.s;
+    expect(sim.find("p2", NAMES.bigBang, 20_500)).toEqual({ state: paused, events: told("p2", "paused") });
   });
 
   it("the reveal moves on by itself after a fixed time, or at once when the host says next", () => {

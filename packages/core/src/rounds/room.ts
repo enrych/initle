@@ -58,9 +58,17 @@ export type RoundsAction =
   /** Server-only: sent once the round's clock has run out. `misses`: well-known names nobody found. */
   | { type: "round-end"; misses: IndexedName[] };
 
-export type RoundsHandler<T extends RoundsAction["type"]> = (
-  context: ActionContext<Extract<RoundsAction, { type: T }>, RoundsRoom>,
-) => ReduceResult<RoundsRoom, KickedEvent>;
+/** What became of a name a player found. */
+export type FindOutcome = "counted" | "already-found" | "too-late" | "paused" | "not-in-round";
+
+/** Told to the player who typed the name, and nobody else. */
+export type FindResultEvent = { type: "find-result"; to: string; outcome: FindOutcome };
+
+export type RoundsEvent = KickedEvent | FindResultEvent;
+
+export type RoundsResult = ReduceResult<RoundsRoom, RoundsEvent>;
+
+export type RoundsHandler<T extends RoundsAction["type"]> = (context: ActionContext<Extract<RoundsAction, { type: T }>, RoundsRoom>) => RoundsResult;
 
 export function initialRoundsRoom(code: string): RoundsRoom {
   return {

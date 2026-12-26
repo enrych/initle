@@ -4,9 +4,8 @@ import { answerInvite, inviteFriends } from "../room/invites";
 import { pauseByHost, resumeTimerByHost } from "../room/pause";
 import { handOverHost, leaveSeat } from "../room/seating";
 import { buildReducer } from "../room-state/action-handler";
-import type { KickedEvent } from "../types";
 import { changeSettings, createRoom, playAgain, startGame } from "./lobby";
-import type { RoundsAction, RoundsHandler, RoundsRoom } from "./room";
+import type { RoundsAction, RoundsEvent, RoundsHandler, RoundsRoom } from "./room";
 import { endByHost, endRound, nextByHost, recordFind, tick } from "./round";
 import { joinRoom, kickPlayer } from "./seats";
 
@@ -35,4 +34,4 @@ const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
  * `timeScale` (tests only, from the Worker's TEST_TIME_SCALE; never from a client) divides the round and reveal
  * timers. Settings keep their real lengths.
  */
-export const reduceRounds = buildReducer<RoundsRoom, RoundsAction, KickedEvent>(HANDLERS);
+export const reduceRounds = buildReducer<RoundsRoom, RoundsAction, RoundsEvent>(HANDLERS);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROUND_REVEAL_MS, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, told } from "./harness";
 
 const ROUND_MS = 60_000;
 
@@ -34,12 +34,12 @@ function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
   sim.find("p3", NAMES.badBoys);
   for (const id of ["p1", "p2", "p3"]) sim.find(id, NAMES.babyBoom);
   const beforeDuplicate = sim.s;
-  expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: beforeDuplicate, events: [] });
+  expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: beforeDuplicate, events: told("p1", "already-found") });
   expect(scores(sim)).toEqual([0, 0, 0]);
 
   sim.toDeadline();
   const beforeLateFind = sim.s;
-  expect(sim.find("p2", NAMES.bugsBunny).state).toBe(beforeLateFind);
+  expect(sim.find("p2", NAMES.bugsBunny)).toEqual({ state: beforeLateFind, events: told("p2", "too-late") });
   sim.act({ type: "round-end", misses: [NAMES.bugsBunny] });
   expect(sim.s).toMatchObject({ phase: "reveal", deadline: ROUND_MS + ROUND_REVEAL_MS });
   expect(sim.revealed).toEqual({
@@ -74,7 +74,7 @@ function playRoundWithALatecomerAPauseAndALeaver(sim: RoundsSim) {
   sim.act({ type: "pause", playerId: "p1" });
   expect(sim.s).toMatchObject({ deadline: null, paused: { since: 90_000, remaining: 40_000, auto: false } });
   const whilePaused = sim.s;
-  expect(sim.find("p2", NAMES.steveMartin).state).toBe(whilePaused);
+  expect(sim.find("p2", NAMES.steveMartin)).toEqual({ state: whilePaused, events: told("p2", "paused") });
   sim.t = 390_000;
   sim.act({ type: "resume", playerId: "p1" });
   expect(sim.s).toMatchObject({ deadline: 430_000, paused: null });

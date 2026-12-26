@@ -1,21 +1,25 @@
 import { changed, notHost, unchanged } from "../room-state/action-handler";
 import type { PhaseClock } from "../room-state/phases";
 import { connectedIds, isHost } from "../room-state/seats";
-import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
+import type { FindOutcome, OpenRound, RevealedRound, RoundsHandler, RoundsResult, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
 import { pointsByPlayer, scoreRound } from "./scoring";
 
 /** How long a reveal stays up before the next round starts by itself (the host's Next cuts it short). */
 export const ROUND_REVEAL_MS = 30_000;
 
-/** A player found a name. Each name counts once per player in a round, and only if it was received in time. */
+/**
+ * A player found a name. It counts once per player in a round, for a player of the round, if it was received in time.
+ * Either way the player is told what became of it, so the server never works that out again.
+ */
 export const recordFind: RoundsHandler<"find"> = ({ prev, room, action }) => {
-  if (room.phase !== "round" || !isReceivedInTime(room, action.receivedAt)) return unchanged(prev);
-  const round = room.round;
-  if (!round.playerIds.includes(action.playerId)) return unchanged(prev);
-  const finds = (round.finds[action.playerId] ??= []);
-  if (finds.some((found) => found.nameId === action.nameId)) return unchanged(prev);
+  const { playerId } = action;
+  if (room.phase !== "round") return findResult(prev, playerId, "too-late");
+  const refusal = findEntryRefusal(room, playerId, action.receivedAt);
+  if (refusal) return findResult(prev, playerId, refusal);
+  const finds = (room.round.finds[playerId] ??= []);
+  if (finds.some((found) => found.nameId === action.nameId)) return findResult(prev, playerId, "already-found");
   finds.push({ nameId: action.nameId, name: action.name });
-  return changed(room);
+  return findResult(room, playerId, "counted");
 };
 
 /**
@@ -61,6 +65,19 @@ export function beginRoundOrFinish(game: GameTable, index: number, at: number, c
   if (initials === undefined) return finishGame(game);
   const round: OpenRound = { index, initials, playerIds: connectedIds(game), finds: {} };
   return { ...game, phase: "round", round, deadline: clock.after(at, game.settings.roundMs) };
+}
+
+function findResult(state: RoundsRoom, to: string, outcome: FindOutcome): RoundsResult {
+  return { state, events: [{ type: "find-result", to, outcome }] };
+}
+
+type EntryRefusal = Extract<FindOutcome, "too-late" | "paused" | "not-in-round">;
+
+/** Why the round being played doesn't take this player's entry; null when it does. */
+function findEntryRefusal(room: RoundsRoomIn<"round">, playerId: string, receivedAt: number): EntryRefusal | null {
+  if (!isReceivedInTime(room, receivedAt)) return room.paused ? "paused" : "too-late";
+  if (!room.round.playerIds.includes(playerId)) return "not-in-round";
+  return null;
 }
 
 /**
