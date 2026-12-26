@@ -1,21 +1,19 @@
 // The review queue: the entries that may need the owner's ruling, counted per kind, initials and text so the commonest
 // sort first. Anonymous: it never learns who typed an entry. Entries that counted are never queued.
 import { matchKey } from "@initle/core";
-import type { EntryCheck } from "./entry-check";
+import type { Entry, EntryCheck } from "./entry-check";
 import { type EntryReview, saveEntryReview } from "./review-queue-repo";
 
-/** What a player typed for a round's initials. */
-export type Entry = { initials: string; text: string };
+/** Why an entry is in the queue: what its check made of it, or what a player reported in the reveal. */
+export type EntryReviewKind = EntryReview["kind"];
 
 /** A player's report from the reveal: an entry that didn't count and should, or a name that counted and shouldn't. */
-export type ReportKind = Extract<EntryReview["kind"], "should_count" | "should_not_count">;
+export type ReportKind = Extract<EntryReviewKind, "should_count" | "should_not_count">;
 
-/** Queue what `check` made of `entry`, typed at `at`: a correction or an entry that wasn't counted. */
-export async function recordCheckedEntry(db: D1Database, entry: Entry, check: EntryCheck, at: number): Promise<void> {
-  if (check.result === "accepted") return;
-  const outcome: Pick<EntryReview, "kind" | "corrected_name_id"> =
-    check.result === "correction" ? { kind: "corrected", corrected_name_id: check.nameId } : { kind: "not_counted", corrected_name_id: null };
-  await saveEntryReview(db, { ...outcome, ...reviewedTextOf(entry) }, at);
+/** Queue an entry its check didn't accept, typed at `at`: corrected, with the name offered, or not counted. */
+export async function queueCheckedEntry(db: D1Database, entry: Entry, check: Exclude<EntryCheck, { result: "accepted" }>, at: number): Promise<void> {
+  const corrected_name_id = check.result === "corrected" ? check.nameId : null;
+  await saveEntryReview(db, { kind: check.result, corrected_name_id, ...reviewedTextOf(entry) }, at);
 }
 
 /** Queue a player's report of `entry`, made at `at`. */

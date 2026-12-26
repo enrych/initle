@@ -1,17 +1,24 @@
-// Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted.
-// The Daily, rooms and Solo call this; nothing else reads the names index.
+// Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted,
+// and queued for review when it wasn't accepted. The Daily, rooms and Solo call this; nothing else reads the names
+// index.
 import { EntryText, type IndexedName, chunk, initialsReadings, matchKey, soundKey } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { NAMES_INDEX, SPELLINGS_AMONG_MAX } from "./index-queries";
 import { canBeMisspelt, nearCertainSpelling, slipsOf } from "./misspelling";
+import { type EntryReviewKind, queueCheckedEntry } from "./review-queue";
+
+/** What a player typed for a round's initials. */
+export type Entry = { initials: string; text: string };
 
 /**
- * What a check made of an entry. `correction` is an offer, not a find: the player sends `name` back as a new entry,
- * and that is accepted like any other.
+ * What a check made of an entry, in the words the review queue keeps it by. `corrected` is an offer, not a find:
+ * the player sends `name` back as a new entry, and that is accepted like any other.
  */
-export type EntryCheck = ({ result: "accepted" } & IndexedName) | ({ result: "correction" } & IndexedName) | { result: "not-counted" };
+export type EntryCheck = ({ result: "accepted" } & IndexedName) | ({ result: CorrectedKind } & IndexedName) | { result: NotCountedKind };
+type CorrectedKind = Extract<EntryReviewKind, "corrected">;
+type NotCountedKind = Extract<EntryReviewKind, "not_counted">;
 
-const NOT_COUNTED: EntryCheck = { result: "not-counted" };
+const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 
 /**
  * More well-known spellings than this that sound like an entry, and none of them is offered for how it sounds. It
@@ -20,20 +27,28 @@ const NOT_COUNTED: EntryCheck = { result: "not-counted" };
 export const SOUND_ALIKES_MAX = 100;
 
 /**
- * Check `text` against the names that fit `initials`: accepted when it spells one, the most famous when several are
- * spelt that way; else a correction when it is a near-certain misspelling of exactly one; else not counted, as is
- * text that is no entry (core EntryText).
+ * Check an entry typed at `at` against the names that fit its initials, and queue it for review unless it counted:
+ * accepted when it spells a name, the most famous when several are spelt that way; else corrected when it is a
+ * near-certain misspelling of exactly one; else not counted. Text that is no entry (core EntryText) is not counted
+ * and not queued.
  */
-export async function checkEntry(db: D1Database, initials: string, text: string): Promise<EntryCheck> {
-  const entry = EntryText.safeParse(text);
-  if (!entry.success || !canBeName(entry.data)) return NOT_COUNTED;
-  const typedKey = matchKey(entry.data);
-  const orm = database(db);
+export async function checkEntry(db: D1Database, entry: Entry, at: number): Promise<EntryCheck> {
+  const text = EntryText.safeParse(entry.text);
+  if (!text.success) return NOT_COUNTED;
+  const typed = { initials: entry.initials, text: text.data };
+  const check = await checkTyped(database(db), typed);
+  if (check.result !== "accepted") await queueCheckedEntry(db, typed, check, at);
+  return check;
+}
+
+async function checkTyped(orm: Database, { initials, text }: Entry): Promise<EntryCheck> {
+  if (!canBeName(text)) return NOT_COUNTED;
+  const typedKey = matchKey(text);
   const spelt = await findNameSpelt(orm, initials, typedKey);
   if (spelt) return { result: "accepted", ...spelt };
   if (!canBeMisspelt(typedKey)) return NOT_COUNTED;
   const misspelt = await findNameMisspelt(orm, initials, typedKey);
-  return misspelt ? { result: "correction", ...misspelt } : NOT_COUNTED;
+  return misspelt ? { result: "corrected", ...misspelt } : NOT_COUNTED;
 }
 
 /**

@@ -99,16 +99,16 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     };
 
     // The check end to end, on the crowded index: accepted, corrected, not counted; and the misses of a reveal.
-    expect(await checkEntry(db, real.initials, "Taylor Swift")).toMatchObject({ result: "accepted", name: "Taylor Swift" });
-    expect(await checkEntry(db, real.initials, "Tailor Swift")).toMatchObject({ result: "correction", name: "Taylor Swift" });
-    expect(await checkEntry(db, shared.initials, "Zebedee Quilfeather")).toMatchObject({ result: "correction", name: "Zebedee Quillfeather" });
+    expect(await checkEntry(db, { initials: real.initials, text: "Taylor Swift" }, 0)).toMatchObject({ result: "accepted", name: "Taylor Swift" });
+    expect(await checkEntry(db, { initials: real.initials, text: "Tailor Swift" }, 0)).toMatchObject({ result: "corrected", name: "Taylor Swift" });
+    expect(await checkEntry(db, { initials: shared.initials, text: "Zebedee Quilfeather" }, 0)).toMatchObject({ result: "corrected", name: "Zebedee Quillfeather" });
     expect(await famousMissed(db, crowded.initials, found, MISSED_LIMIT)).toHaveLength(MISSED_LIMIT);
     const crowdedSound = await first<{ match_key: string }>("SELECT match_key FROM name_spellings WHERE initials = ? AND sound_key = ? LIMIT 1", crowded.initials, loudest.sound_key);
     expect(soundKey(crowdedSound.match_key)).toBe(loudest.sound_key);
     const ms = {
-      accepted: await averageMs(200, () => checkEntry(db, real.initials, "Taylor Swift")),
-      corrected: await averageMs(200, () => checkEntry(db, real.initials, "Tailor Swift")),
-      notCounted: await averageMs(200, () => checkEntry(db, crowded.initials, `${crowdedSound.match_key}qq`)),
+      accepted: await averageMs(200, () => checkEntry(db, { initials: real.initials, text: "Taylor Swift" }, 0)),
+      corrected: await averageMs(200, () => checkEntry(db, { initials: real.initials, text: "Tailor Swift" }, 0)),
+      notCounted: await averageMs(200, () => checkEntry(db, { initials: crowded.initials, text: `${crowdedSound.match_key}qq` }, 0)),
       famousMissed: await averageMs(200, () => famousMissed(db, crowded.initials, found, MISSED_LIMIT)),
     };
 
