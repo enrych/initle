@@ -18,7 +18,10 @@ export const tooManyPlayersError = () => new HttpError(429, TOO_MANY, ApiErrorCo
 /** Presence ("active 12m ago") is written at most this often per player. */
 const LAST_SEEN_GAP_MS = MINUTE_MS;
 
-/** What POST /api/me may set (validated: an avatar from the set). `hidden` is the wire name of "not on the global boards" (show_on_leaderboard = 0). */
+/**
+ * What POST /api/me may set (validated). `avatar` is the wire name of the emoji picked, one from the set; `hidden` that
+ * of "not on the global boards" (show_on_leaderboard = 0).
+ */
 export type ProfileInput = { name: string; avatar: string; showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
 
 /**
@@ -30,7 +33,7 @@ export async function ensurePlayer(db: D1Database, token: string, mayCreate: May
   const found = await findPlayer(db, token);
   if (found) return found;
   if (!(await mayCreate())) return null;
-  return insertPlayer(db, token, { name: suggestName(), avatar: pick(AVATARS), showPhoto: 1, showOnLeaderboard: 1, streakReminders: 1 });
+  return insertPlayer(db, token, { name: suggestName(), emoji: pick(AVATARS), showPhoto: 1, showOnLeaderboard: 1, streakReminders: 1 });
 }
 
 /**
@@ -40,13 +43,12 @@ export async function ensurePlayer(db: D1Database, token: string, mayCreate: May
 export async function saveProfile(db: D1Database, token: string, input: ProfileInput, mayCreate: MayCreate, known?: Player | null): Promise<Player> {
   const name = checkName(input.name);
   if (!name.ok) throw new HttpError(400, name.message);
-  const { avatar } = input;
   const existing = known !== undefined ? known : await findPlayer(db, token);
-  if (existing) return updateOwnProfile(db, existing, { ...input, name: name.text, avatar });
+  if (existing) return updateOwnProfile(db, existing, { ...input, name: name.text });
   if (!(await mayCreate())) throw tooManyPlayersError();
   return insertPlayer(db, token, {
     name: name.text,
-    avatar,
+    emoji: input.avatar,
     showPhoto: input.showPhoto === false ? 0 : 1,
     showOnLeaderboard: input.hidden ? 0 : 1,
     streakReminders: input.reminders === false ? 0 : 1,
@@ -56,7 +58,7 @@ export async function saveProfile(db: D1Database, token: string, input: ProfileI
 async function updateOwnProfile(db: D1Database, existing: Player, input: ProfileInput): Promise<Player> {
   const profile = {
     name: input.name,
-    avatar: input.avatar,
+    emoji: input.avatar,
     showPhoto: input.showPhoto === undefined ? existing.show_photo : input.showPhoto ? 1 : 0,
     showOnLeaderboard: input.hidden === undefined ? existing.show_on_leaderboard : input.hidden ? 0 : 1,
     streakReminders: input.reminders === undefined ? existing.streak_reminders : input.reminders ? 1 : 0,
@@ -65,7 +67,7 @@ async function updateOwnProfile(db: D1Database, existing: Player, input: Profile
   const updated = {
     ...existing,
     name: profile.name,
-    avatar: profile.avatar,
+    emoji: profile.emoji,
     show_photo: profile.showPhoto,
     show_on_leaderboard: profile.showOnLeaderboard,
     streak_reminders: profile.streakReminders,
@@ -75,7 +77,7 @@ async function updateOwnProfile(db: D1Database, existing: Player, input: Profile
 }
 
 const isShownDifferently = (before: Player, after: Player) =>
-  before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.avatar !== after.avatar || before.show_photo !== after.show_photo;
+  before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.emoji !== after.emoji || before.show_photo !== after.show_photo;
 
 /** What anyone may see of the player with this friend code, or null. */
 export async function publicProfile(db: D1Database, code: string, now = calendarNow()): Promise<Profile | null> {

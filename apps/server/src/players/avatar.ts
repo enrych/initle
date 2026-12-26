@@ -9,17 +9,18 @@ import type { playersAsP } from "./player";
 type PlayersTable = typeof players | typeof playersAsP;
 
 /**
- * What an avatar is built from. `avatar` (as `players` names it): the emoji the player picked. `photo_url`: the photo
- * of their sign-in, whether or not they show it; null: none.
+ * What an avatar is built from. `emoji`: the one the player picked, which the `players` table and the app's requests
+ * call `avatar`; on the server that word is only ever an Avatar. `photo_url`: the photo of their sign-in, whether or
+ * not they show it; null: none.
  */
-export type AvatarSource = { avatar: string; show_photo: number; photo_url: string | null };
+export type AvatarSource = { emoji: string; show_photo: number; photo_url: string | null };
 
 /** An AvatarSource as a query reads it from `table`: players, under the name that query gives it. */
-export const avatarColumns = (table: PlayersTable) => ({ avatar: table.avatar, show_photo: table.show_photo, photo_url: sql<string | null>`${signInPhotoUrl(table)}` });
+export const avatarColumns = (table: PlayersTable) => ({ emoji: table.avatar, show_photo: table.show_photo, photo_url: sql<string | null>`${signInPhotoUrl(table)}` });
 
 export function avatarOf(source: AvatarSource): Avatar {
-  if (source.show_photo === 1 && source.photo_url !== null) return { kind: "photo", photoUrl: source.photo_url, emoji: source.avatar };
-  return { kind: "emoji", emoji: source.avatar };
+  if (source.show_photo === 1 && source.photo_url !== null) return { kind: "photo", photoUrl: source.photo_url, emoji: source.emoji };
+  return { kind: "emoji", emoji: source.emoji };
 }
 
 /** A player can save several sign-ins: the photo is that of the one saved first that has one, so saving another never changes it. */

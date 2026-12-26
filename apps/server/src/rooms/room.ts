@@ -138,7 +138,7 @@ export class Room extends Server<Env> {
     const player = await this.findPlayerOfToken(msg.token);
     const account = player && { accountId: player.account_id, friendId: player.friend_code };
     // The emoji is the one this device picked, as the name is: its player may not have saved it yet.
-    const avatar = player ? avatarOf({ ...player, avatar: msg.avatar }) : emojiAvatar(msg.avatar);
+    const avatar = player ? avatarOf({ ...player, emoji: msg.avatar }) : emojiAvatar(msg.avatar);
     const token = await seatToken(msg.token);
     const existing = this.seatOf(token);
     const current = conn.state?.role === "player" ? conn.state.playerId : null;

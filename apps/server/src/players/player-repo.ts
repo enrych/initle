@@ -9,8 +9,8 @@ const CODE_CHECK_MS = HOUR_MS;
 /** Friend-code clashes retried before giving up. */
 const MAX_CREATE_ATTEMPTS = 6;
 
-export type NewPlayer = { name: string; avatar: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
-export type Profile = { name: string; avatar: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
+export type NewPlayer = { name: string; emoji: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
+export type Profile = { name: string; emoji: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
 
 export async function findPlayer(db: D1Database, token: string): Promise<Player | null> {
   const hash = await sha256Hex(token);
@@ -55,7 +55,7 @@ async function insertPlayerWithDevice(
     account_id: accountId,
     friend_code: code,
     name: fields.name,
-    avatar: fields.avatar,
+    avatar: fields.emoji,
     show_photo: fields.showPhoto,
     show_on_leaderboard: fields.showOnLeaderboard,
     streak_reminders: fields.streakReminders,
@@ -77,7 +77,7 @@ function newPlayerRow(id: number, accountId: string, code: string, fields: NewPl
     account_id: accountId,
     friend_code: code,
     name: fields.name,
-    avatar: fields.avatar,
+    emoji: fields.emoji,
     show_photo: fields.showPhoto,
     photo_url: null,
     show_on_leaderboard: fields.showOnLeaderboard,
@@ -107,7 +107,7 @@ async function friendCodeLength(db: D1Database): Promise<number> {
 export async function updateProfile(db: D1Database, playerId: number, profile: Profile, now: number): Promise<void> {
   await database(db)
     .update(players)
-    .set({ name: profile.name, avatar: profile.avatar, show_photo: profile.showPhoto, show_on_leaderboard: profile.showOnLeaderboard, streak_reminders: profile.streakReminders, last_seen_at: now })
+    .set({ name: profile.name, avatar: profile.emoji, show_photo: profile.showPhoto, show_on_leaderboard: profile.showOnLeaderboard, streak_reminders: profile.streakReminders, last_seen_at: now })
     .where(eq(players.id, playerId));
 }
 
