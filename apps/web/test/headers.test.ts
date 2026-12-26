@@ -13,7 +13,7 @@ function sourcesOf(directive: string): string[] {
 }
 
 describe("the Content-Security-Policy", () => {
-  it("lets images load from the app itself and the avatar photo host (with its subdomains), and from nowhere else", () => {
-    expect(sourcesOf("img-src")).toEqual(["'self'", "data:", "blob:", `https://${AVATAR_PHOTO_HOST}`, `https://*.${AVATAR_PHOTO_HOST}`]);
+  it("lets images load from the app itself and the avatar photo host, and from nowhere else", () => {
+    expect(sourcesOf("img-src")).toEqual(["'self'", "data:", "blob:", `https://${AVATAR_PHOTO_HOST}`]);
   });
 });

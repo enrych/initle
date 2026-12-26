@@ -61,6 +61,5 @@ function readName(name: unknown): string | null {
 function readPictureUrl(picture: unknown): string | null {
   if (typeof picture !== "string" || picture.length > PICTURE_URL_MAX_LENGTH || !URL.canParse(picture)) return null;
   const url = new URL(picture);
-  const isOnPhotoHost = url.hostname === AVATAR_PHOTO_HOST || url.hostname.endsWith(`.${AVATAR_PHOTO_HOST}`);
-  return url.protocol === "https:" && isOnPhotoHost && url.href.length <= PICTURE_URL_MAX_LENGTH ? url.href : null;
+  return url.protocol === "https:" && url.hostname === AVATAR_PHOTO_HOST && url.href.length <= PICTURE_URL_MAX_LENGTH ? url.href : null;
 }

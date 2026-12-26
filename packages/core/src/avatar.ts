@@ -10,9 +10,10 @@ export type Avatar =
 export const emojiAvatar = (emoji: string): Avatar => ({ kind: "emoji", emoji });
 
 /**
- * The only host an avatar's photo is loaded from, subdomains included (Google serves profile photos from
- * lh3.googleusercontent.com). A sign-in's photo URL is kept only when it is on it (apps/server/src/auth/google-id-token.ts),
- * and the site's Content-Security-Policy lets images load from nowhere else (apps/web/public/_headers, which
- * apps/web/test/headers.test.ts holds to this).
+ * The only host an avatar's photo is loaded from: where Google serves profile photos. Not the rest of
+ * googleusercontent.com, which serves what anyone uploads to other Google products. A sign-in's photo URL is kept only
+ * when it is on this host (apps/server/src/auth/google-id-token.ts), and the site's Content-Security-Policy lets images
+ * load from nowhere else (apps/web/public/_headers, which apps/web/test/headers.test.ts holds to this). A photo
+ * anywhere else doesn't load, and the avatar shows its emoji.
  */
-export const AVATAR_PHOTO_HOST = "googleusercontent.com";
+export const AVATAR_PHOTO_HOST = "lh3.googleusercontent.com";
