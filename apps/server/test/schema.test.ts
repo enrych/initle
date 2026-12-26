@@ -12,10 +12,12 @@ describe("schema (#94)", () => {
     expect(tables.map((t) => t.name)).toEqual([
       "daily_results",
       "devices",
+      "entry_reviews",
       "feedback",
       "friends",
       "identities",
       "job_cursors",
+      "name_rulings",
       "name_spellings",
       "names",
       "packs",
