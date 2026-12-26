@@ -2,7 +2,6 @@ import { CONFIG, type RoundsView } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router";
-import { ComingSoon } from "../../shared/ui/ComingSoon";
 import { StageScreen } from "../../shared/ui/screenSize";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
 import { inviteUrl } from "../../shared/share/share";
@@ -61,7 +60,7 @@ export function StagePage() {
         </header>
         <main className="flex flex-1 items-center justify-center py-8">
           {/* TODO(#193): the round, its reveal and the leaderboard on the big screen. */}
-          {view.phase === "lobby" ? <StageLobby view={view} url={url} host={host} /> : <ComingSoon title="Rounds">The game's screens are coming soon.</ComingSoon>}
+          {view.phase === "lobby" ? <StageLobby view={view} url={url} host={host} /> : <p className="text-3xl text-muted">The game's screens are coming soon.</p>}
         </main>
         {conn.status !== "open" && <p className="text-center text-xl text-set">Reconnecting…</p>}
         {view.paused && (

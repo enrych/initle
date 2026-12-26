@@ -1,7 +1,6 @@
 import type { RoundsView } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { HowToPlay } from "../../shared/game/HowToPlay";
-import { ComingSoon } from "../../shared/ui/ComingSoon";
 import { Modal } from "../../shared/ui/ui";
 import { useRoomInvite } from "./InviteSheet";
 import { rememberLastRoom } from "./lastRoom";
@@ -66,7 +65,7 @@ function useLeaveWarning(inGame: boolean) {
 function PhaseScreen({ view }: { view: RoundsView }) {
   if (view.phase === "lobby") return <LobbyScreen />;
   // TODO(#193): the round, its reveal and the leaderboard.
-  return <ComingSoon title="Rounds">The game's screens are coming soon.</ComingSoon>;
+  return <p className="panel-sm p-4 text-center font-bold text-muted">The game's screens are coming soon.</p>;
 }
 
 /** The room code (tap to invite), the phase's clock, pause and the menu. */

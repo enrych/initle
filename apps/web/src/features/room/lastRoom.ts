@@ -1,7 +1,7 @@
 import { IDLE_TTL_PAUSED_MS } from "@initle/core/client";
 import { store } from "../../shared/storage/storage";
 
-const LAST_ROOM_KEY = "initle:lastRoom";
+export const LAST_ROOM_KEY = "initle:lastRoom";
 
 type LastRoom = { code: string; at: number };
 

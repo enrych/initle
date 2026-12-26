@@ -17,7 +17,6 @@
   --color-ink: #ffffff;
   --color-muted: #cdbcff;
   --color-cream: #fff3d6;
-  --color-cream-dark: #ecd3a0;
   --color-crack: #3f8cff;
   --color-fake: #ff4fa0;
   --color-set: #ffc531;
@@ -136,13 +135,6 @@ body {
   .btn3d:disabled {
     filter: grayscale(0.6) brightness(0.8);
   }
-  /* A letter tile */
-  .tile {
-    background: var(--color-cream);
-    color: var(--color-outline);
-    border: 3px solid var(--color-outline);
-    box-shadow: 0 4px 0 var(--color-outline), inset 0 -4px 0 var(--color-cream-dark);
-  }
   .text-outline {
     -webkit-text-stroke: 1.5px var(--color-outline);
     paint-order: stroke fill;
@@ -152,11 +144,6 @@ body {
   }
 }
 
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-8px) rotate(-1deg); }
-  40%, 80% { transform: translateX(8px) rotate(1deg); }
-}
 @keyframes bob {
   0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
   50% { transform: translateY(-6px) rotate(var(--r, 0deg)); }
@@ -165,7 +152,6 @@ body {
   0% { transform: translateY(0) rotate(var(--r, 0deg)); }
   100% { transform: translateY(-120vh) rotate(calc(var(--r, 0deg) + 160deg)); }
 }
-.animate-shake { animation: shake 380ms ease-in-out; }
 .animate-bob { animation: bob 2.8s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
