@@ -11,7 +11,7 @@ export function displayNameOf(title: string): string {
 
 /**
  * The name with the spellings of its title and alternate names, each kept once; null when its own name is left out
- * (#135: a name with digits doesn't count, even if an alternate name has none).
+ * (a name with digits doesn't count, even if an alternate name has none).
  */
 export function indexName(wikidataId: number, title: string, alternates: readonly string[], fame: number): IndexedName | null {
   const name = displayNameOf(title);

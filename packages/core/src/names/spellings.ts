@@ -1,5 +1,5 @@
-// A name's initials and the keys it is matched by: the rows of name_spellings (#135's technical design), one owner for
-// the importer, the server and the web.
+// A name's initials and the keys it is matched by, the rows of name_spellings: one owner for the importer, the server
+// and the web.
 import { soundKey } from "./sound-key";
 import { splitWords, type Word } from "./words";
 
