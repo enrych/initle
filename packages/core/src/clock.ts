@@ -1,6 +1,6 @@
-// The Daily's calendar and clock: each player gets a new Daily at their own local midnight. A puzzle belongs to a
-// calendar date (puzzles.daily_date, the same for everyone); a player's "today" is that date in their IANA time
-// zone, computed when needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
+// The Daily's calendar and clock: each player gets a new Daily at their own local midnight. A Daily belongs to a
+// calendar date (the same for everyone); a player's "today" is that date in their IANA time zone, computed when
+// needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
 // one day of the UTC date: anything else is refused (falls back to the UTC date).
 import { setBounded } from "./collections";
 import { DAY_MS, MINUTE_MS } from "./time";
@@ -12,7 +12,7 @@ export function dayNumber(at: number): number {
   return Math.floor((at - DAILY_EPOCH) / DAY_MS) + 1;
 }
 
-/** A Daily's calendar date (`puzzles.daily_date`). */
+/** A Daily's calendar date (YYYY-MM-DD). */
 export function dayDate(day: number): string {
   return new Date(DAILY_EPOCH + (day - 1) * DAY_MS).toISOString().slice(0, 10);
 }
@@ -73,7 +73,7 @@ export function msToMidnight(zone: string, now: number): number {
   return left;
 }
 
-/** "3 h 12 m", "45 m", "under a minute": how long until the next puzzle. */
+/** "3 h 12 m", "45 m", "under a minute": how long until the next Daily. */
 export function untilText(ms: number): string {
   const mins = Math.floor(ms / MINUTE_MS);
   if (mins < 1) return "under a minute";

@@ -1,7 +1,6 @@
-import { FRIEND_CODE_RE, type Me } from "@initle/core";
+import { FRIEND_CODE_RE, type Me, dateDay } from "@initle/core";
 import { Hono } from "hono";
 import { track, whoOf } from "../analytics/analytics";
-import { readDailyRecord } from "../daily/record";
 import { respondToError } from "../platform/errors";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
@@ -11,8 +10,8 @@ import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./pla
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
 import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
-/** The player as the app keeps it, with their Daily record. */
-const meResponse = async (db: D1Database, p: Player, today: number): Promise<Me> => ({
+/** The player as the app keeps it, their streak as it stands on day `today` (the player's own today). */
+const meResponse = (p: Player, today: number): Me => ({
   id: p.friend_code,
   name: p.name,
   avatar: p.avatar,
@@ -20,7 +19,7 @@ const meResponse = async (db: D1Database, p: Player, today: number): Promise<Me>
   reminders: p.streak_reminders === 1,
   streak: liveStreak(p, today),
   best: p.best_streak,
-  daily: await readDailyRecord(db, p.id, today),
+  lastPlayedDay: p.last_played_date === null ? null : dateDay(p.last_played_date),
 });
 
 export const players = new Hono<PlayerEnv>()
@@ -30,7 +29,7 @@ export const players = new Hono<PlayerEnv>()
     const token = requireToken(c.req.raw);
     const input = parseBody(ProfileRequest, await readJson(c.req.raw), PROFILE_INVALID);
     const me = await saveProfile(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
-    return json(await meResponse(c.env.DB, me, playerToday(c.req.raw, me)));
+    return json(meResponse(me, playerToday(c.req.raw, me)));
   })
   // Delete my account and everything kept for it. create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -46,7 +45,7 @@ export const players = new Hono<PlayerEnv>()
     // The app calls this once per open: a game_opened for analytics, and presence for the friends list.
     ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
     rememberOpened(c.env, ctxOf(c), c.req.raw, me);
-    return json(await meResponse(c.env.DB, me, playerToday(c.req.raw, me)));
+    return json(meResponse(me, playerToday(c.req.raw, me)));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
     const code = c.req.param("code");

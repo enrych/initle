@@ -47,10 +47,10 @@ describe("the limits table", { retry: 1 }, () => {
 
   it("counts each action and each key separately", async () => {
     const a = { account: crypto.randomUUID() };
-    for (let i = 0; i < BUDGETS.PLAY_LIMITER.limit; i++) await allowed(env, "daily", a);
-    expect(await allowed(env, "daily", a)).toBe(false);
-    expect(await allowed(env, "solo", a)).toBe(true); // another action, same binding
-    expect(await allowed(env, "daily", { account: crypto.randomUUID() })).toBe(true); // another account
+    for (let i = 0; i < BUDGETS.WRITE_LIMITER.limit; i++) await allowed(env, "friend", a);
+    expect(await allowed(env, "friend", a)).toBe(false);
+    expect(await allowed(env, "room", a)).toBe(true); // another action, same binding
+    expect(await allowed(env, "friend", { account: crypto.randomUUID() })).toBe(true); // another account
   });
 });
 
@@ -90,8 +90,8 @@ describe("the limit middleware", { retry: 1 }, () => {
   it("asks the new-account backstop once per request", async () => {
     const ip = freshIp();
     await leave(ip, 3);
-    // Solo with a new token: the limiter makes the player; the handler and analytics reuse it.
-    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"] } })).status).toBe(200);
+    // A room made with a new token: the limiter makes the player, and nothing after it asks again.
+    expect((await call("/api/rooms", { token: newToken(), ip, body: {} })).status).toBe(200);
     // POST /api/me with a new token: made once, by the handler, after the name checks out.
     expect((await call("/api/me", { token: newToken(), ip, body: { name: "Dee", avatar: AVATARS[0] } })).status).toBe(200);
     expect(await remaining(ip)).toBe(1);
@@ -109,11 +109,11 @@ describe("the limit middleware", { retry: 1 }, () => {
   it("over the cap, a request still asks the backstop once", async () => {
     const ip = freshIp();
     await leave(ip, 0);
-    // Count the IP binding's uses: one backstop ask (refused), then Solo's own limit, per IP for want of an account.
+    // Count the IP binding's uses: one backstop ask (refused), then the room limit, per IP for want of an account.
     let uses = 0;
     const IP_LIMITER = { limit: (o: RateLimitOptions) => (uses++, env.IP_LIMITER.limit(o)) };
     const counted = new Proxy(env, { get: (t, k) => (k === "IP_LIMITER" ? IP_LIMITER : Reflect.get(t, k)) });
-    expect((await call("/api/solo/next", { token: newToken(), ip, body: { packs: ["idioms"] }, env: counted })).status).toBe(200);
+    expect((await call("/api/rooms", { token: newToken(), ip, body: {}, env: counted })).status).toBe(200);
     expect(uses).toBe(2);
   });
 

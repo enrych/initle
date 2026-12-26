@@ -20,7 +20,7 @@ export type Player = {
   show_on_leaderboard: number;
   cur_streak: number;
   best_streak: number;
-  /** The date of the Daily last played (finished, solved or failed): the streak lives while it's yesterday or later. */
+  /** The date of the Daily last played: the streak lives while it's yesterday or later. */
   last_played_date: string | null;
   /** IANA zone: decides the player's today when a request doesn't name one, and when reminders go out. */
   time_zone: string | null;
@@ -72,9 +72,3 @@ export const streakOnOwnDate = (p: Pick<Player, "cur_streak" | "last_played_date
 
 /** The player's today: the zone this request names, else the one stored for them, else UTC. */
 export const playerToday = (req: Request, player?: Player | null) => today(requestZone(req) ?? player?.time_zone);
-
-/** The Daily number asked for in `?day=`, up to `todayNumber`; anything else is today. */
-export function requestedDay(url: URL, todayNumber: number): number {
-  const requested = Number(url.searchParams.get("day") ?? todayNumber);
-  return Number.isInteger(requested) && requested >= 1 && requested <= todayNumber ? requested : todayNumber;
-}

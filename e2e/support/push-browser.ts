@@ -11,14 +11,14 @@ import type { Subscription } from "./webpush-receiver";
 /** Where the stand-in PushManager keeps the server key it subscribed with; none: not subscribed. */
 const SUBSCRIBED_KEY = "e2e:pushSubscribedWith";
 
-/** Opens the app's Daily in a fresh profile of the suites' browser (`channel`, playwright.config.ts), once its service
+/** Opens the app's Friends page in a fresh profile of the suites' browser (`channel`, playwright.config.ts), once its service
  * worker is ready. */
 export async function openPushProfile(chromium: BrowserType, baseURL: string, channel: string | undefined) {
   const profile = mkdtempSync(join(tmpdir(), "initle-push-"));
   const context = await chromium.launchPersistentContext(profile, { channel, viewport: PHONE.viewport });
   await context.grantPermissions(["notifications"], { origin: baseURL });
   const page: Page = context.pages()[0] ?? (await context.newPage());
-  await page.goto(`${baseURL}/daily`);
+  await page.goto(`${baseURL}/friends`);
   await page.evaluate(() => navigator.serviceWorker.ready);
   const close = async () => {
     await context.close();

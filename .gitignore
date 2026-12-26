@@ -10,10 +10,11 @@
 **/.wrangler-m2*.jsonc
 **/e2e/.workers
 
-# Raw Wikidata results and import batches (answers) of tools/import (#104): local only, never in this public repo
+# What tools/import fetched: local only
 tools/import/.cache
+# Batches of the removed puzzle import (answers, TMDB data) may still sit in a checkout: never commit them
 tools/import/batches
 
-# Local secrets for owner tools (import, Drizzle Studio): copy .env.example to .env
+# Local secrets for owner tools (Drizzle Studio): copy .env.example to .env
 **/.env
 !.env.example

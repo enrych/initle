@@ -6,9 +6,9 @@ import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { KNOWN_ANSWERS_FILE, KNOWN_PACK } from "./catalogue";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
+import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
 import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
@@ -32,7 +32,7 @@ export default async function globalSetup() {
 
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
-  // Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
+  // A sign-in's cookies are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
   // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
   const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
@@ -40,9 +40,9 @@ function buildSettings(): Record<WorkerName, Settings> {
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
     analytics: { ...full, ...googleSettings(STUB_PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.posthog}`, POSTHOG_KEY },
-    // Fail closed: no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't supply one). No POSTHOG_KEY
-    // either, but a PostHog host: analytics must send nothing.
-    nosecret: { POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
+    // Fail closed: Google sign-in configured, but no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't
+    // supply one). No POSTHOG_KEY either, but a PostHog host: analytics must send nothing.
+    nosecret: { ...googleSettings(STUB_PORTS.noSecretGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
     maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
     // wrangler.jsonc sets the production public key: blanked, the Worker serves none.
     novapid: { ...testing, VAPID_PUBLIC_KEY: "" },
@@ -64,18 +64,10 @@ const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
-  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", ABOUT_SEED]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
-  await saveKnownAnswers();
-}
-
-/** KNOWN_PACK's answers, for the bots that know them (catalogue.ts). */
-async function saveKnownAnswers() {
-  const output = await wrangler(["d1", "execute", "DB", ...localState("default"), "--json", "--command", `SELECT answer FROM puzzles WHERE pack_id = '${KNOWN_PACK}'`]);
-  const [{ results }] = JSON.parse(output) as [{ results: { answer: string }[] }];
-  writeFileSync(KNOWN_ANSWERS_FILE, JSON.stringify(results.map((row) => row.answer)));
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
 }
 
 function writeSettingsFile(name: WorkerName, settings: Settings) {
@@ -89,26 +81,23 @@ const NAMES_SEED = "seeds/names.sql";
 const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
 
-/**
- * "About this" blurbs (the seed has none): every puzzle gets one, long enough to fold ("More") in Movies, except
- * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is the Daily of TEST_NOW's date or a
- * day either side (every zone's today): every Daily has one.
- */
-const ABOUT_SEED =
-  "UPDATE puzzles SET about = CASE pack_id " +
-  "WHEN 'movies' THEN 'Test blurb for ' || id || '. Written in our own words, it tells you a little more about the film once the round is over, folded to two lines on a phone until you tap More.' " +
-  "ELSE 'Test blurb for ' || id || '. Shown under the answer once the puzzle ends.' END " +
-  `WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('${TEST_NOW}', '-1 day') AND date('${TEST_NOW}', '+1 day');`;
+/** The maintenance Worker's one existing player, named "Known". */
+const maintenancePlayerSeed = () => playerSeed({ token: MAINTENANCE_PLAYER_TOKEN, friendCode: "MANTAB", name: "Known", timeZone: null, streak: null });
 
-/** The maintenance Worker's one existing player, named "Known". `wrangler d1 execute` takes no bound parameters: every
- * value here is made by this function (hex, a UUID, a number), never read from outside. */
-function maintenancePlayerSeed() {
-  const tokenHash = createHash("sha256").update(MAINTENANCE_PLAYER_TOKEN).digest("hex");
+/**
+ * A player and their device, as SQL. `wrangler d1 execute` takes no bound parameters: every value here is made by the
+ * suites (hex, a UUID, a number, a constant of theirs), never read from outside.
+ */
+function playerSeed(player: SeededPlayer) {
+  const tokenHash = createHash("sha256").update(player.token).digest("hex");
   const now = Date.now();
+  const accountId = uuidv7(now);
+  const { days, lastPlayedDate } = player.streak ?? { days: 0, lastPlayedDate: null };
+  const text = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
   return (
-    "INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at) " +
-    `VALUES (1, '${uuidv7(now)}', 'MANTAB', 'Known', '${AVATARS[0]}', ${now}, ${now}); ` +
-    `INSERT INTO devices (token_hash, player_id, created_at) VALUES ('${tokenHash}', 1, ${now});`
+    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, cur_streak, best_streak, last_played_date, created_at, last_seen_at) " +
+    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '${AVATARS[0]}', ${text(player.timeZone)}, ${days}, ${days}, ${text(lastPlayedDate)}, ${now}, ${now}); ` +
+    `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}';`
   );
 }
 

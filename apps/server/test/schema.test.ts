@@ -1,7 +1,7 @@
-// The schema after #94 (migrations/0011), #95 (0013, games dropped), #103 (0014: solo_progress; 0015: content_version
-// dropped), #104 (0018: puzzles.source), #107 (0019: job_cursors) and #165 (0023: puzzles.imdb_id).
+// The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, job_cursors, packs,
+// puzzles, solo_progress) stay until one release after the switch (#156): nothing reads or writes them.
 import { describe, expect, it } from "vitest";
-import { count, dailyItem, db, makePlayer } from "./helpers";
+import { count, db, makePlayer } from "./helpers";
 
 const all = async <T>(sql: string) => (await db.prepare(sql).all<T>()).results;
 const refused = async (sql: string, ...binds: unknown[]) => expect(db.prepare(sql).bind(...binds).run()).rejects.toThrow();
@@ -49,7 +49,6 @@ describe("schema (#94)", () => {
   it("refuses what the checks forbid", async () => {
     const { player } = await makePlayer();
     const other = (await makePlayer()).player;
-    const item = await dailyItem(30);
     await refused("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = ?", player.id);
     await refused("UPDATE players SET show_on_leaderboard = 2 WHERE id = ?", player.id);
     await refused("UPDATE players SET cur_streak = 'many' WHERE id = ?", player.id); // STRICT: text isn't a number
@@ -59,38 +58,9 @@ describe("schema (#94)", () => {
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, picture_url) VALUES ('google', 'x', ?, 1, 'http://lh3.googleusercontent.com/a')", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, email) VALUES ('google', 'x', ?, 1, 'no-at-sign')", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, name) VALUES ('google', 'x', ?, 1, '')", player.id);
-    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at, solved_at, failed_at) VALUES (?, ?, '[]', 1, 2, 2)", player.id, item.id);
-    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, ?, '[1,2,3,4,5,6]', 1)", player.id, item.id);
-    await refused("INSERT INTO daily_results (player_id, puzzle_id, attempts, started_at) VALUES (?, 'nope-1', '[]', 1)", player.id);
     await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
-    expect(await count("daily_results", "player_id = ?", player.id)).toBe(0);
   });
 
-  it("keeps one puzzle per import source, in the 'wikidata:Q<n>' form (#104)", async () => {
-    const add = (n: number, source: string | null) =>
-      db.prepare("INSERT INTO puzzles (id, pack_id, answer, hint, source) VALUES (?, 'movies', ?, 'a hint', ?)").bind(`movies-${900000 + n}`, `Answer Number ${n}`, source).run();
-    await add(1, "wikidata:Q42");
-    await add(2, null);
-    await add(3, null);
-    await expect(add(4, "wikidata:Q42")).rejects.toThrow();
-    for (const bad of ["wikidata:Q", "wikidata:Q0", "wikidata:Q12a", "Q42", "imdb:tt0111161"]) await expect(add(5, bad), bad).rejects.toThrow();
-    expect(await count("puzzles", "source = 'wikidata:Q42'")).toBe(1);
-  });
-
-  it("keeps one puzzle per IMDb id, in the 'tt<n>' form, beside or without a source (#165)", async () => {
-    const add = (n: number, source: string | null, imdbId: string | null) =>
-      db
-        .prepare("INSERT INTO puzzles (id, pack_id, answer, hint, source, imdb_id) VALUES (?, 'movies', ?, 'a hint', ?, ?)")
-        .bind(`movies-${910000 + n}`, `Answer Number ${n}`, source, imdbId)
-        .run();
-    await add(1, null, "tt0111161");
-    await add(2, "wikidata:Q910002", "tt0068646");
-    await add(3, null, null);
-    await add(4, null, null);
-    await expect(add(5, null, "tt0111161")).rejects.toThrow();
-    for (const bad of ["tt", "tt12a", "nm0000001", "0111161", "TT0111161"]) await expect(add(6, null, bad), bad).rejects.toThrow();
-    expect(await count("puzzles", "imdb_id = 'tt0111161'")).toBe(1);
-  });
   it("keeps no compaction cursor: old Daily games keep every guess (#182)", async () => {
     expect(await count("job_cursors")).toBe(0);
   });

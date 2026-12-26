@@ -108,11 +108,6 @@ export async function updateProfile(db: D1Database, playerId: number, profile: P
     .where(eq(players.id, playerId));
 }
 
-/** Store the player's time zone. */
-export async function saveTimeZone(db: D1Database, playerId: number, zone: string): Promise<void> {
-  await database(db).update(players).set({ time_zone: zone }).where(eq(players.id, playerId));
-}
-
 /**
  * Store when the player was last seen (and the zone the request named, if any), at most once per `minGapMs` unless
  * the zone changed.
@@ -127,7 +122,7 @@ export async function saveLastSeen(db: D1Database, playerId: number, now: number
 
 /**
  * Delete the player behind this token hash, for good: one statement, and the foreign keys (ON DELETE CASCADE) remove
- * its devices, sign-ins, friends (both ways), Daily results, Solo progress, push subscriptions and room invites.
+ * its devices, sign-ins, friends (both ways), push subscriptions and room invites, and what the game kept for it.
  * Returns the deleted account id, or null when the token has no player.
  */
 export async function deletePlayerByTokenHash(db: D1Database, hash: string): Promise<string | null> {

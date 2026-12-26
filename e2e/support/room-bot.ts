@@ -1,5 +1,5 @@
 // A room seat over a plain WebSocket: a bot that joins a room and reads the views the Room sends it.
-import type { ClientMessage, GameEvent, ServerMessage, View } from "@initle/core";
+import type { ClientMessage, RoundsEvent, RoundsView, ServerMessage } from "@initle/core";
 import { expect } from "@playwright/test";
 import { apiClient, AVATAR, CLIENT_IP_HEADER, newClientIp, newToken, okBody } from "./api";
 
@@ -16,14 +16,14 @@ export class ClientSocket extends WebSocket {
 export type RoomBot = {
   name: string;
   /** The latest view the Room sent this seat. */
-  view: () => View;
-  events: GameEvent[];
+  view: () => RoundsView;
+  events: RoundsEvent[];
   errors: ServerError[];
   /** Every message received, as sent. */
   received: string[];
   send: (message: ClientMessage | Record<string, unknown>) => void;
   /** Waits until the latest view satisfies `isReady`. */
-  waitForView: (isReady: (view: View) => unknown, what: string, timeout?: number) => Promise<View>;
+  waitForView: (isReady: (view: RoundsView) => unknown, what: string, timeout?: number) => Promise<RoundsView>;
   isOpen: () => boolean;
   close: () => void;
 };
@@ -40,7 +40,7 @@ export const openStage = (baseURL: string, code: string) => openSocket(roomUrl(b
 
 async function openSocket(url: string, name: string): Promise<RoomBot> {
   const socket = new ClientSocket(url);
-  let latest: View | null = null;
+  let latest: RoundsView | null = null;
   const bot: RoomBot = {
     name,
     view: () => latest!,

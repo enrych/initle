@@ -7,7 +7,7 @@ import { requestZone } from "../platform/time-zones";
 import { forgetAccount, forgetToken } from "./accounts";
 import { publishShownPlayerChange } from "./events";
 import { type Player, streakOnOwnDate } from "./player";
-import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, saveTimeZone, updateProfile } from "./player-repo";
+import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
 import { calendarNow } from "../platform/calendar";
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
@@ -80,13 +80,6 @@ export async function deleteAccount(db: D1Database, token: string): Promise<stri
   forgetAccount(accountId);
   publishShownPlayerChange();
   return accountId;
-}
-
-/** Store the zone this request names as the player's, in the background, when it changed (first visit, travel). */
-export function rememberZone(env: Env, ctx: ExecutionContext, req: Request, player: Player | null | undefined): void {
-  const zone = requestZone(req);
-  if (!player || !zone || zone === player.time_zone || writesPaused(env)) return;
-  ctx.waitUntil(saveTimeZone(env.DB, player.id, zone).catch((e) => console.error("rememberZone", e)));
 }
 
 /** The app opened: store presence and the request's zone in the background (at most once a minute, or on a new zone). */

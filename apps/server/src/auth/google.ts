@@ -9,7 +9,7 @@ import { type IdentityProfile, saveIdentityProfile } from "./identity-profile";
 import { type SignInOutcome, confirmSignIn, describePendingSignIn, pageOrigin, signInWith } from "./sign-in";
 import { HttpError } from "../platform/errors";
 import { writesPaused } from "../platform/maintenance";
-import { requireProgressSecret } from "../platform/progress-secret";
+import { requireSignInSecret } from "./sign-in-secret";
 
 type GoogleEnv = Pick<
   Env,
@@ -37,7 +37,7 @@ const STATE_TTL_MS = 5 * MINUTE_MS;
 const PENDING_TTL_MS = 10 * MINUTE_MS;
 const PENDING_PURPOSE = "google-pending";
 const PENDING_EXPIRED = "That took too long. Sign in again.";
-/** Signed for this purpose only (core macInput), so it can never pass as a progress token or the other way round. */
+/** Each cookie is signed for its own purpose (core signJson), so one can never pass as the other. */
 const STATE_PURPOSE = "google-state";
 const HEX32 = /^[0-9a-f]{32}$/;
 
@@ -188,7 +188,7 @@ async function followUp(env: GoogleEnv, ctx: ExecutionContext, { account, outcom
   if (outcome.result === "ok" && outcome.merge) ctx.waitUntil(alias(env, outcome.merge));
   if (outcome.result !== "confirm") return;
   const pending: Pending = { h: state.h, s: account.subject, p: account.profile, u: outcome.guestId, n: randomHex(16), o: state.o, e: Date.now() + PENDING_TTL_MS };
-  headers.append("set-cookie", cookie(await signJson(requireProgressSecret(env, "Sign-in"), pending, PENDING_PURPOSE), state.o, PENDING_TTL_MS / 1000, PENDING_COOKIE));
+  headers.append("set-cookie", cookie(await signJson(requireSignInSecret(env), pending, PENDING_PURPOSE), state.o, PENDING_TTL_MS / 1000, PENDING_COOKIE));
 }
 
 /** The sign-in waiting for this device's answer: the account and the friends that would move. A 410 when there is none. */

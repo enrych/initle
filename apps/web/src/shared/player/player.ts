@@ -1,6 +1,6 @@
 // This device's player on the server. The player is identified by the device token in lib/identity (sent as a
 // header, never shown).
-import { type DailyRecord, type Me, ApiErrorCode } from "@initle/core/client";
+import { type Me, ApiErrorCode } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "../storage/external-store";
 import { ApiError, call, callWithBody } from "../api/http";
 import { isReturningFromGoogle } from "./google-return";
@@ -52,12 +52,6 @@ function followOtherTabs() {
   window.addEventListener("storage", (e) => {
     if (e.key === ME_KEY) player.set(store.get<Me | null>(ME_KEY, null));
   });
-}
-
-/** The account's Daily record the server sent after a finish: the copy kept with the player. */
-export function rememberDailyRecord(record: DailyRecord) {
-  const me = cachedMe();
-  if (me) rememberPlayer({ ...me, streak: record.streak, best: record.best, daily: record });
 }
 
 /**

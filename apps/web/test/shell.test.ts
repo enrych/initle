@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { createExternalStore } from "../src/shared/storage/external-store";
-import { withQuery } from "../src/shared/api/http";
 import { friendInvitePath, roomPath } from "../src/shared/routing/routes";
 
 describe("createExternalStore", () => {
@@ -15,13 +14,6 @@ describe("createExternalStore", () => {
     unsubscribe();
     store.set(3);
     expect(listener).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("withQuery", () => {
-  it("adds only the parameters that have a value", () => {
-    expect(withQuery("/api/friends", { day: undefined })).toBe("/api/friends");
-    expect(withQuery("/api/friends", { day: 7 })).toBe("/api/friends?day=7");
   });
 });
 

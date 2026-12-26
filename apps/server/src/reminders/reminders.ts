@@ -7,8 +7,8 @@
 // amount (numbers below). Queues runs them in parallel on a backlog.
 // 1. Cron (hourly, queueReminders): no zone math, no D1. It splits the zone list into "zones" messages: 1 send.
 // 2. "zones" (ZONES_PER_MESSAGE zones): finds those where it's REMIND_HOUR now (one Intl formatter per zone,
-//    ~0.05 ms each cold: ~2.5 ms), reads yesterday's puzzle for their date and which of them have any streak from
-//    it (≤ 2 + 2 reads), queues one "page" per such zone: ≤ 5 subrequests.
+//    ~0.05 ms each cold: ~2.5 ms), reads which of them have any streak from yesterday's Daily (≤ 2 reads), queues
+//    one "page" per such zone: ≤ 3 subrequests.
 // Queue operations (3 per message: write, read, delete) are the other Free limit (10k a day).
 // 3. "page": claims the next PAGE due players of one zone, in id order, from one range of players_streak_due_by_last_played,
 //    marking them reminded in the same statement; queues them as "send" messages of PER_MESSAGE players and, if the
@@ -17,7 +17,7 @@
 //    SUBS_PER_PLAYER newest browsers: ≤ 8 pushes, so ≤ 1 + 8 + 8 (dead-subscription deletes) = 17 subrequests.
 // Claiming before sending makes it at most once: a failed send is a missed reminder, never a second one.
 import { HOUR_MS, chunk, dateDay, dayDate, msToMidnight, reminderText, wallClock, type PushMessage } from "@initle/core";
-import { alias, and, asc, desc, eq, gte, inArray, players, pushSubscriptions, puzzles, sql } from "@initle/db";
+import { alias, and, asc, desc, eq, gte, inArray, players, pushSubscriptions, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import { type Subscription, sendTo } from "../push/push";
 import { calendarNow } from "../platform/calendar";
@@ -41,9 +41,6 @@ export type ReminderMessage =
   | { type: "zones"; at: number; zones: string[] }
   | { type: "page"; at: number; zone: string; date: string; after: number }
   | { type: "send"; zone: string; date: string; players: number[] };
-
-/** As the previous Worker queued them: the streak named by yesterday's puzzle, not its date. Read until they drain. */
-type QueuedByPreviousWorker = { type: "page" | "send"; puzzleId: string; date?: undefined };
 
 /** The zones where it's REMIND_HOUR at `now`, by their local date (a 1-hour band of offsets shares one date). */
 export function dueZones(now: number, zones: Iterable<string> = allZones()): Map<string, string[]> {
@@ -107,20 +104,9 @@ const REMINDER_BODY = "Play today's Daily to keep it going.";
 const STEPS: { [T in ReminderMessage["type"]]: Step<T> } = { zones: queuePages, page: claimPage, send: sendReminders };
 
 /** One message's step (see the top of this file). */
-export async function handleReminder(env: Env, queued: ReminderMessage | QueuedByPreviousWorker, send: Send = sendTo, page = PAGE): Promise<void> {
-  const m = await withDate(env.DB, queued);
-  if (!m) return;
+export async function handleReminder(env: Env, m: ReminderMessage, send: Send = sendTo, page = PAGE): Promise<void> {
   const step = STEPS[m.type] as Step<ReminderMessage["type"]>;
   await step(env, m as never, { send, page });
-}
-
-/** A message the previous Worker queued, with its puzzle's date; null when that puzzle is gone. */
-async function withDate(db: D1Database, m: ReminderMessage | QueuedByPreviousWorker): Promise<ReminderMessage | null> {
-  if (!("puzzleId" in m) || m.date !== undefined) return m as ReminderMessage;
-  const puzzle = await database(db).select({ daily_date: puzzles.daily_date }).from(puzzles).where(eq(puzzles.id, m.puzzleId)).get();
-  if (!puzzle?.daily_date) return null;
-  const { puzzleId: _, ...rest } = m as QueuedByPreviousWorker & Record<string, unknown>;
-  return { ...rest, date: puzzle.daily_date } as ReminderMessage;
 }
 
 /** "zones": queue one "page" per due zone where someone's streak runs from yesterday's Daily (for its date). */

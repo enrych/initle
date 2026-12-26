@@ -1,8 +1,7 @@
 // Room invites: a player invites friends into a live room. D1 keeps the invite (for the invitee's
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
-import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex, type Settings, type MyInvite } from "@initle/core";
+import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex, type MyInvite } from "@initle/core";
 import { getServerByName } from "partyserver";
-import { type Pack, getPacks, packName } from "../catalogue/puzzles";
 import { INVITE_STATUSES, and, desc, eq, friends, gte, inArray, lt, players, pushSubscriptions, roomInvites, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { HttpError } from "../platform/errors";
@@ -11,6 +10,7 @@ import { sendPush, validEndpoint } from "../push/push";
 
 /** A room holds 10, so at most 9 others per call. */
 export const MAX_INVITES = 9;
+const INVITE_PUSH_BODY = "Tap to join the game.";
 /** "X is in! Join now" is stale after 2 minutes. */
 const JOINED_TTL_SEC = 120;
 /**
@@ -71,15 +71,6 @@ async function willPush(env: Env, me: Player, friendIds: number[]): Promise<Set<
   return new Set(subs.filter((r) => validEndpoint(env, r.endpoint) && !capped.has(r.id)).map((r) => r.id));
 }
 
-/** "Race · 2 min · Idioms" or "Classic · 8 rounds". */
-function gameLine(s: Pick<Settings, "mode" | "raceMs" | "rounds" | "packs">, all: Pack[]): string {
-  if (s.mode === "race") {
-    const packs = s.packs.map((id) => packName(all, id)).join(", ");
-    return `Race · ${Math.round(s.raceMs / MINUTE_MS)} min${packs ? ` · ${packs}` : ""}`;
-  }
-  return `Classic · ${s.rounds} rounds`;
-}
-
 /**
  * Store the invites the Room accepted and push the friends marked `notified` (by inviteTargets). Pushes run
  * after the response, best effort: a push service can still fail after the lobby said "Notified ✓".
@@ -103,17 +94,9 @@ export async function recordInvites(env: Env, ctx: ExecutionContext, me: Player,
         .where(eq(players.account_id, t.accountId)),
     );
   await orm.batch([orm.delete(roomInvites).where(lt(roomInvites.created_at, now - KEEP_INVITES_MS)), ...added.map(inviteOf)]);
-  // The room and invites exist by now: a failed status read only loses the game details.
-  let body = "Tap to join the game.";
-  try {
-    const status = await (await getServerByName(env.Room, room)).status();
-    if (status.exists) body = gameLine(status, await getPacks(env.DB));
-  } catch (e) {
-    console.error("invite status", e);
-  }
   for (const t of added) {
     if (!t.notified) continue;
-    const msg = { kind: "invite" as const, room, inviteId: t.id, title: `${me.name} invited you to play Initle`, body };
+    const msg = { kind: "invite" as const, room, inviteId: t.id, title: `${me.name} invited you to play Initle`, body: INVITE_PUSH_BODY };
     ctx.waitUntil(sendPush(env, t.accountId, msg, INVITE_TTL_MS / 1000));
   }
 }

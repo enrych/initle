@@ -23,7 +23,7 @@ describe("a new token's first requests", () => {
     const token = newToken();
     const ip = freshIp();
     // What the app does on open: GET /api/me alongside routes that look the player up through the limiter or `visit`.
-    const paths = ["/api/me", "/api/leaderboard", "/api/friends", "/api/me", "/api/account", "/api/me", "/api/daily", "/api/me"];
+    const paths = ["/api/me", "/api/leaderboard", "/api/friends", "/api/me", "/api/account", "/api/me"];
     const res = await Promise.all(paths.map((p) => get(p, token, ip)));
     expect(res.map((r) => r.status)).toEqual(paths.map(() => 200));
     const ids = new Set(await Promise.all(res.filter((_, i) => paths[i] === "/api/me").map(async (r) => ((await r.json()) as { id: string }).id)));

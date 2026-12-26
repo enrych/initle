@@ -3,7 +3,7 @@
 // Each e2e person is a client of their own, as on the real site: a distinct CF-Connecting-IP. Without it every test
 // shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts. Cloudflare's
 // edge always sets this header itself; wrangler dev passes a client's value through.
-import { AVATARS, CONFIG, FRIEND_CODE_RE, TOKEN_HEADER, ZONE_HEADER } from "@initle/core";
+import { AVATARS, FRIEND_CODE_RE, TOKEN_HEADER } from "@initle/core";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 
@@ -11,8 +11,6 @@ export const CLIENT_IP_HEADER = "cf-connecting-ip";
 
 export const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const AVATAR = AVATARS[0];
-/** A guess that matches no word of any puzzle. */
-export const WRONG_GUESS = "qqq zzz";
 
 const ipFrom = (bytes: Uint8Array) => `10.${bytes[0]}.${bytes[1]}.${bytes[2]}`;
 export const newClientIp = () => ipFrom(randomBytes(3));
@@ -79,17 +77,4 @@ export async function createPlayer(baseURL: string, name: string, options: Omit<
   const me = okBody(await api.post("/api/me", { name, avatar: AVATAR }), `creating ${name}`);
   expect(me.id).toMatch(FRIEND_CODE_RE);
   return { name, token, id: me.id, api, me };
-}
-
-/** Today's Daily number and answer in time zone `zone` (none: UTC), learnt the way a player would: a throwaway device
- * there fails it. */
-export async function learnTodaysAnswer(baseURL: string, zone?: string): Promise<{ day: number; answer: string }> {
-  const api = apiClient(baseURL, { token: newToken(), headers: zone ? { [ZONE_HEADER]: zone } : {} });
-  const { day } = okBody(await api.get("/api/daily"), "today's Daily");
-  let result = okBody(await api.post("/api/daily/guess", { day, guess: WRONG_GUESS }), "a wrong guess");
-  for (let stage = 1; !result.done && stage < CONFIG.STAGES; stage++) {
-    result = okBody(await api.post("/api/daily/guess", { day, guess: `${WRONG_GUESS} ${stage}`, progress: result.progress }), "a wrong guess");
-  }
-  expect(result.answer, `failing today's Daily: ${JSON.stringify(result)}`).toEqual(expect.any(String));
-  return { day, answer: result.answer };
 }

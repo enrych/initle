@@ -82,10 +82,4 @@ describe("request", () => {
     expect(sent[0]!.headers.get("x-initle-token")).toBe(token);
     expect(sent[0]!.headers.get("content-type")).toBe("application/json");
   });
-  it("puts the day in the query only when one is asked for", async () => {
-    const { sent, api } = await load([{ body: {} }, { body: {} }]);
-    await api.api.daily();
-    await api.api.daily(7);
-    expect(sent.map((s) => s.path)).toEqual(["/api/daily", "/api/daily?day=7"]);
-  });
 });

@@ -1,8 +1,7 @@
 // A room that plays rounds: each round shows initials, and every player names what fits them, hidden from the others
 // until the round ends.
-import type { ActionContext } from "../room-state/action-handler";
-import { LOBBY_PHASE } from "../room-state/phases";
-import type { KickedEvent, ReduceResult, RoomAction, RoomBase } from "../types";
+import type { ActionContext } from "../room/action-handler";
+import type { KickedEvent, ReduceResult, RoomAction, RoomBase, RoomPhase } from "../room/types";
 import { DEFAULT_ROUNDS_SETTINGS, type RoundsSettings } from "./settings";
 
 /** names.id in D1. */
@@ -44,11 +43,9 @@ type GameOn<P extends string, R> = { phase: P; initials: string[]; round: R };
 export type RoundsRoomBase = RoomBase & { settings: RoundsSettings };
 
 /** A room has a round exactly while one is played or revealed; between games only the seats and their scores stay. */
-export type RoundsRoom = RoundsRoomBase & ({ phase: typeof LOBBY_PHASE | "final" } | GameOn<"round", OpenRound> | GameOn<"reveal", RevealedRound>);
+export type RoundsRoom = RoundsRoomBase & ({ phase: "lobby" | "final" } | GameOn<"round", OpenRound> | GameOn<"reveal", RevealedRound>);
 
-export type RoundsPhase = RoundsRoom["phase"];
-
-export type RoundsRoomIn<P extends RoundsPhase> = Extract<RoundsRoom, { phase: P }>;
+export type RoundsRoomIn<P extends RoomPhase> = Extract<RoundsRoom, { phase: P }>;
 
 export type RoundsAction =
   | RoomAction
@@ -85,7 +82,7 @@ export function initialRoundsRoom(code: string): RoundsRoom {
     settings: { ...DEFAULT_ROUNDS_SETTINGS },
     players: {},
     order: [],
-    phase: LOBBY_PHASE,
+    phase: "lobby",
     deadline: null,
     banned: [],
     bannedAccounts: [],

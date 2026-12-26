@@ -1,49 +1,40 @@
 import {
   CONFIG,
   idleTtlMs,
-  initialRoom,
+  initialRoundsRoom,
   parseClientMessage,
-  RACE,
+  reduceRounds,
   RoomCloseCode,
-  containsBlocked,
-  randomUint32,
-  reduce,
-  restoreRoom,
-  toView,
-  type Action,
+  toRoundsView,
   type ClientMessage,
-  type GameEvent,
   type InviteTarget,
-  type Puzzle,
   type ReduceError,
-  type ReduceResult,
   type RoomStatus,
-  type Room as RoomState,
+  type RoundsAction,
+  type RoundsEvent,
+  type RoundsRoom,
   type SeatAccount,
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { randomPuzzles } from "../catalogue/draw";
 import { isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
-import { seatToken, withHashedSeatTokens } from "./seat-tokens";
+import { seatToken } from "./seat-tokens";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
-const STORAGE_KEY = "room";
-/** Puzzles drawn per Classic game: enough for the maximum round count plus headroom for mid-game changes. */
-const POOL_SIZE = CONFIG.ROUNDS_MAX * 2;
 /**
- * Messages per socket per window: 3 a second, bursts included. Play needs far less (guesses are held to
- * 3 per 5 s by the reducer, pings come every 15 s); this caps a flood of reactions, joins or bad messages.
+ * Where the room is saved. Not "room": that key holds the rooms the game before this one saved, in another shape.
+ * They are never read, and go when their idle alarm clears the storage.
  */
+const STORAGE_KEY = "rounds-room";
+/** Messages per socket per window: 3 a second, bursts included. Pings come every 15 s; this caps a flood of joins or bad messages. */
 export const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
 
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
-type SettingsMessage = Extract<ClientMessage, { type: "settings" }>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -53,20 +44,12 @@ type SettingsMessage = Extract<ClientMessage, { type: "settings" }>;
 export class Room extends Server<Env> {
   static options = { hibernate: true };
 
-  private state: RoomState = initialRoom();
+  // Set by onStart, which partyserver runs before any message, alarm or RPC reaches this room.
+  private state!: RoundsRoom;
 
   async onStart() {
-    const saved = await this.ctx.storage.get<{ room: RoomState }>(STORAGE_KEY);
-    this.state = saved ? restoreRoom(saved.room, this.name) : initialRoom(this.name);
-    await this.hashSavedTokens();
-  }
-
-  /** A room saved with raw device tokens keeps only their hashes from now on. */
-  private async hashSavedTokens() {
-    const hashed = await withHashedSeatTokens(this.state);
-    if (!hashed) return;
-    this.state = hashed;
-    await this.persist();
+    const saved = await this.ctx.storage.get<{ room: RoundsRoom }>(STORAGE_KEY);
+    this.state = saved?.room ?? initialRoundsRoom(this.name);
   }
 
   /**
@@ -102,17 +85,7 @@ export class Room extends Server<Env> {
   /** RPC: lightweight status for the join screen. */
   async status(): Promise<RoomStatus> {
     if (!this.state.created) return { exists: false };
-    return {
-      exists: true,
-      phase: this.state.phase,
-      players: this.state.order.length,
-      full: this.state.order.length >= CONFIG.MAX_PLAYERS,
-      // For the invite notification's "Race · 2 min · …" / "Classic · 8 rounds" line.
-      mode: this.state.settings.mode,
-      raceMs: this.state.settings.raceMs,
-      rounds: this.state.settings.rounds,
-      packs: this.state.settings.packs,
-    };
+    return { exists: true, phase: this.state.phase, players: this.state.order.length, full: this.state.order.length >= CONFIG.MAX_PLAYERS };
   }
 
   /** Each socket's message count in its current window (SOCKET_LIMIT). In memory: hibernation only follows quiet. */
@@ -127,7 +100,7 @@ export class Room extends Server<Env> {
     }
     if (role === "stage") {
       conn.setState({ role: "stage" });
-      this.sendTo(conn, { type: "view", view: toView(this.state, "", Date.now()) });
+      this.sendTo(conn, { type: "view", view: toRoundsView(this.state, null, Date.now()) });
     } else {
       conn.setState({ role: "pending" });
     }
@@ -144,30 +117,8 @@ export class Room extends Server<Env> {
 
     const st = conn.state;
     if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." });
-    const playerId = st.playerId;
-    switch (msg.type) {
-      case "settings":
-        return this.changeSettings(conn, playerId, msg);
-      case "start":
-        return this.startGame(conn, playerId);
-      case "guess":
-      case "fake":
-      case "vote":
-      case "react":
-      case "hide":
-      case "kick":
-      case "race":
-        return void (await this.apply({ ...msg, playerId } as Action, conn));
-      case "skip":
-      case "again":
-      case "pause":
-      case "resume":
-      case "next":
-      case "end":
-        return void (await this.apply({ type: msg.type, playerId }, conn));
-      case "host":
-        return void (await this.apply({ type: "host", playerId, target: msg.target }, conn));
-    }
+    // TODO(#193): `start` (draw the game's initials) and a player's entries (check each against the names index).
+    await this.apply({ ...msg, playerId: st.playerId }, conn);
   }
 
   /** Counts the message; over SOCKET_LIMIT in the window: one error, then the rest of the window is dropped. */
@@ -214,27 +165,6 @@ export class Room extends Server<Env> {
     }
   }
 
-  /** Mid-game pack changes need fresh puzzles, minus the one being played; in the lobby, only the names. */
-  private async changeSettings(conn: Connection<ConnState>, playerId: string, msg: SettingsMessage) {
-    if (!msg.packs) return void (await this.apply({ ...msg, playerId, packNames: undefined, pool: undefined }, conn));
-    const inGame = this.state.phase !== "lobby";
-    const family = msg.family ?? this.state.settings.family;
-    const playing = new Set(this.state.round ? [this.state.round.item.id] : []);
-    const resolved = await this.drawPuzzles(msg.packs, inGame ? POOL_SIZE : 0, family, playing);
-    if (resolved === "failed") return this.tryAgain(conn);
-    if (!resolved) return this.sendTo(conn, { type: "error", code: "UNKNOWN_PACK", message: "One of those packs doesn't exist." });
-    await this.apply({ ...msg, playerId, packNames: resolved.names, pool: inGame ? resolved.items : undefined }, conn);
-  }
-
-  /** The host starts: a random draw from the packs (a race keeps its draw whole and freezes the ids as its pool). */
-  private async startGame(conn: Connection<ConnState>, playerId: string) {
-    if (this.state.hostId !== playerId) return this.sendTo(conn, { type: "error", code: "NOT_HOST", message: "Only the host can start." });
-    const race = this.state.settings.mode === "race";
-    const resolved = await this.drawPuzzles(this.state.settings.packs, race ? RACE.POOL_SIZE : POOL_SIZE, this.state.settings.family);
-    if (resolved === "failed") return this.tryAgain(conn);
-    await this.apply({ type: "start", playerId, items: resolved?.items ?? [], seed: randomUint32(), packNames: resolved?.names }, conn);
-  }
-
   async onClose(conn: Connection<ConnState>) {
     this.rates.delete(conn.id);
     const st = conn.state;
@@ -249,6 +179,7 @@ export class Room extends Server<Env> {
     const now = Date.now();
     const anyone = [...this.getConnections()].length > 0;
     if (this.state.deadline !== null && now >= this.state.deadline) {
+      // TODO(#193): a round's deadline ends it with `round-end`; `tick` only moves a reveal on.
       await this.apply({ type: "tick" });
       await this.schedule();
       return;
@@ -256,28 +187,25 @@ export class Room extends Server<Env> {
     if (!anyone && this.state.deadline === null) {
       // Idle room: forget it entirely so the code can be reused.
       await this.ctx.storage.deleteAll();
-      this.state = initialRoom(this.name);
+      this.state = initialRoundsRoom(this.name);
       return;
     }
     await this.schedule();
   }
 
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
-  private async apply(action: Action, from?: Connection<ConnState>): Promise<ReduceError | null> {
-    // The game's puzzles are all in the state (Classic's pool, a race's items): nothing here reads the catalogue.
+  private async apply(action: RoundsAction, from?: Connection<ConnState>): Promise<ReduceError | null> {
     const before = this.state;
     // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
-    const result: ReduceResult = reduce(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
+    const result = reduceRounds(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
     if (result.error && from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
     for (const event of result.events) this.dispatchEvent(event);
-    if (result.state === before) return result.error ?? null;
-
-    // A refused try can still change the room (it counts against the player's rate limit): keep that. Nobody sees it,
-    // so the views go out only for an accepted action.
-    this.state = result.state;
-    await this.persist();
-    await this.schedule();
-    if (!result.error) this.broadcastViews();
+    if (result.state !== before) {
+      this.state = result.state;
+      await this.persist();
+      await this.schedule();
+      this.broadcastViews();
+    }
     return result.error ?? null;
   }
 
@@ -299,32 +227,33 @@ export class Room extends Server<Env> {
     }
   }
 
-  private dispatchEvent(event: GameEvent) {
+  /** An event goes to the one player it is for; a kick to everyone, and it closes the kicked player's sockets. */
+  private dispatchEvent(event: RoundsEvent) {
     const msg = JSON.stringify({ type: "event", event } satisfies ServerMessage);
-    if ("to" in event) {
+    if (event.type !== "kicked") {
       for (const c of this.getConnections<ConnState>()) if (c.state?.role === "player" && c.state.playerId === event.to) c.send(msg);
-    } else if (event.type === "kicked") {
-      for (const c of this.getConnections<ConnState>()) {
-        if (c.state?.role === "player" && c.state.playerId === event.playerId) {
-          c.send(msg);
-          c.setState({ role: "pending" });
-          c.close(RoomCloseCode.KICKED, "removed by host");
-        }
+      return;
+    }
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.state?.role === "player" && c.state.playerId === event.playerId) {
+        c.send(msg);
+        c.setState({ role: "pending" });
+        c.close(RoomCloseCode.KICKED, "removed by host");
       }
-      this.broadcast(msg);
-    } else this.broadcast(msg);
+    }
+    this.broadcast(msg);
   }
 
   private broadcastViews() {
     const now = Date.now();
-    const cache = new Map<string, string>();
+    const cache = new Map<string | null, string>();
     for (const conn of this.getConnections<ConnState>()) {
       const st = conn.state;
       if (!st || st.role === "pending") continue;
-      const me = st.role === "player" ? st.playerId : "";
+      const me = st.role === "player" ? st.playerId : null;
       let payload = cache.get(me);
       if (!payload) {
-        payload = JSON.stringify({ type: "view", view: toView(this.state, me, now) } satisfies ServerMessage);
+        payload = JSON.stringify({ type: "view", view: toRoundsView(this.state, me, now) } satisfies ServerMessage);
         cache.set(me, payload);
       }
       conn.send(payload);
@@ -342,29 +271,5 @@ export class Room extends Server<Env> {
   private async schedule() {
     const at = this.state.deadline ?? Date.now() + idleTtlMs(this.state.phase);
     await this.ctx.storage.setAlarm(at);
-  }
-
-  /**
-   * `n` random puzzles of these packs (family-safe ones only in a family game, so it still gets `n`), drawn from D1 by
-   * index when the game starts (catalogue/draw.ts randomPuzzles), with the pack names; null if a pack doesn't exist,
-   * "failed" if D1 couldn't answer (logged). The game keeps them: the room never reads the catalogue during play.
-   */
-  private async drawPuzzles(
-    ids: string[],
-    n: number,
-    family: boolean,
-    exclude?: ReadonlySet<string>,
-  ): Promise<{ names: Record<string, string>; items: Puzzle[] } | null | "failed"> {
-    try {
-      return await randomPuzzles(this.env.DB, ids, n, { exclude, accept: family ? (i) => !containsBlocked(i.text) : undefined });
-    } catch (e) {
-      console.error("Drawing puzzles failed", e);
-      return "failed";
-    }
-  }
-
-  /** Puzzles couldn't be loaded: nothing changed, the room carries on. */
-  private tryAgain(conn: Connection<ConnState>) {
-    this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: "Couldn't load puzzles, try again." });
   }
 }

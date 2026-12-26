@@ -162,7 +162,7 @@ export async function signOut(): Promise<void> {
 
 /**
  * Delete this account and everything the server keeps for it, then wipe this device: every key of this app
- * (name, streak, Solo and Daily copies, settings), the push subscription, the tab's D1 bookmark, and a brand-new
+ * (name, settings, the last room), the push subscription, the tab's D1 bookmark, and a brand-new
  * token. The caller reloads, so the app (and any room socket in this tab) starts again as a new guest.
  */
 export async function deleteAccount(): Promise<void> {

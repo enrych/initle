@@ -6,14 +6,13 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { count, db, makePlayer, newToken } from "./helpers";
 
-const testEnv = { ...env, PROGRESS_SECRET: "test-progress-secret" } as Env;
 let n = 0;
 async function call(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
   const headers: Record<string, string> = { "content-type": "application/json", "cf-connecting-ip": `10.152.0.${++n}` };
   if (init.token) headers["x-initle-token"] = init.token;
   const ctx = createExecutionContext();
   const body = init.body === undefined ? undefined : JSON.stringify(init.body);
-  const res = await worker.fetch(new Request(`https://initle.test${path}`, { method: init.method ?? "POST", headers, body }), testEnv, ctx);
+  const res = await worker.fetch(new Request(`https://initle.test${path}`, { method: init.method ?? "POST", headers, body }), env, ctx);
   await waitOnExecutionContext(ctx);
   return { status: res.status, body: (await res.json()) as any };
 }
@@ -50,14 +49,5 @@ describe("request bodies", () => {
     expect(await call("/api/rooms", { token, body: { invite: [], mode: "race" } })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await call("/api/rooms", { token, body: { invite: ["NOTACODE!"] } })).toEqual({ status: 400, body: { error: "Pick up to 9 friends." } });
     expect(await call("/api/rooms/BCDF/invites", { token, body: { friends: [], extra: 1 } })).toEqual({ status: 400, body: { error: "Bad request." } });
-  });
-
-  it("Daily and Solo: unknown fields are refused, the ones clients from before signed progress sent included", async () => {
-    const { token } = await makePlayer("Player");
-    expect(await call("/api/daily/guess", { token, body: { day: 1, guess: "abc", cheat: true } })).toEqual({ status: 400, body: { error: "Bad guess." } });
-    expect(await call("/api/daily/guess", { token, body: { day: 1, guess: "abc", locked: [0], stage: 3 } })).toEqual({ status: 400, body: { error: "Bad guess." } });
-    expect(await call("/api/solo/next", { token, body: { packs: ["idioms"], extra: 1 } })).toEqual({ status: 400, body: { error: "Pick at least one pack." } });
-    expect(await call("/api/solo/guess", { token, body: { id: "idioms-1", guess: "a", extra: 1 } })).toEqual({ status: 400, body: { error: "Bad guess." } });
-    expect(await call("/api/solo/giveup", { token, body: { id: "idioms-1", extra: 1 } })).toEqual({ status: 400, body: { error: "Bad request." } });
   });
 });

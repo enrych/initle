@@ -2,7 +2,6 @@
 import { type AccountStatus } from "@initle/core";
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
-import { requireProgressSecret } from "../platform/progress-secret";
 import { z } from "zod";
 import { parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
@@ -12,6 +11,7 @@ import { tooManyPlayersError } from "../players/players";
 import { type PlayerEnv, limit, player, requireToken, resolvePlayer } from "../players/resolve-player";
 import { googleCallback, googleCancel, googleConfirm, googleEnabled, googlePending, googleStart } from "./google";
 import { linkedProviders, signOut } from "./sign-in";
+import { requireSignInSecret } from "./sign-in-secret";
 
 /**
  * Every path under /api/auth/google/ (no player needed; 404 while Google isn't configured), then the rest of
@@ -36,8 +36,7 @@ export const auth = new Hono<PlayerEnv>()
     // Signing in saves to the player this device has.
     const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
     if (!me) throw tooManyPlayersError();
-    // The sign-in's state cookie is signed with the same secret as progress tokens.
-    const secret = requireProgressSecret(c.env, "Sign-in");
+    const secret = requireSignInSecret(c.env);
     const { url, cookie } = await googleStart(c.env, c.req.raw, token, secret);
     return json({ url }, 200, { "set-cookie": cookie });
   })

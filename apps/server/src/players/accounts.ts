@@ -1,4 +1,4 @@
-// Token hash → account id, per isolate, so hot paths (Solo, rate limits) skip D1. Short-lived: sign-in can move a token.
+// Token hash → account id, per isolate, so the rate limits skip D1. Short-lived: sign-in can move a token.
 import { MINUTE_MS } from "@initle/core";
 import { TtlCache } from "../platform/ttl-cache";
 

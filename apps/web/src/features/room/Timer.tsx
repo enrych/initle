@@ -1,15 +1,15 @@
-import { phaseDurationMs, type View } from "@initle/core/client";
+import { ROUND_REVEAL_MS, type RoundsView } from "@initle/core/client";
 import { useCountdown } from "../../shared/time/time";
 import { cn } from "../../shared/ui/cn";
-import { NO_ROUND_ACCENT } from "../../shared/ui/ui";
 
+const RING_COLOR = "#4f8cff";
 /** The ring turns red for the last seconds. */
 const LOW_SECONDS = 3;
 /** Rings bigger than this (the stage screen) get a thicker stroke and bigger digits. */
 const LARGE_RING_PX = 60;
 
 /** `total` is the full phase/stage length in ms. */
-export function TimerRing({ deadline, offset, total, color = NO_ROUND_ACCENT, size = 44, className }: { deadline: number | null; offset: number; total: number; color?: string; size?: number; className?: string }) {
+export function TimerRing({ deadline, offset, total, color = RING_COLOR, size = 44, className }: { deadline: number | null; offset: number; total: number; color?: string; size?: number; className?: string }) {
   const left = useCountdown(deadline, offset);
   const frac = total > 0 ? Math.min(1, left / total) : 0;
   const r = size / 2 - 4;
@@ -37,8 +37,5 @@ export function TimerRing({ deadline, offset, total, color = NO_ROUND_ACCENT, si
   );
 }
 
-/** The full length of the view's current phase in ms, for timer rings; 0 for phases without a timer. */
-export function viewPhaseDurationMs(view: View): number {
-  const round = view.round && { type: view.round.type, skipped: view.reveal?.skipped ?? false };
-  return phaseDurationMs(view.phase, view.settings, round);
-}
+/** The full length of the phase the room's clock is timing: a round runs the length the host picked, its reveal a fixed time. */
+export const timedPhaseMs = (view: RoundsView): number => (view.phase === "round" ? view.settings.roundMs : ROUND_REVEAL_MS);

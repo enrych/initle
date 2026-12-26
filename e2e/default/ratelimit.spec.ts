@@ -1,7 +1,7 @@
 // Rate limits (apps/server/src/platform/rate-limits.ts): per account, never shared by players on one IP; per IP only for new
 // accounts. Requests carry an explicit client IP, as Cloudflare's edge sets it; fresh ones per test, so other tests
 // can't have spent their budgets.
-import { AVATAR, apiClient, newClientIp, newToken, okBody, WRONG_GUESS, type ApiClient } from "../support/api";
+import { AVATAR, apiClient, newClientIp, newToken, okBody, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
 import { openRoom } from "../support/room-bot";
@@ -19,9 +19,10 @@ test("two players behind one IP (carrier NAT) each have a budget of their own, p
   await expectFirst429After(ann, BUDGETS.WRITE_LIMITER, "/api/friends", { code: "x" }, 400);
   expect((await bob.post("/api/friends", { code: "x" })).status).toBe(400);
 
-  const { day } = okBody(await ann.get("/api/daily"), "today's Daily");
-  await expectFirst429After(ann, BUDGETS.PLAY_LIMITER, "/api/daily/guess", { day, guess: WRONG_GUESS }, 200);
-  expect((await bob.post("/api/daily/guess", { day, guess: WRONG_GUESS })).status).toBe(200);
+  // Another action of Ann's has its own count: answering an invite (one she doesn't have is a 404, and still counts).
+  const noSuchInvite = "/api/invites/0123456789abcdef0123/decline";
+  await expectFirst429After(ann, BUDGETS.PLAY_LIMITER, noSuchInvite, {}, 404);
+  expect((await bob.post(noSuchInvite, {})).status).toBe(404);
 });
 
 /**
@@ -52,7 +53,7 @@ test("new accounts per IP: capped, then guests without a player", async ({ baseU
   expect(made).toBeLessThanOrEqual(2 * BUDGETS.IP_LIMITER);
 
   expect((await capped!.get("/api/me")).body).toBeNull();
-  expect(okBody(await capped!.get("/api/leaderboard"), "leaderboard").me).toBeNull();
+  expect(okBody(await capped!.get("/api/leaderboard"), "leaderboard").streaks).toEqual(expect.any(Array));
   expect((await newDevice().post("/api/me", { name: "Spam", avatar: AVATAR })).status).toBe(429);
   const elsewhere = apiClient(baseURL!, { token: newToken(), ip: newClientIp() });
   expect(okBody(await elsewhere.get("/api/me"), "a player from another IP")).not.toBeNull();

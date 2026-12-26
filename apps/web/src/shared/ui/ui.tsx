@@ -1,10 +1,8 @@
-import type { RoundType } from "@initle/core/client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "./cn";
-import { useOnStage } from "./screenSize";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | RoundType;
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | "crack" | "fake";
 
 const variants: Record<Variant, string> = {
   primary: "btn3d bg-set text-outline",
@@ -42,37 +40,6 @@ export function Button({
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("panel p-5", className)}>{children}</div>;
-}
-
-/** `label` is the shouted title on intros and badges; `name` is the plain name in settings and summaries. */
-export const ROUND_META: Record<RoundType, { label: string; name: string; color: string; text: string; blurb: string; bg: string; emoji: string }> = {
-  crack: { label: "Crack it!", name: "Crack it", color: "#3f8cff", text: "text-crack", bg: "bg-crack", emoji: "🔓", blurb: "Decode the initials. A new hint every few seconds." },
-  fake: { label: "Fake it!", name: "Fake it", color: "#ff4fa0", text: "text-fake", bg: "bg-fake", emoji: "🎭", blurb: "Write a believable fake that fits the letters. Then sniff out the real one." },
-};
-
-/** Timers and hint pips outside a Classic round (Daily, between rounds). */
-export const NO_ROUND_ACCENT = "#4f8cff";
-
-export const FINAL_ROUND_LABEL = "Final round · double points";
-
-export function roundOfTotal(round: { index: number; total: number }): string {
-  return `Round ${round.index + 1} of ${round.total}`;
-}
-
-export function RoundBadge({ type, className }: { type: RoundType; className?: string }) {
-  const m = ROUND_META[type];
-  return (
-    <span
-      className={cn(
-        "inline-flex -rotate-2 items-center rounded-xl border-[3px] border-outline px-2.5 py-0.5 font-display text-sm tracking-wide shadow-[0_3px_0_var(--color-outline)]",
-        m.bg,
-        "text-white",
-        className,
-      )}
-    >
-      {m.label}
-    </span>
-  );
 }
 
 export function Toggle({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; disabled?: boolean }) {
@@ -201,32 +168,6 @@ export function Logo({ size = "md", still }: { size?: "sm" | "md" | "lg"; still?
           </span>
         </motion.span>
       ))}
-    </div>
-  );
-}
-
-/** Blurbs longer than this start folded to two lines, with "More". */
-const ABOUT_FOLD = 140;
-
-/**
- * A puzzle's short blurb, under its answer, only once the puzzle has ended (the server sends it no sooner).
- * On the stage screen there is nothing to tap, so it is never folded.
- */
-export function About({ text, className }: { text?: string | null; className?: string }) {
-  const onStage = useOnStage();
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [text]);
-  if (!text) return null;
-  const folded = !onStage && !open && text.length > ABOUT_FOLD;
-  return (
-    <div data-testid="about" className={cn("mx-auto text-center", onStage ? "max-w-3xl text-2xl" : "max-w-md text-sm", className)}>
-      <p className={cn("font-display tracking-wide text-ink", onStage ? "text-xl" : "text-xs")}>About this</p>
-      <p className={cn("font-semibold text-muted", folded && "line-clamp-2")}>{text}</p>
-      {folded && (
-        <button type="button" onClick={() => setOpen(true)} className="mt-0.5 font-bold text-ink underline underline-offset-2">
-          More
-        </button>
-      )}
     </div>
   );
 }

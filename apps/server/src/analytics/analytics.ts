@@ -6,11 +6,11 @@
 //
 // Conventions for every event:
 // - Events are `object_verb`, past tense, snake_case (`game_opened`).
-// - Our properties are snake_case; true/false properties start with `is_`; counts are plain plurals (`hints`).
+// - Our properties are snake_case; true/false properties start with `is_`; counts are plain plurals.
 // - `$`-prefixed properties are PostHog's standard ones ($os, $browser, $device_type, $ip...): their names and
 //   values follow PostHog, so its built-in breakdowns work.
 // - Our own fixed-choice values are lowercase strings.
-// - Use the game's own words: deck, hint, clue, attempt.
+// - Use the game's own words.
 // - Every occurrence is sent, and PostHog does the counting: no server-side de-duplication.
 // - A new event needs an issue that says what decision it informs.
 //

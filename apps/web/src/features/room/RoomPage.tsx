@@ -8,7 +8,6 @@ import { api } from "../../shared/api/api";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
 import { acceptInvite } from "../invites/invites";
 import { RoomContext, useRoomConnection } from "./room";
-import { sfx } from "../../shared/effects/sound";
 import { RoomShell } from "./RoomShell";
 
 const REMOVED_TITLE = "The host removed you from this room";
@@ -113,7 +112,6 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
           if (e.code === "BANNED") return setFatal({ emoji: "👋", title: REMOVED_TITLE });
         }
         toast(e.message, "bad");
-        if (e.code === "BAD_TEXT" || e.code === "REAL_ANSWER" || e.code === "RATE_LIMITED") sfx.miss();
       }),
     [conn, joined, onBadName],
   );

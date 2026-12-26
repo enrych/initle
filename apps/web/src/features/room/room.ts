@@ -1,4 +1,4 @@
-import { type ClientMessage, type GameEvent, isMidGame, parseJson, RoomCloseCode, type ServerMessage, type View } from "@initle/core/client";
+import { type ClientMessage, parseJson, RoomCloseCode, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
@@ -8,11 +8,11 @@ export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | 
 type RoomError = { code: string; message: string };
 
 export type RoomApi = {
-  view: View | null;
+  view: RoundsView | null;
   status: ConnStatus;
   offset: number;
   send: (msg: ClientMessage) => void;
-  onEvent: (fn: (e: GameEvent) => void) => () => void;
+  onEvent: (fn: (e: RoundsEvent) => void) => () => void;
   onError: (fn: (e: RoomError) => void) => () => void;
 };
 
@@ -28,11 +28,11 @@ function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
 
 /** Connect to a room as a player (role "player") or as the read-only stage screen. */
 export function useRoomConnection(code: string, role: "player" | "stage"): RoomApi {
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<RoundsView | null>(null);
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [offset, setOffset] = useState(0);
   const socketRef = useRef<PartySocket | null>(null);
-  const eventListeners = useRef(new Set<(e: GameEvent) => void>());
+  const eventListeners = useRef(new Set<(e: RoundsEvent) => void>());
   const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
@@ -84,7 +84,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
   }, [code, role]);
 
   const send = useCallback((msg: ClientMessage) => sendIfOpen(socketRef.current, msg), []);
-  const onEvent = useCallback((fn: (e: GameEvent) => void) => {
+  const onEvent = useCallback((fn: (e: RoundsEvent) => void) => {
     eventListeners.current.add(fn);
     return () => void eventListeners.current.delete(fn);
   }, []);
@@ -109,26 +109,16 @@ function clockOffset(sentAt: number, serverNow: number): number {
 
 export const RoomContext = createContext<RoomApi | null>(null);
 
-export function useRoom(): RoomApi & { view: View } {
+export function useRoom(): RoomApi & { view: RoundsView } {
   const ctx = useContext(RoomContext);
   if (!ctx || !ctx.view) throw new Error("useRoom outside a connected room");
-  return ctx as RoomApi & { view: View };
-}
-
-/** Subscribe to game events from inside a room screen. */
-export function useGameEvent(fn: (e: GameEvent) => void) {
-  const { onEvent } = useRoom();
-  const ref = useRef(fn);
-  ref.current = fn;
-  useEffect(() => onEvent((e) => ref.current(e)), [onEvent]);
+  return ctx as RoomApi & { view: RoundsView };
 }
 
 /** What this player may do in the room right now. */
-export function roomRoles(view: View) {
+export function roomRoles(view: RoundsView) {
   const isHost = view.hostId === view.me;
-  const inGame = isMidGame(view.phase);
-  // A race runs on one clock: no Next, no skipping, settings locked (the reducer refuses them).
-  const race = !!view.race;
+  const inGame = view.phase === "round" || view.phase === "reveal";
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
-  return { isHost, inGame, race, canPause };
+  return { isHost, inGame, canPause };
 }
