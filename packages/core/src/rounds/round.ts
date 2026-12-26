@@ -76,14 +76,12 @@ function awardPoints(room: RoundsRoom, points: Record<string, number>): void {
   for (const [playerId, roundPoints] of Object.entries(points)) room.players[playerId]!.score += roundPoints;
 }
 
-/** The next round, or the leaderboard after the last one. */
 function endReveal(room: RoundsRoom, revealed: Round, at: number, clock: PhaseClock): void {
   const nextIndex = revealed.index + 1;
   if (nextIndex < room.initials.length) beginRound(room, nextIndex, at, clock);
   else finishGame(room);
 }
 
-/** The game is over: only the scores stay, for the leaderboard. */
 function finishGame(room: RoundsRoom): void {
   room.phase = "final";
   room.deadline = null;

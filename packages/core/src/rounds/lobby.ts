@@ -34,7 +34,6 @@ export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clo
   return changed(room);
 };
 
-/** After the game, the host takes everyone still here back to the lobby. */
 export const playAgain: RoundsHandler<"again"> = ({ prev, room, action }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "restart");
   if (room.phase !== "final") return rejected(prev, action.playerId, "BAD_PHASE", "The game isn't over yet.");

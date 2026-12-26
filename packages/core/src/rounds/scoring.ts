@@ -10,7 +10,6 @@ export function scoreRound(playerIds: readonly string[], finds: Round["finds"]):
   return names.map((name) => ({ ...name, points: 1 + playerIds.length - name.finderIds.length }));
 }
 
-/** Each round player's points for the round: the sum over the names they found. */
 export function pointsByPlayer(playerIds: readonly string[], names: readonly ScoredName[]): Record<string, number> {
   const points: Record<string, number> = Object.fromEntries(playerIds.map((id) => [id, 0]));
   for (const name of names) for (const finderId of name.finderIds) points[finderId]! += name.points;
