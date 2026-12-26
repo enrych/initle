@@ -44,10 +44,12 @@ export function PrivacyPage() {
           <li>
             <b>Signing in (optional):</b> if you sign in with Google, we store the ID number Google gives us for your account, and the name, email address (only one Google has
             verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you, and the name and email for your
-            account: they are never shown to anyone. Your Google photo is your avatar: other players see it wherever they see you (rooms and their big screen, friends lists,
-            invites and leaderboards), in place of the emoji you picked. Turn off <b>Use my Google photo</b> in the account sheet (the avatar button) and everyone sees your emoji
-            again. We store only the link: each player's browser loads the photo from Google, which sees that browser's IP address as any website does, but not which page it is
-            shown on. None of the three is sent to analytics. Signing out of a device keeps your saved player; deleting your account deletes them.
+            account: they are never shown to anyone. Your Google photo is your avatar, in place of the emoji you picked. Other players see it on your seat in a room (and on
+            that room's big screen), on their friends lists, on invites you send and on the leaderboards. Turn off <b>Use my Google photo</b> in the account sheet (the avatar
+            button) to show your emoji instead: friends lists and invites change at once, leaderboards within a few seconds. A room you have already joined keeps showing the
+            photo until you join it again or it is wiped, 6 hours after its last activity at most. We store only the link: each player's browser loads the photo from Google,
+            which sees that browser's IP address as any website does, but not which page it is shown on. None of the three is sent to analytics. Signing out of a device keeps
+            your saved player; deleting your account deletes them.
           </li>
           <li>
             <b>Feedback (optional):</b> when you send feedback (Send feedback, on the home screen, in the account sheet or in a room's menu), we keep what you
