@@ -71,19 +71,19 @@ async function checkTyped(orm: Database, { initials, text }: Entry): Promise<Ent
 const canBeName = (text: string) => initialsReadings(text).length > 0;
 
 /** The name this spelling counts as: the owner's ruling first, then the index. */
-async function findNameSpelt(orm: Database, initials: string, key: string): Promise<IndexedName | undefined> {
+async function findNameSpelt(orm: Database, initials: string, key: string): Promise<IndexedName | null> {
   const [allowed, indexed] = await orm.batch([NAMES_INDEX.allowedName(orm, initials, key), NAMES_INDEX.mostFamousSpelt(orm, initials, key)]);
-  return allowed[0] ?? indexed[0];
+  return allowed[0] ?? indexed[0] ?? null;
 }
 
-async function findNameMisspelt(orm: Database, initials: string, typedKey: string): Promise<IndexedName | undefined> {
+async function findNameMisspelt(orm: Database, initials: string, typedKey: string): Promise<IndexedName | null> {
   const nearSpellings = await findNearSpellings(orm, initials, typedKey);
   const spelling = nearCertainSpelling(typedKey, nearSpellings);
-  if (!spelling) return undefined;
+  if (!spelling) return null;
   const [name] = await NAMES_INDEX.mostFamousSpelt(orm, initials, spelling);
   // A spelling is stored without its spaces and capitals, so the correction is shown as the name itself, and only
   // when the name is written that way: an alternate name ("Bombay" for Mumbai) has no text of its own to offer.
-  return name && matchKey(name.name) === spelling ? name : undefined;
+  return name && matchKey(name.name) === spelling ? name : null;
 }
 
 /** The spellings under `initials` that `typedKey` may be a misspelling of: those a slip away, and those that sound like it. */
