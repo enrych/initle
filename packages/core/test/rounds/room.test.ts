@@ -141,11 +141,14 @@ describe("a round's clock", () => {
     expect(sim.act({ type: "round-end", misses: [NAMES.bugsBunny] }).state).toBe(revealed);
   });
 
-  it("a round end that comes late starts the reveal from when the round was due to end", () => {
+  it("a round end that comes late still gives the reveal its full time, and a late alarm the next round", () => {
     const sim = playing({ roundMs: 60_000 });
-    sim.t = 60_250;
+    sim.t = 60_000 + 45_000;
     sim.act({ type: "round-end", misses: [] });
-    expect(sim.s.deadline).toBe(60_000 + ROUND_REVEAL_MS);
+    expect(sim.s).toMatchObject({ phase: "reveal", deadline: sim.t + ROUND_REVEAL_MS });
+    sim.t += ROUND_REVEAL_MS + 75_000;
+    sim.act({ type: "tick" });
+    expect(sim.s).toMatchObject({ phase: "round", deadline: sim.t + 60_000, round: { index: 1 } });
   });
 
   it("finds are ignored in the lobby, in a reveal and after the game, and from someone without a seat", () => {

@@ -19,14 +19,17 @@ export const recordFind: RoundsHandler<"find"> = ({ prev, room, action, now }) =
   return changed(room);
 };
 
-/** The round's clock has run out: score it and show who found what. The reveal starts when the round was due to end. */
+/**
+ * The round's clock has run out: score it and show who found what. The reveal and the round after it are timed from
+ * when they really start, so a server that comes late (a slow index lookup, a late alarm) never eats into them.
+ */
 export const endRound: RoundsHandler<"round-end"> = ({ prev, room, action, now, clock }) => {
   if (room.phase !== "round" || room.deadline === null || now < room.deadline) return unchanged(prev);
   const { finds, ...played } = room.round;
   const names = scoreRound(played.playerIds, finds);
   awardPoints(room, pointsByPlayer(played.playerIds, names));
   const round: RevealedRound = { ...played, names, misses: action.misses };
-  return changed({ ...room, phase: "reveal", round, deadline: clock.after(room.deadline, ROUND_REVEAL_MS) });
+  return changed({ ...room, phase: "reveal", round, deadline: clock.after(now, ROUND_REVEAL_MS) });
 };
 
 /**
@@ -35,7 +38,7 @@ export const endRound: RoundsHandler<"round-end"> = ({ prev, room, action, now, 
  */
 export const tick: RoundsHandler<"tick"> = ({ prev, room, now, clock }) => {
   if (room.phase !== "reveal" || room.deadline === null || now < room.deadline) return unchanged(prev);
-  return changed(endReveal(room, room.deadline, clock));
+  return changed(endReveal(room, now, clock));
 };
 
 /** The host ends the reveal now. A round always runs its full time. */
