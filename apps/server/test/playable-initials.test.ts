@@ -12,8 +12,8 @@ let wikidataId = FIRST_MADE_UP_WIKIDATA_ID;
 
 type Playable = { initials: string; well_known: number; total: number; draw_number: number };
 const playable = () => db.prepare("SELECT * FROM playable_initials ORDER BY draw_number").all<Playable>().then((r) => r.results);
-const settings = () => db.prepare("SELECT well_known_fame, min_well_known, rebuilt_at FROM playable_settings").first<{ well_known_fame: number; min_well_known: number; rebuilt_at: number | null }>();
-const setSettings = (wellKnownFame: number, minWellKnown: number) => db.prepare("UPDATE playable_settings SET well_known_fame = ?, min_well_known = ?").bind(wellKnownFame, minWellKnown).run();
+const settings = () => db.prepare("SELECT well_known_fame, min_well_known, playable_rebuilt_at AS rebuilt_at FROM name_settings").first<{ well_known_fame: number; min_well_known: number; rebuilt_at: number | null }>();
+const setSettings = (wellKnownFame: number, minWellKnown: number) => db.prepare("UPDATE name_settings SET well_known_fame = ?, min_well_known = ?").bind(wellKnownFame, minWellKnown).run();
 
 /** A database whose first batch (the rebuild's swap) comes after the owner changed a setting. */
 function changingSettingsBeforeTheBatch(real: D1Database): D1Database {
@@ -40,7 +40,7 @@ beforeAll(loadNamesSeed);
 afterEach(async () => {
   await db.batch([
     db.prepare("DELETE FROM playable_initials"),
-    db.prepare("UPDATE playable_settings SET well_known_fame = 100000, min_well_known = 15, rebuilt_at = NULL"),
+    db.prepare("UPDATE name_settings SET well_known_fame = 100000, min_well_known = 15, playable_rebuilt_at = NULL"),
     db.prepare("DELETE FROM names WHERE wikidata_id > ?").bind(FIRST_MADE_UP_WIKIDATA_ID),
   ]);
 });
@@ -48,7 +48,7 @@ afterEach(async () => {
 describe("the playable initials", () => {
   it("start as 15 names of 100,000 views a year or more, set by the owner in one row", async () => {
     expect(await settings()).toEqual({ well_known_fame: 100_000, min_well_known: 15, rebuilt_at: null });
-    await expect(db.prepare("INSERT INTO playable_settings (id, well_known_fame, min_well_known) VALUES (2, 1, 1)").run()).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("INSERT INTO name_settings (id, well_known_fame, min_well_known) VALUES (2, 1, 1)").run()).rejects.toThrow(/CHECK/);
     await expect(setSettings(100_000, 0)).rejects.toThrow(/CHECK/);
   });
 
@@ -97,14 +97,14 @@ describe("the playable initials", () => {
     expect(await playable()).toEqual([]);
   });
 
-  it("are rebuilt only when asked: never as time passes, and when an import clears rebuilt_at", async () => {
+  it("are rebuilt only when asked: never as time passes, and when an import clears playable_rebuilt_at", async () => {
     await rebuildPlayableInitialsIfDue(db, NOW);
     expect((await settings())!.rebuilt_at).toBe(NOW);
     await addNamesFitting("QZ", 15, 200_000);
     expect(await rebuildPlayableInitialsIfDue(db, NOW + 365 * DAY_MS)).toBeNull();
     expect((await playable()).map((p) => p.initials)).not.toContain("QZ");
 
-    await db.prepare("UPDATE playable_settings SET rebuilt_at = NULL").run();
+    await db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL").run();
     expect(await rebuildPlayableInitialsIfDue(db, NOW + 366 * DAY_MS)).not.toBeNull();
     expect((await playable()).map((p) => p.initials)).toContain("QZ");
     expect((await settings())!.rebuilt_at).toBe(NOW + 366 * DAY_MS);

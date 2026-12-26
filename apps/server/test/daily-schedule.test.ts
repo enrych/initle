@@ -53,7 +53,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await db.batch([
     db.prepare("DELETE FROM dailies"),
-    db.prepare("INSERT OR REPLACE INTO playable_settings (id, well_known_fame, min_well_known, rebuilt_at) VALUES (1, 100000, 15, NULL)"),
+    db.prepare("INSERT OR REPLACE INTO name_settings (id, well_known_fame, min_well_known, playable_rebuilt_at) VALUES (1, 100000, 15, NULL)"),
   ]);
   await rebuildPlayableInitialsIfDue(db, NOW);
 });
@@ -134,7 +134,7 @@ describe("the hourly job", () => {
   const runScheduled = (testEnv: Env) => worker.scheduled({ scheduledTime: NOW, cron: "0 * * * *", noRetry() {} }, testEnv);
 
   it("rebuilds the playable initials when due, then picks the Dailies from them", async () => {
-    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET rebuilt_at = NULL")]);
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL")]);
     await runScheduled({ ...env, MAINTENANCE: "" } as Env);
     expect(await playableCount()).toBeGreaterThan(0);
     const today = dayNumber(calendarNow());
@@ -145,15 +145,15 @@ describe("the hourly job", () => {
     const queued: unknown[] = [];
     const REMINDERS = { sendBatch: async (messages: unknown[]) => void queued.push(...messages) };
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await db.prepare("DELETE FROM playable_settings").run();
-    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/playable_settings has no row/);
+    await db.prepare("DELETE FROM name_settings").run();
+    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/name_settings has no row/);
     expect(await dailies()).toHaveLength(4);
     expect(queued.length).toBeGreaterThan(0);
   });
 
   it("on a database with no names yet, picks nothing and doesn't fail", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET min_well_known = 1000000")]);
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE name_settings SET min_well_known = 1000000")]);
     await runScheduled({ ...env, MAINTENANCE: "" } as Env);
     expect(await playableCount()).toBe(0);
     expect(await dailies()).toEqual([]);
@@ -161,7 +161,7 @@ describe("the hourly job", () => {
   });
 
   it("writes nothing while writes are paused", async () => {
-    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET rebuilt_at = NULL")]);
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL")]);
     await runScheduled({ ...env, MAINTENANCE: "writes" } as Env);
     expect(await playableCount()).toBe(0);
     expect(await dailies()).toEqual([]);

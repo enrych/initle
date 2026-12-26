@@ -27,7 +27,7 @@ const valuesRows = (values: readonly string[]): SQL =>
     sql`, `,
   );
 
-/** What makes initials playable (playable_settings): a name is well known from `well_known_fame` on, and initials need `min_well_known` of those. */
+/** What makes initials playable (name_settings): a name is well known from `well_known_fame` on, and initials need `min_well_known` of those. */
 export type PlayableBar = { well_known_fame: number; min_well_known: number };
 
 export const NAMES_INDEX = {

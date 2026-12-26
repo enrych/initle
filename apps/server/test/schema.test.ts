@@ -24,7 +24,6 @@ describe("schema (#94)", () => {
       "names",
       "packs",
       "playable_initials",
-      "playable_settings",
       "players",
       "push_subscriptions",
       "puzzles",

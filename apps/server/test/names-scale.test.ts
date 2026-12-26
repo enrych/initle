@@ -79,6 +79,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       spellingsAmong: NAMES_INDEX.spellingsAmong(orm, "TS", ["tailorswift", "taylorswift"]),
       spellingsSounding: NAMES_INDEX.spellingsSounding(orm, crowded.initials, loudest.sound_key, SOUND_ALIKES_MAX),
       mostFamousWellKnown: NAMES_INDEX.mostFamousWellKnown(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
+      playableInitials: NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, { well_known_fame: 100_000, min_well_known: 15 }),
     } satisfies Record<keyof typeof NAMES_INDEX, unknown>;
     for (const [name, query] of Object.entries(queries)) {
       const plan = await explain(sqlOf(query));

@@ -1,5 +1,5 @@
 // Which initials are served: any number of letters, as long as enough well-known names fit them. The owner sets what
-// "enough" and "well known" are (playable_settings); playable_initials is derived from the index when that changes.
+// "enough" and "well known" are (name_settings); playable_initials is derived from the index when that changes.
 import { database } from "@initle/db/d1";
 import { NAMES_INDEX } from "./index-queries";
 import { type PlayableInitials, type PlayableSettings, readPlayableSettings, replacePlayableInitials } from "./playable-initials-repo";
@@ -7,14 +7,14 @@ import { type PlayableInitials, type PlayableSettings, readPlayableSettings, rep
 const FIRST_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /**
- * The hourly job's step: rebuild the playable initials when a rebuild is asked for (playable_settings.rebuilt_at is
- * NULL), and read one row otherwise. The index only changes with an import, so nothing rebuilds on a timer: a new
+ * The hourly job's step: rebuild the playable initials when a rebuild is asked for (name_settings.playable_rebuilt_at
+ * is NULL), and read one row otherwise. The index only changes with an import, so nothing rebuilds on a timer: a new
  * database starts asked, the import asks when it finishes, and a changed setting asks by itself. Returns how many
  * are playable, or null when no rebuild was asked for.
  */
 export async function rebuildPlayableInitialsIfDue(db: D1Database, now: number): Promise<number | null> {
   const settings = await readPlayableSettings(db);
-  if (settings.rebuilt_at !== null) return null;
+  if (settings.playable_rebuilt_at !== null) return null;
   const playable = await countPlayableInitials(db, settings);
   await replacePlayableInitials(db, playable, settings, now);
   console.log("Playable initials rebuilt", { playable: playable.length, well_known_fame: settings.well_known_fame, min_well_known: settings.min_well_known });
