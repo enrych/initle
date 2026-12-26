@@ -27,6 +27,10 @@ export function PrivacyPage() {
             private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, and your Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
           </li>
           <li>
+            <b>Your Daily guesses:</b> we keep every guess you type in the Daily with your result, for as long as you keep your player. We use them to improve the puzzles (such as
+            spotting answers people expect but we don't accept). Friends and leaderboards see only your result, never what you typed. Deleting your account deletes them.
+          </li>
+          <li>
             <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
           </li>
           <li>
@@ -64,7 +68,7 @@ export function PrivacyPage() {
         <p>
           Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
           nickname, avatar, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
-          your friends' lists), Daily results and streaks (so you leave the leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push
+          your friends' lists), Daily results with the guesses you typed, and streaks (so you leave the leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push
           subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
         </p>
