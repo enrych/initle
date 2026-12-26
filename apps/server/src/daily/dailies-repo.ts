@@ -11,11 +11,11 @@ export const DAILIES = {
       .from(sql`json_each(${JSON.stringify(dates)})`)
       .where(sql`value NOT IN (SELECT ${dailies.daily_date} FROM ${dailies})`),
   /**
-   * Make one of `candidates` the Daily of `date`, unless the date has one: the first that wasn't a Daily after
+   * Make one of `candidates` the Daily of `date`, unless the date has one: the first that wasn't a Daily on or after
    * `notSince`; when all were, the one whose last time is longest ago. No candidates: nothing is written.
    */
   pickAmong: (orm: Database, date: string, candidates: readonly string[], notSince: string) => {
-    const lastSince = sql`(SELECT MAX(${dailies.daily_date}) FROM ${dailies} WHERE ${dailies.initials} = value AND ${dailies.daily_date} > ${notSince})`;
+    const lastSince = sql`(SELECT MAX(${dailies.daily_date}) FROM ${dailies} WHERE ${dailies.initials} = value AND ${dailies.daily_date} >= ${notSince})`;
     const pick = new QueryBuilder()
       .select({ daily_date: sql<string>`${date}`.as("daily_date"), initials: sql<string>`value`.as("initials") })
       .from(sql`json_each(${JSON.stringify(candidates)})`)

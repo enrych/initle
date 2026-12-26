@@ -10,7 +10,7 @@ import { DAILIES } from "./dailies-repo";
  * ahead of UTC from 10:00 UTC) has its today and tomorrow picked before it gets there.
  */
 const AHEAD_DAYS = 2;
-/** The same initials are the Daily at least this many days apart: not again within a year. */
+/** The same initials aren't the Daily again within this many days: the day a year later counts too. */
 export const NO_REPEAT_DAYS = 365;
 /**
  * Random playable initials tried per pick. A pick repeats inside the year only when every one of them was a Daily in

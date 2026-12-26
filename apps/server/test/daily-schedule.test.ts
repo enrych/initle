@@ -87,14 +87,14 @@ describe("the Daily's schedule", () => {
     expect(repicked.filter((d) => d.daily_date !== dayDate(TODAY + 1))).toEqual(picked.filter((d) => d.daily_date !== dayDate(TODAY + 1)));
   });
 
-  it(`keeps the same initials at least ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 2,000`, async () => {
+  it(`keeps the same initials more than ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 2,000`, async () => {
     await setPlayablePool(2000);
     await runForDays(2 * NO_REPEAT_DAYS);
     const picked = await dailies();
     expect(picked).toHaveLength(2 * NO_REPEAT_DAYS + 3);
     expect(picked.map((d) => dateDay(d.daily_date))).toEqual(picked.map((_, k) => TODAY - 1 + k));
     const shortest = shortestRepeat(picked);
-    expect(shortest === null || shortest >= NO_REPEAT_DAYS, `shortest repeat: ${shortest} days`).toBe(true);
+    expect(shortest === null || shortest > NO_REPEAT_DAYS, `shortest repeat: ${shortest} days`).toBe(true);
   });
 
   it("goes round a pool smaller than a year in turn: every initials is used before any repeats, then the longest unused", async () => {
