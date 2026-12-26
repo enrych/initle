@@ -19,8 +19,8 @@ CREATE TABLE names (
 CREATE TABLE name_spellings (
   -- Capital letters only ("SRK"): names with digits are left out, and '&' reads as A.
   initials TEXT NOT NULL CHECK (length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'),
-  -- core matchKey(): lowercase letters and single spaces.
-  match_key TEXT NOT NULL CHECK (match_key GLOB '[a-z]*' AND match_key GLOB '*[a-z]' AND match_key NOT GLOB '*[^a-z ]*' AND instr(match_key, '  ') = 0),
+  -- core matchKey(): lowercase letters only, so spacing and dots never change it ("jkrowling").
+  match_key TEXT NOT NULL CHECK (length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'),
   name_id INTEGER NOT NULL REFERENCES names(id) ON DELETE CASCADE,
   -- core soundKey() of match_key: the sound-alike candidates of a misspelling.
   sound_key TEXT NOT NULL,

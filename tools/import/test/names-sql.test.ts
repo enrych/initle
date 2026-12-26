@@ -11,7 +11,7 @@ describe("names SQL", () => {
     const statements = namesSql([name]);
     for (const statement of statements) expect(Buffer.byteLength(statement)).toBeLessThan(D1_STATEMENT_BYTES);
     expect(statements.length).toBeGreaterThan(3);
-    expect(statements.join("\n").match(/\('[A-Z]+', '[a-z ]+', 'Q30', '[A-Z0-9]*'\)/g)?.length).toBe(name.spellings.length);
+    expect(statements.join("\n").match(/\('[A-Z]+', '[a-z]+', 'Q30', '[A-Z0-9]*'\)/g)?.length).toBe(name.spellings.length);
   });
 
   it("upserts a name by its Wikidata item and replaces its spellings, so a file can be applied again", () => {
@@ -34,6 +34,6 @@ describe("indexName", () => {
 
   it("keeps each spelling once and drops alternate names with digits", () => {
     const name = indexName("Q8337", "Shah Rukh Khan", ["SRK", "Shahrukh Khan", "shah rukh khan", "SRK 2"], 1)!;
-    expect(name.spellings.map((s) => `${s.initials}:${s.matchKey}`)).toEqual(["SRK:shah rukh khan", "S:srk", "SK:shahrukh khan"]);
+    expect(name.spellings.map((s) => `${s.initials}:${s.matchKey}`)).toEqual(["SRK:shahrukhkhan", "S:srk", "SK:shahrukhkhan"]);
   });
 });

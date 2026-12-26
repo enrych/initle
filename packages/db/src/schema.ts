@@ -318,10 +318,7 @@ export const nameSpellings = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.initials, t.match_key, t.name_id] }),
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
-    check(
-      "name_spellings_match_key",
-      sql`match_key GLOB '[a-z]*' AND match_key GLOB '*[a-z]' AND match_key NOT GLOB '*[^a-z ]*' AND instr(match_key, '  ') = 0`,
-    ),
+    check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     index("name_spellings_sound").on(t.initials, t.sound_key),
     index("name_spellings_name_id").on(t.name_id),
   ],

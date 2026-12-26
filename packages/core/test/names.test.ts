@@ -24,7 +24,14 @@ describe("initialsReadings: #135's character rules", () => {
   it("reads an acronym as one word", () => {
     expect(initialsReadings("NASA")).toEqual(["N"]);
     expect(initialsReadings("SRK")).toEqual(["S"]);
-    expect(initialsReadings("U.S. Steel")).toEqual(["US"]);
+  });
+
+  it("reads each dotted letter as a word, with or without a space after the dot", () => {
+    expect(initialsReadings("J.K. Rowling")).toEqual(["JKR"]);
+    expect(initialsReadings("J.R.R. Tolkien")).toEqual(["JRRT"]);
+    expect(initialsReadings("J. R. R. Tolkien")).toEqual(["JRRT"]);
+    expect(initialsReadings("U.S. Steel")).toEqual(["USS"]);
+    expect(initialsReadings("Washington, D.C.")).toEqual(["WDC"]);
   });
 
   it("drops dots after initials and titles", () => {
@@ -91,28 +98,32 @@ describe("initialsReadings: #135's character rules", () => {
 });
 
 describe("matchKey", () => {
-  it("is lowercase letters and single spaces", () => {
-    expect(matchKey("  The   Dark Knight ")).toBe("the dark knight");
+  it("is lowercase letters only", () => {
+    expect(matchKey("  The   Dark Knight ")).toBe("thedarkknight");
     expect(matchKey("Pokémon")).toBe("pokemon");
     expect(matchKey("Øresund")).toBe("oresund");
   });
 
   it("follows the same character rules as the initials", () => {
-    expect(matchKey("J. K. Rowling")).toBe("j k rowling");
+    expect(matchKey("J. K. Rowling")).toBe("jkrowling");
     expect(matchKey("Tom & Jerry")).toBe(matchKey("tom and jerry"));
     expect(matchKey("Ke$ha")).toBe("keha");
     expect(matchKey("C++")).toBe("c");
-    expect(matchKey("Schindler's List")).toBe("schindlers list");
-    expect(matchKey("Star Wars: The Last Jedi")).toBe("star wars the last jedi");
+    expect(matchKey("Schindler's List")).toBe("schindlerslist");
+    expect(matchKey("Star Wars: The Last Jedi")).toBe("starwarsthelastjedi");
   });
 
-  it("joins a hyphenated word", () => {
+  it("is the same however the words are spaced or dotted", () => {
+    for (const typed of ["JK Rowling", "J K Rowling", "J.K. Rowling", "j. k. rowling"]) expect(matchKey(typed)).toBe("jkrowling");
+  });
+
+  it("drops the hyphen of a hyphenated word", () => {
     expect(matchKey("Spider-Man")).toBe("spiderman");
     expect(matchKey("Spider-Man")).toBe(matchKey("Spiderman"));
   });
 
   it("keeps digits, so typed text with digits matches no name in the index", () => {
-    expect(matchKey("3 Idiots")).toBe("3 idiots");
+    expect(matchKey("3 Idiots")).toBe("3idiots");
   });
 });
 
@@ -122,10 +133,6 @@ describe("soundKey", () => {
     expect(soundKey(matchKey("Shah Rukh Kahn"))).toBe(soundKey(matchKey("Shah Rukh Khan")));
   });
 
-  it("ignores spacing, as a hyphenated name is typed either way", () => {
-    expect(soundKey("spider man")).toBe(soundKey("spiderman"));
-  });
-
   it("differs for names that sound different", () => {
     expect(soundKey(matchKey("Robert Pattinson"))).not.toBe(soundKey(matchKey("Robert Plant")));
   });
@@ -133,12 +140,13 @@ describe("soundKey", () => {
 
 describe("nameSpellings: the name_spellings rows of one name", () => {
   it("is one row for a plain name", () => {
-    expect(nameSpellings("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robert pattinson", soundKey: soundKey("robert pattinson") }]);
+    expect(nameSpellings("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
   });
 
-  it("finds a hyphenated name under both readings, typed with the hyphen, as one word or as two", () => {
+  it("is one row per reading, so a hyphenated name typed any way matches in each round it fits", () => {
     const rows = nameSpellings("Spider-Man").map(({ initials, matchKey }) => `${initials}:${matchKey}`);
-    expect(rows).toEqual(["S:spiderman", "SM:spider man", "SM:spiderman"]);
+    expect(rows).toEqual(["S:spiderman", "SM:spiderman"]);
+    for (const typed of ["Spider-Man", "Spider Man", "Spiderman"]) expect(matchKey(typed)).toBe("spiderman");
   });
 
   it("is nothing for a name left out", () => {

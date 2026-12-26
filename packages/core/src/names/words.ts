@@ -17,12 +17,14 @@ const HYPHENS = /[-‐‑–]/;
 // Letters of another script. Modifier letters (the ʻokina of Oʻahu) are marks, dropped like other symbols.
 const OTHER_SCRIPT_LETTER = /[\p{Lu}\p{Ll}\p{Lt}\p{Lo}]/u;
 const DIGIT = /[0-9]/;
+// A dot after a lone letter ends a word: J.K. is J and K, while Mr. and St. stay one word.
+const DOTTED_LETTER = /(?<=^|[\s.])(\p{L})\./gu;
 
 export function splitWords(text: string): Words {
   const words: Word[] = [];
   let hasDigits = false;
   let hasOtherScript = false;
-  for (const chunk of toLatin(text).split(/\s+/)) {
+  for (const chunk of toLatin(text.replace(DOTTED_LETTER, "$1. ")).split(/\s+/)) {
     if (chunk === LONE_AND) {
       words.push({ parts: [AND] });
       continue;
