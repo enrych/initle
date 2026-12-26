@@ -1,0 +1,220 @@
+// A player's avatar (#201): the photo of their Google sign-in when they have one and show it, else the emoji they
+// picked. Read through the HTTP API, wherever it shows a player.
+import { AVATARS, dayNumber, emojiAvatar, sha256Hex, type Avatar, type FriendRow, type Leaderboard, type Me, type MyInvite, type Profile, type RoundsRoom } from "@initle/core";
+import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { describePendingSignIn, signInWith, signOut } from "../src/auth/sign-in";
+import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
+import worker from "../src/index";
+import { findPlayer } from "../src/players/player-repo";
+import { publicProfile } from "../src/players/players";
+import { inviteTargets, listInvites } from "../src/rooms/invites";
+import { countingDb, db, newToken, setStreak, signInWithGoogle } from "./helpers";
+
+const [EMOJI, OTHER_EMOJI] = AVATARS;
+const PHOTO = "https://lh3.googleusercontent.com/a/ada=s96-c";
+const OTHER_PHOTO = "https://lh3.googleusercontent.com/a/ada-work=s96-c";
+const photoAvatar = (photoUrl: string, emoji: string = EMOJI): Avatar => ({ kind: "photo", photoUrl, emoji });
+
+let n = 0;
+/** A Google user id unique to a test. */
+const newGoogleUser = () => `avatar-${++n}`;
+
+async function call(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json", "cf-connecting-ip": `10.201.${++n >> 8}.${n & 255}` };
+  if (init.token) headers["x-initle-token"] = init.token;
+  const ctx = createExecutionContext();
+  const body = init.body === undefined ? undefined : JSON.stringify(init.body);
+  const res = await worker.fetch(new Request(`https://initle.test${path}`, { method: init.method ?? "GET", headers, body }), env, ctx);
+  await waitOnExecutionContext(ctx);
+  const text = await res.text();
+  return { status: res.status, text, body: JSON.parse(text) as any };
+}
+
+type Device = { name: string; token: string; hash: string; id: number; code: string };
+
+/** A device whose player picked EMOJI. */
+async function newDevice(name: string): Promise<Device> {
+  const token = newToken();
+  const me = await saveProfile({ name, token }, {});
+  const player = (await findPlayer(db, token))!;
+  return { name, token, hash: await sha256Hex(token), id: player.id, code: me.id };
+}
+
+const saveProfile = async (device: Pick<Device, "name" | "token">, settings: { avatar?: string; showPhoto?: unknown }): Promise<Me> =>
+  (await call("/api/me", { method: "POST", token: device.token, body: { name: device.name, avatar: EMOJI, ...settings } })).body;
+
+/** Two friends, each with a streak: both are on the streak board. */
+async function adaAndBo() {
+  const [ada, bo] = [await newDevice("Ada"), await newDevice("Bo")];
+  await call("/api/friends", { method: "POST", token: bo.token, body: { code: ada.code } });
+  for (const device of [ada, bo]) await setStreak(device.id, 3, 3, dayNumber(Date.now()));
+  return { ada, bo };
+}
+
+/**
+ * Every response that shows Ada: to herself, to anyone with her friend code, and to her friend Bo on his friends
+ * list, the streak board and an invite from her; and the room Bo invites her into, which shows her in its lobby.
+ */
+async function everythingShowingAda(ada: Device, bo: Device) {
+  const hers = await call("/api/rooms", { method: "POST", token: ada.token, body: { invite: [bo.code] } });
+  const his = await call("/api/rooms", { method: "POST", token: bo.token, body: { invite: [ada.code] } });
+  const lobby = await runInDurableObject(env.Room.get(env.Room.idFromName(his.body.code)), (room) => (room as unknown as { state: RoundsRoom }).state.invites);
+  return {
+    me: await call("/api/me", { token: ada.token }),
+    profile: await call(`/api/players/${ada.code}`),
+    friendsList: await call("/api/friends", { token: bo.token }),
+    streakBoard: await call("/api/leaderboard", { token: bo.token }),
+    invites: await call("/api/invites", { token: bo.token }),
+    herRoom: hers.body.code as string,
+    lobby,
+  };
+}
+
+/** Ada's avatar in each of them. */
+async function avatarsOf(ada: Device, bo: Device) {
+  const shown = await everythingShowingAda(ada, bo);
+  return {
+    me: (shown.me.body as Me).avatar,
+    profile: (shown.profile.body as Profile).avatar,
+    friendsList: (shown.friendsList.body.players as FriendRow[]).find((row) => row.id === ada.code)!.avatar,
+    streakBoard: (shown.streakBoard.body as Leaderboard).streaks.find((row) => row.id === ada.code)!.avatar,
+    inviteFromHer: (shown.invites.body.invites as MyInvite[]).find((invite) => invite.room === shown.herRoom)!.from.avatar,
+    lobbyInvite: shown.lobby.find((invite) => invite.friendId === ada.code)!.avatar,
+  };
+}
+
+const everywhere = (avatar: Avatar) => ({ me: avatar, profile: avatar, friendsList: avatar, streakBoard: avatar, inviteFromHer: avatar, lobbyInvite: avatar });
+
+/** Where `needle` is in the parsed responses `sent`: paths like `friendsList.body.players.#.avatar.photoUrl`, a list's index as `#`. */
+function placesOf(sent: Record<string, unknown>, needle: string): string[] {
+  const paths = Object.entries(sent).flatMap(([name, response]) => pathsOf(response, needle, [name]));
+  return [...new Set(paths.filter((path) => !path.endsWith(".text")).map((path) => path.replace(/\.\d+\./g, ".#.")))];
+}
+
+function pathsOf(value: unknown, needle: string, path: string[]): string[] {
+  if (typeof value === "string") return value.includes(needle) ? [path.join(".")] : [];
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, child]) => pathsOf(child, needle, [...path, key]));
+}
+
+// The streak board is kept 10 s per isolate: an earlier test's copy doesn't have this test's players.
+beforeEach(forgetBoards);
+
+describe("a player's avatar", () => {
+  it("is the emoji they picked while they are a guest, wherever they are shown", async () => {
+    const { ada, bo } = await adaAndBo();
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(emojiAvatar(EMOJI)));
+    // The switch is on from the start, so the photo shows from the first sign-in.
+    expect((await call("/api/me", { token: ada.token })).body).toMatchObject({ showPhoto: true });
+  });
+
+  it("is their Google photo once they sign in, wherever they are shown, with their emoji for when it doesn't load", async () => {
+    const { ada, bo } = await adaAndBo();
+    // Bo's streak board, read before Ada signs in: this isolate must not keep showing her emoji.
+    await call("/api/leaderboard", { token: bo.token });
+    await signInWithGoogle(ada.hash, newGoogleUser(), PHOTO);
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(photoAvatar(PHOTO)));
+    expect(await avatarsOf(bo, ada)).toEqual(everywhere(emojiAvatar(EMOJI)));
+  });
+
+  it("goes back to their emoji when they turn the photo off, everywhere, and to the photo when they turn it on again", async () => {
+    const { ada, bo } = await adaAndBo();
+    await signInWithGoogle(ada.hash, newGoogleUser(), PHOTO);
+
+    expect(await saveProfile(ada, { showPhoto: false })).toMatchObject({ showPhoto: false, avatar: emojiAvatar(EMOJI) });
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(emojiAvatar(EMOJI)));
+    // A save that doesn't name the switch leaves it as it is.
+    expect(await saveProfile(ada, { avatar: OTHER_EMOJI })).toMatchObject({ showPhoto: false, avatar: emojiAvatar(OTHER_EMOJI) });
+
+    expect(await saveProfile(ada, { avatar: OTHER_EMOJI, showPhoto: true })).toMatchObject({ showPhoto: true, avatar: photoAvatar(PHOTO, OTHER_EMOJI) });
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(photoAvatar(PHOTO, OTHER_EMOJI)));
+  });
+
+  it("stays the emoji when Google gave no photo", async () => {
+    const { ada, bo } = await adaAndBo();
+    await signInWithGoogle(ada.hash, newGoogleUser(), null);
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(emojiAvatar(EMOJI)));
+  });
+
+  it("with two sign-ins, is the photo of the one saved first that has a photo", async () => {
+    const { ada } = await adaAndBo();
+    const [first, second, third] = [newGoogleUser(), newGoogleUser(), newGoogleUser()];
+    await signInWithGoogle(ada.hash, first, null);
+    await signInWithGoogle(ada.hash, second, PHOTO);
+    await signInWithGoogle(ada.hash, third, OTHER_PHOTO);
+    await db.prepare("UPDATE identities SET created_at = CASE subject WHEN ?1 THEN 1 WHEN ?2 THEN 2 ELSE 3 END WHERE subject IN (?1, ?2, ?3)").bind(first, second, third).run();
+    expect((await call(`/api/players/${ada.code}`)).body.avatar).toEqual(photoAvatar(PHOTO));
+  });
+
+  it("is the emoji again on a device that signed out, a new guest; the account keeps showing its photo", async () => {
+    const { ada, bo } = await adaAndBo();
+    const google = newGoogleUser();
+    await signInWithGoogle(ada.hash, google, PHOTO);
+    const phone = await newDevice("Ada's phone");
+    await signInWith(db, "google", google, phone.hash);
+    expect((await call("/api/me", { token: phone.token })).body).toMatchObject({ id: ada.code, avatar: photoAvatar(PHOTO) });
+
+    await signOut(db, phone.token);
+    const guest = (await call("/api/me", { token: phone.token })).body as Me;
+    expect(guest.id).not.toBe(ada.code);
+    expect(guest.avatar.kind).toBe("emoji");
+    expect(await avatarsOf(ada, bo)).toEqual(everywhere(photoAvatar(PHOTO)));
+  });
+
+  it("is what the account a sign-in would merge into is shown with", async () => {
+    const { ada } = await adaAndBo();
+    const google = newGoogleUser();
+    await signInWithGoogle(ada.hash, google, PHOTO);
+    const guest = await newDevice("Guest");
+    expect((await describePendingSignIn(db, "google", google, guest.id))?.account.avatar).toEqual(photoAvatar(PHOTO));
+  });
+});
+
+describe("the Google profile behind an avatar", () => {
+  it("reaches the app only as the photo's URL, in avatars: never the Google name or the email", async () => {
+    const { ada, bo } = await adaAndBo();
+    const google = newGoogleUser();
+    await signInWithGoogle(ada.hash, google, PHOTO);
+    const { herRoom: _herRoom, ...shown } = await everythingShowingAda(ada, bo);
+    const sent = { ...shown, account: await call("/api/account", { token: ada.token }), saved: await call("/api/me", { method: "POST", token: ada.token, body: { name: ada.name, avatar: EMOJI } }) };
+
+    expect(JSON.stringify(sent)).not.toContain(`Google Name ${google}`);
+    expect(JSON.stringify(sent)).not.toContain(`${google}@example.com`);
+    expect(placesOf(sent, PHOTO)).toEqual([
+      "me.body.avatar.photoUrl",
+      "profile.body.avatar.photoUrl",
+      "friendsList.body.players.#.avatar.photoUrl",
+      "streakBoard.body.streaks.#.avatar.photoUrl",
+      "invites.body.invites.#.from.avatar.photoUrl",
+      "lobby.#.avatar.photoUrl",
+      "saved.body.avatar.photoUrl",
+    ]);
+  });
+});
+
+describe("reading avatars", () => {
+  it("costs no D1 trip of its own: each list of players is still one statement", async () => {
+    const { ada, bo } = await adaAndBo();
+    await signInWithGoogle(ada.hash, newGoogleUser(), PHOTO);
+    await call("/api/rooms", { method: "POST", token: ada.token, body: { invite: [bo.code] } });
+    const boPlayer = (await findPlayer(db, bo.token))!;
+    const { db: counted, trips } = countingDb(db);
+    const tripsOf = async (read: () => Promise<unknown>) => {
+      const before = trips.n;
+      await read();
+      return trips.n - before;
+    };
+    // Without VAPID keys an invite reads nothing about pushes: only its friends.
+    const noPush = { ...env, DB: counted, VAPID_PRIVATE_KEY: "" } as Env;
+
+    expect(await tripsOf(() => findPlayer(counted, ada.token))).toBe(1);
+    expect(await tripsOf(() => publicProfile(counted, ada.code))).toBe(1);
+    expect(await tripsOf(() => friendsBoard(counted, boPlayer))).toBe(1);
+    forgetBoards();
+    expect(await tripsOf(() => globalBoard(counted, boPlayer))).toBe(1);
+    expect(await tripsOf(() => inviteTargets(noPush, boPlayer, [ada.code]))).toBe(1);
+    expect(await tripsOf(() => listInvites(noPush, boPlayer))).toBe(1);
+  });
+});

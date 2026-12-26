@@ -207,7 +207,7 @@ async function openPhoneAs(newContext: NewContext, player: ApiPlayer, { blocked 
       }
       if (isBlocked) Object.defineProperty(Notification, "permission", { get: () => "denied" });
     },
-    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name, avatar: player.me.avatar }, player.me, blocked] as const,
+    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name, avatar: player.me.avatar.emoji }, player.me, blocked] as const,
   );
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));

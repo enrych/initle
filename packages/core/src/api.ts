@@ -1,6 +1,7 @@
 // The HTTP API's contract between the Worker and the web app: the headers it reads, its error codes, the room
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
+import type { Avatar } from "./avatar";
 import type { RoomPhase } from "./room/types";
 
 /** The device's secret token: who the player is. */
@@ -38,17 +39,18 @@ export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; p
 /**
  * GET and POST /api/me: the player as the app keeps it. `streak`: as it stands on the player's own today.
  * `lastPlayedDay`: the number of the Daily last played, which tells whether today's is still to play; null: none yet.
+ * `showPhoto`: the player's choice to show the photo of their sign-in as their avatar; it shows once they have one.
  */
-export type Me = { id: string; name: string; avatar: string; hidden: boolean; reminders: boolean; streak: number; best: number; lastPlayedDay: number | null };
+export type Me = { id: string; name: string; avatar: Avatar; showPhoto: boolean; hidden: boolean; reminders: boolean; streak: number; best: number; lastPlayedDay: number | null };
 
 /** A row of GET /api/friends: me and each friend. */
-export type FriendRow = { id: string; name: string; avatar: string; me: boolean; lastSeen: number; streak: number; best: number };
+export type FriendRow = { id: string; name: string; avatar: Avatar; me: boolean; lastSeen: number; streak: number; best: number };
 
 /** GET /api/leaderboard: the longest streaks alive. */
-export type Leaderboard = { streaks: { rank: number; id: string; name: string; avatar: string; me: boolean; streak: number; best: number }[] };
+export type Leaderboard = { streaks: { rank: number; id: string; name: string; avatar: Avatar; me: boolean; streak: number; best: number }[] };
 
 /** GET /api/players/:code: what anyone may see of a player. */
-export type Profile = { id: string; name: string; avatar: string; streak: number; best: number };
+export type Profile = { id: string; name: string; avatar: Avatar; streak: number; best: number };
 
 export type SignInProvider = "google";
 
@@ -59,10 +61,10 @@ export type AccountStatus = { providers: SignInProvider[]; available: SignInProv
  * GET /api/auth/google/pending: the sign-in waiting for a yes, back from Google. The account it signs into, and how
  * many of this device's guest friends would move into it (its guest games and streak would be discarded).
  */
-export type PendingSignIn = { account: { name: string; avatar: string; streak: number }; friends: number };
+export type PendingSignIn = { account: { name: string; avatar: Avatar; streak: number }; friends: number };
 
 /** A row of GET /api/invites: an open invite into a live room. */
-export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: string }; at: number; expiresAt: number };
+export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number; expiresAt: number };
 
 /** What a piece of feedback is about. */
 export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as const;

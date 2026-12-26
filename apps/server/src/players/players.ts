@@ -5,6 +5,7 @@ import { writesPaused } from "../platform/maintenance";
 import type { MayCreate } from "../platform/rate-limits";
 import { requestZone } from "../platform/time-zones";
 import { forgetAccount, forgetToken } from "./accounts";
+import { avatarOf } from "./avatar";
 import { publishShownPlayerChange } from "./events";
 import { type Player, streakOnOwnDate } from "./player";
 import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
@@ -18,7 +19,7 @@ export const tooManyPlayersError = () => new HttpError(429, TOO_MANY, ApiErrorCo
 const LAST_SEEN_GAP_MS = MINUTE_MS;
 
 /** What POST /api/me may set (validated: an avatar from the set). `hidden` is the wire name of "not on the global boards" (show_on_leaderboard = 0). */
-export type ProfileInput = { name: string; avatar: string; hidden?: boolean; reminders?: boolean };
+export type ProfileInput = { name: string; avatar: string; showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
 
 /**
  * The player behind this token, created on the spot (with a suggested name) for a new visitor. Only the HTTP path
@@ -29,7 +30,7 @@ export async function ensurePlayer(db: D1Database, token: string, mayCreate: May
   const found = await findPlayer(db, token);
   if (found) return found;
   if (!(await mayCreate())) return null;
-  return insertPlayer(db, token, { name: suggestName(), avatar: pick(AVATARS), showOnLeaderboard: 1, streakReminders: 1 });
+  return insertPlayer(db, token, { name: suggestName(), avatar: pick(AVATARS), showPhoto: 1, showOnLeaderboard: 1, streakReminders: 1 });
 }
 
 /**
@@ -43,29 +44,43 @@ export async function saveProfile(db: D1Database, token: string, input: ProfileI
   const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) return updateOwnProfile(db, existing, { ...input, name: name.text, avatar });
   if (!(await mayCreate())) throw tooManyPlayersError();
-  return insertPlayer(db, token, { name: name.text, avatar, showOnLeaderboard: input.hidden ? 0 : 1, streakReminders: input.reminders === false ? 0 : 1 });
+  return insertPlayer(db, token, {
+    name: name.text,
+    avatar,
+    showPhoto: input.showPhoto === false ? 0 : 1,
+    showOnLeaderboard: input.hidden ? 0 : 1,
+    streakReminders: input.reminders === false ? 0 : 1,
+  });
 }
 
 async function updateOwnProfile(db: D1Database, existing: Player, input: ProfileInput): Promise<Player> {
   const profile = {
     name: input.name,
     avatar: input.avatar,
+    showPhoto: input.showPhoto === undefined ? existing.show_photo : input.showPhoto ? 1 : 0,
     showOnLeaderboard: input.hidden === undefined ? existing.show_on_leaderboard : input.hidden ? 0 : 1,
     streakReminders: input.reminders === undefined ? existing.streak_reminders : input.reminders ? 1 : 0,
   };
   await updateProfile(db, existing.id, profile, Date.now());
-  const updated = { ...existing, name: profile.name, avatar: profile.avatar, show_on_leaderboard: profile.showOnLeaderboard, streak_reminders: profile.streakReminders };
+  const updated = {
+    ...existing,
+    name: profile.name,
+    avatar: profile.avatar,
+    show_photo: profile.showPhoto,
+    show_on_leaderboard: profile.showOnLeaderboard,
+    streak_reminders: profile.streakReminders,
+  };
   if (isShownDifferently(existing, updated)) publishShownPlayerChange();
   return updated;
 }
 
 const isShownDifferently = (before: Player, after: Player) =>
-  before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.avatar !== after.avatar;
+  before.show_on_leaderboard !== after.show_on_leaderboard || before.name !== after.name || before.avatar !== after.avatar || before.show_photo !== after.show_photo;
 
 /** What anyone may see of the player with this friend code, or null. */
 export async function publicProfile(db: D1Database, code: string, now = calendarNow()): Promise<Profile | null> {
   const p = await findPlayerByFriendCode(db, code);
-  return p ? { id: p.friend_code, name: p.name, avatar: p.avatar, streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
+  return p ? { id: p.friend_code, name: p.name, avatar: avatarOf(p), streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
 }
 
 /**

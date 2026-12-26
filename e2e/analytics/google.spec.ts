@@ -1,6 +1,6 @@
 // Google sign-in over plain HTTP (no browser, no real Google), against the `google` stand-in. Runs on the analytics
-// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias, and the
-// Google profile stored on the sign-in must never reach the app or PostHog.
+// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias, and of
+// the Google profile stored on the sign-in only the photo may reach the app, as the avatar, and nothing PostHog.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { randomBytes } from "node:crypto";
 import { AVATAR, apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
@@ -175,7 +175,7 @@ test("a saved player isn't dropped, nor merged, when its device switches to anot
   expect((await apiClient(baseURL!).get(`/api/players/${c.id}`)).status).toBe(200);
 });
 
-test("the Google name, email and photo are stored on the sign-in, and never reach the app or PostHog", async ({ baseURL, google: _google, posthog }) => {
+test("the Google name, email and photo are stored on the sign-in; the app gets only the photo, as the avatar, and PostHog none of them", async ({ baseURL, google: _google, posthog }) => {
   const ada = newGoogleUser("ada");
   const { email, name, picture } = googleProfileOf(ada);
   const profile = [email, name, picture];
@@ -184,8 +184,13 @@ test("the Google name, email and photo are stored on the sign-in, and never reac
   expect(await signIn(baseURL!, device, ada)).toBe("ok");
   expect(await storedProfile(ada)).toEqual([{ email, name, picture_url: picture }]);
 
-  const responses = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
-  for (const res of responses) for (const value of profile) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
+  const [me, account, publicProfile] = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
+  for (const res of [me, account, publicProfile]) for (const value of [email, name]) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
+  expect(account.text).not.toContain(picture);
+  for (const res of [me, publicProfile]) {
+    expect(res.body.avatar).toEqual({ kind: "photo", photoUrl: picture, emoji: AVATAR });
+    expect(JSON.stringify({ ...res.body, avatar: null }), "the photo outside the avatar").not.toContain(picture);
+  }
   const accountId = await accountIdOf(posthog, device, true);
   const opened = posthog.events.filter((event) => event.event === GAME_OPENED && event.properties.distinct_id === accountId);
   for (const event of opened) expect(Object.keys(event.properties).sort()).toEqual(COMMON_PROPERTIES);

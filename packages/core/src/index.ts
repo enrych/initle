@@ -11,6 +11,7 @@ export * from "./signed-json";
 export * from "./account";
 export * from "./clock";
 export * from "./api";
+export * from "./avatar";
 export * from "./room/types";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";

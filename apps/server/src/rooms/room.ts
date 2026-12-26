@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  emojiAvatar,
   idleTtlMs,
   initialRoundsRoom,
   parseClientMessage,
@@ -17,7 +18,8 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { isDeviceToken } from "../players/player";
+import { avatarOf } from "../players/avatar";
+import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { seatToken } from "./seat-tokens";
 
@@ -132,15 +134,18 @@ export class Room extends Server<Env> {
 
   /** Seat this socket (a new seat, or the token's own again) and close any older socket of the same seat. */
   private async join(conn: Connection<ConnState>, msg: JoinMessage) {
-    // The seat's account comes only from our own lookup of the token, never from the message.
-    const account = await this.findSeatAccount(msg.token);
+    // The seat's account and photo come only from our own lookup of the token, never from the message.
+    const player = await this.findPlayerOfToken(msg.token);
+    const account = player && { accountId: player.account_id, friendId: player.friend_code };
+    // The emoji is the one this device picked, as the name is: its player may not have saved it yet.
+    const avatar = player ? avatarOf({ ...player, avatar: msg.avatar }) : emojiAvatar(msg.avatar);
     const token = await seatToken(msg.token);
     const existing = this.seatOf(token);
     const current = conn.state?.role === "player" ? conn.state.playerId : null;
     // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
     if (current && current !== existing) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
     const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
-    const err = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar: msg.avatar, account }, conn);
+    const err = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
     if (err) return;
     // The reducer may seat an account on its existing seat (another device), not the id we offered.
     const playerId = this.seatOf(token);
@@ -210,19 +215,18 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * The player behind a device token: friend code and private account id. Rooms never create players: only the
+   * The player behind a device token. Rooms never create players: only the
    * HTTP path does (GET /api/me, which the client awaits before joining, with its per-IP new-player limit and
    * maintenance gate). A token with no player yet (over that limit, in maintenance, or /api/me too slow) sits as a
    * guest, exactly as over the limit. Null then, for a malformed token, or if D1 can't answer. Lowercased like readToken.
    */
-  private async findSeatAccount(raw: string): Promise<SeatAccount | null> {
+  private async findPlayerOfToken(raw: string): Promise<Player | null> {
     const token = raw.toLowerCase();
     if (!isDeviceToken(token)) return null;
     try {
-      const p = await findPlayer(this.env.DB, token);
-      return p ? { accountId: p.account_id, friendId: p.friend_code } : null;
+      return await findPlayer(this.env.DB, token);
     } catch (e) {
-      console.error("findSeatAccount failed", e);
+      console.error("findPlayerOfToken failed", e);
       return null;
     }
   }

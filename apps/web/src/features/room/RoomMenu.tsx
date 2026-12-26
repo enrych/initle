@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { Avatar } from "../../shared/ui/Avatar";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal } from "../../shared/ui/ui";
 import { stagePath } from "../../shared/routing/routes";
@@ -105,7 +106,7 @@ export function HostPicker({ open, onClose }: { open: boolean; onClose: () => vo
                 }}
                 className="panel-sm flex w-full items-center gap-3 p-2.5 text-left font-extrabold hover:bg-surface-2"
               >
-                <span className="text-2xl">{p.avatar}</span>
+                <Avatar avatar={p.avatar} className="size-8 text-2xl" />
                 {p.name}
               </button>
             </li>

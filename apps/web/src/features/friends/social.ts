@@ -7,7 +7,7 @@ const friendPath = (code: string) => `/api/friends/${encodeURIComponent(code)}`;
 
 export const social = {
   friends: () => call<{ players: FriendRow[] }>("/api/friends"),
-  addFriend: (code: string) => callWithBody<{ ok: true; friend: { id: string; name: string; avatar: string } }>("/api/friends", "POST", { code }),
+  addFriend: (code: string) => callWithBody<{ ok: true; friend: { id: string; name: string } }>("/api/friends", "POST", { code }),
   removeFriend: (code: string) => call<{ ok: true }>(friendPath(code), { method: "DELETE" }),
   leaderboard: () => call<Leaderboard>("/api/leaderboard"),
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),

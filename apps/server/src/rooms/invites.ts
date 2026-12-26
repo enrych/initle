@@ -5,6 +5,7 @@ import { getServerByName } from "partyserver";
 import { INVITE_STATUSES, and, desc, eq, friends, gte, inArray, lt, players, pushSubscriptions, roomInvites, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { HttpError } from "../platform/errors";
+import { avatarColumns, avatarOf } from "../players/avatar";
 import type { Player } from "../players/player";
 import { sendPush, validEndpoint } from "../push/push";
 
@@ -38,7 +39,7 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const codes = [...new Set(friendCodes)];
   if (codes.length === 0) return [];
   const rows = await database(env.DB)
-    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, avatar: players.avatar })
+    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, ...avatarColumns(players) })
     .from(friends)
     .innerJoin(players, eq(players.id, friends.friend_id))
     .where(and(eq(friends.player_id, me.id), inArray(players.friend_code, codes)));
@@ -47,7 +48,7 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const notify = await willPush(env, me, [...byCode.values()].map((f) => f.id));
   return codes.map((c) => {
     const f = byCode.get(c)!;
-    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, avatar: f.avatar, notified: notify.has(f.id) };
+    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, avatar: avatarOf(f), notified: notify.has(f.id) };
   });
 }
 
@@ -118,7 +119,7 @@ export async function inviteToRoom(env: Env, ctx: ExecutionContext, me: Player, 
 /** `GET /api/invites`: my open invites into rooms that still exist, newest first. */
 export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
   const rows = await database(env.DB)
-    .select({ id: roomInvites.id, room: roomInvites.room_code, created_at: roomInvites.created_at, from_id: players.friend_code, name: players.name, avatar: players.avatar })
+    .select({ id: roomInvites.id, room: roomInvites.room_code, created_at: roomInvites.created_at, from_id: players.friend_code, name: players.name, ...avatarColumns(players) })
     .from(roomInvites)
     .innerJoin(players, eq(players.id, roomInvites.inviter_id))
     .where(and(eq(roomInvites.invitee_id, me.id), eq(roomInvites.status, OPEN), gte(roomInvites.created_at, Date.now() - INVITE_TTL_MS)))
@@ -129,7 +130,7 @@ export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
   await Promise.all(rooms.map(async (code) => (await (await getServerByName(env.Room, code)).status()).exists && live.add(code)));
   return rows
     .filter((r) => live.has(r.room))
-    .map((r) => ({ id: r.id, room: r.room, from: { id: r.from_id, name: r.name, avatar: r.avatar }, at: r.created_at, expiresAt: r.created_at + INVITE_TTL_MS }));
+    .map((r) => ({ id: r.id, room: r.room, from: { id: r.from_id, name: r.name, avatar: avatarOf(r) }, at: r.created_at, expiresAt: r.created_at + INVITE_TTL_MS }));
 }
 
 /**

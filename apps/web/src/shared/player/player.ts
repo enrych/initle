@@ -7,7 +7,7 @@ import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "../storage/storage";
 
-export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
+export type PlayerSettings = { showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
 
 export const ME_KEY = "initle:me";
 
@@ -29,7 +29,16 @@ const ready = new Promise<void>((resolve) => {
 });
 
 /** The player as last sent by the server, kept on this device so screens can show it at once. */
-const player = createExternalStore<Me | null>(store.get<Me | null>(ME_KEY, null));
+const player = createExternalStore<Me | null>(readSavedPlayer());
+
+/**
+ * A player saved by the app from before an avatar could be a photo holds an emoji where an avatar now is: it reads as
+ * none saved, and the startup check saves it again as the server sends it today.
+ */
+function readSavedPlayer(): Me | null {
+  const saved = store.get<Me | null>(ME_KEY, null);
+  return saved && typeof saved.avatar === "object" ? saved : null;
+}
 
 export const cachedMe = () => player.get();
 
@@ -50,7 +59,7 @@ export function forgetPlayer() {
 /** Another tab saved or forgot the player. */
 function followOtherTabs() {
   window.addEventListener("storage", (e) => {
-    if (e.key === ME_KEY) player.set(store.get<Me | null>(ME_KEY, null));
+    if (e.key === ME_KEY) player.set(readSavedPlayer());
   });
 }
 
@@ -66,7 +75,7 @@ export const playerReady = () => ready;
  */
 export const ensureProfile = (): Promise<Me> => ready.then(() => saveProfile({}));
 
-/** Save the player's leaderboard and reminder settings (with their current name and avatar), after the startup check. */
+/** Save the player's photo, leaderboard and reminder settings (with their current name and avatar), after the startup check. */
 export const savePlayerSettings = (settings: PlayerSettings): Promise<Me> => ready.then(() => saveProfile(settings));
 
 function saveProfile(settings: PlayerSettings): Promise<Me> {
@@ -74,8 +83,8 @@ function saveProfile(settings: PlayerSettings): Promise<Me> {
   if (guest) return Promise.reject(new ApiError(guest.reason));
   const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
-  const upToDate = cached && cached.name === identity.name && cached.avatar === identity.avatar;
-  if (upToDate && settings.hidden === undefined && settings.reminders === undefined) return Promise.resolve(cached);
+  const upToDate = cached && cached.name === identity.name && cached.avatar.emoji === identity.avatar;
+  if (upToDate && Object.keys(settings).length === 0) return Promise.resolve(cached);
   if (profileSave) return profileSave.then(() => saveProfile(settings));
   profileSave = callWithBody<Me>("/api/me", "POST", { name: identity.name, avatar: identity.avatar, ...settings })
     .then((me) => {

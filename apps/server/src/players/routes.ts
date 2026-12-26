@@ -4,6 +4,7 @@ import { track, whoOf } from "../analytics/analytics";
 import { respondToError } from "../platform/errors";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
+import { avatarOf } from "./avatar";
 import { addFriend, removeFriend } from "./friends";
 import { type Player, liveStreak, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
@@ -14,7 +15,8 @@ import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer }
 const meResponse = (p: Player, today: number): Me => ({
   id: p.friend_code,
   name: p.name,
-  avatar: p.avatar,
+  avatar: avatarOf(p),
+  showPhoto: p.show_photo === 1,
   hidden: !p.show_on_leaderboard,
   reminders: p.streak_reminders === 1,
   streak: liveStreak(p, today),
