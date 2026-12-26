@@ -56,9 +56,11 @@ export async function reportSoloEntry(env: SoloEnv, request: SoloReportRequest, 
 
 const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "Solo");
 
+/** One set of playable initials, or a 503 while there are none to play (the names aren't imported, or their playable initials aren't built). */
 async function drawGameInitials(db: D1Database): Promise<string> {
-  const [initials] = await drawInitials(db, 1);
-  if (initials === undefined) throw new HttpError(503, "There are no initials to play yet. Try again soon.");
+  const draw = await drawInitials(db, 1);
+  const initials = draw.result === "drawn" ? draw.initials[0] : undefined;
+  if (initials === undefined) throw new HttpError(503, "Initle has no initials to play yet. Try again in a little while.");
   return initials;
 }
 

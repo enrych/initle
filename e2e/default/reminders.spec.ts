@@ -4,7 +4,6 @@
 import { dayDate, msToMidnight, reminderText } from "@initle/core";
 import { apiClient, AVATAR, okBody, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
-import { runHourlyJob } from "../support/hourly-job";
 import { AHEAD_ZONE, SEEDED_PLAYERS, type SeededPlayer } from "../support/seeded-players";
 import type { PushStub } from "../support/stubs/push";
 import { newSubscription, openPush } from "../support/webpush-receiver";
@@ -12,6 +11,8 @@ import { TEST_NOW } from "../support/workers";
 
 /** 20:00 in the players' zone the day after they last played: when the hourly job reminds players there (REMIND_HOUR). */
 const REMINDER_AT = Date.parse(`${dayDate(AHEAD_ZONE.today + 1)}T20:00:00${AHEAD_ZONE.offset}`);
+/** The Worker's local endpoint that runs its scheduled handler at a given time (ms). */
+const SCHEDULED_PATH = "/cdn-cgi/local/scheduled";
 
 type Device = { player: SeededPlayer; api: ApiClient };
 
@@ -21,7 +22,8 @@ test("the hourly job reminds a player in the evening whose streak is at risk, wi
   okBody(await optedOut.api.post("/api/me", { name: optedOut.player.name, avatar: AVATAR, reminders: false }), "Bo turns reminders off");
   const subscriptions = await Promise.all([atRisk, optedOut, noStreak].map((device) => subscribe(device, push)));
 
-  await runHourlyJob(baseURL!, REMINDER_AT);
+  const run = await fetch(`${baseURL}${SCHEDULED_PATH}?time=${REMINDER_AT}`);
+  expect(run.status, await run.text()).toBe(200);
 
   const vapidKey = okBody(await apiClient(baseURL!).get("/api/push/key"), "the push key").key;
   const ttl = Math.floor(msToMidnight(AHEAD_ZONE.name, Date.parse(TEST_NOW)) / 1000);

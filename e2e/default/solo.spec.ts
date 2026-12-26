@@ -5,7 +5,6 @@ import { randomBytes } from "node:crypto";
 import { queryDatabase } from "../support/database";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { runHourlyJob } from "../support/hourly-job";
 
 /** How many of each playable initials' best-known names are read: enough to hold one typed as it is shown. */
 const NAMES_READ_PER_INITIALS = 30;
@@ -38,8 +37,6 @@ function pickNames(names: SeededName[], initials: string) {
 const madeUpEntry = () => `Zq ${[...randomBytes(8)].map((byte) => String.fromCharCode(97 + (byte % 26))).join("")}`;
 
 test("Solo: a timed game on random initials, then the reveal and a report from it", async ({ baseURL, newContext, shot }) => {
-  // The hourly job derives the playable initials from the seed.
-  await runHourlyJob(baseURL!);
   const names = await readPlayableNames();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/solo`);

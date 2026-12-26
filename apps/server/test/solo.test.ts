@@ -3,7 +3,7 @@
 import { ENTRY_MAX_LENGTH, type SoloGame, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
 import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
 import { BUDGETS } from "../src/platform/rate-limits";
@@ -64,11 +64,15 @@ function alterToken(token: string, change: Partial<SoloGame>): string {
   return `${b64url(utf8(JSON.stringify({ ...game, ...change })))}.${mac}`;
 }
 
+/** Makes INITIALS the only playable initials: the settings ask for as many well-known names as NAMES has, and a rebuild. */
+async function buildPlayableInitials() {
+  await db.prepare("UPDATE playable_settings SET well_known_fame = 1, min_well_known = ?, rebuilt_at = NULL").bind(NAMES.length).run();
+  await rebuildPlayableInitialsIfDue(db, START);
+}
+
 beforeAll(async () => {
   for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000);
-  // Playable by these settings: the one set of initials that all of NAMES fit.
-  await db.prepare("UPDATE playable_settings SET well_known_fame = 1, min_well_known = ?").bind(NAMES.length).run();
-  await rebuildPlayableInitialsIfDue(db, START);
+  await buildPlayableInitials();
 });
 
 beforeEach(() => {
@@ -96,6 +100,13 @@ describe("starting a game", () => {
   it("fails closed when the Worker has no secret to sign the game with", async () => {
     const started = await post("/api/solo/games", { durationMs: MINUTE }, { env });
     expect(started).toEqual({ status: 503, body: { error: "Solo is unavailable right now. Try again soon." } });
+  });
+
+  it("says so, and starts nothing, while no initials are playable yet", async () => {
+    await db.prepare("DELETE FROM playable_initials").run();
+    onTestFinished(buildPlayableInitials);
+    const started = await post("/api/solo/games", { durationMs: MINUTE });
+    expect(started).toEqual({ status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } });
   });
 
   it("runs faster on a test Worker, by its time scale", async () => {
