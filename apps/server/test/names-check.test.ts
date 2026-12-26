@@ -3,7 +3,7 @@
 import { ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
-import { famousMissed } from "../src/names/famous-missed";
+import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { recordReport } from "../src/names/review-queue";
 import { addName, countingDb, db, loadNamesSeed } from "./helpers";
 
@@ -386,48 +386,67 @@ describe("the review queue", () => {
 });
 
 describe("famous names you missed", () => {
-  /** Five made-up names under initials no real name has, fame 900 down to 500. */
+  const QZ_NAMES = ["Quila Zant", "Quorin Zell", "Quest Zimmer", "Quade Zoller", "Quinby Zuri"];
+  /** Five made-up well-known names under initials no real name has, each less famous than the one before. */
   async function addNamesUnderQz() {
     const ids: number[] = [];
-    for (const [k, name] of ["Quila Zant", "Quorin Zell", "Quest Zimmer", "Quade Zoller", "Quinby Zuri"].entries()) ids.push(await add(name, 900 - 100 * k));
+    for (const [k, name] of QZ_NAMES.entries()) ids.push(await add(name, WELL_KNOWN - 100 * k));
     return ids;
   }
 
   it("are the best-known names for the initials, most famous first", async () => {
     await addNamesUnderQz();
-    expect((await famousMissed(db, "QZ", [], 3)).map((n) => n.name)).toEqual(["Quila Zant", "Quorin Zell", "Quest Zimmer"]);
-    const top = await famousMissed(db, "TS", [], 1);
+    expect((await famousMissed(db, "QZ", [])).map((n) => n.name)).toEqual(QZ_NAMES);
+    const [top] = await famousMissed(db, "TS", []);
     const best = await db.prepare("SELECT n.id AS nameId, n.name FROM names n JOIN name_spellings s ON s.name_id = n.id WHERE s.initials = 'TS' ORDER BY n.fame DESC LIMIT 1").first();
-    expect(top).toEqual([best]);
+    expect(top).toEqual(best);
+  });
+
+  it("are never more than a reveal lists", async () => {
+    for (let k = 0; k < FAMOUS_MISSED_MAX + 3; k++) await add(`Quil${"a".repeat(k + 1)} Zant`, WELL_KNOWN + k);
+    const missed = await famousMissed(db, "QZ", []);
+    expect(missed).toHaveLength(FAMOUS_MISSED_MAX);
+    expect(missed[0]!.name).toBe(`Quil${"a".repeat(FAMOUS_MISSED_MAX + 3)} Zant`);
+  });
+
+  it("are never names that aren't well known, by the owner's bar", async () => {
+    await addNamesUnderQz();
+    await add("Quilp Zed", OBSCURE);
+    await add("Quorn Zest", 99_999);
+    expect((await famousMissed(db, "QZ", [])).map((n) => n.name)).toEqual(QZ_NAMES);
+    await db.prepare("UPDATE name_settings SET well_known_fame = ?").bind(WELL_KNOWN - 150).run();
+    expect((await famousMissed(db, "QZ", [])).map((n) => n.name)).toEqual(QZ_NAMES.slice(0, 2));
   });
 
   it("leave out the names that were found", async () => {
     const [first, , third] = await addNamesUnderQz();
-    expect((await famousMissed(db, "QZ", [first!, third!], 2)).map((n) => n.name)).toEqual(["Quorin Zell", "Quade Zoller"]);
+    expect((await famousMissed(db, "QZ", [first!, third!])).map((n) => n.name)).toEqual(["Quorin Zell", "Quade Zoller", "Quinby Zuri"]);
   });
 
   it("list a name once, whatever alternate names it has under the initials", async () => {
-    const id = await add("Quentin Zabar", 950, ["Quent Zabar", "Q Zabar"]);
+    const id = await add("Quentin Zabar", WELL_KNOWN + 50, ["Quent Zabar", "Q Zabar"]);
     await addNamesUnderQz();
-    expect(await famousMissed(db, "QZ", [], 2)).toEqual([
+    expect((await famousMissed(db, "QZ", [])).slice(0, 2)).toEqual([
       { nameId: id, name: "Quentin Zabar" },
       { nameId: expect.any(Number), name: "Quila Zant" },
     ]);
+    expect(await famousMissed(db, "QZ", [])).toHaveLength(QZ_NAMES.length + 1);
   });
 
   it("leave out a name the owner denied, unless another of its spellings counts", async () => {
     await addNamesUnderQz();
-    const denied = await add("Quartz Zone", 2000);
-    const halfDenied = await add("Quiet Zoo", 1500, ["Quietest Zoo"]);
+    const denied = await add("Quartz Zone", WELL_KNOWN + 2000);
+    const halfDenied = await add("Quiet Zoo", WELL_KNOWN + 1500, ["Quietest Zoo"]);
     await deny("QZ", "quartzzone");
     await deny("QZ", "quietzoo");
-    expect((await famousMissed(db, "QZ", [], 2)).map((n) => n.nameId)).toEqual([halfDenied, expect.any(Number)]);
-    expect((await famousMissed(db, "QZ", [], 10)).map((n) => n.nameId)).not.toContain(denied);
+    const missed = (await famousMissed(db, "QZ", [])).map((n) => n.nameId);
+    expect(missed[0]).toBe(halfDenied);
+    expect(missed).not.toContain(denied);
   });
 
   it("are none for initials no name has, and take one D1 trip", async () => {
     const { db: counted, trips } = countingDb(db);
-    expect(await famousMissed(counted, "QZ", [], 5)).toEqual([]);
+    expect(await famousMissed(counted, "QZ", [])).toEqual([]);
     expect(trips.n).toBe(1);
   });
 });

@@ -69,7 +69,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       mostFamousSpelt: NAMES_INDEX.mostFamousSpelt(orm, real.initials, real.key),
       spellingsAmong: slipQueries(real.initials, real.misspelt)[0]!,
       spellingsSounding: NAMES_INDEX.spellingsSounding(orm, crowded.initials, loudest.sound_key, SOUND_ALIKES_MAX),
-      mostFamous: NAMES_INDEX.mostFamous(orm, crowded.initials, found, MISSED_LIMIT),
+      mostFamousWellKnown: NAMES_INDEX.mostFamousWellKnown(orm, crowded.initials, found, MISSED_LIMIT),
     } satisfies Record<keyof typeof NAMES_INDEX, unknown>;
     const plans: Record<string, string> = {};
     for (const [name, query] of Object.entries(queries)) {
@@ -82,8 +82,8 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     // Sound-alikes stop at the fame bar and are read from the index alone.
     expect(plans.spellingsSounding).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_sound \(initials=\? AND sound_key=\? AND fame>\?\)/);
     // The best-known names come off the index in order: no sort, so the limit stops the read.
-    expect(plans.mostFamous).toMatch(/SEARCH name_spellings USING INDEX name_spellings_fame \(initials=\?\)/);
-    expect(plans.mostFamous).not.toMatch(/TEMP B-TREE/);
+    expect(plans.mostFamousWellKnown).toMatch(/SEARCH name_spellings USING INDEX name_spellings_fame \(initials=\?\)/);
+    expect(plans.mostFamousWellKnown).not.toMatch(/TEMP B-TREE/);
 
     const read = {
       allowedName: await rowsRead(queries.allowedName),
@@ -93,7 +93,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       slipsOfAMisspellingOfNamesakes: await rowsReadByAll(slipQueries(shared.initials, shared.misspelt)),
       slipsOfTheLongestEntry: await rowsReadByAll(slipQueries(crowded.initials, "x".repeat(ENTRY_MAX_LENGTH))),
       spellingsSoundingTheCommonestSound: await rowsRead(queries.spellingsSounding),
-      mostFamous: await rowsRead(queries.mostFamous),
+      mostFamousWellKnown: await rowsRead(queries.mostFamousWellKnown),
       // For comparison only: what one scan of the spellings costs.
       fullScan: (await db.prepare("SELECT COUNT(*) FROM name_spellings WHERE sound_key LIKE '%zz%'").all()).meta.rows_read,
     };
@@ -102,14 +102,14 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     expect(await checkEntry(db, { initials: real.initials, text: "Taylor Swift" }, 0)).toMatchObject({ result: "accepted", name: "Taylor Swift" });
     expect(await checkEntry(db, { initials: real.initials, text: "Tailor Swift" }, 0)).toMatchObject({ result: "corrected", name: "Taylor Swift" });
     expect(await checkEntry(db, { initials: shared.initials, text: "Zebedee Quilfeather" }, 0)).toMatchObject({ result: "corrected", name: "Zebedee Quillfeather" });
-    expect(await famousMissed(db, crowded.initials, found, MISSED_LIMIT)).toHaveLength(MISSED_LIMIT);
+    expect(await famousMissed(db, crowded.initials, found)).toHaveLength(MISSED_LIMIT);
     const crowdedSound = await first<{ match_key: string }>("SELECT match_key FROM name_spellings WHERE initials = ? AND sound_key = ? LIMIT 1", crowded.initials, loudest.sound_key);
     expect(soundKey(crowdedSound.match_key)).toBe(loudest.sound_key);
     const ms = {
       accepted: await averageMs(200, () => checkEntry(db, { initials: real.initials, text: "Taylor Swift" }, 0)),
       corrected: await averageMs(200, () => checkEntry(db, { initials: real.initials, text: "Tailor Swift" }, 0)),
       notCounted: await averageMs(200, () => checkEntry(db, { initials: crowded.initials, text: `${crowdedSound.match_key}qq` }, 0)),
-      famousMissed: await averageMs(200, () => famousMissed(db, crowded.initials, found, MISSED_LIMIT)),
+      famousMissed: await averageMs(200, () => famousMissed(db, crowded.initials, found)),
     };
 
     // Printed for the PR: the plans, rows read and timings (local D1, so mostly the per-query overhead).
@@ -126,7 +126,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       // One spelling past the most it returns, to know there are too many, however many share the sound.
       spellingsSoundingTheCommonestSound: READS_PER_ROW * (SOUND_ALIKES_MAX + 2),
       // The found names are read once from the list given and skipped once in the index.
-      mostFamous: FOUND + READS_PER_ROW * (MISSED_LIMIT + FOUND),
+      mostFamousWellKnown: FOUND + READS_PER_ROW * (MISSED_LIMIT + FOUND),
     };
     for (const [name, reads] of Object.entries(budgets)) expect(read[name as keyof typeof budgets], name).toBeLessThanOrEqual(reads);
   });

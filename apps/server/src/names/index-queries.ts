@@ -72,15 +72,15 @@ export const NAMES_INDEX = {
       .from(sql`(SELECT match_key, COUNT(*) OVER () AS spellings FROM (${upToOnePastMax}))`)
       .where(sql`spellings <= ${max}`);
   },
-  /** The best-known names under these initials but `exceptNameIds`, most famous first. */
-  mostFamous: (orm: Database, initials: string, exceptNameIds: readonly number[], limit: number) => {
+  /** The well-known names under these initials but `exceptNameIds`, most famous first. */
+  mostFamousWellKnown: (orm: Database, initials: string, exceptNameIds: readonly number[], limit: number) => {
     const isNotExcepted = sql`${nameSpellings.name_id} NOT IN (SELECT value FROM json_each(${JSON.stringify(exceptNameIds)}))`;
     // Grouped as the index is ordered, so a name with several spellings under the initials comes once and no row
     // past the limit is read.
     const top = orm
       .select({ name_id: nameSpellings.name_id, fame: nameSpellings.fame })
       .from(nameSpellings)
-      .where(and(eq(nameSpellings.initials, initials), isNotExcepted, NOT_DENIED))
+      .where(and(eq(nameSpellings.initials, initials), WELL_KNOWN, isNotExcepted, NOT_DENIED))
       .groupBy(nameSpellings.fame, nameSpellings.name_id)
       .orderBy(desc(nameSpellings.fame), nameSpellings.name_id)
       .limit(limit)
