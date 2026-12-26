@@ -41,11 +41,13 @@ function comeIntoRound(room: RoundsRoomIn<"round">, playerId: string, now: numbe
 function forgetPlayer(round: OpenRound, playerId: string): void {
   round.playerIds = round.playerIds.filter((id) => id !== playerId);
   delete round.finds[playerId];
+  delete round.notCounted[playerId];
 }
 
 /** The player leaves the names' finders, and a name nobody else found goes too. The points the others scored stand. */
 function forgetFinder(round: RevealedRound, playerId: string): void {
   round.playerIds = round.playerIds.filter((id) => id !== playerId);
+  delete round.notCounted[playerId];
   const names = round.names.map((name) => ({ ...name, finderIds: name.finderIds.filter((id) => id !== playerId) }));
   round.names = names.filter((name) => name.finderIds.length > 0);
 }

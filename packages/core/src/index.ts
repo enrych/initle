@@ -24,7 +24,7 @@ export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
 export { reduceRounds } from "./rounds/reducer";
 export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type IndexedName, type NameId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsPhase, type RoundsRoom, type ScoredName } from "./rounds/room";
-export { ROUND_REVEAL_MS } from "./rounds/round";
+export { NOT_COUNTED_LIMIT, ROUND_REVEAL_MS } from "./rounds/round";
 export * from "./rounds/settings";
 export * from "./rounds/protocol";
 export { toRoundsView, type RoundsView, type RoundsViewPlayer } from "./rounds/view";

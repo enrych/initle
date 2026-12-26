@@ -1,5 +1,6 @@
 // What one player (or the stage screen, me = null) may see of a room that plays rounds. While a round is played, a
-// view carries the viewer's own finds and, of everyone else, only how many they have.
+// view carries the viewer's own finds and, of everyone else, only how many they have. What a player typed that
+// didn't count is only ever in that player's own view.
 import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room-state/view";
 import type { Paused, ViewInvite, ViewSeat } from "../types";
 import type { IndexedName, RevealedRound, RoundsPhase, RoundsRoom, RoundsRoomIn, ScoredName } from "./room";
@@ -24,8 +25,11 @@ export type RoundsView = {
   players: RoundsViewPlayer[];
   /** Invites for the lobby; gone once the friend holds a seat. */
   invites: ViewInvite[];
-  /** The round being played or revealed. `playerIds`: who plays it; a seat that is away all round isn't in it. */
-  round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: IndexedName[] };
+  /**
+   * The round being played or revealed. `playerIds`: who plays it; a seat that is away all round isn't in it.
+   * `myNotCounted`: what the viewer typed that didn't count, as typed.
+   */
+  round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: IndexedName[]; myNotCounted: string[] };
   /** Once the round has ended: who found what, the names nobody found, and each round player's points for the round. */
   reveal: null | { names: ScoredName[]; misses: IndexedName[]; pointsByPlayer: Record<string, number> };
   /** The game's leaderboard, once it is over. */
@@ -56,8 +60,10 @@ export function toRoundsView(room: RoundsRoom, me: string | null, now: number): 
 }
 
 function buildViewRound(room: RoundsRoomIn<"round" | "reveal">, me: string | null): NonNullable<RoundsView["round"]> {
-  const { index, initials, playerIds } = room.round;
-  return { index, total: room.initials.length, initials, playerIds, myFinds: me === null ? [] : findsOf(room, me) };
+  const { index, initials, playerIds, notCounted } = room.round;
+  const myFinds = me === null ? [] : findsOf(room, me);
+  const myNotCounted = me === null ? [] : (notCounted[me] ?? []);
+  return { index, total: room.initials.length, initials, playerIds, myFinds, myNotCounted };
 }
 
 function buildViewReveal(round: RevealedRound): NonNullable<RoundsView["reveal"]> {
