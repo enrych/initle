@@ -256,3 +256,36 @@ export const dailyResults = sqliteTable(
     index("daily_results_player_puzzle").on(t.player_id, t.puzzle_id),
   ],
 );
+
+/** What a piece of feedback is about (@initle/core FeedbackKind). */
+export const FEEDBACK_KINDS = ["bug", "idea", "other"] as const;
+
+export const feedback = sqliteTable(
+  "feedback",
+  {
+    id: integer().primaryKey(),
+    player_id: integer().references(() => players.id, { onDelete: "set null" }),
+    kind: text({ enum: FEEDBACK_KINDS }).notNull(),
+    message: text().notNull(),
+    contact: text(),
+    page: text().notNull(),
+    app_version: text().notNull(),
+    os: text().notNull(),
+    browser: text().notNull(),
+    room_code: text(),
+    daily_date: text(),
+    created_at: integer().notNull(),
+  },
+  (t) => [
+    check("feedback_kind", sql`kind IN ('bug', 'idea', 'other')`),
+    check("feedback_message", sql`length(message) BETWEEN 1 AND 1000`),
+    check("feedback_contact", sql`contact IS NULL OR length(contact) BETWEEN 1 AND 200`),
+    check("feedback_page", sql`length(page) BETWEEN 1 AND 200 AND page GLOB '/*'`),
+    check("feedback_app_version", sql`length(app_version) BETWEEN 1 AND 40`),
+    check("feedback_os", sql`length(os) BETWEEN 1 AND 32`),
+    check("feedback_browser", sql`length(browser) BETWEEN 1 AND 32`),
+    check("feedback_room_code", sql`room_code IS NULL OR length(room_code) BETWEEN 4 AND 5`),
+    check("feedback_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
+    index("feedback_player_id").on(t.player_id),
+  ],
+);

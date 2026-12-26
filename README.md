@@ -62,7 +62,7 @@ Daily and Solo need a signing key locally. Create `apps/server/.dev.vars` (git-i
 PROGRESS_SECRET=<any long random string, e.g. openssl rand -hex 32>
 ```
 
-Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) and push (`VAPID_PRIVATE_KEY`). See `apps/server/src/env.d.ts`.
+Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 

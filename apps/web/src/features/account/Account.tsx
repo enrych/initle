@@ -9,6 +9,8 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal, Spinner, Toggle } from "../../shared/ui/ui";
 import { UnblockSteps } from "../notifications/UnblockSteps";
+import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import type { ScreenContext } from "../feedback/feedback";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
@@ -88,19 +90,35 @@ function NotifyRow() {
   );
 }
 
-/** Sign-in options and, once signed in, who you are and Sign out. */
-export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * Sign-in options and, once signed in, who you are and Sign out. Send feedback swaps this sheet for its own, sent with
+ * `screen`: the Daily on screen, if any.
+ */
+export function AccountSheet({ open, onClose, screen }: { open: boolean; onClose: () => void; screen?: ScreenContext }) {
   const account = useAccount();
   const signedIn = isSignedIn(account);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = () => {
+    setFeedbackOpen(false);
+    onClose();
+  };
   return (
-    <Modal open={open} onClose={onClose} title={signedIn ? "Your account" : "Save your progress"}>
-      <div className="space-y-4 text-center">
-        <WhoYouAre />
-        {!account ? <Spinner /> : signedIn ? <SignedIn account={account} onClose={onClose} /> : <SignInOptions account={account} />}
-        <NotifyRow />
-        <DeleteRow signedIn={signedIn} />
-      </div>
-    </Modal>
+    <>
+      <Modal open={open && !feedbackOpen} onClose={onClose} title={signedIn ? "Your account" : "Save your progress"}>
+        <div className="space-y-4 text-center">
+          <WhoYouAre />
+          {!account ? <Spinner /> : signedIn ? <SignedIn account={account} onClose={onClose} /> : <SignInOptions account={account} />}
+          <NotifyRow />
+          <div className="border-t-[3px] border-outline/40 pt-2">
+            <Button variant="secondary" size="sm" className="w-full" onClick={() => setFeedbackOpen(true)}>
+              Send feedback
+            </Button>
+          </div>
+          <DeleteRow signedIn={signedIn} />
+        </div>
+      </Modal>
+      <FeedbackSheet open={open && feedbackOpen} onClose={closeFeedback} screen={screen} />
+    </>
   );
 }
 
@@ -226,9 +244,10 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
 
 /**
  * Your avatar in the corner of the main screens. Opens the account sheet.
- * `compact` drops the "Sign in" text for crowded headers; a dot still shows whether you're signed in.
+ * `compact` drops the "Sign in" text for crowded headers; a dot still shows whether you're signed in. `screen`: as
+ * AccountSheet's.
  */
-export function AccountButton({ className, compact }: { className?: string; compact?: boolean }) {
+export function AccountButton({ className, compact, screen }: { className?: string; compact?: boolean; screen?: ScreenContext }) {
   const [open, setOpen] = useState(false);
   const account = useAccount();
   const signedIn = isSignedIn(account);
@@ -251,7 +270,7 @@ export function AccountButton({ className, compact }: { className?: string; comp
         {!signedIn && !compact && <span className="text-sm">Sign in</span>}
         {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-set")} aria-hidden />}
       </button>
-      <AccountSheet open={open} onClose={() => setOpen(false)} />
+      <AccountSheet open={open} onClose={() => setOpen(false)} screen={screen} />
     </>
   );
 }

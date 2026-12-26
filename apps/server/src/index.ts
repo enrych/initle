@@ -5,6 +5,7 @@ import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
 import { fillInitials, numberAtBar } from "./catalogue/jobs";
 import { daily } from "./daily/routes";
 import { pickAhead } from "./daily/schedule";
+import { feedback } from "./feedback/routes";
 import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
 import { logFailure } from "./platform/log";
@@ -30,6 +31,7 @@ const api = new Hono<{ Bindings: Env }>()
   .route("/", players)
   .route("/", auth)
   .route("/", push)
+  .route("/", feedback)
   .all("/api/health", () => json({ ok: true, day: today() }))
   .notFound(() => notFound())
   .onError(respondToError);

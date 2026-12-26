@@ -2,14 +2,18 @@
 // Cloudflare location and approximate: fine for abuse protection, not for billing).
 //
 // Every visitor has an account from their first request, so actions are limited per account: two players behind one
-// IP (carrier NAT, college Wi-Fi) never share a budget. IP is a key only where there is no account: creating one, or
-// a request that has none (no token, or its IP is over the new-account backstop). Every IP key runs on the same
-// generous, NAT-sized budget, so an IP is never held to a per-person number.
+// IP (carrier NAT, college Wi-Fi) never share a budget. IP is a key only where there is no account (creating one, or
+// a request that has none: no token, or its IP is over the new-account backstop), and for feedback, which counts per
+// IP too: each one is an email to the owner, so a script can't send one from a fresh token every time. Every IP budget
+// is NAT-sized, so an IP is never held to a per-person number.
 //
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
+import { createMiddleware } from "hono/factory";
 import { writesPaused } from "./maintenance";
+import { requestIp } from "./request";
+import { error } from "./responses";
 
-export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER";
+export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER" | "FEEDBACK_LIMITER" | "FEEDBACK_IP_LIMITER";
 
 /** What each binding allows per key (mirrors wrangler.jsonc; test/limits.test.ts checks they agree). */
 export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
@@ -19,13 +23,18 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
   PLAY_LIMITER: { limit: 60, period: 60 },
   // Per account, per action: a person makes a handful of rooms, friends or invites a minute, not 20.
   WRITE_LIMITER: { limit: 20, period: 60 },
+  // Per account: a few messages a minute is plenty for a person (one more after a typo); each one is an email.
+  FEEDBACK_LIMITER: { limit: 5, period: 60 },
+  // Per IP: feedback is rare, so a NAT's whole crowd sends far fewer than this in a minute.
+  FEEDBACK_IP_LIMITER: { limit: 30, period: 60 },
 };
 
 /**
  * Every limited action, its key and its binding. `account` is a new player row; the others are named for the routes
  * that use them: daily (guess), solo (next, guess, giveup), invite-answer, room (create), invite (a room's invites,
  * or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me), push
- * (subscribe, unsubscribe), auth (Google start, sign out).
+ * (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per account and
+ * per IP).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
@@ -39,10 +48,13 @@ export const LIMITS = {
   "delete-account": { key: "account", binding: "WRITE_LIMITER" },
   push: { key: "account", binding: "WRITE_LIMITER" },
   auth: { key: "account", binding: "WRITE_LIMITER" },
+  feedback: { key: "account", binding: "FEEDBACK_LIMITER" },
+  "feedback-ip": { key: "ip", binding: "FEEDBACK_IP_LIMITER" },
 } as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;
 
 export type Action = keyof typeof LIMITS;
 export type AccountAction = { [A in Action]: (typeof LIMITS)[A]["key"] extends "account" ? A : never }[Action];
+export type IpAction = Exclude<Action, AccountAction>;
 
 export const TOO_FAST = "Too many requests. Take a breath and try again in a minute.";
 
@@ -50,11 +62,11 @@ export const TOO_FAST = "Too many requests. Take a breath and try again in a min
 export type MayCreate = () => Promise<boolean>;
 
 /**
- * Whether `action` by `who` is within budget (and counts it). An account key for an account action; an IP for
- * `account`, or for an account action by a request without one (then on IP_LIMITER). Fails open if the binding errors.
+ * Whether `action` by `who` is within budget (and counts it). An account key for an account action; an IP for an IP
+ * action, or for an account action by a request without one (then on IP_LIMITER). Fails open if the binding errors.
  */
 export async function allowed(env: Env, action: Action, who: { account: string } | { ip: string }): Promise<boolean> {
-  const binding: LimiterBinding = "ip" in who ? "IP_LIMITER" : LIMITS[action].binding;
+  const binding = bindingFor(action, "ip" in who);
   const key = `${action}:${"ip" in who ? `ip:${who.ip}` : who.account}`;
   try {
     return (await env[binding].limit({ key })).success;
@@ -63,6 +75,18 @@ export async function allowed(env: Env, action: Action, who: { account: string }
     return true;
   }
 }
+
+function bindingFor(action: Action, byIp: boolean): LimiterBinding {
+  const limit = LIMITS[action];
+  return byIp && limit.key === "account" ? "IP_LIMITER" : limit.binding;
+}
+
+/** Limits `action` per the request's IP. Over budget: 429. */
+export const limitIp = (action: IpAction) =>
+  createMiddleware<{ Bindings: Env }>(async (c, next) => {
+    if (!(await allowed(c.env, action, { ip: requestIp(c.req.raw) }))) return error(429, TOO_FAST);
+    await next();
+  });
 
 /** The new-account backstop: may a request from `ip` create a player row? Never while writes are paused. */
 export const newAccountGate =

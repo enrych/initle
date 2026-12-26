@@ -12,7 +12,7 @@ export * from "./api";
 export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export { isMidGame, isRoundLive } from "./room-state/phases";
 export { LAST_STAGE, isHintShown, isLastStage, revealedPositions, stagePoints } from "./stages";
-export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
+export { DAILY_EPOCH, dayDate, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export type { ClientMessage, ServerMessage, PackSummary } from "./protocol";
 export { RACE, raceRanking } from "./race/rules";
 export type { RaceScore } from "./race/rules";
