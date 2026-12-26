@@ -217,7 +217,8 @@ function SignInOptions({ account }: { account: AccountStatus }) {
         </button>
       )}
       <p className="text-xs text-muted">
-        Your Google photo becomes your avatar, unless you turn that off here. We never show your Google name or email. Your friends from this device move into your account.
+        Once you're signed in, your Google photo is your avatar, and a switch in this sheet turns it back into your emoji. We never show your Google name or email. Your friends
+        from this device move into your account.
       </p>
     </>
   );
