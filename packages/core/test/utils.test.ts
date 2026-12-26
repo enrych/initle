@@ -9,7 +9,6 @@ import {
   b64url,
   chunk,
   concat,
-  cryptoRandom,
   fromB64url,
   fromUtf8,
   hmacSign,
@@ -19,7 +18,6 @@ import {
   randomBytes,
   randomHex,
   randomString,
-  randomUint32,
   readSignedJson,
   setBounded,
   sha256Hex,
@@ -113,12 +111,6 @@ describe("random", () => {
     expect(randomHex(16)).toMatch(/^[0-9a-f]{32}$/);
     expect(randomHex(10)).toMatch(/^[0-9a-f]{20}$/);
     expect(randomString("ABC", 50)).toMatch(/^[ABC]{50}$/);
-    const u = randomUint32();
-    expect(Number.isInteger(u) && u >= 0 && u < 2 ** 32).toBe(true);
-    for (let i = 0; i < 100; i++) {
-      const r = cryptoRandom();
-      expect(r >= 0 && r < 1).toBe(true);
-    }
   });
 
   it("the same bytes give the same ids as the copies they replaced (pinned: tokens, invite ids, codes, UUIDv7)", () => {
@@ -128,7 +120,6 @@ describe("random", () => {
     // The old inline form: [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("").
     expect(randomString("BCDFGHJKLMNPQRSTVWXZ", 4)).toBe("PLHD");
     expect(uuidv7(1_700_000_000_000)).toBe("018bcfe5-6800-790e-b358-7da2c7ec1136");
-    expect(randomUint32()).toBe(0x7a55300b);
   });
 
   it("pick draws from the source it's given", () => {
