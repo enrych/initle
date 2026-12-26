@@ -2,7 +2,7 @@
 // (test/synthetic-names.ts), beside the dev seed. Every read of the index (names/index-queries.ts NAMES_INDEX) must
 // seek an index and read only the rows it needs, however crowded the initials. Rows read, not time, is asserted: it is
 // the same on any machine (part of `pnpm test`; alone: `npx vitest run test/names-scale.test.ts`).
-import { chunk, matchKey, soundKey } from "@initle/core";
+import { ENTRY_MAX_LENGTH, chunk, matchKey, soundKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { famousMissed } from "../src/names/famous-missed";
@@ -90,7 +90,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       mostFamousSpeltByNamesakes: await rowsRead(NAMES_INDEX.mostFamousSpelt(orm, shared.initials, shared.key)),
       slipsOfAMisspelling: await rowsReadByAll(slipQueries(real.initials, real.misspelt)),
       slipsOfAMisspellingOfNamesakes: await rowsReadByAll(slipQueries(shared.initials, shared.misspelt)),
-      slipsOfTheLongestEntry: await rowsReadByAll(slipQueries(crowded.initials, "x".repeat(80))),
+      slipsOfTheLongestEntry: await rowsReadByAll(slipQueries(crowded.initials, "x".repeat(ENTRY_MAX_LENGTH))),
       spellingsSoundingTheCommonestSound: await rowsRead(queries.spellingsSounding),
       mostFamous: await rowsRead(queries.mostFamous),
       // For comparison only: what one scan of the spellings costs.
