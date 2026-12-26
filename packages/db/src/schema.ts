@@ -340,7 +340,8 @@ export const nameSettings = sqliteTable(
 );
 
 /** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
-export const NAME_RULINGS = ["allow", "deny"] as const;
+export const NAME_RULING = { ALLOW: "allow", DENY: "deny" } as const;
+export const NAME_RULINGS = [NAME_RULING.ALLOW, NAME_RULING.DENY] as const;
 
 export const nameRulings = sqliteTable(
   "name_rulings",

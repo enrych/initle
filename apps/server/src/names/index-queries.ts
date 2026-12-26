@@ -1,6 +1,6 @@
 // Every read of the names index (names, name_spellings) and of the owner's rulings over it. Each is an index seek:
 // test/names-scale.test.ts checks the plans and the rows read on a production-sized index.
-import { type SQL, and, desc, eq, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
+import { NAME_RULING, type SQL, and, desc, eq, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A name as a game credits it (@initle/core IndexedName). */
@@ -9,7 +9,7 @@ const NAME_COLUMNS = { nameId: names.id, name: names.name };
 /** A spelling the owner hasn't denied. Every read of name_spellings carries it, so a denied spelling is in no result. */
 const NOT_DENIED = sql`NOT EXISTS (
   SELECT 1 FROM ${nameRulings}
-  WHERE ${nameRulings.initials} = ${nameSpellings.initials} AND ${nameRulings.match_key} = ${nameSpellings.match_key} AND ${nameRulings.ruling} = 'deny'
+  WHERE ${nameRulings.initials} = ${nameSpellings.initials} AND ${nameRulings.match_key} = ${nameSpellings.match_key} AND ${nameRulings.ruling} = ${NAME_RULING.DENY}
 )`;
 
 /**
@@ -18,8 +18,8 @@ const NOT_DENIED = sql`NOT EXISTS (
  */
 const WELL_KNOWN = sql`${nameSpellings.fame} >= (SELECT ${nameSettings.well_known_fame} FROM ${nameSettings})`;
 
-/** The most keys one spellingsAmong takes: D1 binds at most 100 values to a statement, and one is the initials. */
-export const SPELLINGS_AMONG_MAX = 99;
+/** The most keys one spellingsAmong takes: D1 binds at most 100 values to a statement, and two are the initials and the ruling. */
+export const SPELLINGS_AMONG_MAX = 98;
 
 const valuesRows = (values: readonly string[]): SQL =>
   sql.join(

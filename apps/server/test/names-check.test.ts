@@ -264,7 +264,7 @@ describe("a misspelt entry", () => {
     // The exact check's two statements, and the queue's one.
     expect(trips).toMatchObject({ n: 2, statements: 3 });
     expect(await check(counted, "A", letters)).toEqual(NOT_COUNTED);
-    // 40 letters have 2,185 slips: 23 statements of 98 or 99 keys and the sound-alikes, between the exact check's two and the queue's one.
+    // 40 letters have 2,185 slips: 23 statements of up to 98 keys and the sound-alikes, between the exact check's two and the queue's one.
     expect(trips.n).toBe(5);
     expect(trips.statements).toBeLessThanOrEqual(3 + 2 + 24 + 1);
     expect(trips.rowsRead).toBeLessThanOrEqual(10);
