@@ -19,7 +19,7 @@ const NAME_ID = columnName(nameSpellings.name_id);
 const WIKIDATA_ID = columnName(names.wikidata_id);
 
 /** A group of names written together: their rows and their spellings' rows, as SQL, each under the statement limit. */
-type Group = { wikidataIds: number[]; nameRows: string[]; spellingRows: string[] };
+type Group = { wikidataIds: number[]; nameRows: string[]; spellingRows: string[]; nameBytes: number; spellingBytes: number };
 
 /** The statements writing these names, in order: per group, the names upserted, then their spellings brought up to date. */
 export function namesSql(indexed: readonly IndexedName[]): string[] {
@@ -33,14 +33,18 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   for (const name of indexed) {
     const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.fame})`);
     const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey})`));
-    if (bytesOf(spellingRows) > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
-    if (!group || bytesOf([...group.nameRows, nameRow]) > ROWS_BYTES || bytesOf([...group.spellingRows, ...spellingRows]) > ROWS_BYTES) {
-      group = { wikidataIds: [], nameRows: [], spellingRows: [] };
+    const nameBytes = bytesOf([nameRow]);
+    const spellingBytes = bytesOf(spellingRows);
+    if (spellingBytes > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
+    if (!group || group.nameBytes + nameBytes > ROWS_BYTES || group.spellingBytes + spellingBytes > ROWS_BYTES) {
+      group = { wikidataIds: [], nameRows: [], spellingRows: [], nameBytes: 0, spellingBytes: 0 };
       groups.push(group);
     }
     group.wikidataIds.push(name.wikidataId);
     group.nameRows.push(nameRow);
     group.spellingRows.push(...spellingRows);
+    group.nameBytes += nameBytes;
+    group.spellingBytes += spellingBytes;
   }
   return groups;
 }

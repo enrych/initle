@@ -19,6 +19,7 @@ export const ALLOWED_CLASSES: readonly NameClass[] = [
   { id: "Q839954", label: "archaeological site" },
   { id: "Q6999", label: "astronomical object" },
   { id: "Q17537576", label: "creative work" },
+  { id: "Q47461344", label: "written work" },
   { id: "Q7397", label: "software" },
   { id: "Q35127", label: "website" },
   { id: "Q431289", label: "brand" },
