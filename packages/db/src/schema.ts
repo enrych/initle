@@ -315,6 +315,7 @@ export const nameSpellings = sqliteTable(
       .notNull()
       .references(() => names.id, { onDelete: "cascade" }),
     sound_key: text().notNull(),
+    fame: integer().notNull().default(0),
   },
   (t) => [
     uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
@@ -322,5 +323,96 @@ export const nameSpellings = sqliteTable(
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     index("name_spellings_sound").on(t.initials, t.sound_key),
     index("name_spellings_name_id").on(t.name_id),
+    index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),
+  ],
+);
+
+/** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
+export const NAME_RULINGS = ["allow", "deny"] as const;
+
+export const nameRulings = sqliteTable(
+  "name_rulings",
+  {
+    initials: text().notNull(),
+    match_key: text().notNull(),
+    ruling: text({ enum: NAME_RULINGS }).notNull(),
+    name_id: integer().references(() => names.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.initials, t.match_key] }),
+    check("name_rulings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("name_rulings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
+    check("name_rulings_ruling", sql`ruling IN ('allow', 'deny')`),
+    check("name_rulings_allow_names", sql`(ruling = 'allow') = (name_id IS NOT NULL)`),
+    index("name_rulings_name_id").on(t.name_id).where(sql`name_id IS NOT NULL`),
+  ],
+);
+
+/** Why an entry is in the review queue: what its check made of it, or what a player reported in the reveal. */
+export const ENTRY_REVIEW_KINDS = ["corrected", "not_counted", "should_count", "should_not_count"] as const;
+
+export const entryReviews = sqliteTable(
+  "entry_reviews",
+  {
+    kind: text({ enum: ENTRY_REVIEW_KINDS }).notNull(),
+    initials: text().notNull(),
+    text: text().notNull(),
+    corrected_name_id: integer().references(() => names.id, { onDelete: "cascade" }),
+    count: integer().notNull(),
+    first_at: integer().notNull(),
+    last_at: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.initials, t.text] }),
+    check("entry_reviews_kind", sql`kind IN ('corrected', 'not_counted', 'should_count', 'should_not_count')`),
+    check("entry_reviews_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("entry_reviews_text", sql`length(text) BETWEEN 1 AND 80`),
+    check("entry_reviews_count", sql`count >= 1`),
+    check("entry_reviews_corrected_names", sql`(kind = 'corrected') = (corrected_name_id IS NOT NULL)`),
+    index("entry_reviews_corrected_name_id").on(t.corrected_name_id).where(sql`corrected_name_id IS NOT NULL`),
+  ],
+);
+
+export const playableSettings = sqliteTable(
+  "playable_settings",
+  {
+    id: integer().primaryKey(),
+    well_known_fame: integer().notNull(),
+    min_well_known: integer().notNull(),
+    rebuilt_at: integer(),
+  },
+  () => [
+    check("playable_settings_id", sql`id = 1`),
+    check("playable_settings_well_known_fame", sql`well_known_fame >= 0`),
+    check("playable_settings_min_well_known", sql`min_well_known >= 1`),
+  ],
+);
+
+export const playableInitials = sqliteTable(
+  "playable_initials",
+  {
+    initials: text().primaryKey(),
+    well_known: integer().notNull(),
+    total: integer().notNull(),
+    draw_number: integer().notNull().unique(),
+  },
+  () => [
+    check("playable_initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("playable_initials_well_known", sql`well_known >= 1`),
+    check("playable_initials_total", sql`total >= well_known`),
+    check("playable_initials_draw_number", sql`draw_number >= 1`),
+  ],
+);
+
+export const dailies = sqliteTable(
+  "dailies",
+  {
+    daily_date: text().primaryKey(),
+    initials: text().notNull(),
+  },
+  (t) => [
+    check("dailies_daily_date", sql.raw(`daily_date GLOB ${DATE_GLOB} AND date(daily_date) = daily_date`)),
+    check("dailies_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    index("dailies_initials").on(t.initials, t.daily_date),
   ],
 );

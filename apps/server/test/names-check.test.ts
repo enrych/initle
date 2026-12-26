@@ -1,0 +1,335 @@
+// Answer checking (#190), through the names feature's public functions, on the dev seed of real names plus the made-up
+// names each test adds.
+import { ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { type EntryCheck, checkEntry } from "../src/names/entry-check";
+import { famousMissed } from "../src/names/famous-missed";
+import { recordCheckedEntry, recordReport } from "../src/names/review-queue";
+import { addName, countingDb, db, loadNamesSeed } from "./helpers";
+
+const NOT_COUNTED: EntryCheck = { result: "not-counted" };
+
+const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
+let wikidataId = FIRST_MADE_UP_WIKIDATA_ID;
+/** A made-up name, added to the index. */
+const add = (name: string, fame = 1000, alternateNames: string[] = []) => addName(++wikidataId, name, fame, alternateNames);
+
+const idOf = async (name: string, fame?: number) =>
+  (await db.prepare("SELECT id FROM names WHERE name = ?1 AND (?2 IS NULL OR fame = ?2)").bind(name, fame ?? null).first<{ id: number }>())!.id;
+
+const allow = (initials: string, matchKey: string, nameId: number) => db.prepare("INSERT INTO name_rulings (initials, match_key, ruling, name_id) VALUES (?, ?, 'allow', ?)").bind(initials, matchKey, nameId).run();
+const deny = (initials: string, matchKey: string) => db.prepare("INSERT INTO name_rulings (initials, match_key, ruling) VALUES (?, ?, 'deny')").bind(initials, matchKey).run();
+
+const reviews = () => db.prepare("SELECT * FROM entry_reviews ORDER BY kind, initials, text").all<Record<string, unknown>>().then((r) => r.results);
+
+beforeAll(loadNamesSeed);
+
+// One database for the whole file: each test leaves the seed as it found it.
+afterEach(async () => {
+  await db.batch([
+    db.prepare("DELETE FROM name_rulings"),
+    db.prepare("DELETE FROM entry_reviews"),
+    db.prepare("DELETE FROM names WHERE wikidata_id > ?").bind(FIRST_MADE_UP_WIKIDATA_ID),
+  ]);
+});
+
+describe("an entry that spells a name", () => {
+  it("is accepted however it is spaced, dotted or capitalised", async () => {
+    const taylorSwift = { result: "accepted", nameId: await idOf("Taylor Swift"), name: "Taylor Swift" };
+    for (const typed of ["Taylor Swift", "taylor swift", "TAYLOR  SWIFT", "taylorswift", " Taylor-Swift! "]) expect(await checkEntry(db, "TS", typed), typed).toEqual(taylorSwift);
+  });
+
+  it("is accepted by an alternate name, as the name it is one for", async () => {
+    expect(await checkEntry(db, "KOP", "King of Pop")).toEqual({ result: "accepted", nameId: await idOf("Michael Jackson"), name: "Michael Jackson" });
+    expect(await checkEntry(db, "B", "Bombay")).toEqual({ result: "accepted", nameId: await idOf("Mumbai"), name: "Mumbai" });
+  });
+
+  it("is accepted under each reading of a hyphenated name", async () => {
+    const spiderMan = { result: "accepted", nameId: await idOf("Spider-Man"), name: "Spider-Man" };
+    expect(await checkEntry(db, "SM", "Spider Man")).toEqual(spiderMan);
+    expect(await checkEntry(db, "S", "spiderman")).toEqual(spiderMan);
+  });
+
+  it("is credited to the most famous name when several are spelt that way", async () => {
+    const film = await idOf("Barbie", 1286047);
+    expect(await checkEntry(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: film, name: "Barbie" });
+  });
+
+  it("is not counted under other initials", async () => {
+    expect(await checkEntry(db, "MJ", "Taylor Swift")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "T", "Taylor Swift")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not counted, and not corrected, when no name is written like it: no letters, a digit, another script", async () => {
+    const { db: counted, trips } = countingDb(db);
+    for (const typed of ["?!", "Taylor Swift 2", "Taylor Sw1ft", "Тейлор Свифт"]) expect(await checkEntry(counted, "TS", typed), typed).toEqual(NOT_COUNTED);
+    expect(trips.n).toBe(0);
+  });
+
+  it("takes one D1 trip", async () => {
+    const { db: counted, trips } = countingDb(db);
+    await checkEntry(counted, "TS", "Taylor Swift");
+    expect(trips.n).toBe(1);
+  });
+});
+
+describe("a misspelt entry", () => {
+  it("is corrected to the one name a slip away: a letter wrong, missing, added or swapped", async () => {
+    const taylorSwift = { result: "correction", nameId: await idOf("Taylor Swift"), name: "Taylor Swift" };
+    for (const typed of ["Taylor Swiff", "Talor Swift", "Taylor Swifft", "Tyalor Swift", "Baylor Swift"]) expect(await checkEntry(db, "TS", typed), typed).toEqual(taylorSwift);
+  });
+
+  it("is corrected to the one name that sounds the same and is spelt much alike", async () => {
+    expect(soundKey("taylerswifft")).toBe(soundKey("taylorswift"));
+    expect(await checkEntry(db, "TS", "Tayler Swifft")).toMatchObject({ result: "correction", name: "Taylor Swift" });
+    expect(soundKey("mikaeljakson")).toBe(soundKey("michaeljackson"));
+    expect(await checkEntry(db, "MJ", "Mikael Jakson")).toMatchObject({ result: "correction", name: "Michael Jackson" });
+  });
+
+  it("is accepted when the correction is sent back", async () => {
+    const correction = await checkEntry(db, "TS", "Tailor Swift");
+    expect(correction).toMatchObject({ result: "correction", name: "Taylor Swift" });
+    const { nameId, name } = correction as Extract<EntryCheck, { result: "correction" }>;
+    expect(await checkEntry(db, "TS", name)).toEqual({ result: "accepted", nameId, name });
+  });
+
+  it("is corrected to a spelling several names share: they are one correction", async () => {
+    expect(await checkEntry(db, "B", "Barbei")).toEqual({ result: "correction", nameId: await idOf("Barbie", 1286047), name: "Barbie" });
+  });
+
+  it("is not corrected when two letters are wrong and it doesn't sound the same", async () => {
+    expect(soundKey("tailorswiff")).not.toBe(soundKey("taylorswift"));
+    expect(await checkEntry(db, "TS", "Tailor Swiff")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected when it only sounds the same: most of its letters differ", async () => {
+    expect(soundKey("tlrswft")).toBe(soundKey("taylorswift"));
+    expect(await checkEntry(db, "TS", "Tlr Swft")).toEqual(NOT_COUNTED);
+  });
+
+  it("is never corrected from the start of a name, even one letter short of it", async () => {
+    for (const typed of ["Taylor Swif", "Taylor Sw", "Taylor", "Tay"]) expect(await checkEntry(db, "TS", typed), typed).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "MJ", "Michael Jackso")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected to a name of four letters or fewer", async () => {
+    expect(await checkEntry(db, "D", "Dune")).toMatchObject({ result: "accepted" });
+    for (const typed of ["Dunn", "Duen", "Dne"]) expect(await checkEntry(db, "D", typed), typed).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected when two names are a slip away", async () => {
+    await add("Marla Pentek");
+    await add("Marlo Pentek");
+    expect(await checkEntry(db, "MP", "Marle Pentek")).toEqual(NOT_COUNTED);
+  });
+
+  it("is corrected to the name a slip away when another only sounds the same", async () => {
+    await add("Mariana Velasco");
+    await add("Mariane Velazko");
+    expect(soundKey("marianevelazko")).toBe(soundKey("marianavelasko"));
+    expect(await checkEntry(db, "MV", "Mariana Velasko")).toMatchObject({ result: "correction", name: "Mariana Velasco" });
+  });
+
+  it("is corrected to the closer of two names that sound the same", async () => {
+    await add("Sheila Mcalister");
+    await add("Sheela Mcalester");
+    expect(soundKey("sheilamcalister")).toBe(soundKey("shelamcalistar"));
+    expect(soundKey("sheelamcalester")).toBe(soundKey("shelamcalistar"));
+    expect(await checkEntry(db, "SM", "Shela Mcalistar")).toMatchObject({ result: "correction", name: "Sheila Mcalister" });
+  });
+
+  it("is not corrected when two names sound the same and are equally close", async () => {
+    await add("Lorene Castellano");
+    await add("Lorien Castelanno");
+    expect(soundKey("lorenecastellano")).toBe(soundKey("loreencastelano"));
+    expect(soundKey("loriencastelanno")).toBe(soundKey("loreencastelano"));
+    expect(await checkEntry(db, "LC", "Loreen Castelano")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected to an alternate name: only a name written that way can be shown", async () => {
+    expect(await checkEntry(db, "B", "Bombey")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "KOP", "King of Pap")).toEqual(NOT_COUNTED);
+  });
+
+  it("is corrected under the round's initials only", async () => {
+    expect(await checkEntry(db, "MJ", "Tailor Swift")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not matched to other names by having no sound, as WWE has none", async () => {
+    await add("Wwewwe");
+    expect(soundKey("wwewwe")).toBe("");
+    expect(soundKey("wwiwwi")).toBe("");
+    expect(await checkEntry(db, "W", "WWE")).toMatchObject({ result: "accepted", name: "WWE" });
+    expect(await checkEntry(db, "W", "Wwiwwi")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "W", "Wwewwi")).toMatchObject({ result: "correction", name: "Wwewwe" });
+  });
+
+  it("takes two D1 trips when nothing is near, three for a correction, whatever its length", async () => {
+    const { db: counted, trips } = countingDb(db);
+    await checkEntry(counted, "TS", "Nobody At All");
+    expect(trips.n).toBe(2);
+    await checkEntry(counted, "TS", "Tailor Swift");
+    expect(trips.n).toBe(5);
+    await checkEntry(counted, "TS", "x".repeat(ENTRY_MAX_LENGTH));
+    expect(trips.n).toBe(7);
+  });
+});
+
+describe("the owner's rulings", () => {
+  it("allow a spelling the index doesn't have, as the name it is ruled to be", async () => {
+    const taylorSwift = await idOf("Taylor Swift");
+    expect(await checkEntry(db, "TS", "T Swift")).toEqual(NOT_COUNTED);
+    await allow("TS", "tswift", taylorSwift);
+    expect(await checkEntry(db, "TS", "T. Swift")).toEqual({ result: "accepted", nameId: taylorSwift, name: "Taylor Swift" });
+  });
+
+  it("allow before the index is read: the ruled name is credited, not the most famous", async () => {
+    const doll = await idOf("Barbie", 472181);
+    await allow("B", "barbie", doll);
+    expect(await checkEntry(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: doll, name: "Barbie" });
+  });
+
+  it("deny a spelling the index has: not counted, and never offered as a correction", async () => {
+    await add("Golden Retriever", 5_000_000);
+    expect(await checkEntry(db, "GR", "Golden Retriever")).toMatchObject({ result: "accepted" });
+    expect(await checkEntry(db, "GR", "Golden Retreiver")).toMatchObject({ result: "correction" });
+    await deny("GR", "goldenretriever");
+    expect(await checkEntry(db, "GR", "Golden Retriever")).toEqual(NOT_COUNTED);
+    expect(await checkEntry(db, "GR", "Golden Retreiver")).toEqual(NOT_COUNTED);
+  });
+
+  it("deny one spelling only: the name still counts by its others", async () => {
+    const id = await add("Golden Retriever", 5_000_000, ["Goldie Retriever"]);
+    await deny("GR", "goldenretriever");
+    expect(await checkEntry(db, "GR", "Goldie Retriever")).toEqual({ result: "accepted", nameId: id, name: "Golden Retriever" });
+  });
+
+  it("are an allow with its name or a deny without one, one per spelling, and keep their name from being deleted", async () => {
+    const id = await add("Quorra Xanthe");
+    await expect(db.prepare("INSERT INTO name_rulings (initials, match_key, ruling) VALUES ('QX', 'quorra', 'allow')").run()).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("INSERT INTO name_rulings (initials, match_key, ruling, name_id) VALUES ('QX', 'quorra', 'deny', ?)").bind(id).run()).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("INSERT INTO name_rulings (initials, match_key, ruling) VALUES ('QX', 'quorra', 'maybe')").run()).rejects.toThrow(/CHECK/);
+    await expect(deny("QX", "Quorra Xanthe")).rejects.toThrow(/CHECK/);
+    await allow("QX", "quorra", id);
+    await expect(deny("QX", "quorra")).rejects.toThrow(/UNIQUE/);
+    await expect(db.prepare("DELETE FROM names WHERE id = ?").bind(id).run()).rejects.toThrow(/FOREIGN KEY/);
+  });
+});
+
+describe("the review queue", () => {
+  const AT = 1_800_000_000_000;
+
+  it("never queues an entry that counted", async () => {
+    const check = await checkEntry(db, "TS", "Taylor Swift");
+    await recordCheckedEntry(db, { initials: "TS", text: "Taylor Swift" }, check, AT);
+    expect(await reviews()).toEqual([]);
+  });
+
+  it("queues a corrected entry with the name it was corrected to, and an entry that wasn't counted", async () => {
+    await recordCheckedEntry(db, { initials: "TS", text: "Tailor Swift" }, await checkEntry(db, "TS", "Tailor Swift"), AT);
+    await recordCheckedEntry(db, { initials: "TS", text: "Tina Sparkle" }, await checkEntry(db, "TS", "Tina Sparkle"), AT + 1);
+    expect(await reviews()).toEqual([
+      { kind: "corrected", initials: "TS", text: "tailor swift", corrected_name_id: await idOf("Taylor Swift"), count: 1, first_at: AT, last_at: AT },
+      { kind: "not_counted", initials: "TS", text: "tina sparkle", corrected_name_id: null, count: 1, first_at: AT + 1, last_at: AT + 1 },
+    ]);
+  });
+
+  it("counts the same text, initials and kind on one row, whatever its capitals and spacing", async () => {
+    const entry = (text: string) => recordCheckedEntry(db, { initials: "TS", text }, NOT_COUNTED, AT);
+    await entry("Tina Sparkle");
+    await recordCheckedEntry(db, { initials: "TS", text: "  tina   SPARKLE " }, NOT_COUNTED, AT + 5000);
+    await recordCheckedEntry(db, { initials: "T", text: "Tina Sparkle" }, NOT_COUNTED, AT + 6000);
+    await recordReport(db, "should_count", { initials: "TS", text: "Tina Sparkle" }, AT + 7000);
+    expect(await reviews()).toEqual([
+      { kind: "not_counted", initials: "T", text: "tina sparkle", corrected_name_id: null, count: 1, first_at: AT + 6000, last_at: AT + 6000 },
+      { kind: "not_counted", initials: "TS", text: "tina sparkle", corrected_name_id: null, count: 2, first_at: AT, last_at: AT + 5000 },
+      { kind: "should_count", initials: "TS", text: "tina sparkle", corrected_name_id: null, count: 1, first_at: AT + 7000, last_at: AT + 7000 },
+    ]);
+  });
+
+  it("queues the reveal's reports: an entry that should count, a name that shouldn't", async () => {
+    await recordReport(db, "should_count", { initials: "TS", text: "Tina Sparkle" }, AT);
+    await recordReport(db, "should_not_count", { initials: "TS", text: "Taylor Swift" }, AT);
+    await recordReport(db, "should_not_count", { initials: "TS", text: "Taylor Swift" }, AT + 1);
+    expect((await reviews()).map((r) => [r.kind, r.text, r.count])).toEqual([
+      ["should_count", "tina sparkle", 1],
+      ["should_not_count", "taylor swift", 2],
+    ]);
+  });
+
+  it("leaves out an entry the owner has ruled on", async () => {
+    await deny("TS", "tinasparkle");
+    await allow("TS", "tswift", await idOf("Taylor Swift"));
+    await recordCheckedEntry(db, { initials: "TS", text: "Tina Sparkle" }, NOT_COUNTED, AT);
+    await recordReport(db, "should_count", { initials: "TS", text: "tina sparkle" }, AT);
+    await recordReport(db, "should_not_count", { initials: "TS", text: "T Swift" }, AT);
+    expect(await reviews()).toEqual([]);
+  });
+
+  it("has no column that could name a player, and takes no text longer than an entry", async () => {
+    const columns = await db.prepare("SELECT name FROM pragma_table_info('entry_reviews')").all<{ name: string }>();
+    expect(columns.results.map((c) => c.name)).toEqual(["kind", "initials", "text", "corrected_name_id", "count", "first_at", "last_at"]);
+    await recordCheckedEntry(db, { initials: "TS", text: "t".repeat(ENTRY_MAX_LENGTH) }, NOT_COUNTED, AT);
+    const tooLong = recordCheckedEntry(db, { initials: "TS", text: "t".repeat(ENTRY_MAX_LENGTH + 1) }, NOT_COUNTED, AT);
+    await expect(tooLong).rejects.toMatchObject({ cause: { message: expect.stringMatching(/CHECK/) } });
+  });
+
+  it("takes one D1 trip", async () => {
+    const { db: counted, trips } = countingDb(db);
+    await recordCheckedEntry(counted, { initials: "TS", text: "Tina Sparkle" }, NOT_COUNTED, AT);
+    expect(trips.n).toBe(1);
+  });
+});
+
+describe("famous names you missed", () => {
+  /** Five made-up names under initials no real name has, fame 900 down to 500. */
+  async function addNamesUnderQz() {
+    const ids: number[] = [];
+    for (const [k, name] of ["Quila Zant", "Quorin Zell", "Quest Zimmer", "Quade Zoller", "Quinby Zuri"].entries()) ids.push(await add(name, 900 - 100 * k));
+    return ids;
+  }
+
+  it("are the best-known names for the initials, most famous first", async () => {
+    await addNamesUnderQz();
+    expect((await famousMissed(db, "QZ", [], 3)).map((n) => n.name)).toEqual(["Quila Zant", "Quorin Zell", "Quest Zimmer"]);
+    const top = await famousMissed(db, "TS", [], 1);
+    const best = await db.prepare("SELECT n.id AS nameId, n.name FROM names n JOIN name_spellings s ON s.name_id = n.id WHERE s.initials = 'TS' ORDER BY n.fame DESC LIMIT 1").first();
+    expect(top).toEqual([best]);
+  });
+
+  it("leave out the names that were found", async () => {
+    const [first, , third] = await addNamesUnderQz();
+    expect((await famousMissed(db, "QZ", [first!, third!], 2)).map((n) => n.name)).toEqual(["Quorin Zell", "Quade Zoller"]);
+  });
+
+  it("list a name once, whatever alternate names it has under the initials", async () => {
+    const id = await add("Quentin Zabar", 950, ["Quent Zabar", "Q Zabar"]);
+    await addNamesUnderQz();
+    expect(await famousMissed(db, "QZ", [], 2)).toEqual([
+      { nameId: id, name: "Quentin Zabar" },
+      { nameId: expect.any(Number), name: "Quila Zant" },
+    ]);
+  });
+
+  it("follow a name's fame when it changes, as a yearly import changes it", async () => {
+    const [first, , , , last] = await addNamesUnderQz();
+    await db.prepare("UPDATE names SET fame = 5000 WHERE id = ?").bind(last).run();
+    expect((await famousMissed(db, "QZ", [], 2)).map((n) => n.nameId)).toEqual([last, first]);
+  });
+
+  it("leave out a name the owner denied, unless another of its spellings counts", async () => {
+    await addNamesUnderQz();
+    const denied = await add("Quartz Zone", 2000);
+    const halfDenied = await add("Quiet Zoo", 1500, ["Quietest Zoo"]);
+    await deny("QZ", "quartzzone");
+    await deny("QZ", "quietzoo");
+    expect((await famousMissed(db, "QZ", [], 2)).map((n) => n.nameId)).toEqual([halfDenied, expect.any(Number)]);
+    expect((await famousMissed(db, "QZ", [], 10)).map((n) => n.nameId)).not.toContain(denied);
+  });
+
+  it("are none for initials no name has, and take one D1 trip", async () => {
+    const { db: counted, trips } = countingDb(db);
+    expect(await famousMissed(counted, "QZ", [], 5)).toEqual([]);
+    expect(trips.n).toBe(1);
+  });
+});

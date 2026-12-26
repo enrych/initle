@@ -1,5 +1,5 @@
-import { dayDate, sha256Hex } from "@initle/core";
-import { SQLiteSyncDialect, type SQL } from "@initle/db";
+import { dayDate, sha256Hex, spellingsOf } from "@initle/core";
+import { SQLiteSyncDialect, type SQL, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import type { Player } from "../src/players/player";
@@ -12,6 +12,26 @@ export const orm = database(db);
 const dialect = new SQLiteSyncDialect();
 /** A Drizzle query's SQL text, as D1 is sent it. */
 export const sqlOf = (query: { getSQL(): SQL }) => dialect.sqlToQuery(query.getSQL()).sql;
+
+/** The rows D1 reads to run a Drizzle read query: its cost, the same on any machine (wall-clock time is not). */
+export async function rowsRead(query: { getSQL(): SQL }): Promise<number> {
+  const { sql, params } = dialect.sqlToQuery(query.getSQL());
+  return (await db.prepare(sql).bind(...params).all()).meta.rows_read;
+}
+
+/** Load the dev seed of the names index (seeds/names.sql), as `pnpm dev` and the e2e Workers do. */
+export async function loadNamesSeed(): Promise<void> {
+  const seed = (env as unknown as { TEST_NAMES_SEED: string }).TEST_NAMES_SEED;
+  for (const statement of seed.split("\n").filter((line) => line.trim() && !line.startsWith("--"))) await db.prepare(statement).run();
+}
+
+/** Add a name to the index as the import would: its own spellings, and those of its alternate names. Returns its id. */
+export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = []): Promise<number> {
+  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
+  const spellings = [name, ...alternateNames].flatMap(spellingsOf).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id }));
+  await orm.insert(nameSpellings).values(spellings).onConflictDoNothing();
+  return row!.id;
+}
 
 let n = 0;
 /** A fresh random device token (32 hex chars). */

@@ -1,0 +1,147 @@
+// The Daily's schedule (#191): each date's initials, picked ahead from the playable ones by the hourly job.
+import { DAY_MS, dateDay, dayDate, dayNumber } from "@initle/core";
+import { env } from "cloudflare:workers";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { NO_REPEAT_DAYS, PICK_CANDIDATES, pickDailiesAhead, pickDaily } from "../src/daily/schedule";
+import worker from "../src/index";
+import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { calendarNow } from "../src/platform/calendar";
+import { countingDb, db, loadNamesSeed } from "./helpers";
+
+const NOW = Date.UTC(2027, 0, 1, 12);
+const TODAY = dayNumber(NOW);
+
+type Daily = { daily_date: string; initials: string };
+const dailies = () => db.prepare("SELECT daily_date, initials FROM dailies ORDER BY daily_date").all<Daily>().then((r) => r.results);
+const playableCount = async () => (await db.prepare("SELECT COUNT(*) AS n FROM playable_initials").first<{ n: number }>())!.n;
+
+/** Replace the playable initials with `count` made-up ones: AAA, AAB, … */
+async function setPlayablePool(count: number) {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const made = Array.from({ length: count }, (_, k) => `${letters[Math.floor(k / 676) % 26]}${letters[Math.floor(k / 26) % 26]}${letters[k % 26]}`);
+  await db.batch([
+    db.prepare("DELETE FROM playable_initials"),
+    db.prepare("INSERT INTO playable_initials (initials, well_known, total, draw_number) SELECT value, 15, 15, key + 1 FROM json_each(?)").bind(JSON.stringify(made)),
+  ]);
+}
+
+/** Run the schedule's hourly step once a day for `days` days from NOW. */
+async function runForDays(days: number) {
+  for (let day = 0; day < days; day++) await pickDailiesAhead(db, NOW + day * DAY_MS);
+}
+
+/** The fewest days between two Dailies of the same initials, or null when none repeat. */
+function shortestRepeat(picked: readonly Daily[]): number | null {
+  const lastDay = new Map<string, number>();
+  let shortest: number | null = null;
+  for (const daily of picked) {
+    const day = dateDay(daily.daily_date);
+    const before = lastDay.get(daily.initials);
+    if (before !== undefined) shortest = Math.min(shortest ?? Infinity, day - before);
+    lastDay.set(daily.initials, day);
+  }
+  return shortest;
+}
+
+beforeAll(async () => {
+  await loadNamesSeed();
+  await rebuildPlayableInitialsIfDue(db, NOW);
+});
+
+// One database for the whole file: each test starts with the seed's playable initials and no Daily.
+afterEach(async () => {
+  await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("UPDATE playable_settings SET min_well_known = 15, rebuilt_at = NULL")]);
+  await rebuildPlayableInitialsIfDue(db, NOW);
+});
+
+describe("the Daily's schedule", () => {
+  it("keeps yesterday's (UTC), today's and the next two dates picked, each from the playable initials", async () => {
+    await pickDailiesAhead(db, NOW);
+    const picked = await dailies();
+    expect(picked.map((d) => d.daily_date)).toEqual(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+    const playable = await db.prepare("SELECT initials FROM playable_initials").all<{ initials: string }>();
+    for (const daily of picked) expect(playable.results.map((p) => p.initials)).toContain(daily.initials);
+  });
+
+  it("never changes a Daily once picked, and takes one D1 trip when nothing is missing", async () => {
+    await pickDailiesAhead(db, NOW);
+    const picked = await dailies();
+    const { db: counted, trips } = countingDb(db);
+    await pickDailiesAhead(counted, NOW);
+    expect(trips.n).toBe(1);
+    await pickDaily(db, dayDate(TODAY));
+    expect(await dailies()).toEqual(picked);
+  });
+
+  it("picks only the dates that are missing, as after a run that failed", async () => {
+    await pickDailiesAhead(db, NOW);
+    const picked = await dailies();
+    await db.prepare("DELETE FROM dailies WHERE daily_date = ?").bind(dayDate(TODAY + 1)).run();
+    await pickDailiesAhead(db, NOW);
+    const repicked = await dailies();
+    expect(repicked.map((d) => d.daily_date)).toEqual(picked.map((d) => d.daily_date));
+    expect(repicked.filter((d) => d.daily_date !== dayDate(TODAY + 1))).toEqual(picked.filter((d) => d.daily_date !== dayDate(TODAY + 1)));
+  });
+
+  it(`repeats no initials within ${NO_REPEAT_DAYS} days, over two simulated years of a pool of 2,000`, async () => {
+    await setPlayablePool(2000);
+    await runForDays(2 * NO_REPEAT_DAYS);
+    const picked = await dailies();
+    expect(picked).toHaveLength(2 * NO_REPEAT_DAYS + 3);
+    expect(picked.map((d) => dateDay(d.daily_date))).toEqual(picked.map((_, k) => TODAY - 1 + k));
+    const shortest = shortestRepeat(picked);
+    expect(shortest === null || shortest > NO_REPEAT_DAYS, `shortest repeat: ${shortest} days`).toBe(true);
+  });
+
+  it("goes round a pool smaller than a year in turn: every initials is used before any repeats, then the longest unused", async () => {
+    const pool = await playableCount();
+    expect(pool).toBeGreaterThan(PICK_CANDIDATES);
+    expect(pool).toBeLessThan(NO_REPEAT_DAYS);
+    await runForDays(4 * pool);
+    const picked = await dailies();
+    // Every pick tries PICK_CANDIDATES different initials, so no initials can repeat sooner than that many days.
+    expect(new Set(picked.slice(0, PICK_CANDIDATES).map((d) => d.initials)).size).toBe(PICK_CANDIDATES);
+    expect(shortestRepeat(picked)).toBeGreaterThanOrEqual(PICK_CANDIDATES);
+    expect(new Set(picked.map((d) => d.initials)).size).toBe(pool);
+  });
+
+  it("fails loudly when no initials are playable, and picks none", async () => {
+    await setPlayablePool(0);
+    await expect(pickDailiesAhead(db, NOW)).rejects.toThrow(/No playable initials/);
+    expect(await dailies()).toEqual([]);
+  });
+
+  it("takes a date only as a real calendar date", async () => {
+    const insert = (date: string) => db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, 'TS')").bind(date).run();
+    await expect(insert("2027-02-30")).rejects.toThrow(/CHECK/);
+    await expect(insert("2027-2-3")).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("INSERT INTO dailies (daily_date, initials) VALUES ('2027-02-03', 'ts')").run()).rejects.toThrow(/CHECK/);
+  });
+});
+
+describe("the hourly job", () => {
+  const runScheduled = (testEnv: Env) => worker.scheduled({ scheduledTime: NOW, cron: "0 * * * *", noRetry() {} }, testEnv);
+
+  it("rebuilds the playable initials when due, then picks the Dailies from them", async () => {
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET rebuilt_at = NULL")]);
+    await runScheduled({ ...env, MAINTENANCE: "" } as Env);
+    expect(await playableCount()).toBeGreaterThan(0);
+    const today = dayNumber(calendarNow());
+    expect((await dailies()).map((d) => d.daily_date)).toEqual([today - 1, today, today + 1, today + 2].map(dayDate));
+  });
+
+  it("still queues the streak reminders when an earlier step fails, then fails itself so the run is seen", async () => {
+    const queued: unknown[] = [];
+    const REMINDERS = { sendBatch: async (messages: unknown[]) => void queued.push(...messages) };
+    await db.prepare("UPDATE playable_settings SET min_well_known = 1000000").run();
+    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/No playable initials/);
+    expect(queued.length).toBeGreaterThan(0);
+  });
+
+  it("writes nothing while writes are paused", async () => {
+    await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE playable_settings SET rebuilt_at = NULL")]);
+    await runScheduled({ ...env, MAINTENANCE: "writes" } as Env);
+    expect(await playableCount()).toBe(0);
+    expect(await dailies()).toEqual([]);
+  });
+});
