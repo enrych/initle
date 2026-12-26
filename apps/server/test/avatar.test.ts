@@ -198,6 +198,24 @@ describe("the Google profile behind an avatar", () => {
   });
 });
 
+describe("the streak board's kept copy", () => {
+  it("stays when a sign-in brings the photo it already had, and is dropped when the photo changed", async () => {
+    const { ada, bo } = await adaAndBo();
+    const google = newGoogleUser();
+    await signInWithGoogle(ada.hash, google, PHOTO);
+    const adaOnTheBoard = async () => ((await call("/api/leaderboard", { token: bo.token })).body as Leaderboard).streaks.find((row) => row.id === ada.code)!.avatar;
+    expect(await adaOnTheBoard()).toEqual(photoAvatar(PHOTO));
+
+    // Written behind the Worker's back: only a board read again shows it.
+    await db.prepare("UPDATE players SET avatar = ? WHERE id = ?").bind(OTHER_EMOJI, ada.id).run();
+    await signInWithGoogle(ada.hash, google, PHOTO);
+    expect(await adaOnTheBoard()).toEqual(photoAvatar(PHOTO));
+
+    await signInWithGoogle(ada.hash, google, OTHER_PHOTO);
+    expect(await adaOnTheBoard()).toEqual(photoAvatar(OTHER_PHOTO, OTHER_EMOJI));
+  });
+});
+
 describe("reading avatars", () => {
   it("costs no D1 trip of its own: each list of players is still one statement", async () => {
     const { ada, bo } = await adaAndBo();

@@ -9,12 +9,16 @@ import { publishShownPlayerChange } from "../players/events";
 /** Each part null when the provider gave none we could trust. */
 export type IdentityProfile = { email: string | null; name: string | null; pictureUrl: string | null };
 
-/** Replace the stored profile of a saved sign-in with what the provider gave this time, cleared parts included. */
+/**
+ * Replace the stored profile of a saved sign-in with what the provider gave this time, cleared parts included. A photo
+ * that changed is a change to how the player is shown: the photo is their avatar.
+ */
 export async function saveIdentityProfile(db: D1Database, provider: SignInProvider, subject: string, profile: IdentityProfile) {
-  await database(db)
-    .update(identities)
-    .set({ email: profile.email, name: profile.name, picture_url: profile.pictureUrl })
-    .where(and(eq(identities.provider, provider), eq(identities.subject, subject)));
-  // The photo is the player's avatar on the boards.
-  publishShownPlayerChange();
+  const orm = database(db);
+  const isThisSignIn = and(eq(identities.provider, provider), eq(identities.subject, subject));
+  const [[before]] = await orm.batch([
+    orm.select({ picture_url: identities.picture_url }).from(identities).where(isThisSignIn),
+    orm.update(identities).set({ email: profile.email, name: profile.name, picture_url: profile.pictureUrl }).where(isThisSignIn),
+  ]);
+  if (before && before.picture_url !== profile.pictureUrl) publishShownPlayerChange();
 }
