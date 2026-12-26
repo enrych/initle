@@ -56,7 +56,7 @@ pnpm dev     # applies migrations and the names seed to the local D1, then runs 
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
 
-Features stay off without their secrets: Solo and Google sign-in need `PROGRESS_SECRET` (any long random string, locally a `PROGRESS_SECRET=...` line in `apps/server/.dev.vars`: it signs a Solo game and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; Solo also needs the playable initials, which the hourly job builds: run it once, see Database below), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
+Features stay off without their secrets: Solo and Google sign-in need `PROGRESS_SECRET` (any long random string, locally a `PROGRESS_SECRET=...` line in `apps/server/.dev.vars`: it signs a Solo game and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 
