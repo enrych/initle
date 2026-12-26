@@ -2,7 +2,7 @@
 // view carries the viewer's own finds and, of everyone else, only how many they have.
 import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room-state/view";
 import type { Paused, ViewInvite, ViewSeat } from "../types";
-import type { IndexedName, Round, RoundReveal, RoundsPhase, RoundsRoom } from "./room";
+import type { IndexedName, RevealedRound, RoundsPhase, RoundsRoom, RoundsRoomIn, ScoredName } from "./room";
 import { pointsByPlayer } from "./scoring";
 import type { RoundsSettings } from "./settings";
 
@@ -27,17 +27,16 @@ export type RoundsView = {
   /** The round being played or revealed. `playerIds`: who plays it; anyone else seated plays from the next round. */
   round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: IndexedName[] };
   /** Once the round has ended: who found what, the names nobody found, and each round player's points for the round. */
-  reveal: null | (RoundReveal & { pointsByPlayer: Record<string, number> });
+  reveal: null | { names: ScoredName[]; misses: IndexedName[]; pointsByPlayer: Record<string, number> };
   /** The game's leaderboard, once it is over. */
   standings: null | Standing[];
 };
 
 export function toRoundsView(room: RoundsRoom, me: string, now: number): RoundsView {
-  const round = room.round;
-  const players = buildViewPlayers(room, round);
+  const players = buildViewSeats(room).map((seat) => ({ ...seat, foundCount: findsOf(room, seat.id).length }));
   const invites = buildViewInvites(room, me, now);
-  const viewRound = round ? buildViewRound(room, round, me) : null;
-  const reveal = round?.reveal ? buildViewReveal(round, round.reveal) : null;
+  const round = room.phase === "round" || room.phase === "reveal" ? buildViewRound(room, me) : null;
+  const reveal = room.phase === "reveal" ? buildViewReveal(room.round) : null;
   const standings = room.phase === "final" ? rankSeatsByScore(room) : null;
   return {
     code: room.code,
@@ -50,20 +49,25 @@ export function toRoundsView(room: RoundsRoom, me: string, now: number): RoundsV
     serverNow: now,
     players,
     invites,
-    round: viewRound,
+    round,
     reveal,
     standings,
   };
 }
 
-function buildViewPlayers(room: RoundsRoom, round: Round | null): RoundsViewPlayer[] {
-  return buildViewSeats(room).map((seat) => ({ ...seat, foundCount: round?.finds[seat.id]?.length ?? 0 }));
+function buildViewRound(room: RoundsRoomIn<"round" | "reveal">, me: string): NonNullable<RoundsView["round"]> {
+  const { index, initials, playerIds } = room.round;
+  return { index, total: room.initials.length, initials, playerIds, myFinds: findsOf(room, me) };
 }
 
-function buildViewRound(room: RoundsRoom, round: Round, me: string): NonNullable<RoundsView["round"]> {
-  return { index: round.index, total: room.initials.length, initials: round.initials, playerIds: round.playerIds, myFinds: round.finds[me] ?? [] };
+function buildViewReveal(round: RevealedRound): NonNullable<RoundsView["reveal"]> {
+  return { names: round.names, misses: round.misses, pointsByPlayer: pointsByPlayer(round.playerIds, round.names) };
 }
 
-function buildViewReveal(round: Round, reveal: RoundReveal): NonNullable<RoundsView["reveal"]> {
-  return { ...reveal, pointsByPlayer: pointsByPlayer(round.playerIds, reveal.names) };
+/** What a player found in the current round; in a reveal, in the order the names are listed. */
+function findsOf(room: RoundsRoom, playerId: string): IndexedName[] {
+  if (room.phase === "round") return room.round.finds[playerId] ?? [];
+  if (room.phase !== "reveal") return [];
+  const found = room.round.names.filter((name) => name.finderIds.includes(playerId));
+  return found.map(({ nameId, name }) => ({ nameId, name }));
 }

@@ -11,13 +11,11 @@ export type NameId = number;
 /** A name from the names index, as the server looked it up: its id and how it is shown. */
 export type IndexedName = { nameId: NameId; name: string };
 
-/** A name found in a round: who found it, in seat order, and what it scored for each of them. */
+/** A name found in a round: who found it, and what it scored for each of them. */
 export type ScoredName = IndexedName & { finderIds: string[]; points: number };
 
-/** What a round came to. `misses`: well-known names nobody found, as the server picked them. */
-export type RoundReveal = { names: ScoredName[]; misses: IndexedName[] };
-
-export type Round = {
+/** A round while it is played. */
+export type OpenRound = {
   /** 0-based. */
   index: number;
   initials: string;
@@ -25,20 +23,27 @@ export type Round = {
   playerIds: string[];
   /** What each player has found, in the order they found it. Only players of this round, and only those with a find. */
   finds: Record<string, IndexedName[]>;
-  /** Null while the round is played; set when it ends. */
-  reveal: RoundReveal | null;
 };
 
-export type RoundsPhase = typeof LOBBY_PHASE | "round" | "reveal" | "final";
-
-export type RoundsRoom = RoomBase & {
-  phase: RoundsPhase;
-  settings: RoundsSettings;
-  /** The game's initials, one per round, as the server drew them when it started; empty when no game is on. */
-  initials: string[];
-  /** The round being played or revealed; null when no game is on. */
-  round: Round | null;
+/** A round once its clock has run out and it is scored. */
+export type RevealedRound = Omit<OpenRound, "finds"> & {
+  names: ScoredName[];
+  /** Well-known names nobody found, as the server picked them. */
+  misses: IndexedName[];
 };
+
+/** A game is on. `initials`: its draws, one per round, as the server made them when it started. */
+type GameOn<P extends string, R> = { phase: P; initials: string[]; round: R };
+
+/** What a rounds room keeps in every phase. */
+export type RoundsRoomBase = RoomBase & { settings: RoundsSettings };
+
+/** A room has a round exactly while one is played or revealed; between games only the seats and their scores stay. */
+export type RoundsRoom = RoundsRoomBase & ({ phase: typeof LOBBY_PHASE | "final" } | GameOn<"round", OpenRound> | GameOn<"reveal", RevealedRound>);
+
+export type RoundsPhase = RoundsRoom["phase"];
+
+export type RoundsRoomIn<P extends RoundsPhase> = Extract<RoundsRoom, { phase: P }>;
 
 export type RoundsAction =
   | RoomAction
@@ -64,8 +69,6 @@ export function initialRoundsRoom(code = ""): RoundsRoom {
     order: [],
     phase: LOBBY_PHASE,
     deadline: null,
-    initials: [],
-    round: null,
     banned: [],
     bannedAccounts: [],
     ownerId: null,

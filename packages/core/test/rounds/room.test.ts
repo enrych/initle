@@ -15,8 +15,6 @@ describe("a new room", () => {
       order: [],
       phase: "lobby",
       deadline: null,
-      initials: [],
-      round: null,
       banned: [],
       bannedAccounts: [],
       ownerId: null,
@@ -112,7 +110,7 @@ describe("starting a game", () => {
     sim.act({ type: "leave", playerId: "p2" });
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
     expect(sim.s.order).toEqual(["p1", "p3"]);
-    expect(sim.s.round!.playerIds).toEqual(["p1", "p3"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p3"]);
   });
 });
 
@@ -124,7 +122,7 @@ describe("a round's clock", () => {
     expect(sim.act({ type: "round-end", misses: [] }).state).toBe(open);
     expect(sim.act({ type: "next", playerId: "p1" }).state).toBe(open);
     sim.find("p1", NAMES.breakingBad);
-    expect(sim.s.round!.finds.p1).toEqual([NAMES.breakingBad]);
+    expect(sim.round.finds.p1).toEqual([NAMES.breakingBad]);
     sim.t = 60_000;
     const due = sim.s;
     expect(sim.act({ type: "tick" }).state).toBe(due);
@@ -192,14 +190,14 @@ describe("joining mid-game", () => {
   it("a new player scores from the next round", () => {
     const sim = playing();
     sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
-    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
     sim.find("p4", NAMES.breakingBad);
     sim.find("p1", NAMES.bigBang);
     sim.endRound();
-    expect(sim.s.round!.reveal!.names).toEqual([{ ...NAMES.bigBang, finderIds: ["p1"], points: 3 }]);
+    expect(sim.revealed.names).toEqual([{ ...NAMES.bigBang, finderIds: ["p1"], points: 3 }]);
     expect(sim.s.players.p4!.score).toBe(0);
     sim.endReveal();
-    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
     sim.find("p4", NAMES.spiderMan);
     sim.endRound();
     expect(sim.s.players.p4!.score).toBe(4);
@@ -210,7 +208,7 @@ describe("joining mid-game", () => {
     sim.endRound();
     sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
     sim.endReveal();
-    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
   });
 });
 
@@ -220,7 +218,7 @@ describe("leaving", () => {
     sim.find("p3", NAMES.breakingBad);
     sim.act({ type: "leave", playerId: "p3" });
     expect(sim.s.players.p3!.connected).toBe(false);
-    expect(sim.s.round!.playerIds).toEqual(["p1", "p2", "p3"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
     sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
     sim.find("p3", NAMES.bigBang);
     sim.endRound();
@@ -244,7 +242,7 @@ describe("leaving", () => {
     sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
     expect(sim.s).toMatchObject({ paused: null, deadline: 3_600_000 + 40_000, hostId: "p2" });
     sim.find("p2", NAMES.breakingBad);
-    expect(sim.s.round!.finds.p2).toEqual([NAMES.breakingBad]);
+    expect(sim.round.finds.p2).toEqual([NAMES.breakingBad]);
   });
 
   it("a rejoin with another token is turned away", () => {
@@ -272,10 +270,10 @@ describe("kicking", () => {
     sim.find("p3", NAMES.bigBang);
     sim.find("p1", NAMES.badBoys);
     sim.act({ type: "kick", playerId: "p1", target: "p3" });
-    expect(sim.s.round).toMatchObject({ playerIds: ["p1", "p2"] });
-    expect(sim.s.round!.finds).toEqual({ p1: [NAMES.badBoys], p2: [NAMES.breakingBad] });
+    expect(sim.round.playerIds).toEqual(["p1", "p2"]);
+    expect(sim.round.finds).toEqual({ p1: [NAMES.badBoys], p2: [NAMES.breakingBad] });
     sim.endRound();
-    expect(sim.s.round!.reveal!.names).toEqual([
+    expect(sim.revealed.names).toEqual([
       { ...NAMES.badBoys, finderIds: ["p1"], points: 2 },
       { ...NAMES.breakingBad, finderIds: ["p2"], points: 2 },
     ]);

@@ -2,7 +2,7 @@ import { changed, notHost, unchanged } from "../room-state/action-handler";
 import type { PhaseClock } from "../room-state/phases";
 import { isHost } from "../room-state/seats";
 import { banSeat } from "../room/seating";
-import type { Round, RoundsHandler, RoundsRoom } from "./room";
+import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
 import { pointsByPlayer, scoreRound } from "./scoring";
 
 /** How long a reveal stays up before the next round starts by itself (the host's Next cuts it short). */
@@ -10,9 +10,8 @@ export const ROUND_REVEAL_MS = 30_000;
 
 /** A player found a name. Each name counts once per player in a round, and only while the round's clock runs. */
 export const recordFind: RoundsHandler<"find"> = ({ prev, room, action, now }) => {
+  if (room.phase !== "round" || room.deadline === null || now >= room.deadline) return unchanged(prev);
   const round = room.round;
-  const clockEnd = roundClockEnd(room);
-  if (!round || clockEnd === null || now >= clockEnd) return unchanged(prev);
   if (!round.playerIds.includes(action.playerId)) return unchanged(prev);
   const finds = (round.finds[action.playerId] ??= []);
   if (finds.some((found) => found.nameId === action.nameId)) return unchanged(prev);
@@ -22,15 +21,12 @@ export const recordFind: RoundsHandler<"find"> = ({ prev, room, action, now }) =
 
 /** The round's clock has run out: score it and show who found what. The reveal starts when the round was due to end. */
 export const endRound: RoundsHandler<"round-end"> = ({ prev, room, action, now, clock }) => {
-  const round = room.round;
-  const clockEnd = roundClockEnd(room);
-  if (!round || clockEnd === null || now < clockEnd) return unchanged(prev);
-  const names = scoreRound(round.playerIds, round.finds);
-  awardPoints(room, pointsByPlayer(round.playerIds, names));
-  round.reveal = { names, misses: action.misses };
-  room.phase = "reveal";
-  room.deadline = clock.after(clockEnd, ROUND_REVEAL_MS);
-  return changed(room);
+  if (room.phase !== "round" || room.deadline === null || now < room.deadline) return unchanged(prev);
+  const { finds, ...played } = room.round;
+  const names = scoreRound(played.playerIds, finds);
+  awardPoints(room, pointsByPlayer(played.playerIds, names));
+  const round: RevealedRound = { ...played, names, misses: action.misses };
+  return changed({ ...room, phase: "reveal", round, deadline: clock.after(room.deadline, ROUND_REVEAL_MS) });
 };
 
 /**
@@ -38,19 +34,15 @@ export const endRound: RoundsHandler<"round-end"> = ({ prev, room, action, now, 
  * which carries the names nobody found.
  */
 export const tick: RoundsHandler<"tick"> = ({ prev, room, now, clock }) => {
-  const round = room.round;
-  if (!round || room.phase !== "reveal" || room.deadline === null || now < room.deadline) return unchanged(prev);
-  endReveal(room, round, room.deadline, clock);
-  return changed(room);
+  if (room.phase !== "reveal" || room.deadline === null || now < room.deadline) return unchanged(prev);
+  return changed(endReveal(room, room.deadline, clock));
 };
 
 /** The host ends the reveal now. A round always runs its full time. */
 export const nextByHost: RoundsHandler<"next"> = ({ prev, room, action, now, clock }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "skip ahead");
-  const round = room.round;
-  if (!round || room.phase !== "reveal" || room.paused) return unchanged(prev);
-  endReveal(room, round, now, clock);
-  return changed(room);
+  if (room.phase !== "reveal" || room.paused) return unchanged(prev);
+  return changed(endReveal(room, now, clock));
 };
 
 /** The host removes a player, who can't rejoin with that token or account; their round entries go with them. */
@@ -59,44 +51,45 @@ export const kickPlayer: RoundsHandler<"kick"> = ({ prev, room, action }) => {
   const kicked = room.players[action.target];
   if (action.target === action.playerId || !kicked) return unchanged(prev);
   banSeat(room, kicked);
-  if (room.round) forgetRoundEntries(room.round, kicked.id);
+  if (room.phase === "round") forgetPlayer(room.round, kicked.id);
+  if (room.phase === "reveal") forgetFinder(room.round, kicked.id);
   return changed(room, [{ type: "kicked", playerId: kicked.id }]);
 };
 
-export function beginRound(room: RoundsRoom, index: number, at: number, clock: PhaseClock): void {
-  room.round = { index, initials: room.initials[index]!, playerIds: [...room.order], finds: {}, reveal: null };
-  room.phase = "round";
-  room.deadline = clock.after(at, room.settings.roundMs);
+/** The game's round at `index`, starting at `at`; the leaderboard when the game has no initials left for one. */
+export function beginRoundOrFinish(game: GameTable, index: number, at: number, clock: PhaseClock): RoundsRoom {
+  const initials = game.initials[index];
+  if (initials === undefined) return finishGame(game);
+  const round: OpenRound = { index, initials, playerIds: [...game.order], finds: {} };
+  return { ...game, phase: "round", round, deadline: clock.after(at, game.settings.roundMs) };
 }
 
-/** When the round being played stops taking finds; null when no round's clock is running (no round, or a paused one). */
-const roundClockEnd = (room: RoundsRoom): number | null => (room.phase === "round" ? room.deadline : null);
+/** A room and its game's initials, between two of its rounds. */
+type GameTable = RoundsRoomBase & { initials: string[] };
 
 function awardPoints(room: RoundsRoom, points: Record<string, number>): void {
   for (const [playerId, roundPoints] of Object.entries(points)) room.players[playerId]!.score += roundPoints;
 }
 
-function endReveal(room: RoundsRoom, revealed: Round, at: number, clock: PhaseClock): void {
-  const nextIndex = revealed.index + 1;
-  if (nextIndex < room.initials.length) beginRound(room, nextIndex, at, clock);
-  else finishGame(room);
+function endReveal(room: RoundsRoomIn<"reveal">, at: number, clock: PhaseClock): RoundsRoom {
+  const { round, ...game } = room;
+  return beginRoundOrFinish(game, round.index + 1, at, clock);
 }
 
-function finishGame(room: RoundsRoom): void {
-  room.phase = "final";
-  room.deadline = null;
-  room.round = null;
-  room.initials = [];
+function finishGame(game: GameTable): RoundsRoom {
+  const { initials, ...table } = game;
+  return { ...table, phase: "final", deadline: null };
 }
 
-/**
- * Before the round is scored, it is scored as if the player never played it. In a reveal, the player leaves the
- * names' finders (a name nobody else found goes too), but the points the others scored stand.
- */
-function forgetRoundEntries(round: Round, playerId: string): void {
+/** The round is scored as if the player never played it. */
+function forgetPlayer(round: OpenRound, playerId: string): void {
   round.playerIds = round.playerIds.filter((id) => id !== playerId);
   delete round.finds[playerId];
-  if (!round.reveal) return;
-  const names = round.reveal.names.map((name) => ({ ...name, finderIds: name.finderIds.filter((id) => id !== playerId) }));
-  round.reveal.names = names.filter((name) => name.finderIds.length > 0);
+}
+
+/** The player leaves the names' finders, and a name nobody else found goes too. The points the others scored stand. */
+function forgetFinder(round: RevealedRound, playerId: string): void {
+  round.playerIds = round.playerIds.filter((id) => id !== playerId);
+  const names = round.names.map((name) => ({ ...name, finderIds: name.finderIds.filter((id) => id !== playerId) }));
+  round.names = names.filter((name) => name.finderIds.length > 0);
 }

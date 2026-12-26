@@ -12,7 +12,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     sim.find("p1", NAMES.breakingBad);
     sim.find("p1", NAMES.bigBang);
     sim.endRound();
-    expect(sim.s.round!.reveal!.names.map((found) => found.points)).toEqual([1, 1]);
+    expect(sim.revealed.names.map((found) => found.points)).toEqual([1, 1]);
     expect(scores(sim)).toEqual({ p1: 2 });
   });
 
@@ -20,14 +20,14 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     const sim = playing();
     for (const id of ["p1", "p2", "p3"]) sim.find(id, NAMES.breakingBad);
     sim.endRound();
-    expect(sim.s.round!.reveal!.names).toEqual([{ ...NAMES.breakingBad, finderIds: ["p1", "p2", "p3"], points: 1 }]);
+    expect(sim.revealed.names).toEqual([{ ...NAMES.breakingBad, finderIds: ["p1", "p2", "p3"], points: 1 }]);
     expect(scores(sim)).toEqual({ p1: 1, p2: 1, p3: 1 });
   });
 
   it("a round where nobody found anything scores nobody, and still shows what was missed", () => {
     const sim = playing();
     sim.endRound([NAMES.bugsBunny]);
-    expect(sim.s.round!.reveal).toEqual({ names: [], misses: [NAMES.bugsBunny] });
+    expect(sim.revealed).toMatchObject({ names: [], misses: [NAMES.bugsBunny] });
     expect(scores(sim)).toEqual({ p1: 0, p2: 0, p3: 0 });
     expect(sim.view("p1").reveal!.pointsByPlayer).toEqual({ p1: 0, p2: 0, p3: 0 });
   });
@@ -41,7 +41,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     sim.endReveal();
     sim.find("p2", NAMES.spiderMan);
     sim.endRound();
-    expect(sim.s.round!.reveal!.names[0]!.points).toBe(CONFIG.MAX_PLAYERS);
+    expect(sim.revealed.names[0]!.points).toBe(CONFIG.MAX_PLAYERS);
     expect(scores(sim).p2).toBe(3 + CONFIG.MAX_PLAYERS);
   });
 
@@ -49,7 +49,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
     const sim = playing();
     sim.find("p1", NAMES.breakingBad);
     sim.find("p1", { ...NAMES.breakingBad, name: "breaking bad" });
-    expect(sim.s.round!.finds.p1).toEqual([NAMES.breakingBad]);
+    expect(sim.round.finds.p1).toEqual([NAMES.breakingBad]);
     sim.endRound();
     sim.endReveal();
     sim.find("p1", NAMES.breakingBad);

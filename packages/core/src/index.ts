@@ -23,7 +23,7 @@ export * from "./clock";
 export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
 export { reduceRounds } from "./rounds/reducer";
-export { initialRoundsRoom, type IndexedName, type NameId, type Round, type RoundReveal, type RoundsAction, type RoundsPhase, type RoundsRoom, type ScoredName } from "./rounds/room";
+export { initialRoundsRoom, type IndexedName, type NameId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsPhase, type RoundsRoom, type ScoredName } from "./rounds/room";
 export { ROUND_REVEAL_MS } from "./rounds/round";
 export * from "./rounds/settings";
 export * from "./rounds/protocol";

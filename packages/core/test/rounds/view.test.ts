@@ -98,8 +98,10 @@ describe("the reveal shows everything, to everyone", () => {
       const view = sim.view(viewer);
       expect(view.phase).toBe("reveal");
       expect(view.reveal).toEqual(reveal);
-      expect(view.players.map((player) => player.score)).toEqual([6, 3, 0]);
+      expect(view.players.map((player) => [player.score, player.foundCount])).toEqual([[6, 2], [3, 1], [0, 0]]);
     }
+    expect(sim.view("p1").round!.myFinds).toEqual([NAMES.breakingBad, NAMES.bigBang]);
+    expect(sim.view("p3").round!.myFinds).toEqual([]);
   });
 
   it("is gone once the next round starts", () => {

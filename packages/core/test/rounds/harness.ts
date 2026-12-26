@@ -46,6 +46,16 @@ export class RoundsSim {
     if (this.s.deadline === null) throw new Error("no deadline in " + this.s.phase);
     this.t = this.s.deadline;
   }
+  /** The round being played. */
+  get round() {
+    if (this.s.phase !== "round") throw new Error("no round is played in " + this.s.phase);
+    return this.s.round;
+  }
+  /** The round being revealed. */
+  get revealed() {
+    if (this.s.phase !== "reveal") throw new Error("no round is revealed in " + this.s.phase);
+    return this.s.round;
+  }
   view(me: string) {
     return toRoundsView(this.s, me, this.t);
   }

@@ -3,7 +3,7 @@ import { LOBBY_PHASE } from "../room-state/phases";
 import { ensureHost, isHost, resetSeatsForNewGame } from "../room-state/seats";
 import { hasEnoughPlayers, openRoom } from "../room/seating";
 import { type RoundsHandler, initialRoundsRoom } from "./room";
-import { beginRound } from "./round";
+import { beginRoundOrFinish } from "./round";
 
 export const createRoom: RoundsHandler<"create"> = ({ prev, room, action, now }) => {
   if (room.created) return unchanged(prev);
@@ -29,9 +29,7 @@ export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clo
   if (!hasEnoughPlayers(room)) return notEnoughPlayers(prev, action.playerId);
   if (action.initials.length !== room.settings.roundCount) return rejected(prev, action.playerId, "TRY_AGAIN", "The rounds couldn't be set up, try again.");
   resetSeatsForNewGame(room);
-  room.initials = [...action.initials];
-  beginRound(room, 0, now, clock);
-  return changed(room);
+  return changed(beginRoundOrFinish({ ...room, initials: [...action.initials] }, 0, now, clock));
 };
 
 export const playAgain: RoundsHandler<"again"> = ({ prev, room, action }) => {
