@@ -1,5 +1,5 @@
 // The dev and test seed of the names index (#189): the best-known names of a few classes, built by the import's own
-// rules (core nameSpellings) from live Wikidata and Wikipedia, written as SQL that the local and e2e D1 load. Never
+// rules (core spellingsOf) from live Wikidata and Wikipedia, written as SQL that the local and e2e D1 load. Never
 // applied to production: the full import fills it there.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

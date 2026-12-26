@@ -14,7 +14,7 @@ CREATE TABLE names (
   fame INTEGER NOT NULL DEFAULT 0 CHECK (fame >= 0)
 ) STRICT;
 
--- One accepted way to type a name under one initials reading, made by core nameSpellings(): a hyphenated name has a
+-- One accepted way to type a name under one initials reading, made by core spellingsOf(): a hyphenated name has a
 -- row per reading (Spider-Man: S and SM), and each alternate name (a Wikipedia redirect) has its own rows.
 CREATE TABLE name_spellings (
   -- A stable row id, for an index over the spellings to point back to.

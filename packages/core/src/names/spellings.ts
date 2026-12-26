@@ -19,7 +19,7 @@ export function matchKey(text: string): string {
 }
 
 /** A name's rows: one per initials reading, all with the same match key. */
-export function nameSpellings(name: string): NameSpelling[] {
+export function spellingsOf(name: string): NameSpelling[] {
   const key = matchKey(name);
   return initialsReadings(name).map((initials) => ({ initials, matchKey: key, soundKey: soundKey(key) }));
 }

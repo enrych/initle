@@ -1,21 +1,21 @@
-import { matchKey, nameSpellings } from "@initle/core";
-import { and, eq, names, nameSpellings as spellingsTable } from "@initle/db";
+import { matchKey, spellingsOf } from "@initle/core";
+import { and, eq, names, nameSpellings } from "@initle/db";
 import { describe, expect, it } from "vitest";
 import { db, orm } from "./helpers";
 
 // The names index's tables (#189) take exactly what core's rules write, and refuse what they never would.
 async function addName(wikidataId: string, name: string, fame: number): Promise<number> {
   const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
-  const spellings = nameSpellings(name).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id }));
-  await orm.insert(spellingsTable).values(spellings);
+  const spellings = spellingsOf(name).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id }));
+  await orm.insert(nameSpellings).values(spellings);
   return row!.id;
 }
 
 const findIn = (initials: string, typed: string) =>
   orm
-    .select({ id: spellingsTable.name_id })
-    .from(spellingsTable)
-    .where(and(eq(spellingsTable.initials, initials), eq(spellingsTable.match_key, matchKey(typed))));
+    .select({ id: nameSpellings.name_id })
+    .from(nameSpellings)
+    .where(and(eq(nameSpellings.initials, initials), eq(nameSpellings.match_key, matchKey(typed))));
 
 describe("the names index", () => {
   it("finds a hyphenated name typed any way, under each of its readings", async () => {
@@ -37,7 +37,7 @@ describe("the names index", () => {
 
   it("gives each spelling its own row id, and keeps a spelling once per name", async () => {
     const id = await addName("Q30", "United States", 1);
-    const [row] = await orm.select({ id: spellingsTable.id }).from(spellingsTable).where(eq(spellingsTable.name_id, id));
+    const [row] = await orm.select({ id: nameSpellings.id }).from(nameSpellings).where(eq(nameSpellings.name_id, id));
     expect(row!.id).toBeGreaterThan(0);
     const again = db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key) VALUES ('US', 'unitedstates', ?, 'X')").bind(id).run();
     await expect(again).rejects.toThrow(/UNIQUE/);
@@ -48,6 +48,6 @@ describe("the names index", () => {
     await expect(db.prepare("INSERT INTO names (wikidata_id, name) VALUES ('Q42', 'Again')").run()).rejects.toThrow(/UNIQUE/);
     await expect(db.prepare("INSERT INTO names (wikidata_id, name) VALUES ('42', 'No Q')").run()).rejects.toThrow(/CHECK/);
     await orm.delete(names).where(eq(names.id, id));
-    expect(await orm.select().from(spellingsTable).where(eq(spellingsTable.name_id, id))).toEqual([]);
+    expect(await orm.select().from(nameSpellings).where(eq(nameSpellings.name_id, id))).toEqual([]);
   });
 });

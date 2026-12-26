@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialsReadings, matchKey, nameSpellings, soundKey } from "../src";
+import { initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
 
 describe("initialsReadings: #135's character rules", () => {
   it("counts every word", () => {
@@ -138,23 +138,23 @@ describe("soundKey", () => {
   });
 });
 
-describe("nameSpellings: the name_spellings rows of one name", () => {
+describe("spellingsOf: the name_spellings rows of one name", () => {
   it("is one row for a plain name", () => {
-    expect(nameSpellings("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
+    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
   });
 
   it("is one row per reading, so a hyphenated name typed any way matches in each round it fits", () => {
-    const rows = nameSpellings("Spider-Man").map(({ initials, matchKey }) => `${initials}:${matchKey}`);
+    const rows = spellingsOf("Spider-Man").map(({ initials, matchKey }) => `${initials}:${matchKey}`);
     expect(rows).toEqual(["S:spiderman", "SM:spiderman"]);
     for (const typed of ["Spider-Man", "Spider Man", "Spiderman"]) expect(matchKey(typed)).toBe("spiderman");
   });
 
   it("is nothing for a name left out", () => {
-    expect(nameSpellings("3 Idiots")).toEqual([]);
+    expect(spellingsOf("3 Idiots")).toEqual([]);
   });
 
   it("matches what a player types, under the round's initials", () => {
-    const typed = (text: string, initials: string) => nameSpellings("Tom & Jerry").some((row) => row.initials === initials && row.matchKey === matchKey(text));
+    const typed = (text: string, initials: string) => spellingsOf("Tom & Jerry").some((row) => row.initials === initials && row.matchKey === matchKey(text));
     expect(typed("tom and jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TJ")).toBe(false);

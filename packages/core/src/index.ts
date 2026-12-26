@@ -22,5 +22,5 @@ export { restoreRoom } from "./room-state/room";
 export * from "./clock";
 export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
-export { initialsReadings, matchKey, nameSpellings, type NameSpelling } from "./names/spellings";
+export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";

@@ -1,5 +1,5 @@
 // A name as the import writes it: the thing, its fame and every accepted spelling (its title and its alternate names).
-import { nameSpellings, type NameSpelling } from "@initle/core";
+import { spellingsOf, type NameSpelling } from "@initle/core";
 
 export type IndexedName = { wikidataId: string; name: string; fame: number; spellings: NameSpelling[] };
 
@@ -14,10 +14,10 @@ export function displayNameOf(title: string): string {
  */
 export function indexName(wikidataId: string, title: string, alternates: readonly string[], fame: number): IndexedName | null {
   const name = displayNameOf(title);
-  const own = nameSpellings(name);
+  const own = spellingsOf(name);
   if (!own.length) return null;
   const spellings = new Map(own.map((spelling) => [spellingId(spelling), spelling]));
-  for (const alternate of alternates) for (const spelling of nameSpellings(displayNameOf(alternate))) if (!spellings.has(spellingId(spelling))) spellings.set(spellingId(spelling), spelling);
+  for (const alternate of alternates) for (const spelling of spellingsOf(displayNameOf(alternate))) if (!spellings.has(spellingId(spelling))) spellings.set(spellingId(spelling), spelling);
   return { wikidataId, name, fame, spellings: [...spellings.values()] };
 }
 
