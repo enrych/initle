@@ -50,8 +50,11 @@ export type RoundsAction =
   | ({ type: "settings"; playerId: string } & Partial<RoundsSettings>)
   /** `initials`: the server's draw for this game, one per round, none twice. */
   | { type: "start"; playerId: string; initials: string[] }
-  /** Server-only: the player's entry, already checked against the names index. */
-  | ({ type: "find"; playerId: string } & IndexedName)
+  /**
+   * Server-only: the player's entry, already checked against the names index. `receivedAt`: when the server got the
+   * entry, stamped before that lookup.
+   */
+  | ({ type: "find"; playerId: string; receivedAt: number } & IndexedName)
   /** Server-only: sent once the round's clock has run out. `misses`: well-known names nobody found. */
   | { type: "round-end"; misses: IndexedName[] };
 

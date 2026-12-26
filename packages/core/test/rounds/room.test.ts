@@ -141,6 +141,30 @@ describe("a round's clock", () => {
     expect(sim.act({ type: "round-end", misses: [NAMES.bugsBunny] }).state).toBe(revealed);
   });
 
+  it("a find counts by when the server received it, not when its lookup came back", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 60_300;
+    sim.find("p1", NAMES.breakingBad, 59_999);
+    const before = sim.s;
+    expect(sim.find("p2", NAMES.bigBang, 60_000).state).toBe(before);
+    expect(sim.round.finds).toEqual({ p1: [NAMES.breakingBad] });
+    sim.act({ type: "round-end", misses: [] });
+    const revealing = sim.s;
+    expect(sim.find("p3", NAMES.badBoys, 59_000).state).toBe(revealing);
+  });
+
+  it("a find received before a pause counts while paused; one received during the pause doesn't", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.t = 20_000;
+    sim.act({ type: "pause", playerId: "p1" });
+    sim.t = 20_400;
+    sim.find("p1", NAMES.breakingBad, 19_999);
+    const before = sim.s;
+    expect(sim.find("p2", NAMES.bigBang, 20_000).state).toBe(before);
+    expect(sim.find("p2", NAMES.bigBang, 20_400).state).toBe(before);
+    expect(sim.round.finds).toEqual({ p1: [NAMES.breakingBad] });
+  });
+
   it("a round end that comes late still gives the reveal its full time, and a late alarm the next round", () => {
     const sim = playing({ roundMs: 60_000 });
     sim.t = 60_000 + 45_000;

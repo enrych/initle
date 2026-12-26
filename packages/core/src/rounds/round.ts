@@ -7,9 +7,9 @@ import { pointsByPlayer, scoreRound } from "./scoring";
 /** How long a reveal stays up before the next round starts by itself (the host's Next cuts it short). */
 export const ROUND_REVEAL_MS = 30_000;
 
-/** A player found a name. Each name counts once per player in a round, and only while the round's clock runs. */
-export const recordFind: RoundsHandler<"find"> = ({ prev, room, action, now }) => {
-  if (room.phase !== "round" || room.deadline === null || now >= room.deadline) return unchanged(prev);
+/** A player found a name. Each name counts once per player in a round, and only if it was received in time. */
+export const recordFind: RoundsHandler<"find"> = ({ prev, room, action }) => {
+  if (room.phase !== "round" || !isReceivedInTime(room, action.receivedAt)) return unchanged(prev);
   const round = room.round;
   if (!round.playerIds.includes(action.playerId)) return unchanged(prev);
   const finds = (round.finds[action.playerId] ??= []);
@@ -61,6 +61,15 @@ export function beginRoundOrFinish(game: GameTable, index: number, at: number, c
   if (initials === undefined) return finishGame(game);
   const round: OpenRound = { index, initials, playerIds: connectedIds(game), finds: {} };
   return { ...game, phase: "round", round, deadline: clock.after(at, game.settings.roundMs) };
+}
+
+/**
+ * An entry counts by when the server received it, not by when its index lookup came back: before the round's
+ * deadline, or, while the round is paused, before the pause began.
+ */
+function isReceivedInTime(room: RoundsRoomIn<"round">, receivedAt: number): boolean {
+  const closedAt = room.deadline ?? room.paused?.since;
+  return closedAt !== undefined && receivedAt < closedAt;
 }
 
 /** A room and its game's initials, between two of its rounds. */

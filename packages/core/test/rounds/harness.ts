@@ -29,8 +29,9 @@ export class RoundsSim {
     this.s = this.last.state;
     return this.last;
   }
-  find(playerId: string, found: IndexedName) {
-    return this.act({ type: "find", playerId, ...found });
+  /** `receivedAt`: when the server got the entry; its index lookup may come back later, at `t`. */
+  find(playerId: string, found: IndexedName, receivedAt = this.t) {
+    return this.act({ type: "find", playerId, ...found, receivedAt });
   }
   /** The server's alarm at the round's deadline: it ends the round with the names nobody found. */
   endRound(misses: IndexedName[] = []) {
