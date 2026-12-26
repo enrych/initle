@@ -251,6 +251,8 @@ export type ErrorCode =
   | "NO_ITEMS"
   | "UNKNOWN_PACK"
   | "BANNED"
+  /** A game is on: a new seat can only be taken in the lobby. */
+  | "GAME_IN_PROGRESS"
   /** The server couldn't load puzzles (D1 trouble): nothing changed, try again. */
   | "TRY_AGAIN";
 

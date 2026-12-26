@@ -4,6 +4,8 @@ import { INITIALS, NAMES, RoundsSim, lobby } from "./harness";
 
 const ROUND_MS = 60_000;
 
+const DEE_JOINS: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" };
+
 /** Between games a room carries nothing of the last one but the scores. */
 function expectNoGame(sim: RoundsSim) {
   expect(sim.s).not.toHaveProperty("round");
@@ -16,9 +18,9 @@ const scores = (sim: RoundsSim) => sim.s.order.map((id) => sim.s.players[id]!.sc
 function playWholeGame(sim: RoundsSim) {
   playRoundOfUniqueSharedDuplicateAndLateFinds(sim);
   hostMovesOnBeforeTheRevealRunsOut(sim);
-  playRoundWithAJoinerAPauseAndALeaver(sim);
+  playRoundWithALatecomerAPauseAndALeaver(sim);
   revealRunsOutByItself(sim);
-  playLastRoundWithTheJoinerAndTheEmptySeat(sim);
+  playLastRoundWithTheLeaverComingBack(sim);
   lastRevealEndsInTheLeaderboard(sim);
 }
 
@@ -61,11 +63,10 @@ function hostMovesOnBeforeTheRevealRunsOut(sim: RoundsSim) {
   expect(sim.s).toMatchObject({ phase: "round", deadline: 70_000 + ROUND_MS, round: { index: 1, initials: "S M", playerIds: ["p1", "p2", "p3"], finds: {} } });
 }
 
-function playRoundWithAJoinerAPauseAndALeaver(sim: RoundsSim) {
+function playRoundWithALatecomerAPauseAndALeaver(sim: RoundsSim) {
   sim.t = 75_000;
-  sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
-  const beforeJoinerFind = sim.s;
-  expect(sim.find("p4", NAMES.steveMartin).state).toBe(beforeJoinerFind);
+  const beforeLatecomer = sim.s;
+  expect(sim.act(DEE_JOINS)).toEqual({ state: beforeLatecomer, events: [], error: { to: "p4", code: "GAME_IN_PROGRESS", message: "Game in progress. You'll be in the next one." } });
   sim.t = 80_000;
   sim.find("p1", NAMES.spiderMan);
   sim.find("p3", NAMES.spiderMan);
@@ -84,24 +85,28 @@ function playRoundWithAJoinerAPauseAndALeaver(sim: RoundsSim) {
     { ...NAMES.spiderMan, finderIds: ["p1", "p3"], points: 2 },
     { ...NAMES.steveMartin, finderIds: ["p2"], points: 3 },
   ]);
-  expect(scores(sim)).toEqual([8, 6, 6, 0]);
+  expect(scores(sim)).toEqual([8, 6, 6]);
 }
 
 function revealRunsOutByItself(sim: RoundsSim) {
   sim.endReveal();
-  expect(sim.s).toMatchObject({ phase: "round", deadline: 460_000 + ROUND_MS, round: { index: 2, initials: "T D K", playerIds: ["p1", "p2", "p3", "p4"] } });
+  expect(sim.s).toMatchObject({ phase: "round", deadline: 460_000 + ROUND_MS, round: { index: 2, initials: "T D K", playerIds: ["p1", "p2"] } });
 }
 
-function playLastRoundWithTheJoinerAndTheEmptySeat(sim: RoundsSim) {
-  sim.find("p4", NAMES.darkKnight);
-  sim.find("p1", NAMES.daVinciKid);
+function playLastRoundWithTheLeaverComingBack(sim: RoundsSim) {
+  sim.find("p1", NAMES.darkKnight);
+  sim.t += 10_000;
+  sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+  expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
+  expect(sim.s.players.p3).toMatchObject({ connected: true, score: 6 });
   sim.find("p2", NAMES.daVinciKid);
+  sim.find("p3", NAMES.daVinciKid);
   sim.endRound();
   expect(sim.revealed.names).toEqual([
-    { ...NAMES.daVinciKid, finderIds: ["p1", "p2"], points: 3 },
-    { ...NAMES.darkKnight, finderIds: ["p4"], points: 4 },
+    { ...NAMES.darkKnight, finderIds: ["p1"], points: 3 },
+    { ...NAMES.daVinciKid, finderIds: ["p2", "p3"], points: 2 },
   ]);
-  expect(scores(sim)).toEqual([11, 9, 6, 4]);
+  expect(scores(sim)).toEqual([11, 8, 8]);
 }
 
 function lastRevealEndsInTheLeaderboard(sim: RoundsSim) {
@@ -110,9 +115,8 @@ function lastRevealEndsInTheLeaderboard(sim: RoundsSim) {
   expectNoGame(sim);
   expect(sim.view("p2").standings).toEqual([
     { id: "p1", score: 11, rank: 1 },
-    { id: "p2", score: 9, rank: 2 },
-    { id: "p3", score: 6, rank: 3 },
-    { id: "p4", score: 4, rank: 4 },
+    { id: "p2", score: 8, rank: 2 },
+    { id: "p3", score: 8, rank: 2 },
   ]);
 }
 
@@ -149,11 +153,13 @@ describe("a whole game", () => {
     expect(sim.act({ type: "again", playerId: "p1" }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "The game isn't over yet." });
     playWholeGame(sim);
     expect(sim.act({ type: "again", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can restart." });
+    sim.act({ type: "leave", playerId: "p2" });
     sim.act({ type: "again", playerId: "p1" });
-    expect(sim.s).toMatchObject({ phase: "lobby", order: ["p1", "p2", "p4"], deadline: null, paused: null, hostId: "p1" });
+    expect(sim.s).toMatchObject({ phase: "lobby", order: ["p1", "p3"], deadline: null, paused: null, hostId: "p1" });
     expectNoGame(sim);
-    expect(sim.s.order.map((id) => sim.s.players[id]!.score)).toEqual([0, 0, 0]);
+    expect(scores(sim)).toEqual([0, 0]);
+    expect(sim.act(DEE_JOINS).error).toBeUndefined();
     expect(sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(3, 6) }).error).toBeUndefined();
-    expect(sim.round).toMatchObject({ index: 0, initials: "R P", playerIds: ["p1", "p2", "p4"] });
+    expect(sim.round).toMatchObject({ index: 0, initials: "R P", playerIds: ["p1", "p3", "p4"] });
   });
 });

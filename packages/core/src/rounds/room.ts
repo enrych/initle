@@ -19,7 +19,7 @@ export type OpenRound = {
   /** 0-based. */
   index: number;
   initials: string;
-  /** Who plays this round: everyone seated when it began. A player who joins later plays from the next round. */
+  /** Who plays this round: the game's players who were here when it began, or came back while it ran. */
   playerIds: string[];
   /** What each player has found, in the order they found it. Only players of this round, and only those with a find. */
   finds: Record<string, IndexedName[]>;

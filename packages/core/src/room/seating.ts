@@ -1,28 +1,18 @@
 // Who sits in a room, whatever game it plays: opening it, taking, leaving and losing a seat, and who hosts.
 import { CONFIG } from "../config";
 import { checkName } from "../moderation";
-import { type RoomActionHandler, type RoomActionOf, changed, notHost, rejected, unchanged } from "../room-state/action-handler";
+import { type RoomActionHandler, type RoomActionOf, changed, notHost, unchanged } from "../room-state/action-handler";
 import { LOBBY_PHASE } from "../room-state/phases";
 import { connectedIds, ensureHost, findSeatByAccount, isHost, removePlayer } from "../room-state/seats";
 import type { ErrorCode, RoomBase, Seat } from "../types";
 import { addInvites } from "./invites";
-import { pauseGame, resumeTimer } from "./pause";
+import { pauseGame } from "./pause";
 
 type Create = RoomActionOf<"create">;
 type Join = RoomActionOf<"join">;
 
-export type JoinRefusal = { code: ErrorCode; message: string };
-
-/**
- * A player takes a seat in a room whose game keeps nothing more on a seat, or takes back their own; an auto-paused
- * game goes on.
- */
-export const takeSeat: RoomActionHandler<"join"> = ({ prev, room, action, now }) => {
-  const refusal = seatJoiner(room, action, now, (seat) => seat);
-  if (refusal) return rejected(prev, action.playerId, refusal.code, refusal.message);
-  if (room.paused?.auto) resumeTimer(room, now);
-  return changed(room);
-};
+/** The seat the player now holds, or why the room turned them away. */
+export type JoinResult<S extends Seat> = { ok: true; seat: S } | { ok: false; code: ErrorCode; message: string };
 
 /**
  * A player's connection closed: the seat stays, for a rejoin. Everyone gone (closed laptops, dinner) freezes the game
@@ -61,23 +51,24 @@ export function openRoom<R extends RoomBase>(fresh: R, create: Create, now: numb
 /**
  * A player takes a seat, or takes back their own: by account (one seat per account, so a second device takes it
  * over; the Room closes the older socket), else by seat id with its rejoin token. `newPlayer` adds what the game
- * keeps on a new seat. Returns why the room turns the player away; null once they are seated.
+ * keeps on a new seat.
  */
-export function seatJoiner<S extends Seat>(room: RoomBase<S>, join: Join, now: number, newPlayer: (seat: Seat) => S): JoinRefusal | null {
-  if (!room.created) return { code: "ROOM_NOT_FOUND", message: "That room doesn't exist." };
+export function seatJoiner<S extends Seat>(room: RoomBase<S>, join: Join, now: number, newPlayer: (seat: Seat) => S): JoinResult<S> {
+  if (!room.created) return { ok: false, code: "ROOM_NOT_FOUND", message: "That room doesn't exist." };
   const accountId = join.account?.accountId ?? null;
-  if (isBanned(room, join.token, accountId)) return { code: "BANNED", message: "The host removed you from this room." };
+  if (isBanned(room, join.token, accountId)) return { ok: false, code: "BANNED", message: "The host removed you from this room." };
   const name = checkName(join.name);
-  if (!name.ok) return { code: "BAD_NAME", message: name.message };
+  if (!name.ok) return { ok: false, code: "BAD_NAME", message: name.message };
   const accountSeat = accountId ? findSeatByAccount(room, accountId) : undefined;
   const existing = accountSeat ?? room.players[join.playerId];
-  if (existing && !accountSeat && existing.token !== join.token) return { code: "UNKNOWN_PLAYER", message: "Session mismatch. Reload to rejoin." };
-  if (!existing && room.order.length >= CONFIG.MAX_PLAYERS) return { code: "ROOM_FULL", message: "This room is full." };
+  if (existing && !accountSeat && existing.token !== join.token) return { ok: false, code: "UNKNOWN_PLAYER", message: "Session mismatch. Reload to rejoin." };
+  if (!existing && room.order.length >= CONFIG.MAX_PLAYERS) return { ok: false, code: "ROOM_FULL", message: "This room is full." };
 
+  const seat = existing ?? newPlayer(newSeat(join, name.text, now));
   if (existing) retakeSeat(existing, join, name.text);
-  else addSeat(room, newPlayer(newSeat(join, name.text, now)));
-  updateOwnerAndHost(room, existing?.id ?? join.playerId, accountId);
-  return null;
+  else addSeat(room, seat);
+  updateOwnerAndHost(room, seat.id, accountId);
+  return { ok: true, seat };
 }
 
 const isBanned = (room: RoomBase, token: string, accountId: string | null): boolean =>

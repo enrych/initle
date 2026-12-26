@@ -197,29 +197,91 @@ describe("a round's clock", () => {
   });
 });
 
-describe("joining mid-game", () => {
-  it("a new player scores from the next round", () => {
-    const sim = playing();
-    sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
-    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
-    sim.find("p4", NAMES.breakingBad);
-    sim.find("p1", NAMES.bigBang);
-    sim.endRound();
-    expect(sim.revealed.names).toEqual([{ ...NAMES.bigBang, finderIds: ["p1"], points: 3 }]);
-    expect(sim.s.players.p4!.score).toBe(0);
-    sim.endReveal();
-    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
-    sim.find("p4", NAMES.spiderMan);
-    sim.endRound();
-    expect(sim.s.players.p4!.score).toBe(4);
+describe("joining", () => {
+  const deeJoins: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" };
+  const turnedAway = { to: "p4", code: "GAME_IN_PROGRESS", message: "Game in progress. You'll be in the next one." };
+
+  it("a game is played by the seats it started with: a newcomer is turned away until the room is back in the lobby", () => {
+    const sim = playing({ roundCount: 3 });
+    for (let round = 0; round < 3; round++) {
+      const playingRound = sim.s;
+      expect(sim.act(deeJoins)).toEqual({ state: playingRound, events: [], error: turnedAway });
+      sim.endRound();
+      const revealing = sim.s;
+      expect(sim.act(deeJoins)).toEqual({ state: revealing, events: [], error: turnedAway });
+      sim.endReveal();
+    }
+    const over = sim.s;
+    expect(sim.act(deeJoins)).toEqual({ state: over, events: [], error: turnedAway });
+    sim.act({ type: "again", playerId: "p1" });
+    expect(sim.act(deeJoins).error).toBeUndefined();
+    expect(sim.s.order).toEqual(["p1", "p2", "p3", "p4"]);
   });
 
-  it("a new player who joins during a reveal plays the round after it", () => {
+  it("a player of the game always gets their own seat back, also from another device of their account", () => {
+    const sim = new RoundsSim();
+    sim.act({ type: "create", code: "BCDF" });
+    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: "🦊" });
+    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: "🐼", account: { accountId: "acct-B", friendId: "FB" } });
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.find("p2", NAMES.breakingBad);
+    sim.act({ type: "leave", playerId: "p2" });
+    expect(sim.act({ type: "join", playerId: "p9", token: "tok-bo-phone", name: "Bo", avatar: "🐼", account: { accountId: "acct-B", friendId: "FB" } }).error).toBeUndefined();
+    expect(sim.s.order).toEqual(["p1", "p2"]);
+    expect(sim.s.players.p2).toMatchObject({ connected: true, token: "tok-bo-phone" });
+    expect(sim.round.finds.p2).toEqual([NAMES.breakingBad]);
+  });
+});
+
+describe("a round's players", () => {
+  it("are the players here when it begins: a seat that left stops counting as a miss from the next round", () => {
     const sim = playing();
+    sim.act({ type: "leave", playerId: "p3" });
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
+    sim.find("p1", NAMES.breakingBad);
     sim.endRound();
-    sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
+    expect(sim.revealed.names[0]!.points).toBe(3);
     sim.endReveal();
-    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(sim.round.playerIds).toEqual(["p1", "p2"]);
+    sim.find("p1", NAMES.spiderMan);
+    sim.endRound();
+    expect(sim.revealed.names[0]!.points).toBe(2);
+    expect(sim.view("p1").reveal!.pointsByPlayer).toEqual({ p1: 2, p2: 0 });
+  });
+
+  it("and the players who come back while it runs, paused or not", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.act({ type: "leave", playerId: "p2" });
+    sim.act({ type: "leave", playerId: "p3" });
+    sim.endRound();
+    sim.endReveal();
+    expect(sim.round.playerIds).toEqual(["p1"]);
+    sim.t += 59_999;
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+    expect(sim.round.playerIds).toEqual(["p1", "p3"]);
+    sim.act({ type: "pause", playerId: "p1" });
+    sim.t += 600_000;
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expect(sim.round.playerIds).toEqual(["p1", "p3", "p2"]);
+    sim.act({ type: "leave", playerId: "p2" });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expect(sim.round.playerIds).toEqual(["p1", "p3", "p2"]);
+  });
+
+  it("but not a player who comes back once its clock has run out, or during the reveal", () => {
+    const sim = playing({ roundMs: 60_000 });
+    sim.act({ type: "leave", playerId: "p3" });
+    sim.endRound();
+    sim.endReveal();
+    sim.toDeadline();
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+    expect(sim.round.playerIds).toEqual(["p1", "p2"]);
+    sim.act({ type: "leave", playerId: "p3" });
+    sim.act({ type: "round-end", misses: [] });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
+    expect(sim.revealed.playerIds).toEqual(["p1", "p2"]);
+    sim.endReveal();
+    expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
   });
 });
 

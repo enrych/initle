@@ -60,13 +60,11 @@ describe("answers stay hidden until the round ends", () => {
     expectAnswersHidden(sim);
   });
 
-  it("hidden from a player who joins mid-round, and from one who comes back to their seat", () => {
+  it("hidden from a player who comes back to their seat, who still sees their own finds", () => {
     const sim = midRound();
-    sim.act({ type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: "🐸" });
-    sim.act({ type: "leave", playerId: "p3" });
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: "🦊" });
-    for (const viewer of ["p3", "p4"]) for (const found of Object.values(NAMES)) expect(shows(sim.view(viewer), found)).toBe(false);
-    expect(sim.view("p4").round).toMatchObject({ playerIds: ["p1", "p2", "p3"], myFinds: [] });
+    sim.act({ type: "leave", playerId: "p2" });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: "🦊" });
+    expectAnswersHidden(sim);
   });
 
   it("a view never carries a seat's token or account", () => {

@@ -2,16 +2,17 @@
 // shared with every game; the rest belong to this game.
 import { answerInvite, inviteFriends } from "../room/invites";
 import { pauseByHost, resumeTimerByHost } from "../room/pause";
-import { handOverHost, leaveSeat, takeSeat } from "../room/seating";
+import { handOverHost, leaveSeat } from "../room/seating";
 import { buildReducer } from "../room-state/action-handler";
 import type { KickedEvent } from "../types";
 import { changeSettings, createRoom, playAgain, startGame } from "./lobby";
 import type { RoundsAction, RoundsHandler, RoundsRoom } from "./room";
-import { endRound, kickPlayer, nextByHost, recordFind, tick } from "./round";
+import { endRound, nextByHost, recordFind, tick } from "./round";
+import { joinRoom, kickPlayer } from "./seats";
 
 const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
   create: createRoom,
-  join: takeSeat,
+  join: joinRoom,
   invite: inviteFriends,
   "invite-status": answerInvite,
   leave: leaveSeat,

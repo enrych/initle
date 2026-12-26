@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG } from "../../src";
-import { NAMES, RoundsSim, playing } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
 
 const scores = (sim: RoundsSim) => Object.fromEntries(sim.s.order.map((id) => [id, sim.s.players[id]!.score]));
 
@@ -33,16 +33,13 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
   });
 
   it("a name only one player found is worth the size of the round", () => {
-    const sim = playing();
+    const sim = lobby();
     for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, avatar: "🦊" });
+    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
     sim.find("p2", NAMES.breakingBad);
     sim.endRound();
-    expect(scores(sim).p2).toBe(3);
-    sim.endReveal();
-    sim.find("p2", NAMES.spiderMan);
-    sim.endRound();
     expect(sim.revealed.names[0]!.points).toBe(CONFIG.MAX_PLAYERS);
-    expect(scores(sim).p2).toBe(3 + CONFIG.MAX_PLAYERS);
+    expect(scores(sim).p2).toBe(CONFIG.MAX_PLAYERS);
   });
 
   it("a player is credited once per name in a round, and again in a later round", () => {

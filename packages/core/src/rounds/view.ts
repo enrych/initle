@@ -24,7 +24,7 @@ export type RoundsView = {
   players: RoundsViewPlayer[];
   /** Invites for the lobby; gone once the friend holds a seat. */
   invites: ViewInvite[];
-  /** The round being played or revealed. `playerIds`: who plays it; anyone else seated plays from the next round. */
+  /** The round being played or revealed. `playerIds`: who plays it; a seat that is away all round isn't in it. */
   round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: IndexedName[] };
   /** Once the round has ended: who found what, the names nobody found, and each round player's points for the round. */
   reveal: null | { names: ScoredName[]; misses: IndexedName[]; pointsByPlayer: Record<string, number> };

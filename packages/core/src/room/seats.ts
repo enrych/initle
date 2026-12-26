@@ -15,8 +15,8 @@ export const createRoom: ActionHandler<"create"> = ({ prev, room, action, now })
 
 /** A player takes a seat, or takes back their own; an auto-paused game goes on. */
 export const joinRoom: ActionHandler<"join"> = ({ prev, room, action, now, clock }) => {
-  const refusal = seatJoiner(room, action, now, newPlayer);
-  if (refusal) return rejected(prev, action.playerId, refusal.code, refusal.message);
+  const join = seatJoiner(room, action, now, newPlayer);
+  if (!join.ok) return rejected(prev, action.playerId, join.code, join.message);
   if (room.paused?.auto) resumeGame(room, now, clock);
   return changed(room);
 };

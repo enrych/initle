@@ -1,7 +1,6 @@
 import { changed, notHost, unchanged } from "../room-state/action-handler";
 import type { PhaseClock } from "../room-state/phases";
-import { isHost } from "../room-state/seats";
-import { banSeat } from "../room/seating";
+import { connectedIds, isHost } from "../room-state/seats";
 import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
 import { pointsByPlayer, scoreRound } from "./scoring";
 
@@ -48,22 +47,11 @@ export const nextByHost: RoundsHandler<"next"> = ({ prev, room, action, now, clo
   return changed(endReveal(room, now, clock));
 };
 
-/** The host removes a player, who can't rejoin with that token or account; their round entries go with them. */
-export const kickPlayer: RoundsHandler<"kick"> = ({ prev, room, action }) => {
-  if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "remove players");
-  const kicked = room.players[action.target];
-  if (action.target === action.playerId || !kicked) return unchanged(prev);
-  banSeat(room, kicked);
-  if (room.phase === "round") forgetPlayer(room.round, kicked.id);
-  if (room.phase === "reveal") forgetFinder(room.round, kicked.id);
-  return changed(room, [{ type: "kicked", playerId: kicked.id }]);
-};
-
 /** The game's round at `index`, starting at `at`; the leaderboard when the game has no initials left for one. */
 export function beginRoundOrFinish(game: GameTable, index: number, at: number, clock: PhaseClock): RoundsRoom {
   const initials = game.initials[index];
   if (initials === undefined) return finishGame(game);
-  const round: OpenRound = { index, initials, playerIds: [...game.order], finds: {} };
+  const round: OpenRound = { index, initials, playerIds: connectedIds(game), finds: {} };
   return { ...game, phase: "round", round, deadline: clock.after(at, game.settings.roundMs) };
 }
 
@@ -82,17 +70,4 @@ function endReveal(room: RoundsRoomIn<"reveal">, at: number, clock: PhaseClock):
 function finishGame(game: GameTable): RoundsRoom {
   const { initials, ...table } = game;
   return { ...table, phase: "final", deadline: null };
-}
-
-/** The round is scored as if the player never played it. */
-function forgetPlayer(round: OpenRound, playerId: string): void {
-  round.playerIds = round.playerIds.filter((id) => id !== playerId);
-  delete round.finds[playerId];
-}
-
-/** The player leaves the names' finders, and a name nobody else found goes too. The points the others scored stand. */
-function forgetFinder(round: RevealedRound, playerId: string): void {
-  round.playerIds = round.playerIds.filter((id) => id !== playerId);
-  const names = round.names.map((name) => ({ ...name, finderIds: name.finderIds.filter((id) => id !== playerId) }));
-  round.names = names.filter((name) => name.finderIds.length > 0);
 }
