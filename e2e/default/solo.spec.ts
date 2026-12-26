@@ -1,8 +1,8 @@
 // Solo practice (#194): pick a length, play random initials from the dev seed against the clock, then the reveal
 // and a report from it. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { spellingsOf } from "@initle/core";
-import { randomBytes } from "node:crypto";
-import { queryDatabase } from "../support/database";
+import { querySeededDatabase } from "../support/database";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 
@@ -15,8 +15,7 @@ type SeededName = { initials: string; name_id: number; name: string };
 
 /** The best-known names for every playable initials in the dev seed, most famous first: read before the clock starts. */
 async function readPlayableNames(): Promise<SeededName[]> {
-  const rows = await queryDatabase(
-    "default",
+  const rows = await querySeededDatabase(
     "SELECT initials, name_id, name FROM (" +
       "SELECT s.initials, n.id AS name_id, n.name, ROW_NUMBER() OVER (PARTITION BY s.initials ORDER BY n.fame DESC, n.id) AS place " +
       "FROM (SELECT DISTINCT initials, name_id FROM name_spellings WHERE initials IN (SELECT initials FROM playable_initials)) s " +
@@ -33,8 +32,8 @@ function pickNames(names: SeededName[], initials: string) {
   return { toFind: toFind.name, bestKnownOther: bestKnownOther.name };
 }
 
-/** Letters no name is spelt with, new each run: the review queue counts per text. */
-const madeUpEntry = () => `Zq ${[...randomBytes(8)].map((byte) => String.fromCharCode(97 + (byte % 26))).join("")}`;
+/** Letters no name is spelt with. */
+const NOT_A_NAME = "Zq Xvkjqwzp";
 
 test("Solo: a timed game on random initials, then the reveal and a report from it", async ({ baseURL, newContext, shot }) => {
   const names = await readPlayableNames();
@@ -46,7 +45,6 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
   const initials = (await board.getAttribute("aria-label"))!.replaceAll(" ", "");
   const { toFind, bestKnownOther } = pickNames(names, initials);
-  const notAName = madeUpEntry();
   const input = page.getByRole("textbox", { name: `A name that fits ${initials.split("").join(" ")}` });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
 
@@ -57,9 +55,9 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   await input.fill(toFind.toLowerCase());
   await input.press("Enter");
   await expect(newestEntry).toHaveText(`${toFind}already found`);
-  await input.fill(notAName);
+  await input.fill(NOT_A_NAME);
   await input.press("Enter");
-  await expect(newestEntry).toHaveText(`${notAName}not counted`);
+  await expect(newestEntry).toHaveText(`${NOT_A_NAME}not counted`);
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
   // The input stays above a phone's keyboard: in the top half of the screen.
   const inputBox = (await input.boundingBox())!;
@@ -71,16 +69,10 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toHaveText(bestKnownOther);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
-  await expect(didNotCount.getByRole("listitem")).toHaveText([`${notAName}Should count`]);
+  await expect(didNotCount.getByRole("listitem")).toHaveText([`${NOT_A_NAME}Should count`]);
   await didNotCount.getByRole("button", { name: "Should count" }).click();
   await expect(didNotCount.getByRole("button", { name: "Reported" })).toBeDisabled();
   await shot(page, "solo-reveal", 600);
-
-  const queued = await queryDatabase("default", `SELECT kind, initials, count FROM entry_reviews WHERE text = '${notAName.toLowerCase()}' ORDER BY kind`);
-  expect(queued).toEqual([
-    { kind: "not_counted", initials, count: 1 },
-    { kind: "should_count", initials, count: 1 },
-  ]);
 
   await page.getByRole("button", { name: "Play again" }).click();
   await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
