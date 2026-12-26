@@ -7,9 +7,11 @@ import { startPlayer } from "./shared/player/player";
 import { initPush } from "./features/notifications/push";
 import { registerApp } from "./shared/pwa/pwa";
 import { forgetDeviceStreakCopy } from "./features/daily/streak";
+import { forgetOldSoloRun } from "./features/solo/old-solo-run";
 
 registerApp();
 forgetDeviceStreakCopy();
+forgetOldSoloRun();
 startPlayer();
 initPush();
 
