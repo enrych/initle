@@ -1,6 +1,6 @@
 // Room invites: a player invites friends into a live room. D1 keeps the invite (for the invitee's
 // Home list and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
-import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, type InviteTarget, randomHex, type MyInvite } from "@initle/core";
+import { DAY_MS, INVITE_TTL_MS, MINUTE_MS, emojiAvatar, type InviteTarget, randomHex, type MyInvite } from "@initle/core";
 import { getServerByName } from "partyserver";
 import { INVITE_STATUSES, and, desc, eq, friends, gte, inArray, lt, players, pushSubscriptions, roomInvites, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
@@ -39,7 +39,7 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const codes = [...new Set(friendCodes)];
   if (codes.length === 0) return [];
   const rows = await database(env.DB)
-    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, ...avatarColumns(players) })
+    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, emoji: players.avatar })
     .from(friends)
     .innerJoin(players, eq(players.id, friends.friend_id))
     .where(and(eq(friends.player_id, me.id), inArray(players.friend_code, codes)));
@@ -48,7 +48,9 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const notify = await willPush(env, me, [...byCode.values()].map((f) => f.id));
   return codes.map((c) => {
     const f = byCode.get(c)!;
-    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, avatar: avatarOf(f), notified: notify.has(f.id) };
+    // Their emoji, never their photo: the lobby shows an invite to everyone in the room and on its stage screen,
+    // whether or not the friend ever comes. Their photo is there once they take a seat.
+    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, avatar: emojiAvatar(f.emoji), notified: notify.has(f.id) };
   });
 }
 

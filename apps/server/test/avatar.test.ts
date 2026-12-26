@@ -55,7 +55,8 @@ async function adaAndBo() {
 
 /**
  * Every response that shows Ada: to herself, to anyone with her friend code, and to her friend Bo on his friends
- * list, the streak board and an invite from her; and the room Bo invites her into, which shows her in its lobby.
+ * list, the streak board and an invite from her; and the room Bo invites her into, whose lobby shows her as invited to
+ * everyone in it and on its stage screen.
  */
 async function everythingShowingAda(ada: Device, bo: Device) {
   const hers = await call("/api/rooms", { method: "POST", token: ada.token, body: { invite: [bo.code] } });
@@ -85,7 +86,11 @@ async function avatarsOf(ada: Device, bo: Device) {
   };
 }
 
-const everywhere = (avatar: Avatar) => ({ me: avatar, profile: avatar, friendsList: avatar, streakBoard: avatar, inviteFromHer: avatar, lobbyInvite: avatar });
+/**
+ * `avatar` wherever Ada is shown. A lobby shows an invited friend by their emoji alone: an invite is seen by the whole
+ * room whether or not she ever comes, so her photo is there only once she takes a seat.
+ */
+const everywhere = (avatar: Avatar) => ({ me: avatar, profile: avatar, friendsList: avatar, streakBoard: avatar, inviteFromHer: avatar, lobbyInvite: emojiAvatar(avatar.emoji) });
 
 /** Where `needle` is in the parsed responses `sent`: paths like `friendsList.body.players.#.avatar.photoUrl`, a list's index as `#`. */
 function placesOf(sent: Record<string, unknown>, needle: string): string[] {
@@ -188,7 +193,6 @@ describe("the Google profile behind an avatar", () => {
       "friendsList.body.players.#.avatar.photoUrl",
       "streakBoard.body.streaks.#.avatar.photoUrl",
       "invites.body.invites.#.from.avatar.photoUrl",
-      "lobby.#.avatar.photoUrl",
       "saved.body.avatar.photoUrl",
     ]);
   });
