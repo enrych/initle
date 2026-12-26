@@ -56,7 +56,7 @@
     // PostHog region for analytics (src/analytics/analytics.ts). The project key is the secret POSTHOG_KEY; without it nothing is sent.
     "POSTHOG_HOST": "https://eu.i.posthog.com",
     // The sender of feedback emails (src/feedback/feedback-email.ts): an address on enry.ch, onboarded for Email Sending.
-    "FEEDBACK_FROM": "initle-feedback@enry.ch"
+    "FEEDBACK_FROM": "noreply@enry.ch"
   },
   // The maintenance switch MAINTENANCE (src/platform/maintenance.ts: "writes" pauses every database write) is set in the
   // dashboard only (Settings → Variables and Secrets), never here: keep_vars stops a deploy from resetting it, so it
