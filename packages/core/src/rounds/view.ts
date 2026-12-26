@@ -1,9 +1,9 @@
 // What one player (or the stage screen, me = null) may see of a room that plays rounds. While a round is played, a
 // view carries the viewer's own finds and, of everyone else, only how many they have. What a player typed that
 // didn't count is only ever in that player's own view.
-import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room-state/view";
-import type { Paused, ViewInvite, ViewSeat } from "../types";
-import type { IndexedName, RevealedRound, RoundsPhase, RoundsRoom, RoundsRoomIn, ScoredName } from "./room";
+import type { Paused, RoomPhase, ViewInvite, ViewSeat } from "../room/types";
+import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room/view";
+import type { IndexedName, RevealedRound, RoundsRoom, RoundsRoomIn, ScoredName } from "./room";
 import { pointsByPlayer } from "./scoring";
 import type { RoundsSettings } from "./settings";
 
@@ -17,7 +17,7 @@ export type RoundsView = {
   /** Null for the stage screen. */
   me: string | null;
   hostId: string | null;
-  phase: RoundsPhase;
+  phase: RoomPhase;
   settings: RoundsSettings;
   deadline: number | null;
   paused: Paused | null;

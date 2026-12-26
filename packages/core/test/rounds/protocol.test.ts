@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { RoundsSettingsMessage } from "../../src";
+import { AVATARS, RoundsSettingsMessage, parseClientMessage } from "../../src";
 
 const accepts = (message: unknown) => RoundsSettingsMessage.safeParse(message).success;
+const parse = (message: object) => parseClientMessage(JSON.stringify(message));
 
 describe("the host's settings message", () => {
   it("takes 3 to 10 rounds", () => {
@@ -19,5 +20,33 @@ describe("the host's settings message", () => {
     expect(accepts({ type: "settings" })).toBe(true);
     expect(accepts({ type: "settings", roundCount: 7, packs: ["movies"] })).toBe(false);
     expect(accepts({ type: "settings", roundCount: 7, playerId: "p1" })).toBe(false);
+  });
+});
+
+describe("a client's message", () => {
+  const join = { type: "join", token: "0123456789abcdef", name: "Ana", avatar: AVATARS[0] };
+
+  it("is any of the messages the room takes", () => {
+    const sent: object[] = [
+      join,
+      { type: "ping", t: 123 },
+      { type: "settings", roundCount: 7 },
+      { type: "host", target: "p2" },
+      { type: "kick", target: "p2" },
+      ...(["pause", "resume", "next", "end", "again"] as const).map((type) => ({ type })),
+    ];
+    for (const message of sent) expect(parse(message), JSON.stringify(message)).toEqual(message);
+  });
+
+  it("is refused with a field or a type the room doesn't know, or when it isn't JSON", () => {
+    expect(parse({ ...join, admin: true })).toBeNull();
+    expect(parse({ type: "pause", playerId: "p1" })).toBeNull();
+    expect(parse({ type: "settings", roundCount: 2 })).toBeNull();
+    expect(parse({ type: "guess", text: "piece of cake" })).toBeNull();
+    expect(parseClientMessage("not json")).toBeNull();
+  });
+
+  it("is refused with an avatar that isn't one of ours", () => {
+    expect(parse({ ...join, avatar: "💩" })).toBeNull();
   });
 });

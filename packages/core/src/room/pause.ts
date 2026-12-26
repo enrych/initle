@@ -1,6 +1,6 @@
-import { type RoomActionHandler, changed, notHost, unchanged } from "../room-state/action-handler";
-import { isHost } from "../room-state/seats";
-import type { RoomBase } from "../types";
+import { type RoomActionHandler, changed, notHost, unchanged } from "./action-handler";
+import { isHost } from "./seats";
+import type { RoomBase } from "./types";
 
 /** A resumed timer with time left gives at least this long, so nobody resumes into an instant timeout. */
 const MIN_RESUMED_MS = 1_000;
@@ -12,8 +12,7 @@ export const pauseByHost: RoomActionHandler<"pause"> = ({ prev, room, action, no
   return changed(room);
 };
 
-/** The host resumes a room whose game needs nothing but its phase timer back. */
-export const resumeTimerByHost: RoomActionHandler<"resume"> = ({ prev, room, action, now }) => {
+export const resumeByHost: RoomActionHandler<"resume"> = ({ prev, room, action, now }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "resume");
   if (!room.paused) return unchanged(prev);
   resumeTimer(room, now);
@@ -38,6 +37,6 @@ export function resumeTimer(room: RoomBase, now: number): void {
  * When a timer frozen with `remaining` ms left ends, once resumed at `now`. A timer that had already run out when it
  * was frozen ends at once: resuming never reopens a phase that was over.
  */
-export function resumedTimerEnd(remaining: number, now: number): number {
+function resumedTimerEnd(remaining: number, now: number): number {
   return remaining === 0 ? now : now + Math.max(MIN_RESUMED_MS, remaining);
 }

@@ -1,7 +1,7 @@
 import { CONFIG, INVITE_TTL_MS } from "../config";
-import { type RoomActionHandler, changed, notSeated, rejected, unchanged } from "../room-state/action-handler";
-import { findSeatByAccount, findSeatByToken } from "../room-state/seats";
-import type { InviteTarget, RoomBase, RoomInvite, Seat, SeatAccount } from "../types";
+import { type RoomActionHandler, changed, notSeated, rejected, unchanged } from "./action-handler";
+import { findSeatByAccount, findSeatByToken } from "./seats";
+import type { InviteTarget, RoomBase, RoomInvite, Seat, SeatAccount } from "./types";
 
 /**
  * Server-only (Worker RPC): the seat holding `inviterToken` invites friends. Refused as full only when none could be

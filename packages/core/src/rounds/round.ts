@@ -1,6 +1,6 @@
-import { changed, notHost, unchanged } from "../room-state/action-handler";
-import type { PhaseClock } from "../room-state/phases";
-import { connectedIds, isHost } from "../room-state/seats";
+import { changed, notHost, unchanged } from "../room/action-handler";
+import type { PhaseClock } from "../room/phase-clock";
+import { connectedIds, isHost } from "../room/seats";
 import type { FindOutcome, OpenRound, RevealedRound, RoundsHandler, RoundsResult, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
 import { pointsByPlayer, scoreRound } from "./scoring";
 

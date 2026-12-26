@@ -1,8 +1,6 @@
-import { changed, notHost, rejected, unchanged } from "../room-state/action-handler";
-import { LOBBY_PHASE } from "../room-state/phases";
-import { isHost } from "../room-state/seats";
+import { changed, notHost, rejected, unchanged } from "../room/action-handler";
 import { resumeTimer } from "../room/pause";
-import { banSeat, seatJoiner } from "../room/seating";
+import { banSeat, isHost, seatJoiner } from "../room/seats";
 import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoomIn } from "./room";
 
 /**
@@ -11,10 +9,10 @@ import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoomIn } from "./ro
  * seating returns `prev`.
  */
 export const joinRoom: RoundsHandler<"join"> = ({ prev, room, action, now }) => {
-  const join = seatJoiner(room, action, now, (seat) => seat);
+  const join = seatJoiner(room, action, now);
   if (!join.ok) return rejected(prev, action.playerId, join.code, join.message);
   const isNewcomer = !prev.players[join.seat.id];
-  if (isNewcomer && room.phase !== LOBBY_PHASE) return rejected(prev, action.playerId, "GAME_IN_PROGRESS", "Game in progress. You'll be in the next one.");
+  if (isNewcomer && room.phase !== "lobby") return rejected(prev, action.playerId, "GAME_IN_PROGRESS", "Game in progress. You'll be in the next one.");
   if (room.paused?.auto) resumeTimer(room, now);
   if (room.phase === "round") comeIntoRound(room, join.seat.id, now);
   return changed(room);
