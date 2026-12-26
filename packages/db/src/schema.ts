@@ -289,3 +289,40 @@ export const feedback = sqliteTable(
     index("feedback_player_id").on(t.player_id),
   ],
 );
+
+export const names = sqliteTable(
+  "names",
+  {
+    id: integer().primaryKey(),
+    wikidata_id: text().notNull().unique(),
+    name: text().notNull(),
+    fame: integer().notNull().default(0),
+  },
+  () => [
+    check("names_wikidata_id", sql`wikidata_id GLOB 'Q[1-9]*' AND substr(wikidata_id, 2) NOT GLOB '*[^0-9]*'`),
+    check("names_name", sql`trim(name) <> ''`),
+    check("names_fame", sql`fame >= 0`),
+  ],
+);
+
+export const nameSpellings = sqliteTable(
+  "name_spellings",
+  {
+    initials: text().notNull(),
+    match_key: text().notNull(),
+    name_id: integer()
+      .notNull()
+      .references(() => names.id, { onDelete: "cascade" }),
+    sound_key: text().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.initials, t.match_key, t.name_id] }),
+    check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check(
+      "name_spellings_match_key",
+      sql`match_key GLOB '[a-z]*' AND match_key GLOB '*[a-z]' AND match_key NOT GLOB '*[^a-z ]*' AND instr(match_key, '  ') = 0`,
+    ),
+    index("name_spellings_sound").on(t.initials, t.sound_key),
+    index("name_spellings_name_id").on(t.name_id),
+  ],
+);

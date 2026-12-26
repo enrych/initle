@@ -51,7 +51,7 @@ Requirements: Node 22+, pnpm 10 (pinned in `packageManager`; `corepack enable` p
 
 ```bash
 pnpm install
-pnpm dev     # applies migrations to the local D1, then runs the Worker (:8787) and Vite (:5173)
+pnpm dev     # applies migrations and the names seed to the local D1, then runs the Worker (:8787) and Vite (:5173)
 ```
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
@@ -89,6 +89,8 @@ pnpm e2e         # Playwright Test: builds once, starts local Workers, runs ever
 Schema lives in numbered SQL files in `apps/server/migrations/`. `pnpm dev` and `pnpm test` apply them locally. A new one: `cd apps/server && npx wrangler d1 migrations create initle <name>`. Deploys apply migrations before the new Worker serves, so each one must also work with the Worker it replaces (add first, drop in a later deploy).
 
 Queries are written with Drizzle ORM on the TypeScript schema in `packages/db/src/schema.ts` (the Worker and the import tool share it). It mirrors the migrations: a migration changes it in the same PR, and `apps/server/test/drizzle-schema.test.ts` fails when the two differ. STRICT and the triggers live in the migrations only. Migrations stay hand-written: drizzle-kit changes a SQLite column by rebuilding its table, which would drop STRICT and the table's triggers.
+
+The names index (`names`, `name_spellings`, #189) is filled in production by the yearly import (`tools/import`). Local dev and the e2e Workers load a small seed of real names instead, `apps/server/seeds/names.sql` (a few thousand best-known names, written by `pnpm --filter @initle/import run names seed`); it is never applied to production.
 
 Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
 

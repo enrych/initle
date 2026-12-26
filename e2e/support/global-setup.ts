@@ -65,6 +65,7 @@ async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", ABOUT_SEED]);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await saveKnownAnswers();
@@ -81,6 +82,9 @@ function writeSettingsFile(name: WorkerName, settings: Settings) {
   mkdirSync(workerDir(name), { recursive: true });
   writeFileSync(`${workerDir(name)}/.env`, Object.entries(settings).map(([key, value]) => `${key}=${value}\n`).join(""));
 }
+
+/** The names index's seed (#189), as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
+const NAMES_SEED = "seeds/names.sql";
 
 const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
