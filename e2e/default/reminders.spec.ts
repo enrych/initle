@@ -17,9 +17,8 @@ const SCHEDULED_PATH = "/cdn-cgi/local/scheduled";
 type Device = { player: SeededPlayer; api: ApiClient };
 
 test("the hourly job reminds a player in the evening whose streak is at risk, with reminders on, and no one else", async ({ baseURL, push }) => {
-  const [atRisk, optedOut, noStreak] = [SEEDED_PLAYERS.reminderAtRisk, SEEDED_PLAYERS.reminderOptedOut, SEEDED_PLAYERS.reminderNoStreak].map(
-    (player): Device => ({ player, api: apiClient(baseURL!, { token: player.token }) }),
-  ) as [Device, Device, Device];
+  const deviceOf = (player: SeededPlayer): Device => ({ player, api: apiClient(baseURL!, { token: player.token }) });
+  const [atRisk, optedOut, noStreak] = [SEEDED_PLAYERS.reminderAtRisk, SEEDED_PLAYERS.reminderOptedOut, SEEDED_PLAYERS.reminderNoStreak].map(deviceOf);
   okBody(await optedOut.api.post("/api/me", { name: optedOut.player.name, avatar: AVATAR, reminders: false }), "Bo turns reminders off");
   const subscriptions = await Promise.all([atRisk, optedOut, noStreak].map((device) => subscribe(device, push)));
 
@@ -28,8 +27,8 @@ test("the hourly job reminds a player in the evening whose streak is at risk, wi
 
   const vapidKey = okBody(await apiClient(baseURL!).get("/api/push/key"), "the push key").key;
   const ttl = Math.floor(msToMidnight(AHEAD_ZONE.name, Date.parse(TEST_NOW)) / 1000);
-  const reminder = await openPush(await push.nextPush(pathOf(atRisk), 0), subscriptions[0]!, { pushService: push.url, vapidKey, ttl, urgency: "normal" });
-  expect(reminder).toMatchObject({ kind: "streak", url: "/daily", title: reminderText(atRisk.player.streak!.days) });
+  const reminder = await openPush(await push.nextPush(pathOf(atRisk), 0), subscriptions[0], { pushService: push.url, vapidKey, ttl, urgency: "normal" });
+  expect(reminder).toMatchObject({ kind: "streak", url: "/daily", title: reminderText(SEEDED_PLAYERS.reminderAtRisk.streak.days) });
   await push.waitForStrayPushes();
   expect(push.hits(pathOf(atRisk))).toHaveLength(1);
   expect(push.hits(pathOf(optedOut))).toHaveLength(0);

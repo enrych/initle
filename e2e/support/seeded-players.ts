@@ -5,13 +5,15 @@ import { dayDate, dayNumber } from "@initle/core";
 import { randomBytes } from "node:crypto";
 import { TEST_NOW } from "./workers";
 
+type Streak = { days: number; lastPlayedDate: string };
+
 export type SeededPlayer = {
   token: string;
   friendCode: string;
   name: string;
   timeZone: string | null;
   /** Null: has never played a Daily. */
-  streak: { days: number; lastPlayedDate: string } | null;
+  streak: Streak | null;
 };
 
 /** The date at TEST_NOW (noon UTC) in UTC, and where it is already tomorrow. */
@@ -23,8 +25,8 @@ export const AHEAD_ZONE = { name: "Pacific/Tongatapu", offset: "+13:00", today: 
 process.env.E2E_SEEDED_TOKENS ??= Array.from({ length: 6 }, () => randomBytes(16).toString("hex")).join(",");
 const [atRisk, optedOut, noStreak, playedYesterday, playedToday, shown] = process.env.E2E_SEEDED_TOKENS.split(",") as [string, string, string, string, string, string];
 
-const inAheadZone = (token: string, friendCode: string, name: string, streak: SeededPlayer["streak"]): SeededPlayer => ({ token, friendCode, name, timeZone: AHEAD_ZONE.name, streak });
-const inUtc = (token: string, friendCode: string, name: string, days: number, lastPlayedDay: number): SeededPlayer => ({ token, friendCode, name, timeZone: null, streak: { days, lastPlayedDate: dayDate(lastPlayedDay) } });
+const inAheadZone = <S extends Streak | null>(token: string, friendCode: string, name: string, streak: S) => ({ token, friendCode, name, timeZone: AHEAD_ZONE.name, streak });
+const inUtc = (token: string, friendCode: string, name: string, days: number, lastPlayedDay: number) => ({ token, friendCode, name, timeZone: null, streak: { days, lastPlayedDate: dayDate(lastPlayedDay) } });
 
 /** Each belongs to one spec, named in its comment: a test may change its own player, never another's. */
 export const SEEDED_PLAYERS = {

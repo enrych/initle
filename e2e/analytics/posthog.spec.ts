@@ -1,9 +1,9 @@
 // Analytics: every visitor gets a player with a private UUIDv7 account id on their first token-bearing request, and
 // the Worker sends PostHog events server-side keyed by that account id. One event, game_opened, every time the app
 // calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
-// events: not the Daily, Solo, profile or room actions. Runs on the analytics Worker, one test at a time.
-import { CONFIG, FRIEND_CODE_RE, PLATFORM_HEADER, Platform } from "@initle/core";
-import { AVATAR, newToken, okBody, UUID_V7_RE, WRONG_GUESS, apiClient, type ApiClient } from "../support/api";
+// events: not profile, friends or room actions. Runs on the analytics Worker, one test at a time.
+import { FRIEND_CODE_RE, PLATFORM_HEADER, Platform, ROUND_COUNT } from "@initle/core";
+import { AVATAR, newToken, okBody, UUID_V7_RE, apiClient, type ApiClient } from "../support/api";
 import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
@@ -107,45 +107,37 @@ test("without a token nothing is sent and no player is made", async ({ baseURL, 
   const guest = newPlayer(baseURL!, "Guest", "iphoneSafari");
   const before = posthog.events.length;
   expect((await guest.anonymous.get("/api/me")).status).toBe(401);
-  const { day } = await call(guest.anonymous, "get", "/api/daily");
-  await call(guest.anonymous, "post", "/api/daily/guess", { day, guess: WRONG_GUESS });
-  const solo = await call(guest.anonymous, "post", "/api/solo/next", { packs: ["idioms"] });
-  await call(guest.anonymous, "post", "/api/solo/guess", { id: solo.id, guess: WRONG_GUESS });
+  await call(guest.anonymous, "get", "/api/leaderboard");
+  await call(guest.anonymous, "post", "/api/rooms");
   await expectNoEventsSince(posthog, before, "events sent without a token");
 });
 
-test("a visitor whose first request is a Daily guess: no event; each open is one game_opened", async ({ baseURL, posthog }) => {
+test("a visitor whose first request isn't an open: no event; each open is one game_opened", async ({ baseURL, posthog }) => {
   const guest = newPlayer(baseURL!, "Guest", "iphoneSafari");
   const before = posthog.events.length;
-  const { day } = await call(guest.api, "get", "/api/daily");
-  let result = await call(guest.api, "post", "/api/daily/guess", { day, guess: WRONG_GUESS });
-  while (!result.done) result = await call(guest.api, "post", "/api/daily/guess", { day, guess: `${WRONG_GUESS} ${result.stage}`, progress: result.progress });
-  await expectNoEventsSince(posthog, before, "Daily guesses sent events");
+  await call(guest.api, "get", "/api/friends");
+  await expectNoEventsSince(posthog, before, "a request that made the player sent events");
   for (let open = 0; open < 3; open++) await openApp(posthog, guest);
   expect(guest.friendCode).toMatch(FRIEND_CODE_RE);
   expectOnlyGameOpened(posthog, guest, 3);
   expectAccountIdsPrivate([guest]);
 });
 
-test("in the installed app: Solo, the profile, the Daily and friends send nothing; an open sends one game_opened", async ({ baseURL, posthog }) => {
+test("in the installed app: the profile, friends and the account send nothing; an open sends one game_opened", async ({ baseURL, posthog }) => {
   const ada = newPlayer(baseURL!, "Ada", "androidChrome", { installedApp: true });
   ada.friendCode = (await call(ada.api, "post", "/api/me", { name: ada.name, avatar: AVATAR })).id;
   const before = posthog.events.length;
-  const solo = await call(ada.api, "post", "/api/solo/next", { packs: ["idioms"] });
-  const miss = await call(ada.api, "post", "/api/solo/guess", { id: solo.id, guess: WRONG_GUESS });
-  await call(ada.api, "post", "/api/solo/guess", { id: solo.id, guess: "", reveal: true, progress: miss.progress });
-  const { day } = await call(ada.api, "get", "/api/daily");
-  await call(ada.api, "post", "/api/daily/guess", { day, guess: WRONG_GUESS });
   await call(ada.api, "get", "/api/friends");
+  await call(ada.api, "get", "/api/leaderboard");
   await call(ada.api, "get", "/api/account");
-  await expectNoEventsSince(posthog, before, "a POST /api/me, Solo, Daily or friends request sent events");
+  await expectNoEventsSince(posthog, before, "a POST /api/me, friends, leaderboard or account request sent events");
   await openApp(posthog, ada);
   expectOnlyGameOpened(posthog, ada, 1);
   expect(eventsOf(posthog, ada.friendCode!)).toEqual([]);
   expectAccountIdsPrivate([ada]);
 });
 
-test("rooms send nothing: joining, a reconnect, guesses; and a token without a player sits as a guest", async ({ baseURL, posthog }) => {
+test("rooms send nothing: joining, a reconnect, the host's settings; and a token without a player sits as a guest", async ({ baseURL, posthog }) => {
   const [bo, cy] = [newPlayer(baseURL!, "Bo", "macChrome"), newPlayer(baseURL!, "Cy", "windowsEdge")];
   await openApp(posthog, bo);
   await openApp(posthog, cy);
@@ -168,12 +160,8 @@ test("rooms send nothing: joining, a reconnect, guesses; and a token without a p
   expect(await countPlayers()).toBe(playersBefore);
   eve.close();
 
-  boSeat.send({ type: "settings", mode: "classic", rounds: CONFIG.ROUNDS_MIN, crack: true, fake: false });
-  await boSeat.waitForView((view) => view.settings.rounds === CONFIG.ROUNDS_MIN && !view.settings.fake, "settings");
-  boSeat.send({ type: "start" });
-  await boSeat.waitForView((view) => view.phase === "play", "the round starts");
-  boSeat.send({ type: "guess", text: WRONG_GUESS });
-  cySeat.send({ type: "guess", text: WRONG_GUESS });
+  boSeat.send({ type: "settings", roundCount: ROUND_COUNT.MIN });
+  await cySeat.waitForView((view) => view.settings.roundCount === ROUND_COUNT.MIN, "the host's settings");
   await expectNoEventsSince(posthog, before, "room actions sent events");
   seen.push(...boSeat.received, ...cySeat.received);
   for (const bot of [boSeat, cySeat]) bot.close();
