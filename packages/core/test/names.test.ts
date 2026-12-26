@@ -40,6 +40,13 @@ describe("initialsReadings: #135's character rules", () => {
     expect(initialsReadings("St. Louis")).toEqual(["SL"]);
   });
 
+  it("drops symbols before reading letters, so a trademark sign adds none", () => {
+    expect(initialsReadings("Pokémon™")).toEqual(["P"]);
+    expect(matchKey("Pokémon™")).toBe("pokemon");
+    expect(initialsReadings("Coca-Cola®")).toEqual(["C", "CC"]);
+    expect(matchKey("ÉMILE ZOLA")).toBe("emilezola");
+  });
+
   it("reads a lone & as 'and'", () => {
     expect(initialsReadings("Tom & Jerry")).toEqual(["TAJ"]);
     expect(initialsReadings("Tom and Jerry")).toEqual(["TAJ"]);
@@ -49,6 +56,8 @@ describe("initialsReadings: #135's character rules", () => {
     expect(initialsReadings("Spider-Man")).toEqual(["S", "SM"]);
     expect(initialsReadings("Jean-Paul Sartre")).toEqual(["JPS", "JS"]);
     expect(initialsReadings("Mexican–American War")).toEqual(["MAW", "MW"]);
+    expect(initialsReadings("Mexican—American War")).toEqual(["MAW", "MW"]);
+    expect(initialsReadings("Mexican−American War")).toEqual(["MAW", "MW"]);
   });
 
   it("reads each hyphenated word both ways, independently", () => {
@@ -77,6 +86,7 @@ describe("initialsReadings: #135's character rules", () => {
     expect(initialsReadings("(I Can't Get No) Satisfaction")).toEqual(["ICGNS"]);
     expect(initialsReadings("Star Wars : The Last Jedi")).toEqual(["SWTLJ"]);
     expect(initialsReadings("Tom - Jerry")).toEqual(["TJ"]);
+    expect(initialsReadings("Tom — Jerry")).toEqual(["TJ"]);
   });
 
   it("leaves out names with digits", () => {
@@ -84,6 +94,8 @@ describe("initialsReadings: #135's character rules", () => {
     expect(initialsReadings("Special 26")).toEqual([]);
     expect(initialsReadings("Blink-182")).toEqual([]);
     expect(initialsReadings("Catch-22")).toEqual([]);
+    expect(initialsReadings("Special ٢٦")).toEqual([]);
+    expect(initialsReadings("E=mc²")).toEqual([]);
   });
 
   it("leaves out names with a word in another script, which can't be typed in Latin letters", () => {
