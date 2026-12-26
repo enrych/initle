@@ -373,7 +373,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     expect(await profileOf("sub-37")).toEqual(SAVED_PROFILE);
   });
 
-  it("a profile save that fails ends the sign-in \"failed\" and logs the statement, never the email, name or photo URL (#208)", async () => {
+  it("a profile save that fails ends the sign-in \"failed\" and logs why, never the email, name or photo URL (#208)", async () => {
     const guest = await makePlayer("Guest");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await db.exec("CREATE TRIGGER refuse_profile_save BEFORE UPDATE OF email ON identities BEGIN SELECT RAISE(ABORT, 'profile save refused'); END");
@@ -385,8 +385,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
 
     const text = logged.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
     for (const part of Object.values(SAVED_PROFILE)) expect(text).not.toContain(part);
-    expect(text).toContain('update "identities" set "email" = ?');
-    expect(text).toContain("profile save refused");
+    expect(text).toMatch(/^Google sign-in failed: .*profile save refused/);
   });
 
   it("a replayed confirmation is refused and changes nothing", async () => {
