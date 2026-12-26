@@ -1,3 +1,4 @@
+import { ENTRY_MAX_LENGTH } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
@@ -90,6 +91,7 @@ function EntryForm({ initials, play, onType, onSubmit }: Pick<Props, "initials" 
         value={play.text}
         onChange={(e) => onType(e.target.value)}
         placeholder="Type a name"
+        maxLength={ENTRY_MAX_LENGTH}
         aria-label={`A name that fits ${spacedInitials(initials)}`}
         autoComplete="off"
         autoCorrect="off"

@@ -3,7 +3,7 @@
 import { type EntryResult, type NameId, type RoundLengthMs, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, phaseClock } from "@initle/core";
 import { type EntryCheck, checkEntry } from "../names/entry-check";
 import { famousMissed } from "../names/famous-missed";
-import { drawInitials } from "../names/playable-initials";
+import { drawInitials } from "../names/initials-draw";
 import { recordCheckedEntry, recordReport } from "../names/review-queue";
 import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";

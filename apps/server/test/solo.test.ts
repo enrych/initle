@@ -5,6 +5,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
+import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { addName, db, makePlayer } from "./helpers";
 
@@ -65,7 +66,9 @@ function alterToken(token: string, change: Partial<SoloGame>): string {
 
 beforeAll(async () => {
   for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000);
-  await db.prepare("INSERT INTO playable_initials (initials, well_known, total) VALUES (?, ?, ?)").bind(INITIALS, NAMES.length, NAMES.length).run();
+  // Playable by these settings: the one set of initials that all of NAMES fit.
+  await db.prepare("UPDATE playable_settings SET well_known_fame = 1, min_well_known = ?").bind(NAMES.length).run();
+  await rebuildPlayableInitialsIfDue(db, START);
 });
 
 beforeEach(() => {
