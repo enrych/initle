@@ -35,10 +35,15 @@ export function nameSpellings(name: string): NameSpelling[] {
   return spellings.sort((a, b) => compare(a.initials, b.initials) || compare(a.matchKey, b.matchKey));
 }
 
+/** Past this many hyphenated words, a name is read only all joined and all split: each one doubles the readings. */
+export const MAX_HYPHENATED_WORDS_READ_EACH_WAY = 3;
+
 /** The name's words, once per way of reading its hyphenated words (split or joined); none when it's left out. */
 function variantsOf(name: string): string[][] {
   const { words, hasDigits, hasOtherScript } = splitWords(name);
   if (hasDigits || hasOtherScript || !words.length) return [];
+  if (words.filter((word) => word.parts.length > 1).length > MAX_HYPHENATED_WORDS_READ_EACH_WAY)
+    return [words.map((word) => word.parts.join("")), words.flatMap((word) => word.parts)];
   return words.reduce<string[][]>((variants, word) => variants.flatMap((variant) => readingsOfWord(word).map((reading) => [...variant, ...reading])), [[]]);
 }
 

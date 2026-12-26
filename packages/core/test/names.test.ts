@@ -48,6 +48,11 @@ describe("initialsReadings: #135's character rules", () => {
     expect(initialsReadings("Jean-Paul Belmondo-Smith")).toEqual(["JB", "JBS", "JPB", "JPBS"]);
   });
 
+  it("reads only all-joined and all-split past three hyphenated words, so a long chain stays two readings", () => {
+    expect(initialsReadings("Ab-Cd Ef-Gh Ij-Kl Mn-Op")).toEqual(["AEIM", "ACEGIKMO"].sort());
+    expect(initialsReadings(Array.from({ length: 22 }, () => "Ab-Cd").join(" "))).toEqual(["A".repeat(22), "AC".repeat(22)]);
+  });
+
   it("drops other symbols attached to a word", () => {
     expect(initialsReadings("C++")).toEqual(["C"]);
     expect(initialsReadings("Ke$ha")).toEqual(["K"]);
