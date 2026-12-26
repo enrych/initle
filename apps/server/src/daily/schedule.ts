@@ -14,8 +14,8 @@ const AHEAD_DAYS = 2;
 export const NO_REPEAT_DAYS = 365;
 /**
  * Random playable initials tried per pick. A pick repeats inside the year only when every one of them was a Daily in
- * it: never while fewer than this many were, and once in billions of picks while a quarter of the playable initials
- * were. Then the one used longest ago repeats, so a small pool goes round in turn.
+ * it: never while fewer than this many were, and about once in four billion picks when half of the playable initials
+ * were. Then the one used longest ago repeats, so a pool smaller than a year goes round in turn.
  */
 export const PICK_CANDIDATES = 32;
 

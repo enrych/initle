@@ -50,7 +50,7 @@ beforeAll(async () => {
 
 // One database for the whole file: each test starts with the seed's playable initials and no Daily.
 afterEach(async () => {
-  await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("UPDATE playable_settings SET rebuilt_at = NULL")]);
+  await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("UPDATE playable_settings SET min_well_known = 15, rebuilt_at = NULL")]);
   await rebuildPlayableInitialsIfDue(db, NOW);
 });
 
@@ -128,6 +128,14 @@ describe("the hourly job", () => {
     expect(await playableCount()).toBeGreaterThan(0);
     const today = dayNumber(calendarNow());
     expect((await dailies()).map((d) => d.daily_date)).toEqual([today - 1, today, today + 1, today + 2].map(dayDate));
+  });
+
+  it("still queues the streak reminders when an earlier step fails, then fails itself so the run is seen", async () => {
+    const queued: unknown[] = [];
+    const REMINDERS = { sendBatch: async (messages: unknown[]) => void queued.push(...messages) };
+    await db.prepare("UPDATE playable_settings SET min_well_known = 1000000").run();
+    await expect(runScheduled({ ...env, MAINTENANCE: "", REMINDERS } as unknown as Env)).rejects.toThrow(/No playable initials/);
+    expect(queued.length).toBeGreaterThan(0);
   });
 
   it("writes nothing while writes are paused", async () => {
