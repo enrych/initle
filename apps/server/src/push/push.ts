@@ -2,6 +2,7 @@
 import { encryptPushPayload, fromB64url, utf8, vapidHeaders, type PushMessage } from "@initle/core";
 import { QueryBuilder, and, desc, eq, notInArray, players, pushSubscriptions, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
+import { logFailure } from "../platform/log";
 import type { SubscribeRequest } from "./requests";
 
 
@@ -92,7 +93,7 @@ export async function sendPush(env: Env, accountId: string, msg: PushMessage, tt
       .where(eq(players.account_id, accountId));
     await sendTo(env, subs, msg, ttlSec, "high");
   } catch (e) {
-    console.error("push: loading subscriptions failed", e);
+    logFailure("push: loading subscriptions failed", e);
   }
 }
 
@@ -130,7 +131,7 @@ export async function sendTo(env: Env, subs: Subscription[], msg: PushMessage, t
           console.error("push: service answered", res.status, new URL(sub.endpoint).host);
         }
       } catch (e) {
-        console.error("push: send failed", e);
+        logFailure("push: send failed", e);
       }
     }),
   );

@@ -9,6 +9,7 @@
 //
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
 import { createMiddleware } from "hono/factory";
+import { logWarning } from "./log";
 import { writesPaused } from "./maintenance";
 import { requestIp } from "./request";
 import { error } from "./responses";
@@ -69,7 +70,7 @@ export async function allowed(env: Env, action: Action, who: { account: string }
   try {
     return (await env[binding].limit({ key })).success;
   } catch (e) {
-    console.warn(`Rate limiter ${binding} failed, allowing ${action}:`, e);
+    logWarning(`Rate limiter ${binding} failed, allowing ${action}`, e);
     return true;
   }
 }
