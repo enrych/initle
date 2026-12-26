@@ -18,7 +18,9 @@ describe("names SQL", () => {
     const [upsert, deleteSpellings, insert] = namesSql([indexName(42, "Douglas Adams", [], 7)!]);
     expect(upsert).toBe("INSERT INTO names (wikidata_id, name, fame) VALUES (42, 'Douglas Adams', 7) ON CONFLICT (wikidata_id) DO UPDATE SET name = excluded.name, fame = excluded.fame;");
     expect(deleteSpellings).toBe("DELETE FROM name_spellings WHERE name_id IN (SELECT id FROM names WHERE wikidata_id IN (42));");
-    expect(insert).toContain("JOIN names n ON n.wikidata_id = v.column3");
+    expect(insert).toBe(
+      "INSERT INTO name_spellings (initials, match_key, name_id, sound_key, fame) SELECT v.column1, v.column2, n.id, v.column4, n.fame FROM (VALUES ('DA', 'douglasadams', 42, 'TKLSTMS')) v JOIN names n ON n.wikidata_id = v.column3;",
+    );
   });
 });
 

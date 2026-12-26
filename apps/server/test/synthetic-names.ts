@@ -56,10 +56,10 @@ export async function seedSyntheticNames(db: D1Database, count: number): Promise
 
 async function insertNames(db: D1Database, names: readonly SyntheticName[]): Promise<number> {
   const nameRows = names.map((n) => [n.id, FIRST_WIKIDATA_ID + n.id, n.name, n.fame]);
-  const spellingRows = names.flatMap((n) => n.spellings.map((s) => [s.initials, s.matchKey, n.id, s.soundKey]));
+  const spellingRows = names.flatMap((n) => n.spellings.map((s) => [s.initials, s.matchKey, n.id, s.soundKey, n.fame]));
   await db.batch([
     db.prepare("INSERT INTO names (id, wikidata_id, name, fame) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?)").bind(JSON.stringify(nameRows)),
-    db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?)").bind(JSON.stringify(spellingRows)),
+    db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key, fame) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4 FROM json_each(?)").bind(JSON.stringify(spellingRows)),
   ]);
   return spellingRows.length;
 }
