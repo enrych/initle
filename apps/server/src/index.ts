@@ -36,7 +36,7 @@ const api = new Hono<{ Bindings: Env }>()
   .onError(respondToError);
 
 /**
- * The hourly job, in order: the playable initials when they are due, then the next Dailies drawn from them (so
+ * The hourly job, in order: the playable initials when a rebuild is asked for, then the next Dailies drawn from them (so
  * requests only read), then the streak reminders of the zones where it's evening now. One failing doesn't stop the
  * others.
  */

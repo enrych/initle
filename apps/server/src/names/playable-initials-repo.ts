@@ -27,7 +27,7 @@ export const PLAYABLE = {
 /** The owner's settings row. */
 export async function readPlayableSettings(db: D1Database): Promise<PlayableSettings> {
   const [settings] = await PLAYABLE.settings(database(db));
-  if (!settings) throw new Error("playable_settings has no row: migration 0031 inserts it");
+  if (!settings) throw new Error("playable_settings has no row: migration 0032 inserts it");
   return settings;
 }
 

@@ -26,7 +26,7 @@ const MISSED_LIMIT = 10;
 /** Names a ten-player room may have found between them. */
 const FOUND = 400;
 const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
-/** What makes initials playable, as migration 0031 starts it. */
+/** What makes initials playable, as migration 0032 starts it. */
 const BAR = { well_known_fame: 100_000, min_well_known: 15 };
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
