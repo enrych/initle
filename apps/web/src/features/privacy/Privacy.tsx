@@ -27,6 +27,10 @@ export function PrivacyPage() {
             private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, and your Daily results and streaks. Friends see your results. Your nickname and score also appear on global leaderboards unless you turn that off on the Friends page.
           </li>
           <li>
+            <b>Your Daily guesses:</b> we keep every guess you type in the Daily with your result, for as long as you keep your player. We use them to improve the puzzles (such as
+            spotting answers people expect but we don't accept). Friends and leaderboards see only your result, never what you typed. Deleting your account deletes them.
+          </li>
+          <li>
             <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
           </li>
           <li>
@@ -39,6 +43,13 @@ export function PrivacyPage() {
             verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you; the name, email and photo are for your
             account, and later for showing your Google photo as your avatar. Today the app shows none of them, and they are never sent to analytics. Signing out of a device keeps
             your saved player; deleting your account deletes them.
+          </li>
+          <li>
+            <b>Feedback (optional):</b> when you send feedback (Send feedback, on the home screen, in the account sheet or in a room's menu), we keep what you
+            wrote, its kind (bug, idea or other), the contact you add if any, and, so we can find the problem: the page you sent it from (its path, such as /daily),
+            the app version, your device's operating system and browser (such as iOS and Safari, worked out on our server from what your browser reports; that
+            report itself is not kept), and the room code or Daily date if you sent it from one. It is stored with your player and emailed to us through
+            Cloudflare's email service. We use it only to fix bugs, improve Initle and, if you left a contact, reply to you.
           </li>
           <li>
             <b>Game stats:</b> anonymous totals such as how many people solved today's Daily, and summaries of finished games without names.
@@ -64,7 +75,7 @@ export function PrivacyPage() {
         <p>
           Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
           nickname, avatar, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
-          your friends' lists), Daily results and streaks (so you leave the leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push
+          your friends' lists), Daily results with the guesses you typed, and streaks (so you leave the leaderboards and the Daily totals), Solo progress, room invites you sent or received, and push
           subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
         </p>
@@ -77,6 +88,10 @@ export function PrivacyPage() {
           <li>
             <b>Analytics:</b> the "game opened" signals already sent to PostHog stay there under your old private account ID, a random number. After deletion nothing we hold links that ID to you
             or to any device, and those events never contained a nickname, email or IP address.
+          </li>
+          <li>
+            <b>Feedback you sent:</b> it is a message to us, so we keep it, no longer linked to any player, along with the copy in our email. To have it
+            deleted too, ask us (see Contact).
           </li>
           <li>
             <b>Your other devices:</b> another device you played this player on keeps what its own browser stored (such as your nickname) until you clear its site data; on our server
@@ -92,7 +107,7 @@ export function PrivacyPage() {
 
         <h2 className="font-display text-xl">Contact</h2>
         <p>
-          Questions, or deletion requests if you can't use the button above: open an issue at{" "}
+          Questions, or deletion requests if you can't use the button above: use <b>Send feedback</b> in the app (add a contact so we can reply), or open an issue at{" "}
           <a className="underline" href="https://github.com/enrych/initle/issues" target="_blank" rel="noreferrer">
             github.com/enrych/initle
           </a>

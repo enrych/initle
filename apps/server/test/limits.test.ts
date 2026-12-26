@@ -32,10 +32,10 @@ async function spend(binding: LimiterBinding, key: string, max: number) {
 
 // retry: the limiter counts in fixed windows, so a test that crosses into the next one sees a fresh budget (fresh keys per try).
 describe("the limits table", { retry: 1 }, () => {
-  it("names a real binding for every action, and IP keys only for new accounts", () => {
+  it("names a real binding for every action, and IP keys only for new accounts and feedback", () => {
     for (const [action, l] of Object.entries(LIMITS)) {
       expect(env[l.binding], action).toBeDefined();
-      expect(l.key === "ip", action).toBe(action === "account");
+      expect(l.key === "ip", action).toBe(action === "account" || action === "feedback-ip");
     }
   });
 

@@ -22,6 +22,8 @@ export { restoreRoom } from "./room-state/room";
 export * from "./clock";
 export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
+export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
+export { soundKey } from "./names/sound-key";
 export { reduceRounds } from "./rounds/reducer";
 export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type IndexedName, type NameId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsPhase, type RoundsRoom, type ScoredName } from "./rounds/room";
 export { NOT_COUNTED_LIMIT, ROUND_REVEAL_MS } from "./rounds/round";

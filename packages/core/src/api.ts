@@ -138,3 +138,27 @@ export type PendingSignIn = { account: { name: string; avatar: string; streak: n
 
 /** A row of GET /api/invites: an open invite into a live room. */
 export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: string }; at: number; expiresAt: number };
+
+/** What a piece of feedback is about. */
+export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as const;
+export type FeedbackKind = (typeof FeedbackKind)[keyof typeof FeedbackKind];
+export const FEEDBACK_KINDS = Object.values(FeedbackKind);
+
+/** The longest message and contact a player may send (the feedback table checks the same limits). */
+export const FEEDBACK_MESSAGE_MAX = 1000;
+export const FEEDBACK_CONTACT_MAX = 200;
+
+/**
+ * POST /api/feedback. The context is non-personal and filled in by the app: the page path (no query), the app's build,
+ * and the room code or Daily date it was sent from. `website` is the form's hidden honeypot field: only bots fill it.
+ */
+export type FeedbackRequest = {
+  kind: FeedbackKind;
+  message: string;
+  contact?: string;
+  page: string;
+  appVersion: string;
+  roomCode?: string;
+  dailyDate?: string;
+  website?: string;
+};

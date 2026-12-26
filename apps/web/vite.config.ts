@@ -1,11 +1,15 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Plugin, defineConfig } from "vite";
 
 const server = process.env.INITLE_SERVER ?? "http://localhost:8787";
+
+/** The commit this build is made from: the app version feedback reports (shared/build/app-version.ts). */
+const APP_VERSION = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
 
 /** Written into public/sw.js in place of a build id. */
 const BUILD_ID_PLACEHOLDER = "__BUILD_ID__";
@@ -38,6 +42,7 @@ function serviceWorkerBuildId(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorkerBuildId()],
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   server: {
     host: true,
     proxy: {
