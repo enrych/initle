@@ -242,7 +242,7 @@ function PlayModes() {
         <Link to="/solo" className="group">
           <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-fake p-4 transition group-hover:-translate-y-0.5">
             <span className="font-display text-2xl text-shadow-hard">Solo</span>
-            <span className="text-sm font-bold text-white/90">Endless puzzles at your own pace</span>
+            <span className="text-sm font-bold text-white/90">Random initials against the clock</span>
           </motion.div>
         </Link>
       </div>

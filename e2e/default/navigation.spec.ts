@@ -4,7 +4,7 @@ import { expect, test } from "../support/fixtures";
 
 const ENTRIES = [
   { link: /^Daily/, path: "/daily", heading: "The Daily", comingSoon: true },
-  { link: /^Solo/, path: "/solo", heading: "Solo", comingSoon: true },
+  { link: /^Solo/, path: "/solo", heading: "Solo practice", comingSoon: false },
   { link: /Play with friends/, path: "/play", heading: "Play with friends", comingSoon: false },
   { link: /Friends & leaderboards/, path: "/friends", heading: "Friends", comingSoon: false },
   { link: "Privacy", path: "/privacy", heading: "Privacy", comingSoon: false },

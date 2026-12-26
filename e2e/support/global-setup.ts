@@ -33,7 +33,7 @@ export default async function globalSetup() {
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
   // A sign-in's cookies are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
-  // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
+  // TEST_TIME_SCALE divides every game timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
   const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };

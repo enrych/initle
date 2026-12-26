@@ -1,6 +1,140 @@
-import { ComingSoon } from "../../shared/ui/ComingSoon";
+import { DEFAULT_ROUNDS_SETTINGS, ROUND_LENGTHS_MS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { sfx } from "../../shared/effects/sound";
+import { Board } from "../../shared/game/Board";
+import { PlayScreen } from "../../shared/play/PlayScreen";
+import { type PlayEntry, foundNames, notCountedTexts, usePlaySession } from "../../shared/play/play-session";
+import { RevealLists } from "../../shared/play/RevealLists";
+import { ROUTES } from "../../shared/routing/routes";
+import { useDeadlinePassed } from "../../shared/time/time";
+import { errorMessage } from "../../shared/ui/errorMessage";
+import { plural } from "../../shared/ui/plural";
+import { toast } from "../../shared/ui/Toasts";
+import { Button, Card, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
+import { checkSoloEntry, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
 
-// TODO(#194): Solo's game.
+/** A game on this device: as the server started it, and how far the server's clock is ahead of this one. */
+type RunningGame = { game: SoloGame; clockOffset: number };
+
+type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | { name: "reveal"; game: SoloGame; entries: PlayEntry[] };
+
+const LENGTHS_SECONDS = ROUND_LENGTHS_MS.map((ms) => ms / SECOND_MS);
+
+/** Solo practice: pick a length, play random initials against the clock, see what you missed. Nothing is kept. */
 export function SoloPage() {
-  return <ComingSoon title="Solo">Random initials, at your own pace. Coming soon.</ComingSoon>;
+  const [stage, setStage] = useState<Stage>({ name: "setup" });
+  const [durationMs, setDurationMs] = useState<RoundLengthMs>(DEFAULT_ROUNDS_SETTINGS.roundMs);
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
+      <SoloHeader />
+      {stage.name === "setup" && <SoloSetup durationMs={durationMs} onDurationChange={setDurationMs} onStarted={(running) => setStage({ name: "playing", ...running })} />}
+      {stage.name === "playing" && <SoloGameScreen game={stage.game} clockOffset={stage.clockOffset} onTimeUp={(entries) => setStage({ name: "reveal", game: stage.game, entries })} />}
+      {stage.name === "reveal" && <SoloReveal game={stage.game} entries={stage.entries} onPlayAgain={() => setStage({ name: "setup" })} />}
+    </main>
+  );
 }
+
+function SoloHeader() {
+  return (
+    <header className="flex items-center justify-between">
+      <Link to={ROUTES.home} aria-label="Home">
+        <Logo size="sm" still />
+      </Link>
+      <span className="font-display text-2xl text-shadow-hard">Solo</span>
+    </header>
+  );
+}
+
+/** Before a game: how long to play, and Start. */
+function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: RoundLengthMs; onDurationChange: (durationMs: RoundLengthMs) => void; onStarted: (running: RunningGame) => void }) {
+  const [isStarting, setIsStarting] = useState(false);
+  const start = async () => {
+    setIsStarting(true);
+    try {
+      const game = await startSoloGame(durationMs);
+      onStarted({ game, clockOffset: game.startedAt - Date.now() });
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't start a game. Try again."), "bad");
+      setIsStarting(false);
+    }
+  };
+  return (
+    <>
+      <div className="text-center">
+        <h1 className="text-4xl text-shadow-hard">Solo practice</h1>
+        <p className="mt-1 font-bold text-muted">Random initials and a clock. Name as many proper names as you can before the time runs out.</p>
+      </div>
+      <Card>
+        <h2 className="mb-2 font-display text-xl">Seconds to play</h2>
+        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={LENGTHS_SECONDS} onChange={(seconds) => onDurationChange((seconds * SECOND_MS) as RoundLengthMs)} disabled={isStarting} />
+      </Card>
+      <Button size="lg" className="w-full" onClick={() => void start()} disabled={isStarting}>
+        {isStarting ? <Spinner /> : "Start"}
+      </Button>
+      <p className="text-center text-sm font-bold text-muted">
+        Practice only: no streak, nothing kept.{" "}
+        <Link to={ROUTES.daily} className="text-ink underline">
+          Play today's Daily
+        </Link>
+      </p>
+    </>
+  );
+}
+
+/** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
+function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeUp: (entries: PlayEntry[]) => void }) {
+  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundNames(entries)) }));
+  const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
+  const hasEnded = isTimeUp && !play.isChecking;
+  useEffect(() => {
+    if (hasEnded) onTimeUp(play.entries);
+  }, [hasEnded]);
+
+  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
+  return <PlayScreen initials={game.initials} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} play={play} onType={play.type} onSubmit={submit} />;
+}
+
+/** After the game: the count, the player's entries with their reports, and the famous names they missed. */
+function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: PlayEntry[]; onPlayAgain: () => void }) {
+  const found = foundNames(entries);
+  const missed = useMissedNames(game, found);
+  useEffect(() => sfx.reveal(), []);
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+      <div className="flex flex-col items-center gap-4 pt-2">
+        <Board initials={game.initials} size="sm" />
+        <Stamp>
+          {found.length} {plural(found.length, "name")}
+        </Stamp>
+      </div>
+      <Button size="lg" className="w-full" onClick={onPlayAgain}>
+        Play again
+      </Button>
+      <RevealLists found={found} notCounted={notCountedTexts(entries)} missed={missed ?? []} onReport={(report) => reportSoloEntry({ token: game.token, ...report })} />
+      {missed === null && (
+        <div className="flex justify-center">
+          <Spinner />
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+/** The famous names the player missed, asked for once; null until they arrive. A failure leaves the list out. */
+function useMissedNames(game: SoloGame, found: IndexedName[]): IndexedName[] | null {
+  const [missed, setMissed] = useState<IndexedName[] | null>(null);
+  useEffect(() => {
+    loadSoloReveal({ token: game.token, foundNameIds: nameIdsOf(found) })
+      .then((reveal) => setMissed(reveal.missed))
+      .catch((e: unknown) => {
+        toast(errorMessage(e, "Couldn't load the names you missed."), "bad");
+        setMissed([]);
+      });
+  }, [game.token]);
+  return missed;
+}
+
+const nameIdsOf = (names: readonly IndexedName[]): NameId[] => names.map((name) => name.nameId);

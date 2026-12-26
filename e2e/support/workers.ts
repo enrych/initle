@@ -38,7 +38,7 @@ export const INSPECTOR_PORT_BASE = PORT_BASE + 100;
  */
 export const TEST_NOW = "2026-12-15T12:00:00.000Z";
 
-/** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
+/** Game timers on the test Workers (a room's, a Solo game's) run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 
 /** Where the test Workers email feedback (FEEDBACK_TO). wrangler dev's local email binding only logs what it is sent. */
