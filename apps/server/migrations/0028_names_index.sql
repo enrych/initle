@@ -1,4 +1,4 @@
--- Initle 2.0's names index (#189, #135's technical design): every proper name a player may give, with how to type it.
+-- Initle 2.0's names index: every proper name a player may give, with how to type it.
 -- The yearly import (tools/import) writes both tables; the live game doesn't read them yet.
 --
 -- Expand only: new tables the running Worker never names.

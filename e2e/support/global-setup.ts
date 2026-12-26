@@ -83,7 +83,7 @@ function writeSettingsFile(name: WorkerName, settings: Settings) {
   writeFileSync(`${workerDir(name)}/.env`, Object.entries(settings).map(([key, value]) => `${key}=${value}\n`).join(""));
 }
 
-/** The names index's seed (#189), as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
+/** The names index's seed, as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
 const NAMES_SEED = "seeds/names.sql";
 
 const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];

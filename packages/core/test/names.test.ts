@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
 
-describe("initialsReadings: #135's character rules", () => {
+describe("initialsReadings: the character rules", () => {
   it("counts every word", () => {
     expect(initialsReadings("The Dark Knight")).toEqual(["TDK"]);
     expect(initialsReadings("Robert Pattinson")).toEqual(["RP"]);

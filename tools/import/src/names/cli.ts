@@ -1,4 +1,4 @@
-// The names index's import (#189): `pnpm --filter @initle/import run names <step>`. README.md, "Names index", has the steps.
+// The names index's import: `pnpm --filter @initle/import run names <step>`.
 import { seedStep } from "./seed";
 
 const USAGE = `Usage: pnpm --filter @initle/import run names <step>

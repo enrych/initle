@@ -1,4 +1,4 @@
-// The SQL that writes names to D1 (#189): idempotent, so a file applied twice, or a run stopped partway and started
+// The SQL that writes names to D1: idempotent, so a file applied twice, or a run stopped partway and started
 // again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); its spellings are replaced.
 // wrangler applies files and can't bind parameters, so values are written as SQL literals (Drizzle's).
 import { chunk, type NameSpelling } from "@initle/core";
