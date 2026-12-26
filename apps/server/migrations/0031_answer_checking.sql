@@ -1,6 +1,16 @@
--- Initle 2.0's answer checking (#190): the owner's rulings over the names index, and the review queue that feeds them.
+-- Initle 2.0's answer checking (#190): the owner's settings and rulings over the names index, and the review queue
+-- that feeds the rulings.
 --
 -- Expand only: new tables the running Worker never names.
+
+-- The owner's settings for the names index: one row, edited in the D1 console.
+CREATE TABLE name_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  -- A name is well known from this fame on (names.fame: English Wikipedia views a year). Only well-known names are
+  -- offered as a correction or listed as famous names missed; any name counts when typed right.
+  well_known_fame INTEGER NOT NULL CHECK (well_known_fame >= 0)
+) STRICT;
+INSERT INTO name_settings (id, well_known_fame) VALUES (1, 100000);
 
 -- The owner's rulings, read before the index: a spelling that counts though the index lacks it (allow), or that
 -- doesn't though the index has it (deny). Written by hand in the D1 console; the yearly import never writes here.

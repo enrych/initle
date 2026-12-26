@@ -324,14 +324,24 @@ export const nameSpellings = sqliteTable(
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     check("name_spellings_fame", sql`fame >= 0`),
-    index("name_spellings_sound").on(t.initials, t.sound_key),
+    index("name_spellings_sound").on(t.initials, t.sound_key, sql`fame DESC`, t.match_key),
     index("name_spellings_name_id").on(t.name_id),
     index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),
   ],
 );
 
+export const nameSettings = sqliteTable(
+  "name_settings",
+  {
+    id: integer().primaryKey(),
+    well_known_fame: integer().notNull(),
+  },
+  () => [check("name_settings_id", sql`id = 1`), check("name_settings_well_known_fame", sql`well_known_fame >= 0`)],
+);
+
 /** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
-export const NAME_RULINGS = ["allow", "deny"] as const;
+export const NAME_RULING = { ALLOW: "allow", DENY: "deny" } as const;
+export const NAME_RULINGS = [NAME_RULING.ALLOW, NAME_RULING.DENY] as const;
 
 export const nameRulings = sqliteTable(
   "name_rulings",

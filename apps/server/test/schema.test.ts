@@ -19,6 +19,7 @@ describe("schema (#94)", () => {
       "identities",
       "job_cursors",
       "name_rulings",
+      "name_settings",
       "name_spellings",
       "names",
       "packs",
