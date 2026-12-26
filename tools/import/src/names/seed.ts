@@ -1,4 +1,4 @@
-// The dev and test seed of the names index (#189): the best-known names of a few classes, built by the import's own
+// The dev and test seed of the names index: the best-known names of a few classes, built by the import's own
 // rules (core spellingsOf) from live Wikidata and Wikipedia, written as SQL that the local and e2e D1 load. Never
 // applied to production: the full import fills it there.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { type IndexedName, indexName } from "./indexed-name";
 import { namesSql } from "./names-sql";
 import { itemNumberOfIri, queryTsv, textOfLiteral } from "./qlever";
-import { redirectsOf, viewsOf } from "./wikipedia-api";
+import { isAliasRedirect } from "./alias-redirects";
+import { categoriesOf, redirectsOf, viewsOf } from "./wikipedia-api";
 
 export const SEED_FILE = join(import.meta.dirname, "..", "..", "..", "..", "apps", "server", "seeds", "names.sql");
 /** What the seed was built from, so a change of rules rebuilds it without fetching again (`seed --refresh` does). */
 const INPUTS_FILE = join(import.meta.dirname, "..", "..", ".cache", "names-seed", "inputs.json");
 
-/** The classes sampled (Wikidata items an article is an instance of), across #135's kinds of proper names. */
+/** The classes sampled (Wikidata items an article is an instance of), across the kinds of proper names. */
 const SEED_CLASSES = [
   { id: "Q5", label: "human" },
   { id: "Q11424", label: "film" },
@@ -38,29 +39,38 @@ const PER_CLASS = 200;
 const VIEWS_FROM = "20251201";
 const VIEWS_TO = "20261130";
 
-type SeedItem = { wikidataId: number; title: string; redirects: string[]; views: number };
+type Redirect = { title: string; categories: string[] };
+type SeedItem = { wikidataId: number; title: string; redirects: Redirect[]; views: number };
 
 export async function seedStep({ refresh }: { refresh: boolean }): Promise<void> {
   const items = refresh ? await fetchItems() : ((await readCachedItems()) ?? (await fetchItems()));
-  const indexed = items.map((item) => indexName(item.wikidataId, item.title, item.redirects, item.views)).filter((name) => name !== null);
+  const indexed = items.map((item) => indexName(item.wikidataId, item.title, aliasesOf(item.redirects), item.views)).filter((name) => name !== null);
   await writeFile(SEED_FILE, seedSql(indexed));
   console.log(`Wrote ${SEED_FILE}: ${indexed.length} names, ${indexed.reduce((sum, n) => sum + n.spellings.length, 0)} spellings.`);
 }
 
+/** The redirects that are another name for the thing, by their redirect categories. */
+const aliasesOf = (redirects: readonly Redirect[]) => redirects.filter((redirect) => isAliasRedirect(redirect.categories)).map((redirect) => redirect.title);
+
 async function readCachedItems(): Promise<SeedItem[] | null> {
   try {
     return JSON.parse(await readFile(INPUTS_FILE, "utf8")) as SeedItem[];
-  } catch {
-    return null;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
   }
 }
 
 async function fetchItems(): Promise<SeedItem[]> {
   const items = await bestKnownItems();
-  console.log(`${items.length} items; fetching their redirects and page views…`);
+  console.log(`${items.length} items; fetching their redirects, the redirects' categories and page views…`);
   const redirects = await redirectsOf(items.map((item) => item.title));
+  const categories = await categoriesOf([...redirects.values()].flat());
   const fetched: SeedItem[] = [];
-  for (const item of items) fetched.push({ ...item, redirects: redirects.get(item.title) ?? [], views: await viewsOf(item.title, VIEWS_FROM, VIEWS_TO) });
+  for (const item of items) {
+    const itemRedirects = (redirects.get(item.title) ?? []).map((title) => ({ title, categories: categories.get(title) ?? [] }));
+    fetched.push({ ...item, redirects: itemRedirects, views: await viewsOf(item.title, VIEWS_FROM, VIEWS_TO) });
+  }
   await mkdir(join(INPUTS_FILE, ".."), { recursive: true });
   await writeFile(INPUTS_FILE, JSON.stringify(fetched));
   return fetched;
@@ -82,7 +92,7 @@ async function bestKnownItems(): Promise<Pick<SeedItem, "wikidataId" | "title">[
 
 function seedSql(indexed: readonly IndexedName[]): string {
   const header = [
-    "-- The names index's dev and test seed (#189), written by `pnpm --filter @initle/import run names seed`: the best-known",
+    "-- The names index's dev and test seed, written by `pnpm --filter @initle/import run names seed`: the best-known",
     "-- names of a few classes, with their redirects and a year of page views. Loaded into the local and e2e D1 only.",
   ];
   return [...header, ...namesSql(indexed)].join("\n") + "\n";
