@@ -20,7 +20,8 @@ type RunningGame = { game: SoloGame; clockOffset: number };
 
 type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | { name: "reveal"; game: SoloGame; entries: PlayEntry[] };
 
-const LENGTHS_SECONDS = ROUND_LENGTHS_MS.map((ms) => ms / SECOND_MS);
+/** The lengths on offer, by the seconds the picker shows. */
+const LENGTH_BY_SECONDS = new Map(ROUND_LENGTHS_MS.map((ms) => [ms / SECOND_MS, ms]));
 
 /** Solo practice: pick a length, play random initials against the clock, see what you missed. Nothing is kept. */
 export function SoloPage() {
@@ -69,7 +70,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
       </div>
       <Card>
         <h2 className="mb-2 font-display text-xl">Seconds to play</h2>
-        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={LENGTHS_SECONDS} onChange={(seconds) => onDurationChange((seconds * SECOND_MS) as RoundLengthMs)} disabled={isStarting} />
+        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
       </Card>
       <Button size="lg" className="w-full" onClick={() => void start()} disabled={isStarting}>
         {isStarting ? <Spinner /> : "Start"}

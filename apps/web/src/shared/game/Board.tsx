@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { cn } from "../ui/cn";
+import { spacedInitials } from "./initials";
 
 type Size = "sm" | "md" | "lg";
 
@@ -23,7 +24,7 @@ export function Board({ initials, size = "md", className }: { initials: string; 
   const letters = [...initials];
   const tile = tileStyle(letters.length, size);
   return (
-    <div className={cn("flex w-full items-center justify-center [container-type:inline-size]", className)} style={{ gap: GAP_PX[size] }} role="img" aria-label={letters.join(" ")}>
+    <div className={cn("flex w-full items-center justify-center [container-type:inline-size]", className)} style={{ gap: GAP_PX[size] }} role="img" aria-label={spacedInitials(initials)}>
       {letters.map((letter, i) => (
         <motion.span
           key={`${i}-${letter}`}

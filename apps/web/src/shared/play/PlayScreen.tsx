@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
 import { Board } from "../game/Board";
+import { spacedInitials } from "../game/initials";
 import { cn } from "../ui/cn";
 import { plural } from "../ui/plural";
 import { TimerRing } from "../ui/TimerRing";
@@ -91,7 +92,7 @@ function EntryForm({ initials, play, onType, onSubmit }: Pick<Props, "initials" 
         value={play.text}
         onChange={(e) => onType(e.target.value)}
         placeholder="Type a name"
-        aria-label={`A name that fits ${[...initials].join(" ")}`}
+        aria-label={`A name that fits ${spacedInitials(initials)}`}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="words"

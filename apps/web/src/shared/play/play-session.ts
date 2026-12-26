@@ -53,7 +53,7 @@ export function createPlaySession(checkEntry: CheckEntry): PlaySession {
       change((current) => ({ ...current, text: entry, correction: null, isChecking: true }));
       try {
         const answer = await checkEntry(entry, state.get().entries);
-        change((current) => applyResult(current, entry, answer));
+        change((current) => applyAnswer(current, entry, answer));
       } finally {
         change((current) => ({ ...current, isChecking: false }));
       }
@@ -86,7 +86,7 @@ function findEntryToSend(state: PlayState): string | null {
   return state.text.trim() || null;
 }
 
-function applyResult(state: PlayState, sent: string, answer: EntryResult): PlayState {
+function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayState {
   const isInputUntouched = state.text === sent;
   if (answer.result === "too-late") return state;
   if (answer.result === "correction") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
