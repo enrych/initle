@@ -1,4 +1,5 @@
 // The Daily's boards: me and my friends, and the longest streaks.
+// TODO(#192): each friend's result of today's Daily, and the day's ranking.
 import { dayDate, dayNumber, type FriendRow, type Leaderboard } from "@initle/core";
 import { QueryBuilder, and, desc, eq, friends, gt, gte, inArray, or } from "@initle/db";
 import { database } from "@initle/db/d1";

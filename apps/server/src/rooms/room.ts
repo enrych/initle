@@ -117,6 +117,7 @@ export class Room extends Server<Env> {
 
     const st = conn.state;
     if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." });
+    // TODO(#193): `start` (draw the game's initials) and a player's entries (check each against the names index).
     await this.apply({ ...msg, playerId: st.playerId }, conn);
   }
 
@@ -178,6 +179,7 @@ export class Room extends Server<Env> {
     const now = Date.now();
     const anyone = [...this.getConnections()].length > 0;
     if (this.state.deadline !== null && now >= this.state.deadline) {
+      // TODO(#193): a round's deadline ends it with `round-end`; `tick` only moves a reveal on.
       await this.apply({ type: "tick" });
       await this.schedule();
       return;

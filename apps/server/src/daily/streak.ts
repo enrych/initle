@@ -1,4 +1,5 @@
 // A streak counts the consecutive dates on which a player played the Daily, each date on the player's own calendar.
+// TODO(#192): the Daily runs streakAfterPlaying in the batch that ends a player's game.
 import { dayDate } from "@initle/core";
 import { and, eq, isNull, lt, or, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
