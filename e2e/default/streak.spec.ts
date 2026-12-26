@@ -1,69 +1,54 @@
-// The Daily streak belongs to the player on the server, signed in or not: every visitor has a server player from their
-// first visit, so a guest's solve counts, and any device holding that player shows the same streak.
-import { TEST_NOW } from "../support/workers";
+// The Daily streak belongs to the player on the server: any device holding that player shows the same streak, alive
+// until the day after the last Daily played.
 import type { Page } from "@playwright/test";
-import { CONFIG } from "@initle/core";
-import { learnTodaysAnswer, WRONG_GUESS } from "../support/api";
+import { streakAtRiskText } from "@initle/core";
 import { PHONE } from "../support/devices";
-import { expect, test } from "../support/fixtures";
+import { expect, test, type NewContext } from "../support/fixtures";
+import { SEEDED_PLAYERS, type SeededPlayer } from "../support/seeded-players";
+import { TEST_NOW } from "../support/workers";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
-import { storedToken } from "../support/storage";
 
 const streakBadge = (page: Page) => page.getByText(/^🔥 \d+$/);
-const statValue = (page: Page, label: string) => page.getByText(label, { exact: true }).locator("xpath=preceding-sibling::div");
 
-test("a guest's Daily solve counts on the server, and another device of the same player shows the same streak", async ({ baseURL, newContext }) => {
-  const { answer } = await learnTodaysAnswer(baseURL!);
-
-  // Device A: a guest (never signed in) solves today's Daily. The browsers' date is the Workers' (TEST_NOW): Home
-  // reads the streak on the device's own date.
-  const aContext = await newContext(PHONE);
-  await aContext.clock.setFixedTime(TEST_NOW);
-  const a = await aContext.newPage();
-  await a.goto(`${baseURL}/`);
-  await expect(a.getByRole("button", { name: "Sign in" })).toBeVisible();
-  await a.goto(`${baseURL}/daily`);
-  await a.getByPlaceholder("Your guess").fill(answer);
-  await a.getByPlaceholder("Your guess").press("Enter");
-  await expect(a.getByText("Solved in 1!")).toBeVisible();
-  await expect(statValue(a, "Streak")).toHaveText("1");
-  await a.goto(`${baseURL}/`);
-  await expect(streakBadge(a)).toHaveText("🔥 1");
-
-  // Device B: a new device holding the same player (as after signing in there). Nothing of A's is on it but the token.
-  const token = await storedToken(a);
-  const bContext = await newContext(PHONE);
-  await bContext.clock.setFixedTime(TEST_NOW);
-  await bContext.addInitScript(
+/**
+ * Home on a new device holding `player` (as after signing in there): nothing of the player is on it but the token.
+ * The browser's date is the Workers' (TEST_NOW): Home reads the streak on the device's own date.
+ */
+async function openHomeAs(newContext: NewContext, baseURL: string, player: SeededPlayer) {
+  const context = await newContext(PHONE);
+  await context.clock.setFixedTime(TEST_NOW);
+  await context.addInitScript(
     ({ key, token }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ token, name: "", avatar: "🦊" }));
     },
-    { key: IDENTITY_KEY, token },
+    { key: IDENTITY_KEY, token: player.token },
   );
-  const b = await bContext.newPage();
-  await b.goto(`${baseURL}/`);
-  await expect(streakBadge(b)).toHaveText("🔥 1");
-  await expect(b.getByText("Done today. See you tomorrow!")).toBeVisible();
-  await b.goto(`${baseURL}/daily`);
-  await expect(b.getByText("Solved in 1!")).toBeVisible();
-  await expect(statValue(b, "Streak")).toHaveText("1");
-  await expect(statValue(b, "Played")).toHaveText("1");
+  const page = await context.newPage();
+  await page.goto(`${baseURL}/`);
+  return page;
+}
+
+test("a streak last played yesterday is alive and still to keep today, on every device of the player", async ({ baseURL, newContext }) => {
+  const player = SEEDED_PLAYERS.playedYesterday;
+  for (const device of ["first", "second"]) {
+    const page = await openHomeAs(newContext, baseURL!, player);
+    await expect(streakBadge(page), `${device} device`).toHaveText(`🔥 ${player.streak.days}`);
+    await expect(page.getByText(`${streakAtRiskText(player.streak.days)}!`)).toBeVisible();
+  }
 });
 
-test("a failed Daily still continues the streak: it counts days played", async ({ baseURL, newContext }) => {
+test("a streak played today is done for the day", async ({ baseURL, newContext }) => {
+  const player = SEEDED_PLAYERS.playedToday;
+  const page = await openHomeAs(newContext, baseURL!, player);
+  await expect(streakBadge(page)).toHaveText(`🔥 ${player.streak.days}`);
+  await expect(page.getByText("Done today. See you tomorrow!")).toBeVisible();
+});
+
+test("a new visitor has no streak yet", async ({ baseURL, newContext }) => {
   const context = await newContext(PHONE);
   await context.clock.setFixedTime(TEST_NOW);
   const page = await context.newPage();
-  await page.goto(`${baseURL}/daily`);
-  for (let stage = 0; stage < CONFIG.STAGES; stage++) {
-    await page.getByPlaceholder("Your guess").fill(`${WRONG_GUESS} ${stage}`);
-    await page.getByPlaceholder("Your guess").press("Enter");
-    await expect(page.getByText(`${WRONG_GUESS} ${stage}`)).toBeVisible();
-  }
-  await expect(page.getByText("So close.")).toBeVisible();
-  await expect(statValue(page, "Streak")).toHaveText("1");
-  await expect(statValue(page, "Win %")).toHaveText("0");
-  await expect(page.getByText("Streak: days in a row you played, solved or not.")).toBeVisible();
   await page.goto(`${baseURL}/`);
-  await expect(streakBadge(page)).toHaveText("🔥 1");
+  await expect(page.getByText("One puzzle a day. Start a streak!")).toBeVisible();
+  await expect(streakBadge(page)).toHaveCount(0);
 });
