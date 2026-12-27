@@ -5,7 +5,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
-import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { addName, db, makePlayer } from "./helpers";
 
@@ -67,7 +67,7 @@ function alterToken(token: string, change: Partial<SoloGame>): string {
 /** Makes INITIALS the only playable initials: the settings ask for as many well-known names as NAMES has, and a rebuild. */
 async function buildPlayableInitials() {
   await db.prepare("UPDATE name_settings SET well_known_fame = 1, min_well_known = ?, playable_rebuilt_at = NULL").bind(NAMES.length).run();
-  await rebuildPlayableInitialsIfDue(db, START);
+  await rebuildPlayableInitialsIfAsked(db, START);
 }
 
 beforeAll(async () => {
