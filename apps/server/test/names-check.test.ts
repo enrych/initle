@@ -339,12 +339,12 @@ describe("the review queue", () => {
     ]);
   });
 
-  it("writes one row for a new text and one for a text typed again: D1's free plan limits rows written a day", async () => {
+  it("writes two rows for a new text (it and its place among the one-offs) and one for a text typed again: D1's free plan limits rows written a day", async () => {
     const { db: counted, trips } = countingDb(db);
     await check(counted, "TS", "Tina Sparkle", AT);
-    expect(trips.rowsWritten).toBe(1);
-    await check(counted, "TS", "Tina Sparkle", AT + 1);
     expect(trips.rowsWritten).toBe(2);
+    await check(counted, "TS", "Tina Sparkle", AT + 1);
+    expect(trips.rowsWritten).toBe(3);
   });
 
   it("queues the reveal's reports: an entry that should count, a name that shouldn't", async () => {
@@ -506,5 +506,7 @@ describe("pruning the review queue", () => {
     const { db: counted, trips } = countingDb(db);
     expect(await pruneReviewQueue(counted, NOW)).toBe(1);
     expect(trips.rowsRead).toBeLessThanOrEqual(10);
+    // Writes are what D1's free plan limits: removing an entry costs its row and its place among the one-offs at most.
+    expect(trips.rowsWritten).toBeLessThanOrEqual(2);
   });
 });
