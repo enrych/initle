@@ -5,8 +5,7 @@ import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
 import { daily } from "./daily/routes";
 import { pickDailiesAhead } from "./daily/schedule";
 import { feedback } from "./feedback/routes";
-import { rebuildPlayableInitialsIfDue } from "./names/playable-initials";
-import { calendarNow } from "./platform/calendar";
+import { rebuildPlayableInitialsIfAsked } from "./names/playable-initials";
 import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
 import { logFailure } from "./platform/log";
@@ -46,8 +45,8 @@ const api = new Hono<{ Bindings: Env }>()
  * others.
  */
 const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknown> }[] = [
-  { name: "Rebuilding the playable initials", run: (env, at) => rebuildPlayableInitialsIfDue(env.DB, at) },
-  { name: "Picking the next Dailies", run: (env) => pickDailiesAhead(env.DB, calendarNow()) },
+  { name: "Rebuilding the playable initials", run: (env, at) => rebuildPlayableInitialsIfAsked(env.DB, at) },
+  { name: "Picking the next Dailies", run: (env, at) => pickDailiesAhead(env.DB, at) },
   { name: "Queueing streak reminders", run: (env, at) => queueReminders(env, at) },
 ];
 

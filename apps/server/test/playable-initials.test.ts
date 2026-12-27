@@ -3,7 +3,7 @@
 import { DAY_MS, HOUR_MS } from "@initle/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { drawInitials } from "../src/names/initials-draw";
-import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { addName, countingDb, db, loadNamesSeed } from "./helpers";
 
 const NOW = 1_800_000_000_000;
@@ -66,7 +66,7 @@ describe("the playable initials", () => {
   });
 
   it("are the initials that enough well-known names fit, with those names and all names counted", async () => {
-    expect(await rebuildPlayableInitialsIfDue(db, NOW)).toBe((await playable()).length);
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW)).toBe((await playable()).length);
     const expected = await db
       .prepare(
         `SELECT s.initials, COUNT(DISTINCT CASE WHEN n.fame >= 100000 THEN n.id END) AS well_known, COUNT(DISTINCT n.id) AS total
@@ -82,58 +82,58 @@ describe("the playable initials", () => {
     await addNamesFitting("QZ", 14, 200_000);
     await addName(++wikidataId, "Quentin Zabar", 200_000, ["Quent Zabar", "Q Zabar"]);
     await addNamesFitting("QZ", 3, 500);
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     expect((await playable()).find((p) => p.initials === "QZ")).toMatchObject({ well_known: 15, total: 18 });
   });
 
   it("leave out initials one well-known name short", async () => {
     await addNamesFitting("QZ", 14, 200_000);
     await addNamesFitting("QZ", 30, 99_999);
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     expect((await playable()).map((p) => p.initials)).not.toContain("QZ");
   });
 
   it("have no limit on the number of letters", async () => {
     await addNamesFitting("QZXQZXQ", 15, 200_000);
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     expect((await playable()).find((p) => p.initials === "QZXQZXQ")).toMatchObject({ well_known: 15, total: 15 });
   });
 
   it("follow the owner's settings at the next run, without a deploy", async () => {
-    const atStart = await rebuildPlayableInitialsIfDue(db, NOW);
-    expect(await rebuildPlayableInitialsIfDue(db, NOW + HOUR_MS)).toBeNull();
+    const atStart = await rebuildPlayableInitialsIfAsked(db, NOW);
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW + HOUR_MS)).toBeNull();
     await setSettings(1_000_000, 15);
-    const famousOnly = await rebuildPlayableInitialsIfDue(db, NOW + 2 * HOUR_MS);
+    const famousOnly = await rebuildPlayableInitialsIfAsked(db, NOW + 2 * HOUR_MS);
     expect(famousOnly).toBeLessThan(atStart!);
     await setSettings(1_000_000, 100);
-    expect(await rebuildPlayableInitialsIfDue(db, NOW + 3 * HOUR_MS)).toBe(0);
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW + 3 * HOUR_MS)).toBe(0);
     expect(await playable()).toEqual([]);
   });
 
   it("are rebuilt only when asked: never as time passes, and when an import clears playable_rebuilt_at", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     expect((await settings())!.rebuilt_at).toBe(NOW);
     await addNamesFitting("QZ", 15, 200_000);
-    expect(await rebuildPlayableInitialsIfDue(db, NOW + 365 * DAY_MS)).toBeNull();
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW + 365 * DAY_MS)).toBeNull();
     expect((await playable()).map((p) => p.initials)).not.toContain("QZ");
 
     await db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL").run();
-    expect(await rebuildPlayableInitialsIfDue(db, NOW + 366 * DAY_MS)).not.toBeNull();
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW + 366 * DAY_MS)).not.toBeNull();
     expect((await playable()).map((p) => p.initials)).toContain("QZ");
     expect((await settings())!.rebuilt_at).toBe(NOW + 366 * DAY_MS);
   });
 
   it("keep a setting the owner changes during a rebuild asked for", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     await setSettings(100_000, 16);
-    await rebuildPlayableInitialsIfDue(changingSettingsBeforeTheBatch(db), NOW + HOUR_MS);
+    await rebuildPlayableInitialsIfAsked(changingSettingsBeforeTheBatch(db), NOW + HOUR_MS);
     expect((await settings())!.rebuilt_at).toBeNull();
   });
 
   it("take one D1 trip when no rebuild is asked for", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const { db: counted, trips } = countingDb(db);
-    await rebuildPlayableInitialsIfDue(counted, NOW + 1);
+    await rebuildPlayableInitialsIfAsked(counted, NOW + 1);
     expect(trips.n).toBe(1);
   });
 });
@@ -149,7 +149,7 @@ describe("a game's draw of initials", () => {
   const landsOn = (pool: readonly Playable[], random: number) => pool[Math.floor(random * pool.length)]!.initials;
 
   it("is exactly that many different playable initials, in the order drawn", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     const random = [0.99, 0, 0.5, 0.25];
     expect(await drawInitials(db, 4, inTurn(random))).toEqual({ result: "drawn", initials: random.map((r) => landsOn(pool, r)) });
@@ -157,14 +157,14 @@ describe("a game's draw of initials", () => {
   });
 
   it("draws again when a number comes up twice, so no initials are drawn twice", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     const draw = await drawInitials(db, 3, inTurn([0.5, 0.5, 0.5, 0.1, 0.1, 0.9]));
     expect(draw).toEqual({ result: "drawn", initials: [landsOn(pool, 0.5), landsOn(pool, 0.1), landsOn(pool, 0.9)] });
   });
 
   it("can land on every playable initials, each on an equal share of the random numbers", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     const drawn: string[] = [];
     for (let k = 0; k < pool.length; k++) {
@@ -175,7 +175,7 @@ describe("a game's draw of initials", () => {
   });
 
   it("draws at random when given no source: different games get different initials", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const games = new Set<string>();
     for (let game = 0; game < 20; game++) games.add(JSON.stringify(await drawInitials(db, 10)));
     expect(games.size).toBeGreaterThan(15);
@@ -184,7 +184,7 @@ describe("a game's draw of initials", () => {
   it("is not ready while fewer initials are playable than asked for, as before the index is imported", async () => {
     expect(await drawInitials(db, 10)).toEqual({ result: "not-ready" });
     await setSettings(1_000_000, 30);
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     expect(pool.length).toBeGreaterThan(0);
     expect(pool.length).toBeLessThan(10);
@@ -193,7 +193,7 @@ describe("a game's draw of initials", () => {
   });
 
   it("draws once more when a rebuild lands between its two reads", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const { db: rebuiltMeanwhile, reads } = shrinkingPoolAfterTheFirstRead(db, 5);
     const draw = await drawInitials(rebuiltMeanwhile, 3, inTurn([0.99, 0.5, 0]));
     const after = await playable();
@@ -203,7 +203,7 @@ describe("a game's draw of initials", () => {
   });
 
   it("takes two D1 trips", async () => {
-    await rebuildPlayableInitialsIfDue(db, NOW);
+    await rebuildPlayableInitialsIfAsked(db, NOW);
     const { db: counted, trips } = countingDb(db);
     await drawInitials(counted, 10);
     expect(trips.n).toBe(2);
