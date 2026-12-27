@@ -10,17 +10,20 @@ import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
-import { clockOffset, useDeadlinePassed } from "../../shared/time/time";
+import { clockOffset, leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
 import { checkSoloEntry, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
 
-/** A game on this device: as the server started it, and how far the server's clock is ahead of this one. */
-type RunningGame = { game: SoloGame; clockOffset: number };
+/**
+ * A game on this device: as the server started it, how far the server's clock is ahead of this one (the clock the
+ * player sees), and the least it can be ahead (when the game has surely ended on the server too).
+ */
+type RunningGame = { game: SoloGame; clockOffset: number; leastClockOffset: number };
 
-type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | { name: "reveal"; game: SoloGame; entries: PlayEntry[] };
+type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | ({ name: "reveal"; entries: PlayEntry[] } & RunningGame);
 
 /** Solo practice: pick a length, play random initials against the clock, see what you missed. Nothing is kept. */
 export function SoloPage() {
@@ -31,8 +34,8 @@ export function SoloPage() {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
       <SoloHeader />
       {stage.name === "setup" && <SoloSetup durationMs={durationMs} onDurationChange={setDurationMs} onStarted={(running) => setStage({ name: "playing", ...running })} />}
-      {stage.name === "playing" && <SoloGameScreen game={stage.game} clockOffset={stage.clockOffset} onTimeUp={(entries) => setStage({ name: "reveal", game: stage.game, entries })} />}
-      {stage.name === "reveal" && <SoloReveal game={stage.game} entries={stage.entries} onPlayAgain={() => setStage({ name: "setup" })} />}
+      {stage.name === "playing" && <SoloGameScreen game={stage.game} clockOffset={stage.clockOffset} onTimeUp={(entries) => setStage({ ...stage, name: "reveal", entries })} />}
+      {stage.name === "reveal" && <SoloReveal game={stage.game} leastClockOffset={stage.leastClockOffset} entries={stage.entries} onPlayAgain={() => setStage({ name: "setup" })} />}
     </main>
   );
 }
@@ -56,7 +59,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
     try {
       const sentAt = Date.now();
       const game = await startSoloGame(durationMs);
-      onStarted({ game, clockOffset: clockOffset(sentAt, game.startedAt) });
+      onStarted({ game, clockOffset: clockOffset(sentAt, game.startedAt), leastClockOffset: leastClockOffset(game.startedAt) });
     } catch (e) {
       toast(errorMessage(e, "Couldn't start a game. Try again."), "bad");
       setIsStarting(false);
@@ -86,7 +89,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
 }
 
 /** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
-function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeUp: (entries: PlayEntry[]) => void }) {
+function SoloGameScreen({ game, clockOffset, onTimeUp }: Pick<RunningGame, "game" | "clockOffset"> & { onTimeUp: (entries: PlayEntry[]) => void }) {
   const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
@@ -102,9 +105,9 @@ function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeU
 }
 
 /** After the game: the count, the player's entries with their reports, and the famous names they missed. */
-function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: PlayEntry[]; onPlayAgain: () => void }) {
+function SoloReveal({ game, leastClockOffset, entries, onPlayAgain }: { game: SoloGame; leastClockOffset: number; entries: PlayEntry[]; onPlayAgain: () => void }) {
   const found = foundEntries(entries);
-  const missed = useMissedNames(game, found);
+  const missed = useMissedNames(game, leastClockOffset, found);
   useEffect(() => sfx.reveal(), []);
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
@@ -127,17 +130,22 @@ function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: P
   );
 }
 
-/** The famous names the player missed, asked for once; null until they arrive. A failure leaves the list out. */
-function useMissedNames(game: SoloGame, found: IndexedName[]): IndexedName[] | null {
+/**
+ * The famous names the player missed, asked for once the game has surely ended on the server (which refuses the
+ * reveal a moment early); null until they arrive. A failure leaves the list out.
+ */
+function useMissedNames(game: SoloGame, leastClockOffset: number, found: IndexedName[]): IndexedName[] | null {
   const [missed, setMissed] = useState<IndexedName[] | null>(null);
+  const hasEndedOnServer = useDeadlinePassed(game.endsAt, leastClockOffset);
   useEffect(() => {
+    if (!hasEndedOnServer) return;
     loadSoloReveal({ token: game.token, foundNameIds: nameIdsOf(found) })
       .then((reveal) => setMissed(reveal.missed))
       .catch((e: unknown) => {
         toast(errorMessage(e, "Couldn't load the names you missed."), "bad");
         setMissed([]);
       });
-  }, [game.token]);
+  }, [game.token, hasEndedOnServer]);
   return missed;
 }
 

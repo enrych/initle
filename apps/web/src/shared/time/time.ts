@@ -41,6 +41,14 @@ export function clockOffset(sentAt: number, serverNow: number): number {
 }
 
 /**
+ * The least the server's clock can be ahead of this one, from a response carrying the server's time `serverNow`: the
+ * server read its clock before the response arrived. A server deadline passed by this offset has passed on the server.
+ */
+export function leastClockOffset(serverNow: number): number {
+  return serverNow - Date.now();
+}
+
+/**
  * Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. A hidden page's
  * timers can fire late or not at all, so it checks again whenever the page is shown.
  */
