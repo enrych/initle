@@ -10,7 +10,7 @@ import { toast } from "../src/shared/ui/Toasts";
 // What the player is told, without the toasts' animations.
 vi.mock("../src/shared/ui/Toasts", () => ({ toast: vi.fn() }));
 
-const FOUND = { nameId: 2, name: "Robert Plant", receipt: "r-plant" };
+const FOUND = { nameId: 2, name: "Robert Plant", spelling: "Robert Plant", receipt: "r-plant" };
 
 let container: HTMLElement;
 let root: Root;
@@ -38,7 +38,8 @@ function showReveal() {
   return { sent, requests };
 }
 
-const reportButton = () => container.querySelector("button")!;
+/** The row's report button: the name beside it opens its details. */
+const reportButton = () => container.querySelector<HTMLButtonElement>("li button:not([aria-expanded])")!;
 const toasts = () => vi.mocked(toast).mock.calls.map(([text]) => text);
 const clickReport = () => act(() => reportButton().click());
 const settled = (settle: () => void) => act(async () => settle());

@@ -27,10 +27,18 @@ export async function loadNamesSeed(): Promise<void> {
   for (const statement of seed.split("\n").filter((line) => line.trim() && !line.startsWith("--"))) await db.prepare(statement).run();
 }
 
-/** Add a name to the index as the import would: its own spellings and those of its alternate names, each with its fame. Returns its id. */
-export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = []): Promise<number> {
-  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
-  const spellings = [name, ...alternateNames].flatMap(spellingsOf).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id, fame }));
+/** What the import may know of a name, for its details. */
+type NameAbout = Partial<Pick<typeof names.$inferInsert, "kind" | "year" | "country" | "description">>;
+
+/**
+ * Add a name to the index as the import would: its own spellings, then those of its alternate names, each as written
+ * and with its fame. Returns its id.
+ */
+export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = [], about: NameAbout = {}): Promise<number> {
+  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame, ...about }).returning({ id: names.id });
+  const spellingRows = (written: string) =>
+    spellingsOf(written).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id, fame, spelling: written }));
+  const spellings = [name, ...alternateNames].flatMap(spellingRows);
   await orm.insert(nameSpellings).values(spellings).onConflictDoNothing();
   return row!.id;
 }

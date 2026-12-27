@@ -1,11 +1,12 @@
 import { emojiAvatar, initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
-export const name = (nameId: number, text: string): IndexedName => ({ nameId, name: text });
+/** A name as the index gives it: found by, or shown as, `spelling` (its own name unless given). */
+export const name = (nameId: number, text: string, spelling = text): IndexedName => ({ nameId, name: text, spelling });
 
 /** Ids no timestamp or score in these tests can equal, so a leak shows in a serialised view. */
 export const NAMES = {
   breakingBad: name(777_001, "Breaking Bad"),
-  bigBang: name(777_002, "Big Bang"),
+  bigBang: name(777_002, "The Big Bang Theory", "Big Bang"),
   badBoys: name(777_003, "Bad Boys"),
   babyBoom: name(777_004, "Baby Boom"),
   bugsBunny: name(777_005, "Bugs Bunny"),

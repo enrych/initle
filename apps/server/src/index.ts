@@ -7,6 +7,7 @@ import { daily } from "./daily/routes";
 import { pickDailiesAhead } from "./daily/schedule";
 import { feedback } from "./feedback/routes";
 import { rebuildPlayableInitialsIfAsked } from "./names/playable-initials";
+import { names } from "./names/routes";
 import { pruneReviewQueue } from "./names/review-queue";
 import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
@@ -31,6 +32,7 @@ const api = new Hono<{ Bindings: Env }>()
   .route("/", rooms)
   .route("/", daily)
   .route("/", solo)
+  .route("/", names)
   .route("/", players)
   .route("/", auth)
   .route("/", push)

@@ -50,7 +50,12 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   const yourNames = page.getByRole("region", { name: "Your names" });
   await expect(yourNames.getByRole("listitem")).toHaveText([`${toFind}Shouldn't count`], { timeout: GAME_OVER_TIMEOUT_MS });
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toHaveText(bestKnownOther);
+  const firstMissed = page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first();
+  await expect(firstMissed).toHaveText(bestKnownOther);
+  // Its details open from the server when tapped: the dev seed knows only its name and its Wikidata item so far.
+  await firstMissed.getByRole("button", { name: bestKnownOther, exact: true }).click();
+  await expect(firstMissed.getByRole("button", { name: bestKnownOther, exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(firstMissed.getByRole("link", { name: "Read on Wikipedia" })).toHaveAttribute("href", /^https:\/\/www\.wikidata\.org\/wiki\/Special:GoToLinkedPage\/enwiki\/Q\d+$/);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
   await expect(didNotCount.getByRole("listitem")).toHaveText([`${NOT_A_NAME}Should count`]);
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { emojiAvatar } from "../../src";
+import { emojiAvatar, type IndexedName } from "../../src";
 import { NAMES, RoundsSim, lobby, playing } from "./harness";
 
-/** Whether a serialised view gives the name away, by its text or its id. */
-const shows = (view: unknown, found: { nameId: number; name: string }) => {
+/** Whether a serialised view gives the name away, by its text, its spelling or its id. */
+const shows = (view: unknown, found: IndexedName) => {
   const json = JSON.stringify(view);
-  return json.includes(found.name) || json.includes(String(found.nameId));
+  return json.includes(found.name) || json.includes(found.spelling) || json.includes(String(found.nameId));
 };
 
 /** Ana found Breaking Bad and Big Bang, Ben found Bad Boys, Cy nothing yet. */

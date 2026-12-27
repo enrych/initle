@@ -1,6 +1,6 @@
 import type { RoundsView } from "@initle/core/client";
 import { motion } from "motion/react";
-import { RevealList, RevealRow } from "../../shared/play/RevealLists";
+import { RevealList, RevealNameRow } from "../../shared/play/RevealLists";
 import { cn } from "../../shared/ui/cn";
 import { useOnStage } from "../../shared/ui/screenSize";
 import { RoomAvatar } from "./Players";
@@ -16,7 +16,7 @@ export function RoundNames({ view }: { view: Revealed }) {
     <RevealList title="Names found">
       {names.length === 0 && <p className="text-sm font-bold text-muted">Nobody found a name this time.</p>}
       {names.map((name) => (
-        <RevealRow key={name.nameId} text={name.name} className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}>
+        <RevealNameRow key={name.nameId} name={name} className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}>
           <span className="flex shrink-0 items-center gap-2">
             <span className="flex -space-x-2">
               {name.finderIds.flatMap((finderId) => {
@@ -26,7 +26,7 @@ export function RoundNames({ view }: { view: Revealed }) {
             </span>
             <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline tabular-nums", onStage ? "text-2xl" : "text-sm")}>+{name.points}</span>
           </span>
-        </RevealRow>
+        </RevealNameRow>
       ))}
     </RevealList>
   );
@@ -59,7 +59,7 @@ export function NobodyFound({ view }: { view: Revealed }) {
   return (
     <RevealList title="Famous ones nobody found">
       {view.reveal.misses.map((name) => (
-        <RevealRow key={name.nameId} text={name.name} className="text-2xl" />
+        <RevealNameRow key={name.nameId} name={name} className="text-2xl" />
       ))}
     </RevealList>
   );

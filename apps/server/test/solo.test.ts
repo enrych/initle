@@ -139,7 +139,7 @@ describe("starting a game", () => {
 describe("an entry", () => {
   it("that is a name for the initials is accepted, however it is typed, and never queued for review", async () => {
     const game = await startGame();
-    const pattinson = { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", receipt: expect.any(String) };
+    const pattinson = { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", spelling: "Robert Pattinson", receipt: expect.any(String) };
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: pattinson });
     expect(await enter(game, "  robert   pattinson ")).toEqual({ status: 200, body: pattinson });
     expect(await reviews()).toEqual([]);
@@ -149,13 +149,13 @@ describe("an entry", () => {
     const game = await startGame();
     const plant = nameIds["Robert Plant"]!;
     const again = await enter(game, "robert plant", [nameIds["Robert Pattinson"]!, plant]);
-    expect(again).toEqual({ status: 200, body: { result: "already_found", nameId: plant, name: "Robert Plant" } });
+    expect(again).toEqual({ status: 200, body: { result: "already_found", nameId: plant, name: "Robert Plant", spelling: "Robert Plant" } });
   });
 
   it("that is misspelt is offered its correction, credited only when the corrected name is sent, and queued as corrected", async () => {
     const game = await startGame();
     expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
-    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", receipt: expect.any(String) } });
+    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", spelling: "Robert Pattinson", receipt: expect.any(String) } });
     expect(await reviews()).toEqual([{ kind: "corrected", initials: INITIALS, text: "robert patinson", count: 1 }]);
   });
 
@@ -225,7 +225,7 @@ describe("the reveal", () => {
     const found = ["Robert Pattinson", "Ricky Ponting"];
     const revealed = await reveal(game, found.map((name) => nameIds[name]!));
     const missed = NAMES.filter((name) => !found.includes(name)).slice(0, 10);
-    expect(revealed).toEqual({ status: 200, body: { missed: missed.map((name) => ({ nameId: nameIds[name], name })) } });
+    expect(revealed).toEqual({ status: 200, body: { missed: missed.map((name) => ({ nameId: nameIds[name], name, spelling: name })) } });
   });
 });
 

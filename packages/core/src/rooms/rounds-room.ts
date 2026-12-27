@@ -7,8 +7,12 @@ import { DEFAULT_ROUNDS_SETTINGS, type RoundsSettings } from "./settings";
 /** names.id in D1. */
 export type NameId = number;
 
-/** A name from the names index, as the server looked it up: its id and how it is shown. */
-export type IndexedName = { nameId: NameId; name: string };
+/**
+ * A name from the names index, as the server looked it up for a round's initials: its id, its own name, and its
+ * `spelling`, the way it is written to fit the initials: the alternate name it was found by or is best known by
+ * there ("Saint Augustine" under SA), else its own name.
+ */
+export type IndexedName = { nameId: NameId; name: string; spelling: string };
 
 /** A name found in a round: who found it, and what it scored for each of them. */
 export type ScoredName = IndexedName & { finderIds: string[]; points: number };
