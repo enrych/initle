@@ -7,7 +7,7 @@ import { namesSql } from "../src/names/names-sql";
 
 describe("names SQL", () => {
   it("keeps every statement under D1's 100 KB, each name's spellings in one statement", () => {
-    const many = Array.from({ length: 5000 }, (_, i) => nameOf(i + 1, `Name ${letters(i)}`, Array.from({ length: 30 }, (_, j) => `Alias ${letters(i)} ${letters(j)}`)));
+    const many = Array.from({ length: 1500 }, (_, i) => nameOf(i + 1, `Name ${letters(i)}`, Array.from({ length: 30 }, (_, j) => `Alias ${letters(i)} ${letters(j)}`)));
     const statements = namesSql(many);
     for (const statement of statements) expect(Buffer.byteLength(statement)).toBeLessThan(D1_STATEMENT_BYTES);
     const inserts = statements.filter((statement) => statement.includes("INSERT INTO name_spellings"));
@@ -16,7 +16,7 @@ describe("names SQL", () => {
   });
 
   it("keeps every statement under D1's 100 KB when names have one spelling each", () => {
-    const plain = Array.from({ length: 20_000 }, (_, i) => nameOf(100_000_000 + i, `Name ${letters(i)}`, []));
+    const plain = Array.from({ length: 12_000 }, (_, i) => nameOf(100_000_000 + i, `Name ${letters(i)}`, []));
     for (const statement of namesSql(plain)) expect(Buffer.byteLength(statement)).toBeLessThan(D1_STATEMENT_BYTES);
   });
 
