@@ -1,5 +1,5 @@
 import { chunk } from "@initle/core";
-import { and, eq, nameSettings, playableInitials, sql } from "@initle/db";
+import { and, dailies, eq, gte, nameSettings, notInArray, playableInitials, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import type { PlayableBar } from "./index-queries";
 
@@ -17,11 +17,24 @@ export const PLAYABLE = {
     orm.select({ well_known_fame: nameSettings.well_known_fame, min_well_known: nameSettings.min_well_known, playable_rebuilt_at: nameSettings.playable_rebuilt_at }).from(nameSettings),
   /** How many initials are playable: their draw numbers run from 1 to this. */
   count: (orm: Database) => orm.select({ count: sql<number>`COALESCE(MAX(${playableInitials.draw_number}), 0)` }).from(playableInitials),
-  byDrawNumbers: (orm: Database, drawNumbers: readonly number[]) =>
+  /** The draw numbers of the playable initials that are the Daily of `from` or a later date. */
+  drawNumbersOfDailiesFrom: (orm: Database, from: string) =>
+    orm
+      .select({ draw_number: playableInitials.draw_number })
+      .from(dailies)
+      .innerJoin(playableInitials, eq(playableInitials.initials, dailies.initials))
+      .where(gte(dailies.daily_date, from)),
+  /** The playable initials at these draw numbers, but those that are the Daily of `dailiesFrom` or a later date. */
+  byDrawNumbersNotDailiesFrom: (orm: Database, drawNumbers: readonly number[], dailiesFrom: string) =>
     orm
       .select({ initials: playableInitials.initials, draw_number: playableInitials.draw_number })
       .from(playableInitials)
-      .where(sql`${playableInitials.draw_number} IN (SELECT value FROM json_each(${JSON.stringify(drawNumbers)}))`),
+      .where(
+        and(
+          sql`${playableInitials.draw_number} IN (SELECT value FROM json_each(${JSON.stringify(drawNumbers)}))`,
+          notInArray(playableInitials.initials, orm.select({ initials: dailies.initials }).from(dailies).where(gte(dailies.daily_date, dailiesFrom))),
+        ),
+      ),
 };
 
 /** The owner's settings row. */

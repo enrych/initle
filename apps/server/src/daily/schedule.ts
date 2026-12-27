@@ -1,6 +1,6 @@
 // The Daily's schedule: each date's initials are picked from the playable ones ahead of time by the hourly job, so
 // requests only read.
-import { type RandomSource, cryptoRandom, dateDay, dayDate, dayNumber } from "@initle/core";
+import { type RandomSource, cryptoRandom, dateDay, dayDate, earliestDayInUse } from "@initle/core";
 import { database } from "@initle/db/d1";
 import { DAILIES } from "./dailies-repo";
 
@@ -26,7 +26,7 @@ export type DailyPick = { result: "picked"; initials: string } | { result: "not-
  * none. Without playable initials it picks none and logs an error, so the alert fires and the next run tries again.
  */
 export async function pickDailiesAhead(db: D1Database, now: number, random: RandomSource = cryptoRandom): Promise<void> {
-  const dates = Array.from({ length: AHEAD_DAYS + 2 }, (_, ahead) => dayDate(dayNumber(now) - 1 + ahead));
+  const dates = Array.from({ length: AHEAD_DAYS + 2 }, (_, ahead) => dayDate(earliestDayInUse(now) + ahead));
   const unpicked = await DAILIES.datesWithout(database(db), dates);
   for (const { daily_date } of unpicked) {
     const pick = await pickDaily(db, daily_date, random);
