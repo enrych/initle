@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  ENTRY_NOT_CHECKED,
   EntryReportKind,
   type EntryResult,
   type ErrorCode,
@@ -58,7 +59,6 @@ const SEAT_ID_LENGTH = 12;
 const WRITES_PAUSED: Refusal = { code: "TRY_AGAIN", message: BACK_SOON };
 const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
 const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
-const CHECK_FAILED = "Couldn't check that. Try again.";
 const REPORTS_IN_REVEAL = "Entries are reported from the round's reveal.";
 const REPORT_NOT_VALID = "That entry can't be reported here.";
 const TOO_FAST = "Slow down.";
@@ -263,7 +263,7 @@ export class Room extends Server<Env> {
    */
   private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
     const check = await checkEntryInTime(this.env.DB, initials, entry.text, receivedAt);
-    if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: CHECK_FAILED });
+    if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ENTRY_NOT_CHECKED });
     if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
     if (check.result === "not_counted") {
       const receipt = await signEntryReceipt({ initials, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });

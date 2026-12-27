@@ -1,4 +1,4 @@
-import { DEFAULT_ROUNDS_SETTINGS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, ENTRY_NOT_CHECKED, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -96,7 +96,7 @@ function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeU
     if (hasEnded) onTimeUp(entries.current);
   }, [hasEnded]);
 
-  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
+  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
   const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
   return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
 }

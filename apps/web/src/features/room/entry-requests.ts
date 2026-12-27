@@ -1,12 +1,12 @@
 // A player's entries over the room socket: each is numbered, and its reply (found by that number) settles it. A reply
 // can be lost with the connection, so an entry that waits too long fails and can be sent again.
-import type { ClientMessage, EntryResult, ServerMessage } from "@initle/core/client";
+import { type ClientMessage, ENTRY_NOT_CHECKED, type EntryResult, type ServerMessage } from "@initle/core/client";
 
 /** Longer than the server takes to check an entry and give up on it. */
 export const ENTRY_REPLY_TIMEOUT_MS = 10_000;
 
-const NOT_SENT = "Not connected. Try again in a moment.";
-const NO_REPLY = "Couldn't check that. Try again.";
+/** What a player is told when the room socket isn't open: nothing was sent. */
+export const NOT_CONNECTED = "Not connected. Try again in a moment.";
 
 export type EntryReply = Extract<ServerMessage, { type: "entry-result" | "entry-refused" }>;
 
@@ -36,9 +36,9 @@ export function createEntryRequests(): EntryRequests {
   return {
     check(text, send) {
       const entryId = ++lastEntryId;
-      if (!send({ type: "entry", entryId, text })) return Promise.reject(new Error(NOT_SENT));
+      if (!send({ type: "entry", entryId, text })) return Promise.reject(new Error(NOT_CONNECTED));
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => fail(entryId, NO_REPLY), ENTRY_REPLY_TIMEOUT_MS);
+        const timer = setTimeout(() => fail(entryId, ENTRY_NOT_CHECKED), ENTRY_REPLY_TIMEOUT_MS);
         waiting.set(entryId, { resolve, reject, timer });
       });
     },
@@ -51,7 +51,7 @@ export function createEntryRequests(): EntryRequests {
       entry.resolve(reply.result);
     },
     failAll() {
-      for (const entryId of [...waiting.keys()]) fail(entryId, NO_REPLY);
+      for (const entryId of [...waiting.keys()]) fail(entryId, ENTRY_NOT_CHECKED);
     },
   };
 }

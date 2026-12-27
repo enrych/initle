@@ -1,3 +1,4 @@
+import { ENTRY_NOT_CHECKED } from "@initle/core/client";
 import type { PlaySession, PlayState } from "../../../shared/play/play-session";
 import { PlayScreen } from "../../../shared/play/PlayScreen";
 import { errorMessage } from "../../../shared/ui/errorMessage";
@@ -12,7 +13,7 @@ type Play = PlayState & Pick<PlaySession, "type" | "submit">;
 export function RoundScreen({ play }: { play: Play }) {
   const { view, offset } = useRoom();
   const round = view.round!;
-  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
+  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
   // While paused the room has no deadline: the clock shows the time the round had left, under the pause overlay.
   const deadline = view.deadline ?? view.serverNow + (view.paused?.remaining ?? 0);
   const header = (

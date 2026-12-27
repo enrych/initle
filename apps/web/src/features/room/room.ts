@@ -56,6 +56,7 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
       ws.close();
     };
 
+    let isWaitingForLobby = false;
     const join = () => void playerReady().then(() => sendIfOpen(ws, joinMessage()));
     ws.addEventListener("open", () => {
       setStatus("open");
@@ -71,12 +72,16 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
       if (msg.type === "view") {
         setView(msg.view);
         // Turned away while a game was on: the room shows it as it does the stage screen, and takes the seat once it is over.
-        if (role === SocketRole.PLAYER && msg.view.me === null && msg.view.phase === "lobby") join();
+        if (isWaitingForLobby && msg.view.phase === "lobby") {
+          isWaitingForLobby = false;
+          join();
+        }
       } else if (msg.type === "entry-result" || msg.type === "entry-refused") entryRequests.settle(msg);
       else if (msg.type === "pong") setOffset(clockOffset(msg.t, msg.serverNow));
       else if (msg.type === "event") eventListeners.current.forEach((fn) => fn(msg.event));
       else if (msg.type === "error") {
         if (msg.code === "ROOM_NOT_FOUND") stop("not-found");
+        if (msg.code === "GAME_IN_PROGRESS") isWaitingForLobby = true;
         errorListeners.current.forEach((fn) => fn(msg));
       }
     });

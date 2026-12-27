@@ -5,11 +5,10 @@ import { Board } from "../../../shared/game/Board";
 import { type PlayEntry, foundEntries, notCountedEntries } from "../../../shared/play/play-session";
 import { RevealLists } from "../../../shared/play/RevealLists";
 import { Button } from "../../../shared/ui/ui";
-import { useRoom } from "../room";
+import { NOT_CONNECTED } from "../entry-requests";
+import { roomRoles, useRoom } from "../room";
 import { roundLabel } from "../round-label";
 import { RoundNames, RoundStandings } from "../RoundResults";
-
-const NOT_SENT = "Not connected. Try again in a moment.";
 
 /**
  * A round's end: the scores so far, every name found with its finders and points, then the player's own entries with
@@ -19,12 +18,12 @@ export function RevealScreen({ entries }: { entries: PlayEntry[] }) {
   const { view, send } = useRoom();
   const round = view.round!;
   const reveal = view.reveal!;
-  const isHost = view.hostId === view.me;
+  const { isHost } = roomRoles(view);
   const isLastRound = round.index + 1 === round.total;
   useEffect(() => sfx.reveal(), []);
 
   const report = async (receipt: string) => {
-    if (!send({ type: "report", receipt })) throw new Error(NOT_SENT);
+    if (!send({ type: "report", receipt })) throw new Error(NOT_CONNECTED);
   };
 
   return (
