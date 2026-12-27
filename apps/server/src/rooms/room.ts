@@ -9,6 +9,7 @@ import {
   initialRoundsRoom,
   parseClientMessage,
   reduceRounds,
+  ReportRefusalCode,
   RoomCloseCode,
   SocketRole,
   toRoundsView,
@@ -62,6 +63,7 @@ const NO_INITIALS = "Initle has no initials to play yet. Try again in a little w
 const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
 const REPORTS_IN_REVEAL = "Entries are reported from the round's reveal.";
 const REPORT_NOT_VALID = "That entry can't be reported here.";
+const REPORT_NOT_QUEUED = "Couldn't send that report. Try again.";
 const TOO_FAST = "Slow down.";
 
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
@@ -69,6 +71,7 @@ type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 type ReportMessage = Extract<ClientMessage, { type: "report" }>;
 /** Why the room turned a message away, as the sender is told. */
 type Refusal = { code: ErrorCode; message: string };
+type ReportRefusal = { code: ReportRefusalCode; message: string };
 /** Signs an entry's receipt, for the report it may take from the reveal. */
 type SignEntryReceipt = (receipt: EntryReceipt) => Promise<string>;
 
@@ -237,12 +240,12 @@ export class Room extends Server<Env> {
     await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, place, receivedAt, signEntryReceipt));
   }
 
-  /** In maintenance a game, an entry or a report would write to the review queue: refused, as Solo's are. */
+  /** In maintenance a game or an entry would write to the review queue: refused, as Solo's are. */
   private writesPausedRefusal(): Refusal | null {
     return writesPaused(this.env) ? WRITES_PAUSED : null;
   }
 
-  /** Why an entry or report is over its player's or the room's budget; null when it is within both. */
+  /** Why an entry is over its player's or the room's budget (reports count too); null when it is within both. */
   private entryBudgetRefusal(playerId: string, now: number): Refusal | null {
     return this.entryBudgets.isOver(playerId, now) ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
   }
@@ -286,22 +289,30 @@ export class Room extends Server<Env> {
     this.sendTo(conn, { type: "entry-result", entryId, result });
   }
 
-  /** A report from the reveal goes to the review queue: the entry its receipt names, signed in the revealed round. */
+  /** A report from the reveal: the reporter alone is told whether it went to the review queue. */
   private async report(conn: Connection<ConnState>, playerId: string, report: ReportMessage, now: number) {
-    const refusal = this.writesPausedRefusal() ?? this.entryBudgetRefusal(playerId, now);
-    if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
-    const secret = roomSigningSecret(this.env);
-    if (secret === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
-    if (this.state.phase !== "reveal") return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: REPORTS_IN_REVEAL });
-    const receipt = await readEntryReceipt(secret, report.receipt, this.placeOfRound(this.state.round));
-    if (!receipt) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: REPORT_NOT_VALID });
-    try {
-      await recordReport(this.env.DB, receipt.kind, { initials: receipt.initials, text: receipt.text }, now);
-    } catch (e) {
-      logFailure("Queueing a room report failed", e);
-    }
+    const refusal = await this.queueReport(playerId, report.receipt, now);
+    if (refusal) return this.sendTo(conn, { type: "report-refused", requestId: report.requestId, ...refusal });
+    this.sendTo(conn, { type: "report-accepted", requestId: report.requestId });
   }
 
+  /** Queues the report on the entry `receipt` names, signed in the revealed round; why not, when it isn't queued. */
+  private async queueReport(playerId: string, receipt: string, now: number): Promise<ReportRefusal | null> {
+    if (writesPaused(this.env)) return { code: ReportRefusalCode.MAINTENANCE, message: BACK_SOON };
+    if (this.entryBudgets.isOver(playerId, now)) return { code: ReportRefusalCode.RATE_LIMITED, message: TOO_FAST };
+    const secret = roomSigningSecret(this.env);
+    if (secret === null) return { code: ReportRefusalCode.TRY_AGAIN, message: ROOMS_UNAVAILABLE };
+    if (this.state.phase !== "reveal") return { code: ReportRefusalCode.OUT_OF_WINDOW, message: REPORTS_IN_REVEAL };
+    const entry = await readEntryReceipt(secret, receipt, this.placeOfRound(this.state.round));
+    if (!entry) return { code: ReportRefusalCode.INVALID_RECEIPT, message: REPORT_NOT_VALID };
+    try {
+      await recordReport(this.env.DB, entry.kind, { initials: entry.initials, text: entry.text }, now);
+      return null;
+    } catch (e) {
+      logFailure("Queueing a room report failed", e);
+      return { code: ReportRefusalCode.TRY_AGAIN, message: REPORT_NOT_QUEUED };
+    }
+  }
 
   /** Seat this socket (a new seat, or the token's own again) and close any older socket of the same seat. */
   private async join(conn: Connection<ConnState>, msg: JoinMessage) {

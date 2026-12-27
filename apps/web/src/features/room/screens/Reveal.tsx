@@ -5,7 +5,6 @@ import { Board } from "../../../shared/game/Board";
 import { type PlayEntry, foundEntries, notCountedEntries } from "../../../shared/play/play-session";
 import { RevealLists } from "../../../shared/play/RevealLists";
 import { Button } from "../../../shared/ui/ui";
-import { NOT_CONNECTED } from "../entry-requests";
 import { roomRoles, useRoom } from "../room";
 import { roundLabel } from "../round-label";
 import { RoundNames, RoundStandings } from "../RoundResults";
@@ -15,16 +14,12 @@ import { RoundNames, RoundStandings } from "../RoundResults";
  * their reports, and the famous names nobody found.
  */
 export function RevealScreen({ entries }: { entries: PlayEntry[] }) {
-  const { view, send } = useRoom();
+  const { view, send, reportEntry } = useRoom();
   const round = view.round!;
   const reveal = view.reveal!;
   const { isHost } = roomRoles(view);
   const isLastRound = round.index + 1 === round.total;
   useEffect(() => sfx.reveal(), []);
-
-  const report = async (receipt: string) => {
-    if (!send({ type: "report", receipt })) throw new Error(NOT_CONNECTED);
-  };
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 flex-col gap-4">
@@ -39,7 +34,7 @@ export function RevealScreen({ entries }: { entries: PlayEntry[] }) {
         </Button>
       )}
       <RoundNames view={{ ...view, reveal }} />
-      <RevealLists found={foundEntries(entries)} notCounted={notCountedEntries(entries)} missed={reveal.misses} onReport={report} />
+      <RevealLists found={foundEntries(entries)} notCounted={notCountedEntries(entries)} missed={reveal.misses} onReport={reportEntry} />
     </motion.div>
   );
 }

@@ -5,12 +5,15 @@ import { errorMessage } from "../ui/errorMessage";
 import { toast } from "../ui/Toasts";
 import type { NotCountedEntry } from "./play-session";
 
+/** What a player is told when a report wasn't sent, and nothing more specific is known. */
+export const REPORT_NOT_SENT = "Couldn't send that report. Try again.";
+
 type Props = {
   found: FoundName[];
   notCounted: NotCountedEntry[];
   /** The best-known names the player didn't find. */
   missed: IndexedName[];
-  /** Sends the report an entry's receipt names to the game's review queue; rejects when it couldn't be sent. */
+  /** Sends the report an entry's receipt names to the game's review queue; rejects when it wasn't queued. */
   onReport: (receipt: string) => Promise<void>;
 };
 
@@ -78,7 +81,7 @@ function ReportButton({ label, text, onReport }: { label: string; text: string; 
       await onReport();
       setStatus("reported");
     } catch (e) {
-      toast(errorMessage(e, "Couldn't send that report. Try again."), "bad");
+      toast(errorMessage(e, REPORT_NOT_SENT), "bad");
       setStatus("open");
     }
   };

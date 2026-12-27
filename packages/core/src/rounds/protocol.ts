@@ -45,10 +45,27 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("start") }),
   /** `entryId`: the sender's own number for the entry, echoed in its reply. */
   z.strictObject({ type: z.literal("entry"), entryId: z.number().int().nonnegative(), text: EntryText }),
-  /** From the reveal: the receipt of one of the player's entries of the round, as its reply carried it. */
-  z.strictObject({ type: z.literal("report"), receipt: EntryReceiptText }),
+  /**
+   * From the reveal: the receipt of one of the player's entries of the round, as its reply carried it. `requestId`: the
+   * sender's own number for the report, echoed in its reply.
+   */
+  z.strictObject({ type: z.literal("report"), requestId: z.number().int().nonnegative(), receipt: EntryReceiptText }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
+
+/** Why the room didn't take a report. */
+export const ReportRefusalCode = {
+  /** The receipt is forged, altered, or from another round or room. */
+  INVALID_RECEIPT: "INVALID_RECEIPT",
+  /** Reports are taken only during the round's reveal. */
+  OUT_OF_WINDOW: "OUT_OF_WINDOW",
+  /** Over the player's or the room's budget of entries and reports. */
+  RATE_LIMITED: "RATE_LIMITED",
+  MAINTENANCE: "MAINTENANCE",
+  /** The room couldn't read or queue it just now: sending it again may work. */
+  TRY_AGAIN: "TRY_AGAIN",
+} as const;
+export type ReportRefusalCode = (typeof ReportRefusalCode)[keyof typeof ReportRefusalCode];
 
 export type ServerMessage =
   | { type: "view"; view: RoundsView }
@@ -59,6 +76,10 @@ export type ServerMessage =
   | { type: "entry-result"; entryId: number; result: EntryResult }
   /** To the typist only: entry `entryId` wasn't checked (too fast, or the check failed). Sending it again may work. */
   | { type: "entry-refused"; entryId: number; code: ErrorCode; message: string }
+  /** To the reporter only: report `requestId` is in the review queue. */
+  | { type: "report-accepted"; requestId: number }
+  /** To the reporter only: report `requestId` was not taken. */
+  | { type: "report-refused"; requestId: number; code: ReportRefusalCode; message: string }
   | { type: "pong"; t: number; serverNow: number };
 
 export function parseClientMessage(raw: string): ClientMessage | null {
