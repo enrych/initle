@@ -370,7 +370,13 @@ export const nameRulings = sqliteTable(
 /** Why an entry is in the review queue: what its check made of it, or what a player reported in the reveal. */
 export const ENTRY_REVIEW_KINDS = ["corrected", "not_counted", "should_count", "should_not_count"] as const;
 
-/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare: a new entry writes one row, not two. */
+/**
+ * An entry typed once, as its check queued it: what the hourly job prunes when it is old. A report is never one.
+ * Written out, not bound: the index below is used only by a query that says exactly this.
+ */
+export const ONE_OFF_ENTRY_REVIEW = sql`count = 1 AND kind IN ('corrected', 'not_counted')`;
+
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare: the key is the table, so no key index is written too. */
 export const entryReviews = sqliteTable(
   "entry_reviews",
   {
@@ -390,6 +396,7 @@ export const entryReviews = sqliteTable(
     check("entry_reviews_count", sql`count >= 1`),
     check("entry_reviews_corrected_names", sql`(kind = 'corrected') = (corrected_name_id IS NOT NULL)`),
     index("entry_reviews_corrected_name_id").on(t.corrected_name_id).where(sql`corrected_name_id IS NOT NULL`),
+    index("entry_reviews_one_offs").on(t.last_at).where(ONE_OFF_ENTRY_REVIEW),
   ],
 );
 
