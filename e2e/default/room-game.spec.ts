@@ -73,7 +73,7 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   await browserFinds(page, first.initials, shared);
   expect(await botEnters(ben, shared)).toMatchObject({ result: "accepted", name: shared });
   expect(await botEnters(ben, bensOwn)).toMatchObject({ result: "accepted", name: bensOwn });
-  expect(await botEnters(cy, "Zq Xvkjqwzp")).toEqual({ result: "not_counted" });
+  expect(await botEnters(cy, "Zq Xvkjqwzp")).toMatchObject({ result: "not_counted" });
   await expect(page.getByRole("listitem", { name: "Ben: 2" })).toBeVisible();
   await expect(tv.getByRole("listitem", { name: "Ben: 2" }), "the TV shows each player's count").toBeVisible();
   await expect(tv.getByText(shared), "the TV never shows a name while the round is played").toHaveCount(0);

@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
-import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/room";
+import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
 import { addName, countingDb, db, newToken } from "./helpers";
 

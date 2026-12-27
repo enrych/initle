@@ -21,21 +21,17 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { checkEntry } from "../names/entry-check";
-import { type EntryReceipt, readReceipt, signReceipt } from "../names/entry-receipt";
+import { type EntryReceipt, signReceipt } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
-import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
-import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
-import { withTimeout } from "../platform/timeout";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
-import { TOO_LATE, findReplyOf } from "./entry-replies";
 import { InFlightWork } from "./in-flight";
 import { MessageWindows } from "./message-windows";
+import { EntryBudgets, TOO_LATE, checkEntryInTime, findReplyOf, readEntryReceipt, roomSigningSecret } from "./round-entries";
 import { findRoundMisses } from "./round-misses";
 import { seatToken } from "./seat-tokens";
 import { socketRole } from "./socket-role";
@@ -56,22 +52,8 @@ export const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
-/**
- * Entries and reports per player per window: one a second, 2-3x the fastest a person types names. Counted by seat, so
- * a reconnect doesn't reset it.
- */
-export const PLAYER_ENTRY_LIMIT = 60;
-/** Entries per room per window: a full room typing a name every two seconds each. Bounds what one room asks of D1. */
-export const ROOM_ENTRY_LIMIT = 300;
-export const ENTRY_WINDOW_MS = 60_000;
-/** How long an entry's check may take before its typist is told to send it again. A round's end waits this long at most. */
-export const ENTRY_CHECK_TIMEOUT_MS = 3_000;
-/** The one key the room's own entry count is kept under. */
-const WHOLE_ROOM = "room";
 
 const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
-/** The feature the signing secret's check names when the Worker has none. */
-const SIGNED_FEATURE = "Rooms";
 const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
 const CHECK_FAILED = "Couldn't check that. Try again.";
 const REPORTS_IN_REVEAL = "Entries are reported from the round's reveal.";
@@ -170,9 +152,7 @@ export class Room extends Server<Env> {
 
   /** Each socket's messages (SOCKET_LIMIT). */
   private socketMessages = new MessageWindows(SOCKET_WINDOW_MS);
-  /** Each seat's entries and reports (PLAYER_ENTRY_LIMIT), and the whole room's entries (ROOM_ENTRY_LIMIT). */
-  private playerEntries = new MessageWindows(ENTRY_WINDOW_MS);
-  private roomEntries = new MessageWindows(ENTRY_WINDOW_MS);
+  private entryBudgets = new EntryBudgets();
   /** Entries being checked: a round's end waits for them. */
   private entryChecks = new InFlightWork();
 
@@ -217,7 +197,7 @@ export class Room extends Server<Env> {
 
   /** The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. */
   private async startGame(conn: Connection<ConnState>, playerId: string) {
-    if (this.signingSecret() === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
+    if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const initials = await this.drawGameInitials();
     if (!initials) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: NO_INITIALS });
     await this.apply({ type: "start", playerId, initials }, conn);
@@ -241,7 +221,7 @@ export class Room extends Server<Env> {
   private async enter(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, receivedAt: number) {
     const refusal = this.entryBudgetRefusal(playerId, receivedAt);
     if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
-    const secret = this.signingSecret();
+    const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const initials = this.initialsTakingEntriesAt(receivedAt);
     if (initials === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
@@ -249,23 +229,9 @@ export class Room extends Server<Env> {
     await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt, signEntryReceipt));
   }
 
-  /**
-   * The secret that signs entries' receipts; null when the Worker has none (the check logs it): a room then takes no
-   * game and no entry, failing closed as Solo does.
-   */
-  private signingSecret(): string | null {
-    try {
-      return requireSigningSecret(this.env, SIGNED_FEATURE);
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      return null;
-    }
-  }
-
   /** Why an entry or report is over its player's or the room's budget; null when it is within both. */
   private entryBudgetRefusal(playerId: string, now: number): { code: ErrorCode; message: string } | null {
-    const isOver = this.playerEntries.count(playerId, now) > PLAYER_ENTRY_LIMIT || this.roomEntries.count(WHOLE_ROOM, now) > ROOM_ENTRY_LIMIT;
-    return isOver ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
+    return this.entryBudgets.isOver(playerId, now) ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
   }
 
   /**
@@ -281,7 +247,7 @@ export class Room extends Server<Env> {
 
   /** The check's answer is recorded by the engine, which says what became of a find; a correction goes only to the typist. */
   private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
-    const check = await this.checkInTime(initials, entry.text, receivedAt);
+    const check = await checkEntryInTime(this.env.DB, initials, entry.text, receivedAt);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: CHECK_FAILED });
     if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
     if (check.result === "not_counted") {
@@ -296,16 +262,6 @@ export class Room extends Server<Env> {
     this.replyToEntry(conn, entry.entryId, await findReplyOf(outcome, found, signCounted));
   }
 
-  /** The names index's check of an entry, or null when it failed or took too long. */
-  private async checkInTime(initials: string, text: string, receivedAt: number) {
-    try {
-      return await withTimeout(checkEntry(this.env.DB, { initials, text }, receivedAt), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
-    } catch (e) {
-      logFailure("Checking a room entry failed", e);
-      return null;
-    }
-  }
-
   private replyToEntry(conn: Connection<ConnState>, entryId: number, result: EntryResult) {
     this.sendTo(conn, { type: "entry-result", entryId, result });
   }
@@ -314,7 +270,7 @@ export class Room extends Server<Env> {
   private async report(conn: Connection<ConnState>, playerId: string, report: ReportMessage, now: number) {
     const refusal = this.entryBudgetRefusal(playerId, now);
     if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
-    const secret = this.signingSecret();
+    const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     if (this.state.phase !== "reveal") return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: REPORTS_IN_REVEAL });
     const receipt = await readEntryReceipt(secret, report.receipt, this.state.round.initials);
@@ -508,15 +464,5 @@ export class Room extends Server<Env> {
   private async schedule() {
     const at = this.state.deadline ?? Date.now() + idleTtlMs(this.state.phase);
     await this.ctx.storage.setAlarm(at);
-  }
-}
-
-/** The entry a receipt was signed for under `initials`; null when it is forged, altered or from other initials. */
-async function readEntryReceipt(secret: string, receipt: string, initials: string): Promise<EntryReceipt | null> {
-  try {
-    return await readReceipt(secret, receipt, initials);
-  } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
-    return null;
   }
 }
