@@ -167,7 +167,7 @@ export function Home() {
 function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
   const [now] = useState(Date.now);
   return (
-    <section aria-label="Invites" className="panel space-y-2 bg-fake p-4">
+    <section aria-label="Invites" className="panel space-y-2 bg-accent p-4">
       <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
       <ul className="space-y-2">
         {invites.map((i) => (
@@ -179,7 +179,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
                 Room {i.room} · {timeLeft(i.expiresAt, now)}
               </span>
             </span>
-            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
+            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-primary px-4 font-display text-lg text-outline">
               Play
             </Link>
             <button
@@ -225,10 +225,10 @@ function PlayModes() {
     <>
       <div className="grid grid-cols-2 gap-3">
         <Link to="/daily" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-crack p-4 transition group-hover:-translate-y-0.5">
+          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-play p-4 transition group-hover:-translate-y-0.5">
             <div className="flex items-center justify-between">
               <span className="font-display text-2xl text-shadow-hard">Daily</span>
-              {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
+              {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
             </div>
             <span className="text-sm font-bold text-white/90">
               {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "New initials every day. Start a streak!"}
@@ -239,7 +239,7 @@ function PlayModes() {
           </motion.div>
         </Link>
         <Link to="/solo" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-fake p-4 transition group-hover:-translate-y-0.5">
+          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-accent p-4 transition group-hover:-translate-y-0.5">
             <span className="font-display text-2xl text-shadow-hard">Solo</span>
             <span className="text-sm font-bold text-white/90">Random initials against the clock</span>
           </motion.div>
@@ -247,7 +247,7 @@ function PlayModes() {
       </div>
 
       <Link to="/play" className="group -mt-3">
-        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-set px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
+        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-primary px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
           <span>
             <span className="block font-display text-xl">⚔️ Play with friends</span>
             <span className="block text-sm font-bold opacity-75">Pick friends, start a room. They get a buzz.</span>

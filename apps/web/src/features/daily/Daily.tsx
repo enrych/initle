@@ -95,7 +95,7 @@ function DailyHeader({ day }: { day: number | null }) {
       </Link>
       <div className="flex items-center gap-2">
         {streak.streak > 0 && (
-          <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline" title="Daily streak">
+          <span className="rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-sm text-outline" title="Daily streak">
             🔥 {streak.streak}
           </span>
         )}
@@ -133,7 +133,7 @@ function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
         <h1 className="text-4xl text-shadow-hard">The Daily</h1>
         <p className="mt-1 font-bold text-muted">The same initials for everyone today. One go: name as many proper names as you can in {DAILY_SECONDS} seconds.</p>
       </div>
-      <Button size="lg" variant="crack" className="w-full" onClick={() => void start()} disabled={isStarting}>
+      <Button size="lg" variant="play" className="w-full" onClick={() => void start()} disabled={isStarting}>
         {isStarting ? <Spinner /> : "Start"}
       </Button>
       {streak.atRisk && <p className="text-center text-sm font-bold">🔥 {streakAtRiskText(streak.streak)}</p>}

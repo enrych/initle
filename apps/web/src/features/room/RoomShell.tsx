@@ -28,7 +28,7 @@ export function RoomShell() {
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4">
       <RoomHeader onInvite={invite} onMenu={() => setMenu(true)} />
-      {room.status !== "open" && <div className="panel-sm mt-2 bg-set px-3 py-2 text-center text-sm font-extrabold text-outline">Connection lost. Reconnecting…</div>}
+      {room.status !== "open" && <div className="panel-sm mt-2 bg-primary px-3 py-2 text-center text-sm font-extrabold text-outline">Connection lost. Reconnecting…</div>}
 
       <main className="flex flex-1 flex-col py-4">
         <PhaseScreen view={view} />

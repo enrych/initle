@@ -71,7 +71,7 @@ export function NameAvatarPicker({
                 onAvatar(a);
                 setOpen(false);
               }}
-              className={cn("flex h-10 items-center justify-center rounded-xl text-2xl transition hover:bg-white/10", a === avatar && "bg-set ring-[3px] ring-outline")}
+              className={cn("flex h-10 items-center justify-center rounded-xl text-2xl transition hover:bg-white/10", a === avatar && "bg-primary ring-[3px] ring-outline")}
             >
               {a}
             </button>

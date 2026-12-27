@@ -294,7 +294,7 @@ export function AccountButton({ className, compact, screen }: { className?: stri
       >
         <Avatar avatar={avatar} className="size-7 text-2xl leading-none" />
         {!signedIn && !compact && <span className="text-sm">Sign in</span>}
-        {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-set")} aria-hidden />}
+        {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-primary")} aria-hidden />}
       </button>
       <AccountSheet open={open} onClose={() => setOpen(false)} screen={screen} />
     </>

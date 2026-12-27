@@ -16,7 +16,7 @@ export function LiveCounts({ view }: { view: RoundsView }) {
           <span
             className={cn(
               "absolute -right-1.5 -bottom-1.5 min-w-6 rounded-full border-2 border-outline px-1 text-center font-display tabular-nums",
-              player.id === view.me ? "bg-set text-outline" : "bg-surface-2",
+              player.id === view.me ? "bg-primary text-outline" : "bg-surface-2",
               onStage ? "min-w-12 text-3xl" : "text-xs",
             )}
             aria-hidden

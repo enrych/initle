@@ -5,7 +5,7 @@ import { rankFriendsToday, todayLabel } from "./social";
 
 export function LeaderboardRow({ rank, avatar, name, me, right, sub }: { rank?: number; avatar: PlayerAvatar; name: string; me?: boolean; right: string; sub?: string }) {
   return (
-    <li className={cn("flex items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2", me ? "bg-set text-outline" : "bg-surface-2")}>
+    <li className={cn("flex items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2", me ? "bg-primary text-outline" : "bg-surface-2")}>
       {rank !== undefined && <span className="w-6 text-center font-display text-lg">{rank}</span>}
       <Avatar avatar={avatar} className="size-8 text-2xl" />
       <span className="min-w-0 flex-1">

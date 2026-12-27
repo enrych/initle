@@ -2,16 +2,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "./cn";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "set" | "crack" | "fake";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "play";
 
 const variants: Record<Variant, string> = {
-  primary: "btn3d bg-set text-outline",
+  primary: "btn3d bg-primary text-outline",
   secondary: "btn3d bg-surface-2 text-ink",
   ghost: "bg-transparent text-muted hover:text-ink hover:bg-white/5 rounded-2xl",
   danger: "btn3d bg-bad text-white",
-  crack: "btn3d bg-crack text-white",
-  fake: "btn3d bg-fake text-white",
-  set: "btn3d bg-set text-outline",
+  play: "btn3d bg-play text-white",
 };
 
 export function Button({
@@ -81,7 +79,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
           onClick={() => onChange(o)}
           className={cn(
             "h-12 flex-1 rounded-2xl border-[3px] border-outline font-display text-xl transition",
-            o === value ? "bg-set text-outline shadow-[0_4px_0_var(--color-outline)] -translate-y-0.5" : "bg-bg-deep text-muted shadow-[inset_0_3px_0_rgb(0_0_0/0.3)] hover:text-ink",
+            o === value ? "bg-primary text-outline shadow-[0_4px_0_var(--color-outline)] -translate-y-0.5" : "bg-bg-deep text-muted shadow-[inset_0_3px_0_rgb(0_0_0/0.3)] hover:text-ink",
           )}
         >
           {o}
@@ -139,7 +137,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   );
 }
 
-const LOGO_COLORS = ["bg-crack text-white", "bg-crack text-white", "bg-fake text-white", "bg-fake text-white", "bg-set text-outline", "bg-set text-outline"];
+const LOGO_COLORS = ["bg-play text-white", "bg-play text-white", "bg-accent text-white", "bg-accent text-white", "bg-primary text-outline", "bg-primary text-outline"];
 const LOGO_TILT = [-8, 5, -4, 7, -6, 4];
 
 export function Logo({ size = "md", still }: { size?: "sm" | "md" | "lg"; still?: boolean }) {
