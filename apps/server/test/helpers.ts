@@ -1,5 +1,5 @@
 import { dayDate, sha256Hex, spellingsOf } from "@initle/core";
-import { SQLiteSyncDialect, type SQL, nameSpellings, names } from "@initle/db";
+import { SQLiteSyncDialect, type SQL, identities, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
@@ -102,4 +102,19 @@ export function countingDb(real: D1Database) {
     getBookmark: () => null,
   } as unknown as D1Database;
   return { db, trips };
+}
+
+const FAILED_QUERY_PROFILE = { email: "ada@example.com", name: "Ada Lovelace", picture_url: "https://lh3.googleusercontent.com/a/ada" };
+const FAILED_QUERY_SUBJECT = "sub-failed-query";
+/** What `failQuery`'s statement was given: a log of its failure must carry none of it. */
+export const FAILED_QUERY_PARAMETERS = [FAILED_QUERY_SUBJECT, ...Object.values(FAILED_QUERY_PROFILE)];
+
+/** The error of a real statement D1 refuses: a sign-in for a player that doesn't exist. */
+export async function failQuery(): Promise<unknown> {
+  try {
+    await orm.insert(identities).values({ provider: "google", subject: FAILED_QUERY_SUBJECT, player_id: -1, created_at: 0, ...FAILED_QUERY_PROFILE });
+  } catch (e) {
+    return e;
+  }
+  throw new Error("The statement was expected to fail");
 }

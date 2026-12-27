@@ -3,10 +3,20 @@ import { type RoundsRoom, emojiAvatar, initialRoundsRoom, sha256Hex, toRoundsVie
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
-import { describe, expect, it } from "vitest";
-import { count, countingDb, db, makePlayer, newToken, signInWithGoogle } from "./helpers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FAILED_QUERY_PARAMETERS, count, countingDb, db, failQuery, makePlayer, newToken, signInWithGoogle } from "./helpers";
 
 type RoomInternals = { state: RoundsRoom; onMessage: (conn: unknown, raw: string) => Promise<void> };
+/** What partyserver calls with an error a Room handler threw, or one on a socket. */
+type RoomErrorHooks = { onException: (error: unknown) => void | Promise<void>; onError: (conn: unknown, error: unknown) => void | Promise<void> };
+/** The handlers partyserver runs for the runtime; what they throw, partyserver and the runtime print as it is. */
+type RoomHandlers = {
+  onStart: () => Promise<void>;
+  onConnect: (conn: unknown, ctx: { request: Request }) => Promise<void>;
+  onMessage: (conn: unknown, raw: string) => Promise<void>;
+  onClose: (conn: unknown) => Promise<void>;
+  onAlarm: () => Promise<void>;
+};
 type Sent = { type: string; code?: string; message?: string };
 
 const AVATAR = "🦊";
@@ -168,6 +178,60 @@ describe("Room messages", () => {
       const stranger = socket("c1");
       await (instance as unknown as RoomInternals).onMessage(stranger.conn, JSON.stringify({ type: "pause" }));
       expect(stranger.sent).toEqual([{ type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." }]);
+    });
+  });
+});
+
+describe("Room errors", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("logs what a handler threw, or a socket's error, without a failed query's parameters", async () => {
+    const code = "RRRS";
+    await (await getServerByName(env.Room, code)).create(code);
+    const failedQuery = await failQuery();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runInDurableObject(roomStub(code), async (instance) => {
+      const room = instance as unknown as RoomErrorHooks;
+      await room.onException(failedQuery);
+      await room.onError(socket("c1").conn, failedQuery);
+    });
+
+    const lines = logged.mock.calls.map((args) => args.map(String).join(" "));
+    expect(lines).toEqual([expect.stringMatching(/^Room handler failed: Failed query: insert into "identities"/), expect.stringMatching(/^Room socket failed: Failed query: insert into "identities"/)]);
+    for (const parameter of FAILED_QUERY_PARAMETERS) expect(lines.join("\n")).not.toContain(parameter);
+  });
+});
+
+describe("Room handler failures", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  /** Runs a handler that fails with a failed query: what it rethrows and what is logged carry none of the query's parameters. */
+  async function expectFailureWithoutParameters(label: string, run: () => Promise<void>) {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const thrown: unknown = await run().then(() => null, (e: unknown) => e);
+    expect(thrown, label).toBeInstanceOf(Error);
+    const printed = [String((thrown as Error).stack), ...logged.mock.calls.map((args) => args.map(String).join(" "))].join("\n");
+    expect(printed).toMatch(new RegExp(`^${label}: Failed query: insert into "identities"`, "m"));
+    for (const parameter of FAILED_QUERY_PARAMETERS) expect(printed, label).not.toContain(parameter);
+    logged.mockRestore();
+  }
+
+  it("rethrow what they threw without a failed query's parameters, logged through the log owner", async () => {
+    const code = "RRRT";
+    await (await getServerByName(env.Room, code)).create(code);
+    const failedQuery = await failQuery();
+    await runInDurableObject(roomStub(code), async (instance, state) => {
+      const room = instance as unknown as RoomHandlers & RoomInternals;
+      const seated = await join(room, "c1", newToken(), "Ada");
+      const storage = state.storage as unknown as Record<"get" | "put" | "deleteAll", () => Promise<unknown>>;
+      for (const method of ["get", "put", "deleteAll"] as const) vi.spyOn(storage, method).mockRejectedValue(failedQuery);
+      const stage = { ...socket("c2").conn, send: () => { throw failedQuery; } };
+
+      await expectFailureWithoutParameters("Room start failed", () => room.onStart());
+      await expectFailureWithoutParameters("Room connect failed", () => room.onConnect(stage, { request: new Request(`https://initle.test/parties/room/${code}?role=stage`) }));
+      await expectFailureWithoutParameters("Room message failed", () => room.onMessage(socket("c3").conn, JSON.stringify({ type: "join", token: newToken(), name: "Ben", avatar: AVATAR })));
+      await expectFailureWithoutParameters("Room close failed", () => room.onClose(seated.conn));
+      await expectFailureWithoutParameters("Room alarm failed", () => room.onAlarm());
     });
   });
 });
