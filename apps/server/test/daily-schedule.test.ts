@@ -5,7 +5,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NO_REPEAT_DAYS, pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import worker from "../src/index";
 import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
-import { calendarNow } from "../src/platform/calendar";
 import { countingDb, db, loadNamesSeed } from "./helpers";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
@@ -165,8 +164,8 @@ describe("the hourly job", () => {
     await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL")]);
     await runScheduled({ ...env, MAINTENANCE: "" } as Env);
     expect(await playableCount()).toBeGreaterThan(0);
-    const today = dayNumber(calendarNow());
-    expect((await dailies()).map((d) => d.daily_date)).toEqual([today - 1, today, today + 1, today + 2].map(dayDate));
+    // The run's own time decides the dates, as it decides every step of the job.
+    expect((await dailies()).map((d) => d.daily_date)).toEqual([TODAY - 1, TODAY, TODAY + 1, TODAY + 2].map(dayDate));
   });
 
   it("still picks the Dailies and queues the streak reminders when an earlier step fails, then fails itself so the run is seen", async () => {
