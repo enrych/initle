@@ -295,8 +295,15 @@ export const feedback = sqliteTable(
   ],
 );
 
-/** What a name is, as the import classes it (core NameKind). */
-export const NAME_KINDS = ["person", "character", "film", "tv series", "song", "album", "book", "video game", "band", "company", "brand", "product", "software", "website", "city", "country", "place", "building", "event", "team", "ship", "award", "other"] as const;
+/** What kind of thing a name is ("film"), seeded by migration 0037 with @initle/core's NAME_KINDS ids. */
+export const kinds = sqliteTable(
+  "kinds",
+  {
+    id: integer().primaryKey(),
+    name: text().notNull().unique(),
+  },
+  () => [check("kinds_name", sql`trim(name) <> ''`)],
+);
 
 export const names = sqliteTable(
   "names",
@@ -307,7 +314,7 @@ export const names = sqliteTable(
     fame: integer().notNull(),
     /** Wikipedia's short description (0037), shown in a name's details; null when the import found none. */
     description: text(),
-    kind: text({ enum: NAME_KINDS }),
+    kind_id: integer().references(() => kinds.id, { onDelete: "restrict" }),
     /** The year it is of (born, released, founded), negative before the common era. */
     year: integer(),
     /** ISO 3166-1 alpha-2. */
@@ -318,7 +325,6 @@ export const names = sqliteTable(
     check("names_name", sql`trim(name) <> ''`),
     check("names_fame", sql`fame >= 0`),
     check("names_description", sql`description IS NULL OR trim(description) <> ''`),
-    check("names_kind", sql.raw(`kind IS NULL OR kind IN (${NAME_KINDS.map((kind) => `'${kind}'`).join(", ")})`)),
     check("names_country", sql`country IS NULL OR (length(country) = 2 AND country NOT GLOB '*[^A-Z]*')`),
   ],
 );

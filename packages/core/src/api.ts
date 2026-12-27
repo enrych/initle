@@ -2,6 +2,7 @@
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
 import type { Avatar } from "./avatar";
+import type { NameKind } from "./names/kinds";
 import type { RoomPhase } from "./rooms/types";
 import type { IndexedName, NameId } from "./rooms/rounds-room";
 import type { RoundLengthMs } from "./rooms/settings";
@@ -179,9 +180,6 @@ export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
 /** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
 export type SoloReportRequest = { token: string; receipt: string };
 
-/** What a name is, as the import classes it. */
-export const NAME_KINDS = ["person", "character", "film", "tv series", "song", "album", "book", "video game", "band", "company", "brand", "product", "software", "website", "city", "country", "place", "building", "event", "team", "ship", "award", "other"] as const;
-export type NameKind = (typeof NAME_KINDS)[number];
 
 /**
  * GET /api/names/:nameId: what a reveal's details show of a name, opened by a player; each field is null when the

@@ -1,6 +1,7 @@
 // Every read of the names index (names, name_spellings) and of the owner's rulings over it. Each is an index seek:
 // test/names-scale.test.ts checks the plans and the rows read on a production-sized index.
-import { NAME_RULING, type SQL, type SQLiteColumn, alias, and, desc, eq, gte, lt, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
+import type { NameKind } from "@initle/core";
+import { NAME_RULING, type SQL, type SQLiteColumn, alias, and, desc, eq, gte, kinds, lt, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A name as a game credits it (@initle/core IndexedName), by the spelling read (name_spellings): as written, else as its name. */
@@ -152,11 +153,12 @@ export const NAMES_INDEX = {
       .leftJoin(nameSpellings, and(eq(nameSpellings.initials, initials), sql`${nameSpellings.match_key} = found.value ->> 1`, eq(nameSpellings.name_id, names.id)))
       .orderBy(sql`found.key`);
   },
-  /** What the name is (core NameDetails, but its other names): a list of 0 or 1. */
+  /** What the name is (core NameDetails, but its other names): a list of 0 or 1. Its kind is aliased, as names has a `name` too. */
   nameAbout: (orm: Database, nameId: number) =>
     orm
-      .select({ name: names.name, kind: names.kind, year: names.year, country: names.country, description: names.description, wikidataId: names.wikidata_id })
+      .select({ name: names.name, kind: sql<NameKind | null>`${kinds.name}`.as("kind"), year: names.year, country: names.country, description: names.description, wikidataId: names.wikidata_id })
       .from(names)
+      .leftJoin(kinds, eq(kinds.id, names.kind_id))
       .where(eq(names.id, nameId)),
   /**
    * The other names a name goes by, as its spellings write them under any initials: each once, in the order the

@@ -20,6 +20,7 @@ describe("schema (#94)", () => {
       "friends",
       "identities",
       "job_cursors",
+      "kinds",
       "name_rulings",
       "name_settings",
       "name_spellings",

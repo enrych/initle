@@ -18,6 +18,7 @@ export { ENTRY_MAX_LENGTH } from "./names/entry-length";
 export { EntryReceiptText, EntryText } from "./names/entry";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";
+export { kindIdOf, NAME_KINDS, type NameKind } from "./names/kinds";
 export { reduceRounds } from "./rooms/reducer";
 export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type IndexedName, type NameId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsResult, type RoundsRoom, type ScoredName } from "./rooms/rounds-room";
 export { ROUND_REVEAL_MS } from "./rooms/round";

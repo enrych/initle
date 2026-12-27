@@ -1,4 +1,4 @@
-import { dayDate, sha256Hex, spellingsOf } from "@initle/core";
+import { dayDate, kindIdOf, type NameKind, sha256Hex, spellingsOf } from "@initle/core";
 import { SQLiteSyncDialect, type SQL, identities, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
@@ -28,14 +28,16 @@ export async function loadNamesSeed(): Promise<void> {
 }
 
 /** What the import may know of a name, for its details. */
-type NameAbout = Partial<Pick<typeof names.$inferInsert, "kind" | "year" | "country" | "description">>;
+type NameAbout = Partial<Pick<typeof names.$inferInsert, "year" | "country" | "description"> & { kind: NameKind }>;
 
 /**
  * Add a name to the index as the import would: its own spellings, then those of its alternate names, each as written
  * and with its fame. Returns its id.
  */
 export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = [], about: NameAbout = {}): Promise<number> {
-  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame, ...about }).returning({ id: names.id });
+  const { kind, ...details } = about;
+  const kindId = kind === undefined ? null : kindIdOf(kind);
+  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame, kind_id: kindId, ...details }).returning({ id: names.id });
   const spellingRows = (written: string) =>
     spellingsOf(written).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id, fame, spelling: written }));
   const spellings = [name, ...alternateNames].flatMap(spellingRows);
