@@ -112,7 +112,7 @@ Packs (which source and titles, default threshold (the bar), hint wording) are t
 
 The names index (`names`, `name_spellings`) is every English Wikipedia article whose Wikidata item is a specific person,
 place, work, brand or product, organisation, team, event or character, with its alias redirects as more spellings and
-its page views over a year as its fame. It has its own module, `src/names/`, and its own command:
+Wikidata's English label and aliases as more spellings, and its page views over a year as its fame. It has its own module, `src/names/`, and its own command:
 `pnpm --filter @initle/import run names <step>`, from the repo root (pnpm runs it in `tools/import`, so a batch is
 named from there: `batches/names-<dump>`).
 
@@ -130,9 +130,14 @@ named from there: `batches/names-<dump>`).
   Change the lists, then run fetch (it asks only for the changed classes) and build again.
 - **Which redirects**: `src/names/alias-redirects.ts` keeps a redirect only when editors tagged it as another name
   ("Redirects from alternative names", "… from initialisms", …) and not as a misspelling, a subtopic, a member and the like.
+- **Ordinary words** (`src/names/common-words.ts`): a one-word spelling that is an ordinary English word counts only when
+  the name is better known than the word. If a Wikidata kind has that name (the dog, the animal), the name needs more
+  views than the kind's article; if the word is only in the ENABLE list (downloaded at a pinned commit and checked by
+  SHA-256), it needs `--well-known-fame` (default `WELL_KNOWN_FAME` in `@initle/core`, the value `name_settings` is
+  seeded with). Blocked spellings aren't written, nor a name left with none; `review.md` lists samples of both ways.
 - **Sources and licences**: Wikipedia's dumps (CC BY-SA; the import keeps titles, which are facts) from
   dumps.wikimedia.org and its mirror mirror.accum.se; Wikidata (CC0) through QLever (qlever.dev, which allows 600 s of
-  query time an hour; the import waits when it's used up); Wikimedia's page view dumps (CC0). Downloads use the
+  query time an hour; the import waits when it's used up); Wikimedia's page view dumps (CC0); the ENABLE word list (public domain). Downloads use the
   project's User-Agent, at most two connections to dumps.wikimedia.org and three to the mirror, and resume where they
   stopped.
 - **Idempotent**: each SQL file upserts its names by Wikidata item and replaces their spellings, so a file applied twice,

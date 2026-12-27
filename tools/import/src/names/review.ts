@@ -6,6 +6,9 @@ import type { BuiltName } from "./build";
 import type { NameClass } from "./classes";
 import type { NamesRun } from "./fetch";
 
+/** The common-word rule's work: spellings blocked and kept for fame ("dog (Dog)"), and names left with none. */
+export type CommonWordReport = { blocked: string[]; keptForFame: string[]; namesLeftOut: number };
+
 export type BuildReport = {
   run: NamesRun;
   articles: number;
@@ -13,17 +16,22 @@ export type BuildReport = {
   aliases: number;
   names: readonly BuiltName[];
   classes: readonly NameClass[];
+  commonWords: CommonWordReport;
+  /** Spellings that Wikidata's English label and aliases add to Wikipedia's ("keanu (Keanu Reeves)"). */
+  wikidataAliases: string[];
   puzzles: readonly PuzzleInD1[];
 };
 
 const BEST_KNOWN_SHOWN = 8;
 const SAMPLE_SIZE = 200;
+const COMMON_WORD_SAMPLE_SIZE = 100;
+const WIKIDATA_ALIAS_SAMPLE_SIZE = 50;
 // The same sample on every build of the same names, so two reviews can be compared.
 const SAMPLE_SEED = 189;
 const WIKIDATA_SOURCE = /^wikidata:Q(\d+)$/;
 
 export function reviewMarkdown(report: BuildReport): string {
-  return [header(report), classTable(report), sample(report.names), puzzleCoverage(report)].join("\n\n") + "\n";
+  return [header(report), classTable(report), sample(report.names), wikidataAliasSection(report.wikidataAliases), commonWordSection(report.commonWords), puzzleCoverage(report)].join("\n\n") + "\n";
 }
 
 function header({ run, articles, redirects, aliases, names }: BuildReport): string {
@@ -49,6 +57,24 @@ function classTable({ names, classes }: BuildReport): string {
 function sample(names: readonly BuiltName[]): string {
   const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, SAMPLE_SIZE);
   return [`## ${SAMPLE_SIZE} names at random`, "", picked.map((n) => `${n.name} (Q${n.wikidataId}, ${n.fame} views)`).join(" · ")].join("\n");
+}
+
+function wikidataAliasSection(added: readonly string[]): string {
+  const picked = shuffle(added, mulberry32(SAMPLE_SEED)).slice(0, WIKIDATA_ALIAS_SAMPLE_SIZE).join(" · ");
+  return ["## Wikidata's aliases", "", `${added.length} spellings come from Wikidata's English label and aliases alone. ${WIKIDATA_ALIAS_SAMPLE_SIZE} at random: ${picked}`].join("\n");
+}
+
+function commonWordSection({ blocked, keptForFame, namesLeftOut }: CommonWordReport): string {
+  const pick = (list: readonly string[]) => shuffle(list, mulberry32(SAMPLE_SEED)).slice(0, COMMON_WORD_SAMPLE_SIZE).join(" · ");
+  return [
+    "## Ordinary words",
+    "",
+    `${blocked.length} one-word spellings were left out: ordinary words whose ordinary meaning is better known than the name; ${namesLeftOut} names were left with none and aren't written. ${keptForFame.length} were kept only because their name is well known.`,
+    "",
+    `${COMMON_WORD_SAMPLE_SIZE} left out at random: ${pick(blocked)}`,
+    "",
+    `${COMMON_WORD_SAMPLE_SIZE} kept for fame at random: ${pick(keptForFame)}`,
+  ].join("\n");
 }
 
 /** Today's puzzles the index has, by their Wikidata item or else by their answer's match key. */

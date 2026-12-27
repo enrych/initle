@@ -25,6 +25,30 @@ export async function fetchClasses(dir: string): Promise<void> {
     select: "?item ?label",
     where: `${ENGLISH_ARTICLE} ?article schema:name ?title . FILTER(STRENDS(?title, ")")) ?item rdfs:label ?label . FILTER(LANG(?label) = "en")`,
   });
+  // QLever's @en@ form reads only the English labels, where a FILTER on LANG reads every language's and runs out of budget.
+  for (const [file, predicate] of WIKIDATA_ALIAS_SOURCES) await fetchOnce(join(dir, file), { select: "?item ?alias", where: `${ENGLISH_ARTICLE} ?item @en@${predicate} ?alias` });
+}
+
+/** The items that are classes (they have a P279, "subclass of"): kinds of thing, such as dog or sunflower. */
+export async function readKinds(dir: string): Promise<Set<number>> {
+  const kinds = new Set<number>();
+  for await (const [item] of tsvRows(join(dir, KINDS_FILE))) kinds.add(itemNumberOfIri(item!));
+  return kinds;
+}
+
+/** Wikidata's English label and aliases of these items: curated names, beside Wikipedia's redirects. */
+export async function readWikidataAliases(dir: string, items: ReadonlySet<number>): Promise<Map<number, string[]>> {
+  const aliases = new Map<number, string[]>();
+  for (const [file] of WIKIDATA_ALIAS_SOURCES) {
+    for await (const [itemIri, alias] of tsvRows(join(dir, file))) {
+      const item = itemNumberOfIri(itemIri!);
+      if (!items.has(item)) continue;
+      const list = aliases.get(item);
+      if (list) list.push(textOfLiteral(alias!));
+      else aliases.set(item, [textOfLiteral(alias!)]);
+    }
+  }
+  return aliases;
 }
 
 /** The English labels of the items whose article's title ends in brackets: they say whether the brackets are the name's. */
@@ -35,10 +59,8 @@ export async function readBracketLabels(dir: string): Promise<Map<number, string
 }
 
 /** The items that are names, read from the fetched answers. */
-export async function readNameItems(dir: string): Promise<NameItems> {
+export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Promise<NameItems> {
   const { allowedRoots, denied } = await readSubclasses(dir);
-  const kinds = new Set<number>();
-  for await (const [item] of tsvRows(join(dir, KINDS_FILE))) kinds.add(itemNumberOfIri(item!));
   const items: NameItems = new Map();
   const deniedItems = new Set<number>();
   for await (const [itemIri, classIri] of tsvRows(join(dir, INSTANCES_FILE))) {
@@ -72,6 +94,11 @@ async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, 
 const INSTANCES_FILE = "instances.tsv";
 const KINDS_FILE = "kinds.tsv";
 const LABELS_FILE = "bracket-labels.tsv";
+/** Wikidata's English label and its aliases ("also known as"), each fetched as its own answer. */
+const WIKIDATA_ALIAS_SOURCES = [
+  ["labels.tsv", "rdfs:label"],
+  ["aliases.tsv", "skos:altLabel"],
+] as const;
 /** Named for the classes asked about, so editing classes.ts fetches their subclasses again. */
 export const subclassesFile = (dir: string) => join(dir, `subclasses-${classesHash()}.tsv`);
 const classesHash = () =>

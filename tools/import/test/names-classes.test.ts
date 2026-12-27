@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ALLOWED_CLASSES, DENIED_CLASSES } from "../src/names/classes";
-import { readNameItems, subclassesFile } from "../src/names/wikidata-classes";
+import { readKinds, readNameItems, subclassesFile } from "../src/names/wikidata-classes";
 
 const iri = (q: number) => `<http://www.wikidata.org/entity/Q${q}>`;
 const classNumber = (id: string) => Number(id.slice(1));
@@ -52,6 +52,11 @@ const subclasses: [number, number][] = [
   [WIKIMEDIA_INTERNAL_ITEM, LIST_ARTICLE],
 ];
 
+async function nameItemsOfAnswers() {
+  const dir = await fetchedAnswers();
+  return readNameItems(dir, await readKinds(dir));
+}
+
 async function fetchedAnswers(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "names-classes-"));
   await writeFile(join(dir, "instances.tsv"), ["?item\t?class", ...instances.map(([item, c]) => `${iri(item)}\t${iri(c)}`)].join("\n"));
@@ -62,12 +67,12 @@ async function fetchedAnswers(): Promise<string> {
 
 describe("which Wikidata items are names", () => {
   it("takes instances of an allowed class or its subclasses, and leaves out items that are classes themselves", async () => {
-    const items = await readNameItems(await fetchedAnswers());
+    const items = await nameItemsOfAnswers();
     expect([...items.keys()].sort((a, b) => a - b)).toEqual([ITEMS.sonyMusic, ITEMS.douglasAdams, ITEMS.theHitchhikersGuide]);
   });
 
   it("names the allowed classes each one is an instance of", async () => {
-    const items = await readNameItems(await fetchedAnswers());
+    const items = await nameItemsOfAnswers();
     expect(items.get(ITEMS.sonyMusic)).toEqual([allowed("Q43229")]);
     expect(items.get(ITEMS.theHitchhikersGuide)).toEqual([allowed("Q17537576")]);
   });

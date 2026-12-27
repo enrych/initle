@@ -16,6 +16,8 @@ const TIMEOUT_MS = 30 * 60_000;
 const TOO_MANY_REQUESTS = 429;
 const ATTEMPTS = 10;
 const DEFAULT_RETRY_S = 60;
+const BUDGET_WINDOW_S = 3600;
+const RAN_OUT_OF_BUDGET = "Operation timed out";
 const NEWLINE = 0x0a;
 
 const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/>
@@ -23,6 +25,7 @@ PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>`;
 
 /** The answer's rows as tab-separated values, the header row first. */
@@ -41,12 +44,15 @@ async function queryTsv(sparql: string): Promise<string[][]> {
  */
 export async function exportTsv({ select, where }: { select: string; where: string }, file: string): Promise<void> {
   const part = `${file}.part`;
-  const response = await exportAnswer(`SELECT ${select} WHERE { ${where} }`);
-  await pipeline(Readable.fromWeb(response.body! as WebReadableStream), createWriteStream(part));
-  const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
-  const rows = (await lineCount(part)) - 1;
-  if (rows !== Number(expected)) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
-  await rename(part, file);
+  for (let attempt = 1; ; attempt++) {
+    const response = await exportAnswer(`SELECT ${select} WHERE { ${where} }`);
+    await pipeline(Readable.fromWeb(response.body! as WebReadableStream), createWriteStream(part));
+    const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
+    const rows = (await lineCount(part)) - 1;
+    if (rows === Number(expected)) return rename(part, file);
+    if (attempt === ATTEMPTS) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
+    await waitForFullBudget(`its answer for ${file} ended early (${rows} of ${expected} rows)`);
+  }
 }
 
 async function lineCount(file: string): Promise<number> {
@@ -58,13 +64,24 @@ async function lineCount(file: string): Promise<number> {
 async function exportAnswer(sparql: string): Promise<Response> {
   let response = await get(sparql);
   for (let attempt = 1; response.status === TOO_MANY_REQUESTS && attempt < ATTEMPTS; attempt++) {
-    const waitS = retryAfterS(await response.text());
-    console.error(`  QLever: over its query-time budget; retrying in ${waitS} s`);
-    await pause(waitS * 1000);
+    const refusal = await response.text();
+    if (refusal.includes(RAN_OUT_OF_BUDGET)) await waitForFullBudget("the query ran out of budget");
+    else {
+      const waitS = retryAfterS(refusal);
+      console.error(`  QLever: over its query-time budget; retrying in ${waitS} s`);
+      await pause(waitS * 1000);
+    }
     response = await get(sparql);
   }
   if (!response.ok) throw new Error(`QLever query failed (${response.status} ${response.statusText}): ${(await response.text()).slice(0, 500)}`);
   return response;
+}
+
+// A query started with a little budget left runs out partway (a refusal, or an export cut short) and spends that
+// little again on every retry, so a large query waits for the whole hour's budget to come back.
+async function waitForFullBudget(why: string): Promise<void> {
+  console.error(`  QLever: ${why}; waiting ${BUDGET_WINDOW_S} s for a full query-time budget`);
+  await pause(BUDGET_WINDOW_S * 1000);
 }
 
 const get = (sparql: string) =>
