@@ -11,7 +11,7 @@ import { applyCommonWordRule, kindFameOf, type OrdinaryWords, readDictionary } f
 import { isAliasRedirect } from "./alias-redirects";
 import { ALLOWED_CLASSES } from "./classes";
 import { CACHE_DIR, enwikiDir, type NamesRun, readRun, WORD_LIST_DIR, wikidataDir } from "./fetch";
-import { displayNameOf, type IndexedName, indexName } from "./indexed-name";
+import { type IndexedName, indexName } from "./indexed-name";
 import { namesSql } from "./names-sql";
 import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
@@ -62,11 +62,12 @@ async function readRules(
   fame: ReadonlyMap<number, number>,
   wellKnownFame: number,
 ): Promise<NameRules> {
-  const kinds = kindArticles.map((article) => ({ label: displayNameOf(article.title, null), fame: fame.get(article.pageId)! }));
+  const kinds = kindArticles.map((article) => ({ title: article.title, redirects: article.redirects.map((r) => r.title), fame: fame.get(article.pageId)! }));
+  const dictionary = await readDictionary(WORD_LIST_DIR);
   return {
     labels: await readBracketLabels(wikidataDir(run)),
     wikidataAliases: await readWikidataAliases(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
-    ordinaryWords: { dictionary: await readDictionary(WORD_LIST_DIR), kindFame: kindFameOf(kinds) },
+    ordinaryWords: { dictionary, kindFame: kindFameOf(kinds, dictionary) },
     wellKnownFame,
   };
 }

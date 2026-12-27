@@ -17,7 +17,7 @@ export type BuildReport = {
   names: readonly BuiltName[];
   classes: readonly NameClass[];
   commonWords: CommonWordReport;
-  /** Spellings that Wikidata's English label and aliases add to Wikipedia's ("keanu (Keanu Reeves)"). */
+  /** Spellings that Wikidata's English aliases add to Wikipedia's ("keanu (Keanu Reeves)"). */
   wikidataAliases: string[];
   puzzles: readonly PuzzleInD1[];
 };
@@ -34,13 +34,14 @@ export function reviewMarkdown(report: BuildReport): string {
   return [header(report), classTable(report), sample(report.names), wikidataAliasSection(report.wikidataAliases), commonWordSection(report.commonWords), puzzleCoverage(report)].join("\n\n") + "\n";
 }
 
-function header({ run, articles, redirects, aliases, names }: BuildReport): string {
+function header({ run, articles, redirects, aliases, names, commonWords }: BuildReport): string {
+  const ownNameLeftOut = articles - names.length - commonWords.namesLeftOut;
   const spellings = names.reduce((sum, n) => sum + n.spellings.length, 0);
   return [
     `# Names index: English Wikipedia of ${run.dumpDate}, Wikidata of ${run.wikidataDate}`,
     "",
     `- Fame: English Wikipedia views by people, ${run.months[0]} to ${run.months.at(-1)}.`,
-    `- ${articles} articles are about an item of an allowed class; ${names.length} are names (${articles - names.length} left out: digits or another script).`,
+    `- ${articles} articles are about an item of an allowed class; ${names.length} are names (${ownNameLeftOut} left out for digits or another script, ${commonWords.namesLeftOut} for having only ordinary words).`,
     `- ${spellings} spellings. Of ${redirects} redirects to these articles, ${aliases} are tagged as another name and kept.`,
   ].join("\n");
 }
@@ -61,7 +62,7 @@ function sample(names: readonly BuiltName[]): string {
 
 function wikidataAliasSection(added: readonly string[]): string {
   const picked = shuffle(added, mulberry32(SAMPLE_SEED)).slice(0, WIKIDATA_ALIAS_SAMPLE_SIZE).join(" · ");
-  return ["## Wikidata's aliases", "", `${added.length} spellings come from Wikidata's English label and aliases alone. ${WIKIDATA_ALIAS_SAMPLE_SIZE} at random: ${picked}`].join("\n");
+  return ["## Wikidata's aliases", "", `${added.length} spellings come from Wikidata's English aliases alone. ${WIKIDATA_ALIAS_SAMPLE_SIZE} at random: ${picked}`].join("\n");
 }
 
 function commonWordSection({ blocked, keptForFame, namesLeftOut }: CommonWordReport): string {

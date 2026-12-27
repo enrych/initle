@@ -7,7 +7,7 @@ import { createReadStream } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { ALLOWED_CLASSES, DENIED_CLASSES, type NameClass } from "./classes";
+import { ALLOWED_CLASSES, DENIED_CLASSES, KIND_CLASSES, type NameClass } from "./classes";
 import { exportTsv, itemNumberOfIri, textOfLiteral } from "./qlever";
 
 /** Items that are names, each with the allowed classes it's an instance of (by their index in ALLOWED_CLASSES). */
@@ -31,10 +31,12 @@ export async function fetchClasses(dir: string): Promise<void> {
   }
 }
 
-/** The items that are classes (they have a P279, "subclass of"): kinds of thing, such as dog or sunflower. */
+/** Kinds of thing, such as dog or sunflower: the items that are classes (they have a P279, "subclass of"), and taxa. */
 export async function readKinds(dir: string): Promise<Set<number>> {
   const kinds = new Set<number>();
   for await (const [item] of tsvRows(join(dir, KINDS_FILE))) kinds.add(itemNumberOfIri(item!));
+  const kindClasses = new Set(KIND_CLASSES.map(classNumber));
+  for await (const [item, itemClass] of tsvRows(join(dir, INSTANCES_FILE))) if (kindClasses.has(itemNumberOfIri(itemClass!))) kinds.add(itemNumberOfIri(item!));
   return kinds;
 }
 

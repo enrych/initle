@@ -1,14 +1,14 @@
 // A one-word spelling that is also an ordinary English word ("dog", "grain") counts only when the thing it names is
 // better known than the word's ordinary meaning: the film Dog doesn't make "dog" a name, Apple Inc. does make "apple"
-// one. When the word names a Wikidata kind (dog, the animal: the title of the kind's article), the name must have more
-// views than that article; when it's only in the ENABLE word list (public domain, the word-game standard), the name must be
+// one. When the word names a Wikidata kind (dog, the animal: its article's title, or a redirect to it), the name must
+// have more views than that article; when it's only in the ENABLE word list (public domain, the word-game standard), the name must be
 // well known. Spellings of more than one word are never blocked.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchKey } from "@initle/core";
 import { type Download, downloadAll } from "./download";
-import type { IndexedName } from "./indexed-name";
+import { displayNameOf, type IndexedName } from "./indexed-name";
 
 // Pinned by commit and checked by SHA-256, so every import reads the same list (172,823 words). Fetched, not
 // committed: 1.7 MB the repo doesn't need, and the checksum makes it as fixed as a committed file.
@@ -34,15 +34,24 @@ export async function readDictionary(dir: string): Promise<Set<string>> {
   return new Set((await readFile(join(dir, ENABLE_FILE), "utf8")).split("\n").map(matchKey).filter(Boolean));
 }
 
-/** Each kind name's fame: the best known kind of that name, as the word's ordinary meaning. */
-export function kindFameOf(kinds: Iterable<{ label: string; fame: number }>): Map<string, number> {
+/** A kind of thing: its article's title, the titles that redirect to it, and its fame. */
+export type Kind = { title: string; redirects: readonly string[]; fame: number };
+
+/**
+ * The fame of each word's ordinary meaning: the best known kind named by it. A kind is named by its title, and by a
+ * redirect that is a dictionary word ("Sunflower" redirects to "Common sunflower"); other redirects to it are too
+ * loose ("Pooch") to make a word ordinary.
+ */
+export function kindFameOf(kinds: Iterable<Kind>, dictionary: ReadonlySet<string>): Map<string, number> {
   const fame = new Map<string, number>();
   for (const kind of kinds) {
-    const word = matchKey(kind.label);
-    if (word) fame.set(word, Math.max(fame.get(word) ?? 0, kind.fame));
+    const redirectWords = kind.redirects.map(wordOf).filter((word) => dictionary.has(word));
+    for (const word of [wordOf(kind.title), ...redirectWords]) if (word) fame.set(word, Math.max(fame.get(word) ?? 0, kind.fame));
   }
   return fame;
 }
+
+const wordOf = (title: string) => matchKey(displayNameOf(title, null));
 
 export function applyCommonWordRule(name: IndexedName, words: OrdinaryWords, wellKnownFame: number): CommonWordVerdict {
   const blocked: string[] = [];

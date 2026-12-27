@@ -3,17 +3,23 @@ import { WELL_KNOWN_FAME } from "@initle/core";
 import { applyCommonWordRule, kindFameOf, type OrdinaryWords } from "../src/names/common-words";
 import { indexName } from "../src/names/indexed-name";
 
-// Words as the ENABLE list has them ("reno" and "roosevelt" aren't in it), and the kinds whose label is one word, with
-// the views of their articles. Fames are the December 2026 build's.
+// Words as the ENABLE list has them ("reno", "roosevelt" and "fido" aren't in it). The kinds' fames are made up, the
+// names' are the December 2026 build's; the common sunflower is reached by the redirect "Sunflower", the dog by "Fido"
+// too (not a dictionary word, so it doesn't count).
+const DICTIONARY = new Set(["dog", "grain", "sunflower", "tango", "titanic", "avatar", "apple"]);
 const WORDS: OrdinaryWords = {
-  dictionary: new Set(["dog", "grain", "sunflower", "tango", "titanic", "avatar", "apple"]),
-  kindFame: kindFameOf([
-    { label: "Dog", fame: 1_400_000 },
-    { label: "Apple", fame: 900_000 },
-    { label: "Grain", fame: 60_000 },
-    { label: "Sunflower", fame: 250_000 },
-    { label: "Tango", fame: 300_000 },
-  ]),
+  dictionary: DICTIONARY,
+  kindFame: kindFameOf(
+    [
+      { title: "Dog", redirects: ["Fido"], fame: 1_400_000 },
+      { title: "Apple", redirects: [], fame: 900_000 },
+      { title: "Grain", redirects: [], fame: 60_000 },
+      { title: "Sunflower (mascot)", redirects: [], fame: 500 },
+      { title: "Common sunflower", redirects: ["Sunflower"], fame: 250_000 },
+      { title: "Tango (dance)", redirects: [], fame: 300_000 },
+    ],
+    DICTIONARY,
+  ),
 };
 
 const nameOf = (title: string, fame: number, aliases: string[] = []) => indexName({ wikidataId: 1, title, label: title, aliases, fame })!;
@@ -42,7 +48,7 @@ describe("the common-word rule: a name must beat the word", () => {
   });
 
   it("keeps a word that isn't an ordinary English word, however little known", () => {
-    for (const [title, fame] of [["Reno", 11_196], ["Roosevelt", 21_162]] as const) expect(verdictOf(title, fame)).toEqual({ kept: nameOf(title, fame), blocked: [], keptForFame: [] });
+    for (const [title, fame] of [["Reno", 11_196], ["Roosevelt", 21_162], ["Fido", 50]] as const) expect(verdictOf(title, fame)).toEqual({ kept: nameOf(title, fame), blocked: [], keptForFame: [] });
   });
 
   it("never blocks a spelling of more than one word, and keeps the name by its other spellings", () => {
