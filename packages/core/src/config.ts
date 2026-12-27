@@ -1,5 +1,5 @@
 import { HOUR_MS } from "./time";
-import type { RoomPhase } from "./room/types";
+import type { RoomPhase } from "./rooms/types";
 
 export const CONFIG = {
   MIN_PLAYERS: 2,

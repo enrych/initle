@@ -1,13 +1,13 @@
-// The room's rules as one pure function. Seats, hosting, pausing and invites are the room's own handlers (room/);
-// the rest belong to the game.
-import { answerInvite, inviteFriends } from "../room/invites";
-import { pauseByHost, resumeByHost } from "../room/pause";
-import { phaseClock } from "../room/phase-clock";
-import { handOverHost, leaveSeat } from "../room/seats";
+// The room's rules as one pure function. Seats, hosting, pausing and invites are the room's own handlers (seats.ts,
+// pause.ts, invites.ts); the rest belong to the game.
+import { answerInvite, inviteFriends } from "./invites";
+import { pauseByHost, resumeByHost } from "./pause";
+import { phaseClock } from "./phase-clock";
+import { handOverHost, leaveSeat } from "./seats";
 import { changeSettings, createRoom, playAgain, startGame } from "./lobby";
-import type { RoundsAction, RoundsHandler, RoundsResult, RoundsRoom } from "./room";
+import type { RoundsAction, RoundsHandler, RoundsResult, RoundsRoom } from "./rounds-room";
 import { endByHost, endRound, nextByHost, recordFind, tick } from "./round";
-import { joinRoom, kickPlayer } from "./seats";
+import { joinRoom, kickPlayer } from "./seat-handlers";
 
 const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
   create: createRoom,

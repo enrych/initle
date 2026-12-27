@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG, INVITE_TTL_MS, emojiAvatar, toRoundsView } from "../../src";
-import { RoundsSim } from "../rounds/harness";
+import { RoundsSim } from "./harness";
 
 const acct = (x: string | number) => ({ accountId: `acct-${x}`, friendId: `F${x}` });
 const friend = (n: number) => ({ id: `inv${n}`, ...acct(n), name: `Friend ${n}`, avatar: emojiAvatar("🐼") });

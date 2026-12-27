@@ -1,7 +1,7 @@
-import { changed, notHost, unchanged } from "../room/action-handler";
-import type { PhaseClock } from "../room/phase-clock";
-import { connectedIds, isHost } from "../room/seats";
-import type { FindOutcome, OpenRound, RevealedRound, RoundsHandler, RoundsResult, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./room";
+import { changed, notHost, unchanged } from "./action-handler";
+import type { PhaseClock } from "./phase-clock";
+import { connectedIds, isHost } from "./seats";
+import type { FindOutcome, OpenRound, RevealedRound, RoundsHandler, RoundsResult, RoundsRoom, RoundsRoomBase, RoundsRoomIn } from "./rounds-room";
 import { pointsByPlayer, scoreRound } from "./scoring";
 
 /** How long a reveal stays up before the next round starts by itself (the host's Next cuts it short). */

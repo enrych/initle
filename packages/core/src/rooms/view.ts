@@ -1,8 +1,8 @@
 // What one player (or the stage screen, me = null) may see of a room that plays rounds. While a round is played, a
 // view carries the viewer's own finds and, of everyone else, only how many they have.
-import type { Paused, RoomPhase, ViewInvite, ViewSeat } from "../room/types";
-import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "../room/view";
-import type { IndexedName, RevealedRound, RoundsRoom, RoundsRoomIn, ScoredName } from "./room";
+import type { Paused, RoomPhase, ViewInvite, ViewSeat } from "./types";
+import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "./seats-view";
+import type { IndexedName, RevealedRound, RoundsRoom, RoundsRoomIn, ScoredName } from "./rounds-room";
 import { pointsByPlayer } from "./scoring";
 import type { RoundsSettings } from "./settings";
 

@@ -1,7 +1,7 @@
 // A room that plays rounds: each round shows initials, and every player names what fits them, hidden from the others
 // until the round ends.
-import type { ActionContext } from "../room/action-handler";
-import type { KickedEvent, ReduceResult, RoomAction, RoomBase, RoomPhase } from "../room/types";
+import type { ActionContext } from "./action-handler";
+import type { KickedEvent, ReduceResult, RoomAction, RoomBase, RoomPhase } from "./types";
 import { DEFAULT_ROUNDS_SETTINGS, type RoundsSettings } from "./settings";
 
 /** names.id in D1. */

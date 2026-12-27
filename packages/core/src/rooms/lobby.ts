@@ -1,6 +1,6 @@
-import { changed, notEnoughPlayers, notHost, rejected, unchanged } from "../room/action-handler";
-import { ensureHost, hasEnoughPlayers, isHost, openRoom, resetSeatsForNewGame } from "../room/seats";
-import { type RoundsHandler, initialRoundsRoom } from "./room";
+import { changed, notEnoughPlayers, notHost, rejected, unchanged } from "./action-handler";
+import { ensureHost, hasEnoughPlayers, isHost, openRoom, resetSeatsForNewGame } from "./seats";
+import { type RoundsHandler, initialRoundsRoom } from "./rounds-room";
 import { beginRoundOrFinish } from "./round";
 
 export const createRoom: RoundsHandler<"create"> = ({ prev, room, action, now }) => {

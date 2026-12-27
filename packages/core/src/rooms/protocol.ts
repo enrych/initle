@@ -5,7 +5,7 @@ import type { EntryResult } from "../api";
 import { CONFIG, isAvatar } from "../config";
 import { parseJson } from "../json";
 import { EntryReceiptText, EntryText } from "../names/entry";
-import { ErrorCode, type KickedEvent } from "../room/types";
+import { ErrorCode, type KickedEvent } from "./types";
 import { ROUND_COUNT, ROUND_LENGTHS_MS, type RoundsSettings } from "./settings";
 import type { RoundsView } from "./view";
 
