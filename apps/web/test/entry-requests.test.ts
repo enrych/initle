@@ -24,10 +24,10 @@ describe("an entry sent over the room socket", () => {
       { type: "entry", entryId: 1, text: "Robert Plant" },
       { type: "entry", entryId: 2, text: "red panda" },
     ]);
-    requests.settle({ type: "entry-result", entryId: 2, result: { result: "not_counted" } });
-    requests.settle({ type: "entry-result", entryId: 1, result: { result: "accepted", ...PLANT } });
-    await expect(first).resolves.toEqual({ result: "accepted", ...PLANT });
-    await expect(second).resolves.toEqual({ result: "not_counted" });
+    requests.settle({ type: "entry-result", entryId: 2, result: { result: "not_counted", receipt: "r2" } });
+    requests.settle({ type: "entry-result", entryId: 1, result: { result: "accepted", receipt: "r1", ...PLANT } });
+    await expect(first).resolves.toEqual({ result: "accepted", receipt: "r1", ...PLANT });
+    await expect(second).resolves.toEqual({ result: "not_counted", receipt: "r2" });
   });
 
   it("fails with the server's message when it was refused", async () => {
@@ -51,7 +51,7 @@ describe("an entry sent over the room socket", () => {
     const late = check("Ricky Ponting");
     vi.advanceTimersByTime(ENTRY_REPLY_TIMEOUT_MS);
     await expect(late).rejects.toThrow("Couldn't check that. Try again.");
-    requests.settle({ type: "entry-result", entryId: 1, result: { result: "accepted", ...PLANT } });
+    requests.settle({ type: "entry-result", entryId: 1, result: { result: "accepted", receipt: "r1", ...PLANT } });
     await expect(unanswered).rejects.toThrow("Couldn't check that. Try again.");
   });
 });

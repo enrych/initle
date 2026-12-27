@@ -1,12 +1,11 @@
 import {
   CONFIG,
-  type EntryReport,
+  EntryReportKind,
   type EntryResult,
   type ErrorCode,
   emojiAvatar,
   idleTtlMs,
   initialRoundsRoom,
-  initialsOfReport,
   parseClientMessage,
   reduceRounds,
   RoomCloseCode,
@@ -23,15 +22,18 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { checkEntry } from "../names/entry-check";
+import { type EntryReceipt, readReceipt, signReceipt } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
+import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
+import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
 import { withTimeout } from "../platform/timeout";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
-import { NOT_COUNTED, TOO_LATE, findReplyOf } from "./entry-replies";
+import { TOO_LATE, findReplyOf } from "./entry-replies";
 import { InFlightWork } from "./in-flight";
 import { MessageWindows } from "./message-windows";
 import { findRoundMisses } from "./round-misses";
@@ -68,11 +70,19 @@ export const ENTRY_CHECK_TIMEOUT_MS = 3_000;
 const WHOLE_ROOM = "room";
 
 const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
+/** The feature the signing secret's check names when the Worker has none. */
+const SIGNED_FEATURE = "Rooms";
+const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
 const CHECK_FAILED = "Couldn't check that. Try again.";
+const REPORTS_IN_REVEAL = "Entries are reported from the round's reveal.";
+const REPORT_NOT_VALID = "That entry can't be reported here.";
 const TOO_FAST = "Slow down.";
 
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
+type ReportMessage = Extract<ClientMessage, { type: "report" }>;
+/** Signs an entry's receipt, for the report it may take from the reveal. */
+type SignEntryReceipt = (receipt: EntryReceipt) => Promise<string>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -85,7 +95,39 @@ export class Room extends Server<Env> {
   // Set by onStart, which partyserver runs before any message, alarm or RPC reaches this room.
   private state!: RoundsRoom;
 
-  async onStart() {
+  onStart() {
+    return this.runHandler("Room start failed", () => this.loadState());
+  }
+
+  onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
+    return this.runHandler("Room connect failed", async () => this.admit(conn, ctx));
+  }
+
+  onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
+    return this.runHandler("Room message failed", () => this.readMessage(conn, raw));
+  }
+
+  onClose(conn: Connection<ConnState>) {
+    return this.runHandler("Room close failed", () => this.releaseConnection(conn));
+  }
+
+  onAlarm() {
+    return this.runHandler("Room alarm failed", () => this.runTimers());
+  }
+
+  // partyserver and the runtime print what a handler throws as it is: a failed query's message holds its parameters.
+  // The failure goes through the log owner, and what is rethrown (so partyserver and the runtime still see a failure,
+  // and an alarm is retried) carries only the label.
+  private async runHandler(label: string, handler: () => Promise<void>): Promise<void> {
+    try {
+      await handler();
+    } catch (e) {
+      logFailure(label, e);
+      throw new Error(label);
+    }
+  }
+
+  private async loadState() {
     const saved = await this.ctx.storage.get<{ room: RoundsRoom }>(STORAGE_KEY);
     this.state = saved?.room ?? initialRoundsRoom(this.name);
   }
@@ -134,7 +176,7 @@ export class Room extends Server<Env> {
   /** Entries being checked: a round's end waits for them. */
   private entryChecks = new InFlightWork();
 
-  onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
+  private admit(conn: Connection<ConnState>, ctx: ConnectionContext) {
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
       conn.close(RoomCloseCode.NOT_FOUND, "room not found");
@@ -148,7 +190,7 @@ export class Room extends Server<Env> {
     }
   }
 
-  async onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
+  private async readMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
     if (typeof raw !== "string") return;
     const now = Date.now();
     if (this.isOverSocketLimit(conn, now)) return;
@@ -175,6 +217,7 @@ export class Room extends Server<Env> {
 
   /** The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. */
   private async startGame(conn: Connection<ConnState>, playerId: string) {
+    if (this.signingSecret() === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const initials = await this.drawGameInitials();
     if (!initials) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: NO_INITIALS });
     await this.apply({ type: "start", playerId, initials }, conn);
@@ -198,9 +241,25 @@ export class Room extends Server<Env> {
   private async enter(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, receivedAt: number) {
     const refusal = this.entryBudgetRefusal(playerId, receivedAt);
     if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
+    const secret = this.signingSecret();
+    if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const initials = this.initialsTakingEntriesAt(receivedAt);
     if (initials === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
-    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt));
+    const signEntryReceipt = (receipt: EntryReceipt) => signReceipt(secret, receipt);
+    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt, signEntryReceipt));
+  }
+
+  /**
+   * The secret that signs entries' receipts; null when the Worker has none (the check logs it): a room then takes no
+   * game and no entry, failing closed as Solo does.
+   */
+  private signingSecret(): string | null {
+    try {
+      return requireSigningSecret(this.env, SIGNED_FEATURE);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return null;
+    }
   }
 
   /** Why an entry or report is over its player's or the room's budget; null when it is within both. */
@@ -221,18 +280,20 @@ export class Room extends Server<Env> {
   }
 
   /** The check's answer is recorded by the engine, which says what became of a find; a correction goes only to the typist. */
-  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number) {
+  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
     const check = await this.checkInTime(initials, entry.text, receivedAt);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: CHECK_FAILED });
     if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
     if (check.result === "not_counted") {
       await this.apply({ type: "not-counted", playerId, text: entry.text, receivedAt });
-      return this.replyToEntry(conn, entry.entryId, NOT_COUNTED);
+      const receipt = await signEntryReceipt({ initials, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
+      return this.replyToEntry(conn, entry.entryId, { result: "not_counted", receipt });
     }
     const found = { nameId: check.nameId, name: check.name };
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
     const outcome = events.find((event) => event.type === "find-result")!.outcome;
-    this.replyToEntry(conn, entry.entryId, findReplyOf(outcome, found));
+    const signCounted = () => signEntryReceipt({ initials, text: found.name, kind: EntryReportKind.SHOULD_NOT_COUNT });
+    this.replyToEntry(conn, entry.entryId, await findReplyOf(outcome, found, signCounted));
   }
 
   /** The names index's check of an entry, or null when it failed or took too long. */
@@ -249,18 +310,22 @@ export class Room extends Server<Env> {
     this.sendTo(conn, { type: "entry-result", entryId, result });
   }
 
-  /** A report from the reveal, on one of the player's own entries, goes to the review queue under the round's initials. */
-  private async report(conn: Connection<ConnState>, playerId: string, report: EntryReport, now: number) {
+  /** A report from the reveal goes to the review queue: the entry its receipt names, signed under the revealed round's initials. */
+  private async report(conn: Connection<ConnState>, playerId: string, report: ReportMessage, now: number) {
     const refusal = this.entryBudgetRefusal(playerId, now);
     if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
-    const initials = initialsOfReport(this.state, playerId, report);
-    if (initials === null) return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: "Only your own entries can be reported, in the reveal." });
+    const secret = this.signingSecret();
+    if (secret === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
+    if (this.state.phase !== "reveal") return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: REPORTS_IN_REVEAL });
+    const receipt = await readEntryReceipt(secret, report.receipt, this.state.round.initials);
+    if (!receipt) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: REPORT_NOT_VALID });
     try {
-      await recordReport(this.env.DB, report.kind, { initials, text: report.text }, now);
+      await recordReport(this.env.DB, receipt.kind, { initials: receipt.initials, text: receipt.text }, now);
     } catch (e) {
       logFailure("Queueing a room report failed", e);
     }
   }
+
 
   /** Seat this socket (a new seat, or the token's own again) and close any older socket of the same seat. */
   private async join(conn: Connection<ConnState>, msg: JoinMessage) {
@@ -307,7 +372,7 @@ export class Room extends Server<Env> {
     }
   }
 
-  async onClose(conn: Connection<ConnState>) {
+  private async releaseConnection(conn: Connection<ConnState>) {
     this.socketMessages.forget(conn.id);
     const st = conn.state;
     if (!st || st.role !== "player") return;
@@ -322,7 +387,7 @@ export class Room extends Server<Env> {
    * an early one (a clock skew) is set again, and an untimed room's (lobby, final, paused) clears the room once
    * nobody is connected.
    */
-  async onAlarm() {
+  private async runTimers() {
     const now = Date.now();
     const isDue = this.state.deadline !== null && now >= this.state.deadline;
     if (isDue) await this.endTimedPhase();
@@ -393,6 +458,16 @@ export class Room extends Server<Env> {
     }
   }
 
+  // partyserver's default onException and onError print the error raw, with a failed query's parameters, the room
+  // code and the connection id. The labels leave both ids out: `this.name` can itself throw inside an error hook.
+  onException(error: unknown) {
+    logFailure("Room handler failed", error);
+  }
+
+  onError(_conn: Connection, error: unknown) {
+    logFailure("Room socket failed", error);
+  }
+
   /** A kick is told to everyone, and closes the kicked player's sockets. */
   private tellKicked(event: KickedEvent) {
     const msg = JSON.stringify({ type: "event", event } satisfies ServerMessage);
@@ -433,5 +508,15 @@ export class Room extends Server<Env> {
   private async schedule() {
     const at = this.state.deadline ?? Date.now() + idleTtlMs(this.state.phase);
     await this.ctx.storage.setAlarm(at);
+  }
+}
+
+/** The entry a receipt was signed for under `initials`; null when it is forged, altered or from other initials. */
+async function readEntryReceipt(secret: string, receipt: string, initials: string): Promise<EntryReceipt | null> {
+  try {
+    return await readReceipt(secret, receipt, initials);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return null;
   }
 }

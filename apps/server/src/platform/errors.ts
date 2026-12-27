@@ -1,5 +1,6 @@
 import type { ApiErrorBody, ApiErrorCode } from "@initle/core";
 import type { Context } from "hono";
+import { routePath } from "hono/route";
 import { logFailure } from "./log";
 import { error, json } from "./responses";
 
@@ -15,9 +16,11 @@ export class HttpError extends Error {
 }
 
 /** The one error handler of every route: an HttpError as its response, anything else a logged 500. */
-export function respondToError(e: Error, c: Pick<Context, "req">): Response {
+export function respondToError(e: Error, c: Context): Response {
   if (e instanceof HttpError) return json(errorBody(e), e.status);
-  logFailure(`500 ${c.req.method} ${c.req.path}`, e);
+  // Named by the pattern of the route that threw (/api/players/:code), not the request's path, which carries friend
+  // codes and invite ids.
+  logFailure(`500 ${c.req.method} ${routePath(c)}`, e);
   return error(500, "Something went wrong.");
 }
 

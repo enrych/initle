@@ -1,6 +1,5 @@
-import type { RoundsView, ScoredName } from "@initle/core/client";
+import type { RoundsView } from "@initle/core/client";
 import { motion } from "motion/react";
-import type { ReactNode } from "react";
 import { RevealList, RevealRow } from "../../shared/play/RevealLists";
 import { cn } from "../../shared/ui/cn";
 import { useOnStage } from "../../shared/ui/screenSize";
@@ -8,11 +7,8 @@ import { RoomAvatar } from "./Players";
 
 type Revealed = Pick<RoundsView, "players" | "me"> & { reveal: NonNullable<RoundsView["reveal"]> };
 
-/**
- * Every name found in the round: who found it and what it scored each of them. Rarest first, so the names only one
- * player found lead. `reportOn`: the report button on a name the viewer found.
- */
-export function RoundNames({ view, reportOn }: { view: Revealed; reportOn?: (name: ScoredName) => ReactNode }) {
+/** Every name found in the round: who found it and what it scored each of them. Rarest first, so the names only one player found lead. */
+export function RoundNames({ view }: { view: Revealed }) {
   const onStage = useOnStage();
   const names = [...view.reveal.names].sort((a, b) => b.points - a.points);
   const byId = new Map(view.players.map((player) => [player.id, player]));
@@ -29,7 +25,6 @@ export function RoundNames({ view, reportOn }: { view: Revealed; reportOn?: (nam
               })}
             </span>
             <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline tabular-nums", onStage ? "text-2xl" : "text-sm")}>+{name.points}</span>
-            {reportOn && view.me !== null && name.finderIds.includes(view.me) && reportOn(name)}
           </span>
         </RevealRow>
       ))}
@@ -55,5 +50,17 @@ export function RoundStandings({ view }: { view: Revealed }) {
         );
       })}
     </ol>
+  );
+}
+
+/** The famous names nobody in the room found, for the big screen. */
+export function NobodyFound({ view }: { view: Revealed }) {
+  if (view.reveal.misses.length === 0) return null;
+  return (
+    <RevealList title="Famous ones nobody found">
+      {view.reveal.misses.map((name) => (
+        <RevealRow key={name.nameId} text={name.name} className="text-2xl" />
+      ))}
+    </RevealList>
   );
 }

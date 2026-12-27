@@ -1,15 +1,21 @@
 // A player's side of one timed game: what is in the input, the correction on offer, and what became of every entry
 // sent. It knows nothing of the game's transport: the mode playing it (Solo, the Daily, a room) says how an entry is
 // checked.
-import type { EntryResult, IndexedName } from "@initle/core/client";
+import { type EntryResult, matchKey } from "@initle/core/client";
 import { useRef, useState } from "react";
 import { type ExternalStore, createExternalStore, useExternalStore } from "../storage/external-store";
 
-/** An entry as the play screen lists it: a name found, or a quiet mark on one that added nothing. */
-export type PlayEntry = ({ kind: "found" } & IndexedName) | { kind: "already-found"; name: string } | { kind: "not-counted"; text: string };
+/** The answers an entry is listed with: a name found, or a quiet mark on one that added nothing. */
+type ListedResult = Exclude<EntryResult, { result: "corrected" | "too_late" }>;
+
+/** An entry as the play screen lists it: the text sent, and the server's answer in its own words. */
+export type PlayEntry = { text: string } & ListedResult;
 
 /** A misspelling the server would correct: what was typed, and the name it would count as. */
 export type Correction = { typed: string; name: string };
+
+/** An entry and the server's answer to it, as the player was shown it. */
+export type SentEntryAnswer = { sent: string; answer: EntryResult };
 
 export type PlayState = {
   /** What the input holds. */
@@ -19,6 +25,8 @@ export type PlayState = {
   correction: Correction | null;
   /** Newest first. */
   entries: PlayEntry[];
+  /** The last answer shown, kept while the next entry is typed: what a screen reader is told. */
+  latestAnswer: SentEntryAnswer | null;
 };
 
 /**
@@ -38,9 +46,10 @@ export type PlaySession = {
   submit(): Promise<void>;
 };
 
-/** `entries`: what the player already entered in this game, newest first: a game resumed after a reload starts with them. */
-export function createPlaySession(checkEntry: CheckEntry, entries: PlayEntry[] = []): PlaySession {
-  const state = createExternalStore<PlayState>({ text: "", isChecking: false, correction: null, entries });
+const EMPTY_PLAY: PlayState = { text: "", isChecking: false, correction: null, entries: [], latestAnswer: null };
+
+export function createPlaySession(checkEntry: CheckEntry): PlaySession {
+  const state = createExternalStore(EMPTY_PLAY);
   const change = (next: (current: PlayState) => PlayState) => state.set(next(state.get()));
 
   return {
@@ -60,22 +69,25 @@ export function createPlaySession(checkEntry: CheckEntry, entries: PlayEntry[] =
   };
 }
 
-/** A game's play session for the life of the component, re-rendering on every change. `entries`: as for createPlaySession, read once. */
-export function usePlaySession(checkEntry: CheckEntry, entries: PlayEntry[] = []): PlayState & Pick<PlaySession, "type" | "submit"> {
+/** A game's play session for the life of the component, re-rendering on every change. */
+export function usePlaySession(checkEntry: CheckEntry): PlayState & Pick<PlaySession, "type" | "submit"> {
   const latestCheckEntry = useRef(checkEntry);
   latestCheckEntry.current = checkEntry;
-  const [session] = useState(() => createPlaySession((text, sent) => latestCheckEntry.current(text, sent), entries));
+  const [session] = useState(() => createPlaySession((text, entries) => latestCheckEntry.current(text, entries)));
   return { ...useExternalStore(session.state), type: session.type, submit: session.submit };
 }
 
+export type FoundEntry = Extract<PlayEntry, { result: "accepted" }>;
+export type NotCountedEntry = Extract<PlayEntry, { result: "not_counted" }>;
+
 /** The names found, newest first: the game's score is how many. */
-export function foundNames(entries: readonly PlayEntry[]): IndexedName[] {
-  return entries.flatMap((entry) => (entry.kind === "found" ? [{ nameId: entry.nameId, name: entry.name }] : []));
+export function foundEntries(entries: readonly PlayEntry[]): FoundEntry[] {
+  return entries.filter((entry) => entry.result === "accepted");
 }
 
 /** What the player typed that didn't count, newest first. */
-export function notCountedTexts(entries: readonly PlayEntry[]): string[] {
-  return entries.flatMap((entry) => (entry.kind === "not-counted" ? [entry.text] : []));
+export function notCountedEntries(entries: readonly PlayEntry[]): NotCountedEntry[] {
+  return entries.filter((entry) => entry.result === "not_counted");
 }
 
 /** What Enter sends now: nothing while an entry is being checked, or when the input is blank. */
@@ -87,21 +99,19 @@ function findEntryToSend(state: PlayState): string | null {
 
 function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayState {
   const isInputUntouched = state.text === sent;
-  if (answer.result === "too_late") return state;
-  if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
+  const latestAnswer = { sent, answer };
+  if (answer.result === "too_late") return { ...state, latestAnswer };
+  if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name }, latestAnswer } : state;
   // Only what was sent is cleared: anything typed while it was being checked stays for the next Enter.
   const text = isInputUntouched ? "" : state.text;
-  return { ...state, text, entries: addEntry(state.entries, toPlayEntry(sent, answer)) };
+  return { ...state, text, entries: addEntry(state.entries, { text: sent, ...answer }), latestAnswer };
 }
 
-function toPlayEntry(sent: string, answer: Exclude<EntryResult, { result: "corrected" | "too_late" }>): PlayEntry {
-  if (answer.result === "accepted") return { kind: "found", nameId: answer.nameId, name: answer.name };
-  if (answer.result === "already_found") return { kind: "already-found", name: answer.name };
-  return { kind: "not-counted", text: sent };
-}
-
-/** Newest first. A text that didn't count is marked once, however often it is typed. */
+/** Newest first. A mark, on an entry that added nothing, is kept once per match key: typed again, it moves to the top. */
 function addEntry(entries: PlayEntry[], entry: PlayEntry): PlayEntry[] {
-  const isMarkedAlready = entry.kind === "not-counted" && entries.some((marked) => marked.kind === "not-counted" && marked.text === entry.text);
-  return isMarkedAlready ? entries : [entry, ...entries];
+  if (!isMark(entry)) return [entry, ...entries];
+  const key = matchKey(entry.text);
+  return [entry, ...entries.filter((listed) => !isMark(listed) || matchKey(listed.text) !== key)];
 }
+
+const isMark = (entry: PlayEntry) => entry.result !== "accepted";

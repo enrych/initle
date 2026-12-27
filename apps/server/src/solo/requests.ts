@@ -1,7 +1,7 @@
 // The bodies the Solo routes take (@initle/core's Solo requests), entries trimmed.
 import {
   ENTRY_MAX_LENGTH,
-  ENTRY_REPORT_KINDS,
+  EntryReceiptText,
   EntryText,
   ROUND_LENGTHS_MS,
   SECOND_MS,
@@ -23,7 +23,7 @@ const FoundNameIds = z.array(z.number().int().positive()).max(FOUND_NAMES_MAX);
 export const SoloStartRequest = z.strictObject({ durationMs: z.literal(ROUND_LENGTHS_MS) }) satisfies z.ZodType<SoloStartBody>;
 export const SoloEntryRequest = z.strictObject({ token: Token, text: EntryText, foundNameIds: FoundNameIds }) satisfies z.ZodType<SoloEntryBody>;
 export const SoloRevealRequest = z.strictObject({ token: Token, foundNameIds: FoundNameIds }) satisfies z.ZodType<SoloRevealBody>;
-export const SoloReportRequest = z.strictObject({ token: Token, kind: z.enum(ENTRY_REPORT_KINDS), text: EntryText }) satisfies z.ZodType<SoloReportBody>;
+export const SoloReportRequest = z.strictObject({ token: Token, receipt: EntryReceiptText }) satisfies z.ZodType<SoloReportBody>;
 
 export const SOLO_START_INVALID = { other: "Bad request.", fields: { durationMs: `Pick ${ROUND_LENGTHS_MS.map((ms) => ms / SECOND_MS).join(", ")} seconds.` } };
 export const SOLO_ENTRY_INVALID = { other: "Bad request.", fields: { text: `Type a name of up to ${ENTRY_MAX_LENGTH} characters.` } };

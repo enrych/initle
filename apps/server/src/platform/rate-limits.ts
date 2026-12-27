@@ -11,6 +11,7 @@
 //
 // A budget is the binding's (`ratelimits` in wrangler.jsonc); each action counts separately within it.
 import { createMiddleware } from "hono/factory";
+import { resolveClientNetwork } from "./ip-network";
 import { logWarning } from "./log";
 import { writesPaused } from "./maintenance";
 import { requestIp } from "./request";
@@ -76,11 +77,12 @@ export type MayCreate = () => Promise<boolean>;
 
 /**
  * Whether `action` by `who` is within budget (and counts it). An account key for an account action; an IP for an IP
- * action, or for an account action by a request without one (then on IP_LIMITER). Fails open if the binding errors.
+ * action, or for an account action by a request without one (then on IP_LIMITER). An IP is counted as its network
+ * (ip-network.ts): an IPv6 address shares its /64's budget. Fails open if the binding errors.
  */
 export async function allowed(env: Env, action: Action, who: { account: string } | { ip: string }): Promise<boolean> {
   const binding = bindingFor(action, "ip" in who);
-  const key = `${action}:${"ip" in who ? `ip:${who.ip}` : who.account}`;
+  const key = `${action}:${"ip" in who ? `ip:${resolveClientNetwork(who.ip)}` : who.account}`;
   try {
     return (await env[binding].limit({ key })).success;
   } catch (e) {

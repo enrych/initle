@@ -35,8 +35,7 @@ describe("a client's message", () => {
       { type: "kick", target: "p2" },
       ...(["pause", "resume", "next", "end", "again", "start"] as const).map((type) => ({ type })),
       { type: "entry", entryId: 3, text: "Breaking Bad" },
-      { type: "report", kind: "should_count", text: "Breakin Bad" },
-      { type: "report", kind: "should_not_count", text: "Big Bang" },
+      { type: "report", receipt: "eyJ0ZXh0IjoiQmlnIEJhbmcifQ.c2lnbmF0dXJl" },
     ];
     for (const message of sent) expect(parse(message), JSON.stringify(message)).toEqual(message);
   });
@@ -58,9 +57,9 @@ describe("a client's message", () => {
     expect(parse({ type: "entry", text: "Big Bang" })).toBeNull();
   });
 
-  it("is a report of one of the two kinds a reveal offers", () => {
-    expect(parse({ type: "report", kind: "corrected", text: "Big Bang" })).toBeNull();
-    expect(parse({ type: "report", kind: "should_count", text: "" })).toBeNull();
+  it("is a report that carries only an entry's receipt", () => {
+    expect(parse({ type: "report", receipt: "" })).toBeNull();
+    expect(parse({ type: "report", kind: "should_count", text: "Big Bang" })).toBeNull();
   });
 
   it("is refused with an avatar that isn't one of ours", () => {

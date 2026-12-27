@@ -1,6 +1,6 @@
 // Solo practice (#194), through its endpoints: the server keeps nothing of a game, so everything it enforces (the
 // initials, the clock, a name counting once) rides on the signed token and the request.
-import { ENTRY_MAX_LENGTH, type SoloGame, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
+import { ENTRY_MAX_LENGTH, HOUR_MS, type SoloGame, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -52,13 +52,20 @@ async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Prom
 
 const enter = (game: Pick<SoloGame, "token">, text: string, foundNameIds: number[] = []) => post("/api/solo/entries", { token: game.token, text, foundNameIds });
 const reveal = (game: Pick<SoloGame, "token">, foundNameIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundNameIds });
-const report = (game: Pick<SoloGame, "token">, kind: string, text: string) => post("/api/solo/reports", { token: game.token, kind, text });
+const report = (game: Pick<SoloGame, "token">, receipt: string) => post("/api/solo/reports", { token: game.token, receipt });
+
+/** The receipt an entry is answered with: what a report on it must carry. */
+async function receiptFor(game: Pick<SoloGame, "token">, text: string): Promise<string> {
+  const entered = await enter(game, text);
+  expect(entered.body.receipt, JSON.stringify(entered.body)).toEqual(expect.any(String));
+  return entered.body.receipt;
+}
 
 const reviews = async () =>
   (await db.prepare("SELECT kind, initials, text, count FROM entry_reviews ORDER BY kind, text").all<{ kind: string; initials: string; text: string; count: number }>()).results;
 
-/** The same token with one of the game's signed values changed, its signature left as it was. */
-function alterToken(token: string, change: Partial<SoloGame>): string {
+/** The same token with one of its signed values changed, its signature left as it was. */
+function alterToken(token: string, change: Record<string, unknown>): string {
   const [body, mac] = token.split(".") as [string, string];
   const game = JSON.parse(fromUtf8(fromB64url(body)));
   return `${b64url(utf8(JSON.stringify({ ...game, ...change })))}.${mac}`;
@@ -109,6 +116,19 @@ describe("starting a game", () => {
     expect(started).toEqual({ status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } });
   });
 
+  it("never gets a Daily's initials, today's or one scheduled, so its reveal can't show a Daily's names early", async () => {
+    onTestFinished(async () => void (await db.prepare("DELETE FROM dailies").run()));
+    const noInitials = { status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } };
+    for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
+      await db.prepare("DELETE FROM dailies").run();
+      await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dailyDate, INITIALS).run();
+      expect(await post("/api/solo/games", { durationMs: MINUTE }), dailyDate).toEqual(noInitials);
+    }
+    await db.prepare("DELETE FROM dailies").run();
+    await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES ('2026-12-25', ?)").bind(INITIALS).run();
+    expect((await startGame()).initials).toBe(INITIALS);
+  });
+
   it("runs faster on a test Worker, by its time scale", async () => {
     const game = await startGame(MINUTE, { env: { ...soloEnv, TEST_TIME_SCALE: "5" } });
     expect(game.endsAt).toBe(START + 12_000);
@@ -118,7 +138,7 @@ describe("starting a game", () => {
 describe("an entry", () => {
   it("that is a name for the initials is accepted, however it is typed, and never queued for review", async () => {
     const game = await startGame();
-    const pattinson = { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson" };
+    const pattinson = { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", receipt: expect.any(String) };
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: pattinson });
     expect(await enter(game, "  robert   pattinson ")).toEqual({ status: 200, body: pattinson });
     expect(await reviews()).toEqual([]);
@@ -134,14 +154,14 @@ describe("an entry", () => {
   it("that is misspelt is offered its correction, credited only when the corrected name is sent, and queued as corrected", async () => {
     const game = await startGame();
     expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
-    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson" } });
+    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", receipt: expect.any(String) } });
     expect(await reviews()).toEqual([{ kind: "corrected", initials: INITIALS, text: "robert patinson", count: 1 }]);
   });
 
   it("that is no name for the initials is not counted, and queued once with a count", async () => {
     const game = await startGame();
-    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "not_counted" } });
-    expect(await enter(game, "red panda")).toEqual({ status: 200, body: { result: "not_counted" } });
+    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "not_counted", receipt: expect.any(String) } });
+    expect(await enter(game, "red panda")).toEqual({ status: 200, body: { result: "not_counted", receipt: expect.any(String) } });
     expect(await reviews()).toEqual([{ kind: "not_counted", initials: INITIALS, text: "red panda", count: 2 }]);
   });
 
@@ -172,14 +192,15 @@ describe("a game's token", () => {
 
   it("is refused once its initials or its clock are changed", async () => {
     const game = await startGame();
+    const receipt = await receiptFor(game, "Red Panda");
     vi.setSystemTime(game.endsAt);
     const longer = { token: alterToken(game.token, { endsAt: game.endsAt + MINUTE }) };
     expect(await enter(longer, "Robert Plant")).toEqual(refused);
     const otherInitials = { token: alterToken(game.token, { initials: "RB" }) };
     expect(await enter(otherInitials, "Robert Plant")).toEqual(refused);
     expect(await reveal(otherInitials)).toEqual(refused);
-    expect(await report(otherInitials, "should_count", "Red Panda")).toEqual(refused);
-    expect(await reviews()).toEqual([]);
+    expect(await report(otherInitials, receipt)).toEqual(refused);
+    expect((await reviews()).filter((review) => review.kind === "should_count")).toEqual([]);
   });
 
   it("is refused when the server didn't sign it as a Solo game", async () => {
@@ -208,29 +229,55 @@ describe("the reveal", () => {
 });
 
 describe("a report", () => {
+  const reportsOf = async () => (await reviews()).filter((review) => review.kind.startsWith("should"));
+
   it("is refused while the game is being played: reports are made in the reveal", async () => {
     const game = await startGame();
-    expect(await report(game, "should_count", "Red Panda")).toEqual({ status: 409, body: { error: "That game is still being played." } });
-    expect(await reviews()).toEqual([]);
+    const receipt = await receiptFor(game, "Red Panda");
+    expect(await report(game, receipt)).toEqual({ status: 409, body: { error: "That game is still being played." } });
+    expect(await reportsOf()).toEqual([]);
   });
 
-  it("is queued under the game's initials, counted per kind and text", async () => {
+  it("on an entry that didn't count says it should, on a name found that it shouldn't, queued under the game's initials per text", async () => {
     const game = await startGame();
+    const receipts = [await receiptFor(game, "Red Panda"), await receiptFor(game, "red  panda"), await receiptFor(game, "Robert Plant")];
     vi.setSystemTime(game.endsAt);
-    expect(await report(game, "should_count", "Red Panda")).toEqual({ status: 200, body: { ok: true } });
-    expect(await report(game, "should_count", "red  panda")).toEqual({ status: 200, body: { ok: true } });
-    expect(await report(game, "should_not_count", "Robert Plant")).toEqual({ status: 200, body: { ok: true } });
-    expect(await reviews()).toEqual([
+    for (const receipt of receipts) expect(await report(game, receipt)).toEqual({ status: 200, body: { ok: true } });
+    expect(await reportsOf()).toEqual([
       { kind: "should_count", initials: INITIALS, text: "red panda", count: 2 },
       { kind: "should_not_count", initials: INITIALS, text: "robert plant", count: 1 },
     ]);
   });
 
-  it("is one of the two kinds a player may make", async () => {
+  it("is taken for an hour after the game ends, and refused from then on", async () => {
     const game = await startGame();
+    const receipt = await receiptFor(game, "Red Panda");
+    vi.setSystemTime(game.endsAt + HOUR_MS - 1);
+    expect((await report(game, receipt)).status).toBe(200);
+    vi.setSystemTime(game.endsAt + HOUR_MS);
+    expect(await report(game, receipt)).toEqual({ status: 409, body: { error: "Reports on that game are closed." } });
+    expect(await reportsOf()).toEqual([{ kind: "should_count", initials: INITIALS, text: "red panda", count: 1 }]);
+  });
+
+  it("carries a receipt the server gave for an entry under the game's initials, unchanged", async () => {
+    const game = await startGame();
+    const receipt = await receiptFor(game, "Red Panda");
     vi.setSystemTime(game.endsAt);
-    expect(await report(game, "corrected", "Red Panda")).toEqual({ status: 400, body: { error: "Bad request." } });
-    expect(await reviews()).toEqual([]);
+    const refused = { status: 400, body: { error: "That entry can't be reported." } };
+    expect(await report(game, alterToken(receipt, { text: "Something Else" }))).toEqual(refused);
+    expect(await report(game, alterToken(receipt, { kind: "should_not_count" }))).toEqual(refused);
+    expect(await report(game, await signJson("another-secret", { initials: INITIALS, text: "Red Panda", kind: "should_count" }, "entry-receipt"))).toEqual(refused);
+    expect(await report(game, game.token)).toEqual(refused);
+    const otherInitials = await signJson(SECRET, { initials: "RB", text: "Red Panda", kind: "should_count" }, "entry-receipt");
+    expect(await report(game, otherInitials)).toEqual(refused);
+    expect(await post("/api/solo/reports", { token: game.token, kind: "should_count", text: "Red Panda" })).toEqual({ status: 400, body: { error: "Bad request." } });
+    expect(await reportsOf()).toEqual([]);
+  });
+
+  it("can't be made on a name found again, or on a correction", async () => {
+    const game = await startGame();
+    expect((await enter(game, "Robert Plant", [nameIds["Robert Plant"]!])).body).not.toHaveProperty("receipt");
+    expect((await enter(game, "Robert Patinson")).body).not.toHaveProperty("receipt");
   });
 });
 

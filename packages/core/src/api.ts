@@ -99,12 +99,15 @@ export type FeedbackRequest = {
  * - `corrected`: a near-certain misspelling of `name`. Nothing is credited: sending `name` as an entry accepts it.
  * - `not_counted`: no name that fits.
  * - `too_late`: it arrived after the game's time ran out.
+ *
+ * `receipt`: the entry as the server signed it, opaque to the browser. A report on the entry from the reveal carries
+ * it, so only what was entered in the game, under its initials, can be reported.
  */
 export type EntryResult =
-  | ({ result: "accepted" } & IndexedName)
+  | ({ result: "accepted"; receipt: string } & IndexedName)
   | ({ result: "already_found" } & IndexedName)
   | { result: "corrected"; name: string }
-  | { result: "not_counted" }
+  | { result: "not_counted"; receipt: string }
   | { result: "too_late" };
 
 /** POST /api/solo/games: a game of the length the player picked. */
@@ -125,13 +128,13 @@ export type SoloRevealRequest = { token: string; foundNameIds: NameId[] };
 /** `missed`: the well-known names for the game's initials that the player didn't find, most famous first. */
 export type SoloReveal = { missed: IndexedName[] };
 
-/** What a player may say of an entry once their game is over: one they typed should have counted, or a name they were credited shouldn't. */
+/**
+ * What a player may say of an entry once their game is over: one they typed should have counted, or a name they were
+ * credited shouldn't. An entry's receipt says which it is.
+ */
 export const EntryReportKind = { SHOULD_COUNT: "should_count", SHOULD_NOT_COUNT: "should_not_count" } as const;
 export type EntryReportKind = (typeof EntryReportKind)[keyof typeof EntryReportKind];
 export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
 
-/** A report on one entry: the text as typed for `should_count`, the name as shown for `should_not_count`. */
-export type EntryReport = { kind: EntryReportKind; text: string };
-
-/** POST /api/solo/reports, once the game's time has run out. */
-export type SoloReportRequest = EntryReport & { token: string };
+/** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
+export type SoloReportRequest = { token: string; receipt: string };

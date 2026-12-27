@@ -8,12 +8,11 @@ import { TimerRing } from "../../shared/ui/TimerRing";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
 import { inviteUrl } from "../../shared/share/share";
 import { Board } from "../../shared/game/Board";
-import { MissedList } from "../../shared/play/RevealLists";
 import { LiveCounts } from "./LiveCounts";
 import { RoomAvatar } from "./Players";
 import { Leaderboard } from "./Podium";
 import { roundLabel } from "./round-label";
-import { RoundNames, RoundStandings } from "./RoundResults";
+import { NobodyFound, RoundNames, RoundStandings } from "./RoundResults";
 import { useFanfare } from "./screens/Final";
 import { QR } from "./QR";
 import { RoomContext, timedPhaseMs, useRoomConnection } from "./room";
@@ -140,7 +139,7 @@ function StageReveal({ view }: { view: RoundsView }) {
       </div>
       <div className="space-y-6 text-xl">
         <RoundNames view={{ ...view, reveal }} />
-        <MissedList missed={reveal.misses} />
+        <NobodyFound view={{ ...view, reveal }} />
       </div>
     </div>
   );

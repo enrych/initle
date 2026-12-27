@@ -1,15 +1,16 @@
 import { DEFAULT_ROUNDS_SETTINGS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
 import { ROUND_LENGTH_BY_SECONDS } from "../../shared/game/round-lengths";
+import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
-import { type PlayEntry, foundNames, notCountedTexts, usePlaySession } from "../../shared/play/play-session";
+import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
-import { useDeadlinePassed } from "../../shared/time/time";
+import { clockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
@@ -53,8 +54,9 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
   const start = async () => {
     setIsStarting(true);
     try {
+      const sentAt = Date.now();
       const game = await startSoloGame(durationMs);
-      onStarted({ game, clockOffset: game.startedAt - Date.now() });
+      onStarted({ game, clockOffset: clockOffset(sentAt, game.startedAt) });
     } catch (e) {
       toast(errorMessage(e, "Couldn't start a game. Try again."), "bad");
       setIsStarting(false);
@@ -85,20 +87,23 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
 
 /** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
 function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeUp: (entries: PlayEntry[]) => void }) {
-  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundNames(entries)) }));
+  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
+  const entries = useRef(play.entries);
+  entries.current = play.entries;
   useEffect(() => {
-    if (hasEnded) onTimeUp(play.entries);
+    if (hasEnded) onTimeUp(entries.current);
   }, [hasEnded]);
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
-  return <PlayScreen initials={game.initials} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} play={play} onType={play.type} onSubmit={submit} />;
+  const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
 }
 
 /** After the game: the count, the player's entries with their reports, and the famous names they missed. */
 function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: PlayEntry[]; onPlayAgain: () => void }) {
-  const found = foundNames(entries);
+  const found = foundEntries(entries);
   const missed = useMissedNames(game, found);
   useEffect(() => sfx.reveal(), []);
   return (
@@ -112,7 +117,7 @@ function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: P
       <Button size="lg" className="w-full" onClick={onPlayAgain}>
         Play again
       </Button>
-      <RevealLists found={found} notCounted={notCountedTexts(entries)} missed={missed ?? []} onReport={(report) => reportSoloEntry({ token: game.token, ...report })} />
+      <RevealLists found={found} notCounted={notCountedEntries(entries)} missed={missed ?? []} onReport={(receipt) => reportSoloEntry({ token: game.token, receipt })} />
       {missed === null && (
         <div className="flex justify-center">
           <Spinner />

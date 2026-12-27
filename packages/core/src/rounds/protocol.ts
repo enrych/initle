@@ -1,10 +1,10 @@
 // The room socket's messages. What a client sends is checked against a strict schema: an unknown type or field is
 // refused.
 import { z } from "zod";
-import { ENTRY_REPORT_KINDS, type EntryResult } from "../api";
+import type { EntryResult } from "../api";
 import { CONFIG, isAvatar } from "../config";
 import { parseJson } from "../json";
-import { EntryText } from "../names/entry";
+import { EntryReceiptText, EntryText } from "../names/entry";
 import type { ErrorCode, KickedEvent } from "../room/types";
 import { ROUND_COUNT, ROUND_LENGTHS_MS, type RoundsSettings } from "./settings";
 import type { RoundsView } from "./view";
@@ -45,8 +45,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("start") }),
   /** `entryId`: the sender's own number for the entry, echoed in its reply. */
   z.strictObject({ type: z.literal("entry"), entryId: z.number().int().nonnegative(), text: EntryText }),
-  /** From the reveal, on one of the player's own entries of the round. */
-  z.strictObject({ type: z.literal("report"), kind: z.enum(ENTRY_REPORT_KINDS), text: EntryText }),
+  /** From the reveal: the receipt of one of the player's entries of the round, as its reply carried it. */
+  z.strictObject({ type: z.literal("report"), receipt: EntryReceiptText }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 

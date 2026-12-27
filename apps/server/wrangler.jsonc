@@ -7,7 +7,8 @@
   "preview_urls": false,
   // Hourly (src/index.ts HOURLY_JOBS): rebuild the playable initials when asked (src/names/playable-initials.ts), keep
   // yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts) before any time zone reaches
-  // them, and queue the streak reminders of the zones where it's 20:00 now (src/reminders/reminders.ts).
+  // them, prune the review queue's old one-offs (src/names/review-queue.ts), and queue the streak reminders of the
+  // zones where it's 20:00 now (src/reminders/reminders.ts).
   "triggers": { "crons": ["0 * * * *"] },
   // Streak reminders: the hourly job queues due players, the consumer (this Worker's queue handler) sends the
   // pushes. One small message per invocation, sized for the Free plan limits too (src/reminders/reminders.ts). Create the queue

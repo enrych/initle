@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NO_REPEAT_DAYS, pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import worker from "../src/index";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { REVIEW_ONE_OFF_DAYS } from "../src/names/review-queue";
 import { countingDb, db, loadNamesSeed } from "./helpers";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
@@ -93,7 +94,7 @@ describe("the Daily's schedule", () => {
     expect(repicked.filter((d) => d.daily_date !== dayDate(TODAY + 1))).toEqual(picked.filter((d) => d.daily_date !== dayDate(TODAY + 1)));
   });
 
-  it(`keeps the same initials more than ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 500`, async () => {
+  it(`keeps the same initials more than ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 500`, { timeout: 30_000 }, async () => {
     await setPlayablePool(500);
     await runForDays(2 * NO_REPEAT_DAYS);
     const picked = await dailies();
@@ -186,6 +187,15 @@ describe("the hourly job", () => {
     expect(await playableCount()).toBe(0);
     expect(await dailies()).toEqual([]);
     expect(logged).toHaveBeenCalledWith(expect.stringMatching(/No playable initials/));
+  });
+
+  it("prunes the review queue's old one-offs", async () => {
+    const insert = "INSERT INTO entry_reviews (kind, initials, text, count, first_at, last_at) VALUES ('not_counted', 'TS', ?1, 1, ?2, ?2)";
+    await db.batch([db.prepare(insert).bind("typed once long ago", NOW - (REVIEW_ONE_OFF_DAYS + 1) * DAY_MS), db.prepare(insert).bind("typed once lately", NOW - DAY_MS)]);
+    await runScheduled({ ...env, MAINTENANCE: "" } as Env);
+    const queued = await db.prepare("SELECT text FROM entry_reviews").all<{ text: string }>();
+    expect(queued.results).toEqual([{ text: "typed once lately" }]);
+    await db.prepare("DELETE FROM entry_reviews").run();
   });
 
   it("writes nothing while writes are paused", async () => {

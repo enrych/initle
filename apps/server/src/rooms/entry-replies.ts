@@ -2,11 +2,13 @@
 import type { EntryResult, FindOutcome, IndexedName } from "@initle/core";
 
 export const TOO_LATE: EntryResult = { result: "too_late" };
-export const NOT_COUNTED: EntryResult = { result: "not_counted" };
 
-/** A name the index accepted, as the room recorded it: the engine's outcome, never worked out again here. */
-export function findReplyOf(outcome: FindOutcome, found: IndexedName): EntryResult {
-  if (outcome === "counted") return { result: "accepted", ...found };
+/**
+ * A name the index accepted, as the room recorded it: the engine's outcome, never worked out again here. Only a name
+ * credited now carries a receipt (`signCounted`), so it can be reported once.
+ */
+export async function findReplyOf(outcome: FindOutcome, found: IndexedName, signCounted: () => Promise<string>): Promise<EntryResult> {
+  if (outcome === "counted") return { result: "accepted", receipt: await signCounted(), ...found };
   if (outcome === "already-found") return { result: "already_found", ...found };
   return TOO_LATE;
 }

@@ -1,6 +1,6 @@
 // A game in the Room Durable Object (#193): the host's start draws the initials, entries are checked against the names
 // index and recorded by the engine, and the alarm at a round's deadline is the only thing that ends it.
-import { type ClientMessage, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, dayDate, earliestDayInUse, idleTtlMs } from "@initle/core";
+import { type ClientMessage, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -26,6 +26,9 @@ const GAME_INITIALS = ["BB", "KP", "SM"];
 /** A near-certain misspelling of each initials' best-known name. */
 const MISSPELT: Record<string, string> = { BB: "Breakng Bad", SM: "Steve Martn", KP: "Katy Pery" };
 const FIRST_WIKIDATA_ID = 3_100_000_000;
+const SECRET = "test-room-secret";
+/** A receipt, as an entry's reply carries it: opaque here. */
+const RECEIPT = expect.any(String);
 
 type Socket = ReturnType<typeof socket>;
 type RoomInternals = {
@@ -109,6 +112,7 @@ async function inRoom(test: (room: RoomInternals, seats: { ana: Socket; ben: Soc
   await (await getServerByName(env.Room, code)).create(code);
   await runInDurableObject(roomStub(code), async (instance, state) => {
     const room = instance as unknown as RoomInternals;
+    room.env = { ...env, PROGRESS_SECRET: SECRET } as Env;
     openSockets = [];
     room.getConnections = () => openSockets.map((open) => open.conn);
     const ana = await join(room, "ana");
@@ -173,6 +177,15 @@ describe("starting a game", () => {
     });
   });
 
+  it("fails closed, starting nothing, when the Worker has no secret to sign entries' receipts with", async () => {
+    await inRoom(async (room, { ana }) => {
+      room.env = { ...env } as Env;
+      await send(room, ana, { type: "start" });
+      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: "Rooms are unavailable right now. Try again soon." });
+      expect(room.state.phase).toBe("lobby");
+    });
+  });
+
   it("says so, and starts nothing, while there aren't enough playable initials for the rounds", async () => {
     await inRoom(async (room, { ana }) => {
       await send(room, ana, { type: "settings", roundCount: 4 });
@@ -191,7 +204,7 @@ describe("an entry", () => {
       await enter(room, ben, name.toLowerCase());
       await enter(room, ben, name);
       const found = { nameId: nameIds[name], name };
-      expect(ben.replies()).toEqual([{ result: "accepted", ...found }, { result: "already_found", ...found }]);
+      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...found }, { result: "already_found", ...found }]);
       expect(room.state.phase === "round" && room.state.round.finds).toEqual({ [ben.seatId()]: [found] });
       for (const other of [ana, cy]) expect(JSON.stringify(other.sent)).not.toContain(name);
     });
@@ -213,7 +226,7 @@ describe("an entry", () => {
     await inRoom(async (room, { ana, ben }) => {
       await startGame(room, ana);
       await enter(room, ben, "Zq Xvkjqwzp");
-      expect(ben.replies()).toEqual([{ result: "not_counted" }]);
+      expect(ben.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
       expect(room.state.phase === "round" && room.state.round.notCounted).toEqual({ [ben.seatId()]: ["Zq Xvkjqwzp"] });
       expect(await reviews()).toEqual([{ kind: "not_counted", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 }]);
     });
@@ -222,7 +235,7 @@ describe("an entry", () => {
   it("is refused outside a round, and isn't checked", async () => {
     await inRoom(async (room, { ben }) => {
       const { db: counted, trips } = countingDb(db);
-      room.env = { ...env, DB: counted } as Env;
+      room.env = { ...room.env, DB: counted };
       await enter(room, ben, "Breaking Bad");
       expect(ben.replies()).toEqual([{ result: "too_late" }]);
       expect(trips.n).toBe(0);
@@ -232,7 +245,7 @@ describe("an entry", () => {
   it("is answered when its check fails, so the typist can send it again", async () => {
     await inRoom(async (room, { ana, ben }) => {
       await startGame(room, ana);
-      room.env = { ...env, DB: delayedDb(db, () => Promise.reject(new Error("D1 is down"))) } as Env;
+      room.env = { ...room.env, DB: delayedDb(db, () => Promise.reject(new Error("D1 is down"))) };
       await send(room, ben, { type: "entry", entryId: 41, text: "Anything" });
       expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 41, code: "TRY_AGAIN", message: "Couldn't check that. Try again." });
     });
@@ -245,7 +258,7 @@ describe("a round's deadline", () => {
       await startGame(room, ana);
       vi.setSystemTime(deadlineOf(room));
       const { db: counted, trips } = countingDb(db);
-      room.env = { ...env, DB: counted } as Env;
+      room.env = { ...room.env, DB: counted };
       await enter(room, ben, nameFor(room, 0));
       await enter(room, ben, "Zq Xvkjqwzp");
       expect(ben.replies()).toEqual([{ result: "too_late" }, { result: "too_late" }]);
@@ -259,7 +272,7 @@ describe("a round's deadline", () => {
       const name = nameFor(room, 0);
       vi.setSystemTime(deadlineOf(room) - 1);
       const slow = gate();
-      room.env = { ...env, DB: delayedDb(db, slow.wait) } as Env;
+      room.env = { ...room.env, DB: delayedDb(db, slow.wait) };
       const entry = enter(room, ben, name);
       vi.setSystemTime(deadlineOf(room) + 5);
       const alarm = room.onAlarm();
@@ -270,7 +283,7 @@ describe("a round's deadline", () => {
       expect(room.state.phase).toBe("reveal");
       if (room.state.phase !== "reveal") return;
       expect(room.state.round.names).toEqual([{ nameId: nameIds[name], name, finderIds: [ben.seatId()], points: 3 }]);
-      expect(ben.replies()).toEqual([{ result: "accepted", nameId: nameIds[name], name }]);
+      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[name], name }]);
     });
   });
 
@@ -336,7 +349,7 @@ describe("a round's deadline", () => {
     await inRoom(async (room, { ana }) => {
       await startGame(room, ana);
       vi.setSystemTime(deadlineOf(room));
-      room.env = { ...env, DB: delayedDb(db, () => Promise.reject(new Error("D1 is down"))) } as Env;
+      room.env = { ...room.env, DB: delayedDb(db, () => Promise.reject(new Error("D1 is down"))) };
       await room.onAlarm();
       expect(room.state.phase === "reveal" && room.state.round.misses).toEqual([]);
     });
@@ -347,7 +360,7 @@ describe("a round's deadline", () => {
       await startGame(room, ana);
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
       vi.setSystemTime(deadlineOf(room) - 1);
-      room.env = { ...env, DB: delayedDb(db, () => new Promise(() => {})) } as Env;
+      room.env = { ...room.env, DB: delayedDb(db, () => new Promise(() => {})) };
       const entry = enter(room, ben, "Anything");
       vi.setSystemTime(deadlineOf(room));
       const alarm = room.onAlarm();
@@ -385,18 +398,31 @@ describe("a reveal", () => {
     });
   });
 
-  it("takes a player's reports of their own entries into the review queue, under the round's initials", async () => {
+  it("takes a report by the receipt of an entry made under the round's initials, into the review queue", async () => {
     await inRoom(async (room, seats) => {
       await revealed(room, seats);
-      const initials = roundInitials(room);
-      await send(room, seats.ben, { type: "report", kind: "should_count", text: "Zq Xvkjqwzp" });
-      await send(room, seats.ben, { type: "report", kind: "should_not_count", text: nameFor(room, 0) });
-      await send(room, seats.cy, { type: "report", kind: "should_count", text: "Zq Xvkjqwzp" });
-      expect(seats.cy.sent.at(-1)).toMatchObject({ type: "error", code: "BAD_PHASE" });
+      const [found, notCounted] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      await send(room, seats.ben, { type: "report", receipt: notCounted! });
+      await send(room, seats.cy, { type: "report", receipt: found! });
       expect(await reviews()).toEqual([
-        { kind: "should_count", initials, text: "zq xvkjqwzp", count: 1 },
-        { kind: "should_not_count", initials, text: nameFor(room, 0).toLowerCase(), count: 1 },
+        { kind: "should_count", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 },
+        { kind: "should_not_count", initials: roundInitials(room), text: nameFor(room, 0).toLowerCase(), count: 1 },
       ]);
+    });
+  });
+
+  it("refuses a receipt that is forged, or from other initials, and any report outside a reveal", async () => {
+    await inRoom(async (room, seats) => {
+      await revealed(room, seats);
+      const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      const otherInitials = await signJson(SECRET, { initials: "ZZ", text: "Zq Xvkjqwzp", kind: "should_count" }, "entry-receipt");
+      for (const receipt of [otherInitials, `${found}x`]) await send(room, seats.ben, { type: "report", receipt });
+      expect(seats.ben.ofType("error").map((error) => error.message)).toEqual(["That entry can't be reported here.", "That entry can't be reported here."]);
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      await send(room, seats.ben, { type: "report", receipt: found! });
+      expect(seats.ben.ofType("error").at(-1)).toMatchObject({ code: "BAD_PHASE" });
+      expect(await reviews()).toEqual([]);
     });
   });
 });
@@ -467,10 +493,10 @@ describe("entry limits", () => {
       await send(room, ben, { type: "entry", entryId: 999, text: "Anything" });
       expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: "Slow down." });
       await enter(room, cy, "1");
-      expect(cy.replies()).toEqual([{ result: "not_counted" }]);
+      expect(cy.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
       vi.setSystemTime(START + ENTRY_WINDOW_MS);
       await enter(room, ben, "1");
-      expect(ben.replies().at(-1)).toEqual({ result: "not_counted" });
+      expect(ben.replies().at(-1)).toEqual({ result: "not_counted", receipt: RECEIPT });
     });
   });
 

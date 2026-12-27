@@ -1,21 +1,6 @@
-import { identities } from "@initle/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { logFailure, logWarning } from "../src/platform/log";
-import { orm } from "./helpers";
-
-const PROFILE = { email: "ada@example.com", name: "Ada Lovelace", picture_url: "https://lh3.googleusercontent.com/a/ada" };
-const SUBJECT = "sub-log-1";
-const PARAMETERS = [SUBJECT, ...Object.values(PROFILE)];
-
-/** The error of a real statement D1 refuses: a sign-in for a player that doesn't exist. */
-async function failQuery(): Promise<unknown> {
-  try {
-    await orm.insert(identities).values({ provider: "google", subject: SUBJECT, player_id: -1, created_at: 0, ...PROFILE });
-  } catch (e) {
-    return e;
-  }
-  throw new Error("The statement was expected to fail");
-}
+import { FAILED_QUERY_PARAMETERS as PARAMETERS, failQuery } from "./helpers";
 
 describe("logging a failure", () => {
   afterEach(() => void vi.restoreAllMocks());

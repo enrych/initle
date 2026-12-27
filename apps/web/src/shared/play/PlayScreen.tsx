@@ -1,52 +1,44 @@
+import { ENTRY_MAX_LENGTH, type EntryResult } from "@initle/core/client";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
 import { Board } from "../game/Board";
 import { spacedInitials } from "../game/initials";
 import { cn } from "../ui/cn";
-import { plural } from "../ui/plural";
-import { TimerRing } from "../ui/TimerRing";
 import { Button, Card, Spinner } from "../ui/ui";
-import { type Correction, type PlayEntry, type PlayState, foundNames } from "./play-session";
+import { type Correction, type PlayEntry, type PlayState, type SentEntryAnswer, foundEntries } from "./play-session";
 
 type Props = {
   initials: string;
-  /** When the game's time runs out, on the server's clock. */
-  deadline: number;
-  /** How far the server's clock is ahead of this device's. */
-  clockOffset: number;
-  /** The game's full length, in ms. */
-  durationMs: number;
+  /** What the game shows above its tiles: a count and clock in Solo and the Daily (CountAndClock), each player's count in a room. */
+  header: ReactNode;
   play: PlayState;
   onType: (text: string) => void;
   onSubmit: () => void;
-  /** What the header shows beside the clock: a room, every player's live count. Left out: the player's own count. */
-  counts?: ReactNode;
 };
 
-const MARKS: Record<Exclude<PlayEntry["kind"], "found">, string> = { "not-counted": "not counted", "already-found": "already found" };
+/** What became of an entry, in the screen's words: an entry's mark, and what a screen reader is told of the latest. */
+const ANSWER_LABELS: Record<Exclude<EntryResult["result"], "corrected">, string> = {
+  accepted: "found",
+  already_found: "already found",
+  not_counted: "not counted",
+  too_late: "too late, the time is up",
+};
 
 /**
  * A timed game while it is played: the initials, the clock, one input with the correction on offer above it, and
  * the player's entries below, newest first. The input comes right under the tiles, so a phone's keyboard never
  * covers it.
  */
-export function PlayScreen({ initials, deadline, clockOffset, durationMs, play, onType, onSubmit, counts }: Props) {
-  const found = foundNames(play.entries).length;
-  useFoundSound(found);
+export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) {
+  useFoundSound(foundEntries(play.entries).length);
   return (
     <div className="flex flex-1 flex-col gap-3">
       <Card className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          {counts ?? (
-            <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" aria-live="polite">
-              {found} {plural(found, "name")}
-            </span>
-          )}
-          <TimerRing deadline={deadline} offset={clockOffset} total={durationMs} />
-        </div>
+        {header}
         <Board initials={initials} />
       </Card>
+      <AnswerAnnouncement latestAnswer={play.latestAnswer} />
       <CorrectionLine correction={play.correction} />
       <EntryForm initials={initials} play={play} onType={onType} onSubmit={onSubmit} />
       <EntryList entries={play.entries} />
@@ -62,10 +54,25 @@ function useFoundSound(found: number) {
   }, [found]);
 }
 
+/** The one live region: a screen reader hears what became of each entry, as the others see it in the list or the correction line. */
+function AnswerAnnouncement({ latestAnswer }: { latestAnswer: SentEntryAnswer | null }) {
+  return (
+    <p role="status" className="sr-only">
+      {latestAnswer && describeAnswer(latestAnswer)}
+    </p>
+  );
+}
+
+function describeAnswer({ sent, answer }: SentEntryAnswer): string {
+  if (answer.result === "corrected") return `${sent}: did you mean ${answer.name}? Enter to accept`;
+  const shown = answer.result === "accepted" || answer.result === "already_found" ? answer.name : sent;
+  return `${shown}: ${ANSWER_LABELS[answer.result]}`;
+}
+
 /** "Robert Patinson → Robert Pattinson?", shown only after Enter. Its line is kept when empty, so the input never jumps. */
 function CorrectionLine({ correction }: { correction: Correction | null }) {
   return (
-    <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold" aria-live="polite">
+    <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold">
       {correction && (
         <motion.span key={correction.name} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
           <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-set">{correction.name}?</b>{" "}
@@ -94,6 +101,7 @@ function EntryForm({ initials, play, onType, onSubmit }: Pick<Props, "initials" 
         value={play.text}
         onChange={(e) => onType(e.target.value)}
         placeholder="Type a name"
+        maxLength={ENTRY_MAX_LENGTH}
         aria-label={`A name that fits ${spacedInitials(initials)}`}
         autoComplete="off"
         autoCorrect="off"
@@ -123,16 +131,16 @@ function EntryList({ entries }: { entries: PlayEntry[] }) {
 }
 
 function EntryRow({ entry }: { entry: PlayEntry }) {
-  const isFound = entry.kind === "found";
+  const isFound = entry.result === "accepted";
   return (
     <motion.li initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
-      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.kind === "not-counted" ? entry.text : entry.name}</span>
+      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.result === "not_counted" ? entry.text : entry.name}</span>
       {isFound ? (
         <span className="shrink-0 font-extrabold text-good" aria-hidden>
           ✓
         </span>
       ) : (
-        <span className="shrink-0 text-xs font-bold text-muted">{MARKS[entry.kind]}</span>
+        <span className="shrink-0 text-xs font-bold text-muted">{ANSWER_LABELS[entry.result]}</span>
       )}
     </motion.li>
   );

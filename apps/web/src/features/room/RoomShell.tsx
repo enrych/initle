@@ -1,5 +1,5 @@
-import type { RoomPhase } from "@initle/core/client";
-import { type ReactNode, useEffect, useState } from "react";
+import type { RoundsView } from "@initle/core/client";
+import { useEffect, useState } from "react";
 import { HowToPlay } from "../../shared/game/HowToPlay";
 import { TimerRing } from "../../shared/ui/TimerRing";
 import { Modal } from "../../shared/ui/ui";
@@ -10,8 +10,7 @@ import { HostPicker, RoomMenu } from "./RoomMenu";
 import { FinalScreen } from "./screens/Final";
 import { LobbyScreen } from "./screens/Lobby";
 import { PausedOverlay } from "./screens/PausedOverlay";
-import { RevealScreen } from "./screens/Reveal";
-import { RoundScreen } from "./screens/Round";
+import { GameRound } from "./screens/GameRound";
 
 /** A seated player's room: the header, the phase's screen, and the menu's sheets. */
 export function RoomShell() {
@@ -32,7 +31,7 @@ export function RoomShell() {
       {room.status !== "open" && <div className="panel-sm mt-2 bg-set px-3 py-2 text-center text-sm font-extrabold text-outline">Connection lost. Reconnecting…</div>}
 
       <main className="flex flex-1 flex-col py-4">
-        <PhaseScreen phase={view.phase} />
+        <PhaseScreen view={view} />
       </main>
 
       <RoomMenu open={menu} onClose={() => setMenu(false)} onHowTo={() => setHowTo(true)} onHostPicker={() => setHostPicker(true)} />
@@ -65,11 +64,11 @@ function useLeaveWarning(inGame: boolean) {
   }, [inGame]);
 }
 
-const PHASE_SCREENS: Record<RoomPhase, () => ReactNode> = { lobby: LobbyScreen, round: RoundScreen, reveal: RevealScreen, final: FinalScreen };
-
-function PhaseScreen({ phase }: { phase: RoomPhase }) {
-  const Screen = PHASE_SCREENS[phase];
-  return <Screen />;
+function PhaseScreen({ view }: { view: RoundsView }) {
+  if (view.phase === "lobby") return <LobbyScreen />;
+  if (view.phase === "final") return <FinalScreen />;
+  // Keyed by the round: a new round starts its entries over; its reveal keeps them.
+  return <GameRound key={view.round!.index} />;
 }
 
 /** The room code (tap to invite), the phase's clock, pause and the menu. */

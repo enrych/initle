@@ -1,9 +1,9 @@
-import { EntryReportKind, type EntryReport } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect } from "react";
 import { sfx } from "../../../shared/effects/sound";
 import { Board } from "../../../shared/game/Board";
-import { MissedList, NotCountedList, ReportButton } from "../../../shared/play/RevealLists";
+import { type PlayEntry, foundEntries, notCountedEntries } from "../../../shared/play/play-session";
+import { RevealLists } from "../../../shared/play/RevealLists";
 import { Button } from "../../../shared/ui/ui";
 import { useRoom } from "../room";
 import { roundLabel } from "../round-label";
@@ -11,8 +11,11 @@ import { RoundNames, RoundStandings } from "../RoundResults";
 
 const NOT_SENT = "Not connected. Try again in a moment.";
 
-/** A round's end: who found what and what it scored, the scores so far, the player's own reports, and the misses. */
-export function RevealScreen() {
+/**
+ * A round's end: the scores so far, every name found with its finders and points, then the player's own entries with
+ * their reports, and the famous names nobody found.
+ */
+export function RevealScreen({ entries }: { entries: PlayEntry[] }) {
   const { view, send } = useRoom();
   const round = view.round!;
   const reveal = view.reveal!;
@@ -20,8 +23,8 @@ export function RevealScreen() {
   const isLastRound = round.index + 1 === round.total;
   useEffect(() => sfx.reveal(), []);
 
-  const report = async (entry: EntryReport) => {
-    if (!send({ type: "report", ...entry })) throw new Error(NOT_SENT);
+  const report = async (receipt: string) => {
+    if (!send({ type: "report", receipt })) throw new Error(NOT_SENT);
   };
 
   return (
@@ -36,12 +39,8 @@ export function RevealScreen() {
           {isLastRound ? "Final scores" : "Next round"}
         </Button>
       )}
-      <RoundNames
-        view={{ ...view, reveal }}
-        reportOn={(name) => <ReportButton label="Shouldn't count" onReport={() => report({ kind: EntryReportKind.SHOULD_NOT_COUNT, text: name.name })} />}
-      />
-      <NotCountedList notCounted={round.myNotCounted} onReport={report} />
-      <MissedList missed={reveal.misses} />
+      <RoundNames view={{ ...view, reveal }} />
+      <RevealLists found={foundEntries(entries)} notCounted={notCountedEntries(entries)} missed={reveal.misses} onReport={report} />
     </motion.div>
   );
 }
