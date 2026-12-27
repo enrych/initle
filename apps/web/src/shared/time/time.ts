@@ -40,13 +40,23 @@ export function clockOffset(sentAt: number, serverNow: number): number {
   return serverNow + (now - sentAt) / 2 - now;
 }
 
-/** Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. */
+/**
+ * Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. A hidden page's
+ * timers can fire late or not at all, so it checks again whenever the page is shown.
+ */
 export function useDeadlinePassed(deadline: number, offset: number): boolean {
   const msLeft = () => deadline - (Date.now() + offset);
   const [passed, setPassed] = useState(() => msLeft() <= 0);
   useEffect(() => {
+    const checkPassed = () => {
+      if (msLeft() <= 0) setPassed(true);
+    };
     const timer = setTimeout(() => setPassed(true), Math.max(0, msLeft()));
-    return () => clearTimeout(timer);
+    document.addEventListener("visibilitychange", checkPassed);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkPassed);
+    };
   }, [deadline, offset]);
   return passed;
 }
