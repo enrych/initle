@@ -7,7 +7,7 @@ import { GOOGLE_CONFIRM, GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult }
 import { ApiError, call } from "../../shared/api/http";
 import { resetIdentity, saveIdentity } from "../../shared/player/identity";
 import { ensureProfile, forgetPlayer, rememberPlayerFromServer } from "../../shared/player/player";
-import { currentSubscription, pushEndpoint, syncPush } from "../notifications/push";
+import { currentSubscription, pushEndpoint, syncPush } from "../notifications";
 import { store } from "../../shared/storage/storage";
 
 
