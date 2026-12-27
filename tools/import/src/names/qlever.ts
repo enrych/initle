@@ -18,7 +18,7 @@ const ATTEMPTS = 10;
 const DEFAULT_RETRY_S = 60;
 const NEWLINE = 0x0a;
 
-export const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/>
+const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
@@ -26,7 +26,7 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>`;
 
 /** The answer's rows as tab-separated values, the header row first. */
-export async function queryTsv(sparql: string): Promise<string[][]> {
+async function queryTsv(sparql: string): Promise<string[][]> {
   const response = await exportAnswer(sparql);
   return (await response.text())
     .split("\n")

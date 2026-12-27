@@ -10,7 +10,7 @@ import { type BuiltName, NAMES_FILE } from "./build";
 import { ALLOWED_CLASSES } from "./classes";
 import { namesSql } from "./names-sql";
 
-export const SEED_FILE = join(import.meta.dirname, "..", "..", "..", "..", "apps", "server", "seeds", "names.sql");
+const SEED_FILE = join(import.meta.dirname, "..", "..", "..", "..", "apps", "server", "seeds", "names.sql");
 const PER_CLASS = 200;
 
 export async function seedStep(batchDir: string): Promise<void> {

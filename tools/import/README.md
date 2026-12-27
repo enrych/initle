@@ -113,7 +113,8 @@ Packs (which source and titles, default threshold (the bar), hint wording) are t
 The names index (`names`, `name_spellings`) is every English Wikipedia article whose Wikidata item is a specific person,
 place, work, brand or product, organisation, team, event or character, with its alias redirects as more spellings and
 its page views over a year as its fame. It has its own module, `src/names/`, and its own command:
-`pnpm --filter @initle/import run names <step>`.
+`pnpm --filter @initle/import run names <step>`, from the repo root (pnpm runs it in `tools/import`, so a batch is
+named from there: `batches/names-<dump>`).
 
 **When:** once a year, from the December dump of English Wikipedia (page views of the twelve months before it).
 
@@ -121,8 +122,8 @@ its page views over a year as its fame. It has its own module, `src/names/`, and
 |---|---|---|
 | 1. fetch | `names fetch --dump 20261201` | Downloads the dump's `page`, `page_props`, `redirect`, `linktarget` and `categorylinks` tables (7 GB), asks Wikidata (through QLever) which items are instances of which classes, and downloads a year of page views (12 files of about 4.5 GB), each cut to English Wikipedia's views per page and then deleted. Everything goes to `tools/import/.cache`, one directory per source; a step run again fetches only what's missing. |
 | 2. build | `names build` | Writes `tools/import/batches/names-<dump>/`: `names-001.sql`, `names-002.sql`, … (100,000 names each), `names.jsonl.gz` (every name, for the seed) and `review.md` (counts per class, the best known of each, 200 names at random, today's puzzles the index covers). Reads today's puzzles from production D1 (SELECT only), or with `--local` from the dev database. |
-| 3. seed | `names seed tools/import/batches/names-<dump>` | Writes `apps/server/seeds/names.sql`, the dev and e2e seed: the 200 best-known names of each class. Commit it. |
-| 4. publish | `names publish tools/import/batches/names-<dump> --remote` | Writes `remove.sql` (names production has that the batch hasn't), then applies every file in order after you type the confirmation. |
+| 3. seed | `names seed batches/names-<dump>` | Writes `apps/server/seeds/names.sql`, the dev and e2e seed: the 200 best-known names of each class. Commit it. |
+| 4. publish | `names publish batches/names-<dump> --remote` | Writes `remove.sql` (names production has that the batch hasn't), then applies every file in order after you type the confirmation. |
 
 - **Which names**: `src/names/classes.ts` lists the allowed classes (an item counts if it is an instance of one, or of any
   subclass) and the denied ones. An item that is itself a class (it has a "subclass of") is a kind, never a name.
@@ -141,6 +142,6 @@ its page views over a year as its fame. It has its own module, `src/names/`, and
 
 1. `names fetch --dump <the latest December dump>`, then `names build`. Read `review.md`; tune `classes.ts` and build again if needed.
 2. Take a restore point and note the bookmark: `pnpm --filter server exec wrangler d1 time-travel info DB`.
-3. `names publish tools/import/batches/names-<dump> --remote` and type the confirmation.
+3. `names publish batches/names-<dump> --remote` and type the confirmation.
 4. If something is wrong, restore: `pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`.
-5. `names seed tools/import/batches/names-<dump>` and commit the new seed.
+5. `names seed batches/names-<dump>` and commit the new seed.

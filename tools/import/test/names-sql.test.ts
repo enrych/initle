@@ -15,6 +15,11 @@ describe("names SQL", () => {
     for (const name of many.slice(0, 50)) expect(inserts.filter((insert) => insert.includes(`, ${name.wikidataId}, '`)).length).toBe(1);
   });
 
+  it("keeps every statement under D1's 100 KB when names have one spelling each", () => {
+    const plain = Array.from({ length: 20_000 }, (_, i) => nameOf(100_000_000 + i, `Name ${letters(i)}`, []));
+    for (const statement of namesSql(plain)) expect(Buffer.byteLength(statement)).toBeLessThan(D1_STATEMENT_BYTES);
+  });
+
   it("refuses a name with too many spellings for one statement, rather than splitting it", () => {
     const huge = nameOf(30, "United States", Array.from({ length: 3000 }, (_, i) => `Alternate ${letters(i)} ${"x".repeat(i % 40)}`));
     expect(() => namesSql([huge])).toThrow(/Q30 has too many spellings/);
@@ -38,11 +43,12 @@ describe("names SQL", () => {
     expect(spellingRows(db).map((row) => `${row.initials}:${row.match_key}`)).toEqual(["DA:douglasadams", "DNA:douglasnoeladams"]);
     expect(spellingRows(db).find((row) => row.match_key === "douglasadams")!.id).toBe(kept!.id);
     expect(db.prepare("SELECT fame FROM names").get()).toEqual({ fame: 9 });
+    expect(db.prepare("SELECT DISTINCT fame FROM name_spellings").all()).toEqual([{ fame: 9 }]);
   });
 });
 
 const D1_STATEMENT_BYTES = 100_000;
-const MIGRATION = join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", "0028_names_index.sql");
+const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
 
 const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, label: title, aliases, fame: 7 })!;
 
@@ -51,7 +57,7 @@ const letters = (n: number) => n.toString(26).replace(/./g, (digit) => String.fr
 
 function migrated(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(MIGRATION, "utf8"));
+  for (const migration of MIGRATIONS) db.exec(readFileSync(migration, "utf8"));
   return db;
 }
 

@@ -11,7 +11,7 @@ import { ALLOWED_CLASSES, DENIED_CLASSES, type NameClass } from "./classes";
 import { exportTsv, itemNumberOfIri, textOfLiteral } from "./qlever";
 
 /** Items that are names, each with the allowed classes it's an instance of (by their index in ALLOWED_CLASSES). */
-export type NameItems = Map<number, number[]>;
+type NameItems = Map<number, number[]>;
 
 const ENGLISH_ARTICLE = "?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> .";
 

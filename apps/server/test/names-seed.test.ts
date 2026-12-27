@@ -1,5 +1,5 @@
 import { soundKey, spellingsOf } from "@initle/core";
-import { names, nameSpellings } from "@initle/db";
+import { eq, names, nameSpellings } from "@initle/db";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db, orm } from "./helpers";
@@ -21,6 +21,11 @@ describe("the names seed", () => {
     expect(seeded.length).toBeGreaterThan(1000);
     const missing = seeded.flatMap((n) => spellingsOf(n.name).filter((s) => !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`)).map((s) => `${n.name} ${s.initials}:${s.matchKey}`));
     expect(missing).toEqual([]);
+  });
+
+  it("has each spelling's fame as its name's", async () => {
+    const rows = await orm.select({ spelling: nameSpellings.fame, name: names.fame }).from(nameSpellings).innerJoin(names, eq(names.id, nameSpellings.name_id));
+    expect(rows.filter((row) => row.spelling !== row.name)).toEqual([]);
   });
 
   it("has each spelling's sound key as the rules make it", async () => {

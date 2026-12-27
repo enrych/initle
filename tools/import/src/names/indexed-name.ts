@@ -5,7 +5,7 @@ import { type NameSpelling, spellingsOf } from "@initle/core";
 export type IndexedName = { wikidataId: number; name: string; fame: number; spellings: NameSpelling[] };
 
 /** What a name is made from: its article's title, its item's English label (null when it has none), its aliases. */
-export type NameSource = { wikidataId: number; title: string; label: string | null; aliases: readonly string[]; fame: number };
+type NameSource = { wikidataId: number; title: string; label: string | null; aliases: readonly string[]; fame: number };
 
 const DISAMBIGUATION = /\s+\([^()]*\)$/;
 
