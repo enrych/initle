@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "mkdir -p ../web/dist && wrangler d1 migrations apply DB --local && wrangler d1 execute DB --local --file seeds/names.sql && tsx scripts/rebuild-playable-initials.ts && tsx scripts/pick-dailies-ahead.ts && wrangler dev --port 8787 --test-scheduled",
+    "dev": "tsx scripts/ensure-dev-vars.ts && tsx scripts/point-client-to-vite.ts && wrangler d1 migrations apply DB --local && wrangler d1 execute DB --local --file seeds/names.sql && tsx scripts/rebuild-playable-initials.ts && tsx scripts/pick-dailies-ahead.ts && wrangler dev --port 8787 --test-scheduled",
     "deploy": "wrangler deploy",
     "typecheck": "tsc && tsc -p test && tsc -p scripts",
     "test": "vitest run"
