@@ -5,10 +5,15 @@
 // `npx vitest run test/names-scale.test.ts`).
 import { ENTRY_MAX_LENGTH, matchKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
+import { DAILIES } from "../src/daily/dailies-repo";
+import { pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import { type Entry, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { NAMES_INDEX } from "../src/names/index-queries";
-import { addName, countingDb, db, explain, loadNamesSeed, orm, sqlOf } from "./helpers";
+import { drawInitials } from "../src/names/initials-draw";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { PLAYABLE } from "../src/names/playable-initials-repo";
+import { addName, countingDb, db, explain, loadNamesSeed, orm, rowsRead, sqlOf } from "./helpers";
 import { seedSyntheticNames } from "./synthetic-names";
 
 const NAMES = 2_500_000;
@@ -23,6 +28,8 @@ const FOUND = 400;
 const RULINGS = 500;
 const FIRST_MADE_UP_WIKIDATA_ID = 2_000_000_000;
 const WELL_KNOWN = 500_000;
+/** What makes initials playable, as the migrations start it. */
+const BAR = { well_known_fame: 100_000, min_well_known: 15 };
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
 
@@ -72,6 +79,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     // A well-known name with many namesakes, most of them obscure.
     for (let k = 0; k < NAMESAKES; k++) await addName(FIRST_MADE_UP_WIKIDATA_ID + k, "Zebedee Quillfeather", k === 0 ? WELL_KNOWN : 1000 + k);
 
+    // A game on the last day of those years: the Dailies of its earliest date in use on are left out of its draw.
+    const DRAWN_AT = Date.parse("2036-12-29T12:00:00Z");
+
     const plans: Record<string, string> = {};
     const queries = {
       allowedName: NAMES_INDEX.allowedName(orm, "TS", "tswift"),
@@ -79,6 +89,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       spellingsAmong: NAMES_INDEX.spellingsAmong(orm, "TS", ["tailorswift", "taylorswift"]),
       spellingsSounding: NAMES_INDEX.spellingsSounding(orm, crowded.initials, loudest.sound_key, SOUND_ALIKES_MAX),
       mostFamousWellKnown: NAMES_INDEX.mostFamousWellKnown(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
+      playableInitials: NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, BAR),
     } satisfies Record<keyof typeof NAMES_INDEX, unknown>;
     for (const [name, query] of Object.entries(queries)) {
       const plan = await explain(sqlOf(query));
@@ -169,5 +180,79 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     expect(cost.notCountedLongestEntry).toMatchObject({ n: 2, statements: 3 });
     // 40 letters: 2,185 slips in statements of 98, the sound-alikes, the exact check's two and the queue's one.
     expect(cost.notCountedLongestSearched!.statements).toBeLessThanOrEqual(2 + 23 + 1 + 1);
+  });
+  it("derives the playable initials a first letter at a time, then draws and picks Dailies without reading the index", { timeout: 300_000 }, async () => {
+    const { spellings } = await first<{ spellings: number }>("SELECT COUNT(*) AS spellings FROM name_spellings");
+    const letterReads: number[] = [];
+    let slowestLetterMs = 0;
+    for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+      const start = performance.now();
+      letterReads.push(await rowsRead(NAMES_INDEX.playableInitials(orm, { from: letter, before: String.fromCharCode(letter.charCodeAt(0) + 1) }, BAR)));
+      slowestLetterMs = Math.max(slowestLetterMs, performance.now() - start);
+    }
+    const allLettersRead = letterReads.reduce((sum, read) => sum + read, 0);
+    // Each spelling's index entry is read once, by one letter, and no table row.
+    expect(allLettersRead).toBeLessThanOrEqual(spellings + 26);
+    expect(Math.max(...letterReads)).toBeLessThan(spellings / 5);
+    const countPlan = (await explain(sqlOf(NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, BAR)))).join("; ");
+    expect(countPlan).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_fame \(initials>\? AND initials<\?\)/);
+
+    const rebuildStart = performance.now();
+    const playable = (await rebuildPlayableInitialsIfAsked(db, Date.now()))!;
+    const rebuildMs = performance.now() - rebuildStart;
+    expect(playable).toBeGreaterThan(100);
+
+    // Ten years of Dailies already picked, round the playable initials in turn.
+    const YEARS_PLAYED_DAYS = 3_650;
+    await db
+      .prepare(
+        `WITH RECURSIVE day(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM day WHERE k < ?1)
+         INSERT INTO dailies (daily_date, initials) SELECT date('2027-01-01', '+' || k || ' days'), (SELECT initials FROM playable_initials WHERE draw_number = 1 + k % ?2) FROM day`,
+      )
+      .bind(YEARS_PLAYED_DAYS, playable)
+      .run();
+
+    // A game on the last day of those years: the Dailies of its earliest date in use on are left out of its draw.
+    const DRAWN_AT = Date.parse("2036-12-29T12:00:00Z");
+
+    const plans: Record<string, string> = {};
+    const queries = {
+      settings: PLAYABLE.settings(orm),
+      count: PLAYABLE.count(orm),
+      drawNumbersOfDailiesFrom: PLAYABLE.drawNumbersOfDailiesFrom(orm, "2036-12-28"),
+      byDrawNumbersNotDailiesFrom: PLAYABLE.byDrawNumbersNotDailiesFrom(orm, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "2036-12-28"),
+      byDate: DAILIES.byDate(orm, "2037-06-01"),
+      datesWithout: DAILIES.datesWithout(orm, ["2037-06-01", "2037-06-02", "2037-06-03", "2037-06-04"]),
+      pickLongestUnused: DAILIES.pickLongestUnused(orm, "2037-06-02", "2036-06-02", 0.5),
+    } satisfies Record<keyof typeof PLAYABLE | keyof typeof DAILIES, unknown>;
+    for (const [name, query] of Object.entries(queries)) plans[name] = (await explain(sqlOf(query))).join("; ");
+    // The playable initials are read whole by the pick alone; nothing scans the Dailies.
+    for (const [name, plan] of Object.entries(plans)) expect(`${name}: ${plan}`).not.toMatch(/SCAN dailies\b/);
+    for (const name of ["count", "drawNumbersOfDailiesFrom", "byDrawNumbersNotDailiesFrom"]) expect(`${name}: ${plans[name]}`).not.toMatch(/SCAN playable_initials\b/);
+    expect(plans.pickLongestUnused).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials \(initials=\? AND daily_date>\?\)/);
+
+    const cost = {
+      // An hour of the job when nothing is asked for and every date ahead is picked.
+      hourlyJobIdle: await costOf(async (on) => {
+        await rebuildPlayableInitialsIfAsked(on, Date.now());
+        await pickDailiesAhead(on, Date.parse("2030-01-01T12:00:00Z"));
+      }),
+      drawOfTen: await costOf((on) => drawInitials(on, 10, DRAWN_AT)),
+      pickDaily: await costOf((on) => pickDaily(on, "2037-06-01")),
+    };
+    expect(await drawInitials(db, 10, DRAWN_AT)).toMatchObject({ result: "drawn" });
+    expect(await pickDaily(db, "2037-06-01")).toMatchObject({ result: "picked" });
+    const drawMs = await averageMs(200, () => drawInitials(db, 10, DRAWN_AT));
+
+    console.info(JSON.stringify({ spellings, playable, playableInitialsRowsRead: allLettersRead, slowestLetterMs: Math.round(slowestLetterMs), rebuildMs: Math.round(rebuildMs), countPlan, plans, cost, avgMs: { draw: drawMs } }, null, 2));
+    // The settings row, and which of four dates have no Daily.
+    expect(cost.hourlyJobIdle).toMatchObject({ n: 2, statements: 2 });
+    expect(cost.hourlyJobIdle.rowsRead).toBeLessThanOrEqual(1 + 4 + READS_PER_ROW * 4);
+    // The count and the Dailies left out (two dates, each with its playable row), then the numbers given, read as a
+    // list and each one's row, and the Dailies left out again.
+    expect(cost.drawOfTen).toMatchObject({ n: 2, statements: 3 });
+    expect(cost.drawOfTen.rowsRead).toBeLessThanOrEqual(READS_PER_ROW + 2 * 2 * READS_PER_ROW + 10 + READS_PER_ROW * 10 + 2 * READS_PER_ROW);
+    // Every playable initials, looked up among the Dailies and sorted: about 8 rows each by D1's count.
+    expect(cost.pickDaily.rowsRead).toBeLessThanOrEqual(10 * playable);
   });
 });

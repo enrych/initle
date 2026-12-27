@@ -32,7 +32,7 @@ This branch (`135-feat-initle-2`) is Initle 2.0 being built ([#135](https://gith
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron queues the streak reminders.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron rebuilds the playable initials when a rebuild is asked for, picks the next Dailies and queues the streak reminders.
 
 ```mermaid
 flowchart LR
@@ -93,6 +93,10 @@ Answers are checked by `apps/server/src/names/`, the only reader of the index. `
 - `entry_reviews` is the queue that feeds the rulings: entries that were corrected or not counted, and the reveal's reports, counted per kind, initials and text, with no player. The commonest first: `SELECT * FROM entry_reviews WHERE kind = 'not_counted' ORDER BY count DESC LIMIT 100`. An entry with a ruling is no longer queued; delete its old rows when you rule.
 
 The import writes `name_spellings.fame`, a copy of the name's fame that the server's indexes read; nothing else keeps the two equal.
+
+Which initials are served is derived, not edited: `playable_initials` holds the initials, of any length, that at least `name_settings.min_well_known` well-known names fit. It is rebuilt from the index only when a rebuild is asked for, by `name_settings.playable_rebuilt_at` being NULL: on a new database, when the import finishes (it ends with `UPDATE name_settings SET playable_rebuilt_at = NULL`), and when a setting changes, so `UPDATE name_settings SET well_known_fame = 200000, min_well_known = 20` takes effect at the next hourly run. The same job keeps the Daily's initials picked a few dates ahead in `dailies`: initials unused in the last year at random, and never the same within a year while more than a year's worth are playable. A game's draw (rooms, Solo) never takes a Daily's initials from the earliest date a player is on (yesterday, UTC) onwards, so no reveal shows a Daily's names before it is played. Until initials are playable, a draw and a Daily pick answer "not ready" instead of failing.
+
+No cron runs locally. `pnpm dev` and the e2e setup build the playable initials from the names seed with `apps/server/scripts/rebuild-playable-initials.ts` (the Worker's own rebuild, on the local D1); the Worker runs with `--test-scheduled`, so `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the hourly job once, which picks the Dailies.
 
 The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: production runs that game until 2.0 is released, and they are dropped one release later ([#156](https://github.com/enrych/initle/issues/156)). No code on this branch reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 

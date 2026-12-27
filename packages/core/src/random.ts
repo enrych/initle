@@ -15,3 +15,9 @@ export const randomHex = (bytes: number): string => toHex(randomBytes(bytes));
  * divide 256, slightly biased otherwise).
  */
 export const randomString = (alphabet: string, length: number): string => [...randomBytes(length)].map((b) => alphabet[b % alphabet.length]).join("");
+
+/** A source of numbers in [0, 1): what a draw takes, so a test can give it a fixed one. */
+export type RandomSource = () => number;
+
+/** A cryptographically random number in [0, 1), 32 bits of it: for server-side draws. */
+export const cryptoRandom: RandomSource = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;

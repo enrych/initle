@@ -335,8 +335,14 @@ export const nameSettings = sqliteTable(
   {
     id: integer().primaryKey(),
     well_known_fame: integer().notNull(),
+    min_well_known: integer().notNull().default(15),
+    playable_rebuilt_at: integer(),
   },
-  () => [check("name_settings_id", sql`id = 1`), check("name_settings_well_known_fame", sql`well_known_fame >= 0`)],
+  () => [
+    check("name_settings_id", sql`id = 1`),
+    check("name_settings_well_known_fame", sql`well_known_fame >= 0`),
+    check("name_settings_min_well_known", sql`min_well_known >= 1`),
+  ],
 );
 
 /** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
@@ -384,5 +390,34 @@ export const entryReviews = sqliteTable(
     check("entry_reviews_count", sql`count >= 1`),
     check("entry_reviews_corrected_names", sql`(kind = 'corrected') = (corrected_name_id IS NOT NULL)`),
     index("entry_reviews_corrected_name_id").on(t.corrected_name_id).where(sql`corrected_name_id IS NOT NULL`),
+  ],
+);
+
+export const playableInitials = sqliteTable(
+  "playable_initials",
+  {
+    initials: text().primaryKey(),
+    well_known: integer().notNull(),
+    total: integer().notNull(),
+    draw_number: integer().notNull().unique(),
+  },
+  () => [
+    check("playable_initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("playable_initials_well_known", sql`well_known >= 1`),
+    check("playable_initials_total", sql`total >= well_known`),
+    check("playable_initials_draw_number", sql`draw_number >= 1`),
+  ],
+);
+
+export const dailies = sqliteTable(
+  "dailies",
+  {
+    daily_date: text().primaryKey(),
+    initials: text().notNull(),
+  },
+  (t) => [
+    check("dailies_daily_date", sql.raw(`daily_date GLOB ${DATE_GLOB} AND date(daily_date) = daily_date`)),
+    check("dailies_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    index("dailies_initials").on(t.initials, t.daily_date),
   ],
 );
