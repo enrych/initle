@@ -339,6 +339,14 @@ describe("the review queue", () => {
     ]);
   });
 
+  it("writes one row for a new text and one for a text typed again: D1's free plan limits rows written a day", async () => {
+    const { db: counted, trips } = countingDb(db);
+    await check(counted, "TS", "Tina Sparkle", AT);
+    expect(trips.rowsWritten).toBe(1);
+    await check(counted, "TS", "Tina Sparkle", AT + 1);
+    expect(trips.rowsWritten).toBe(2);
+  });
+
   it("queues the reveal's reports: an entry that should count, a name that shouldn't", async () => {
     await recordReport(db, "should_count", { initials: "TS", text: "Tina Sparkle" }, AT);
     await recordReport(db, "should_not_count", { initials: "TS", text: "Taylor Swift" }, AT);
