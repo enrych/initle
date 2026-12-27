@@ -306,8 +306,6 @@ export const names = sqliteTable(
     year: integer(),
     // ISO 3166-1 alpha-2.
     country: text(),
-    // The free lead image's Wikimedia Commons file name.
-    image: text(),
   },
   () => [
     check("names_wikidata_id", sql`wikidata_id > 0`),

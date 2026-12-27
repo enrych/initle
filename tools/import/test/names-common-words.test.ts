@@ -46,7 +46,7 @@ async function rules(): Promise<SpellingRules> {
 const source = (wikidataId: number, title: string, fame: number, aliases: string[] = [], mainRedirect: string | null = null): NameSource => ({
   wikidataId,
   title,
-  details: { description: null, image: null, kind: NameKind.Other, year: null, country: null },
+  details: { description: null, kind: NameKind.Other, year: null, country: null },
   label: null,
   aliases,
   mainRedirect,

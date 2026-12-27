@@ -73,13 +73,13 @@ function detailsSection(names: readonly BuiltName[]): string {
   return [
     "## Details for the reveal",
     "",
-    `Names with a description ${share((n) => n.details.description !== null)}, an image ${share((n) => n.details.image !== null)}, a kind other than other ${share((n) => n.details.kind !== NameKind.Other)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
+    `Names with a description ${share((n) => n.details.description !== null)}, a kind other than other ${share((n) => n.details.kind !== NameKind.Other)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
     "",
     `Kinds: ${[...kinds].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${kind} ${count}`).join(" · ")}`,
     "",
     `${DETAILS_SAMPLE_SIZE} at random:`,
     "",
-    ...picked.map((n) => `- ${n.name} (Q${n.wikidataId}): ${n.details.kind}, ${n.details.year ?? "-"}, ${n.details.country ?? "-"}, "${n.details.description ?? "-"}", ${n.details.image ?? "-"}; spellings ${n.spellings.map((s) => `${s.initials} "${s.spelling}"`).join(", ")}`),
+    ...picked.map((n) => `- ${n.name} (Q${n.wikidataId}): ${n.details.kind}, ${n.details.year ?? "-"}, ${n.details.country ?? "-"}, "${n.details.description ?? "-"}"; spellings ${n.spellings.map((s) => `${s.initials} "${s.spelling}"`).join(", ")}`),
   ].join("\n");
 }
 

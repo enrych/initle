@@ -52,15 +52,15 @@ describe("names SQL", () => {
 describe("what the reveal shows", () => {
   it("writes each name's details and each spelling as written, and rewrites them on the next build", () => {
     const db = migrated();
-    const details = { description: "Bishop and theologian (354–430)", image: "Augustine_Lateran.jpg", kind: NameKind.Person, year: 354, country: "DZ" };
+    const details = { description: "Bishop and theologian (354–430)", kind: NameKind.Person, year: 354, country: "DZ" };
     apply(db, namesSql([{ ...nameOf(8018, "Augustine of Hippo", ["Saint Augustine"]), details }]));
-    expect(db.prepare("SELECT description, image, kind, year, country FROM names").get()).toEqual(details);
+    expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual(details);
     expect(db.prepare("SELECT match_key, spelling FROM name_spellings ORDER BY match_key").all()).toEqual([
       { match_key: "augustineofhippo", spelling: "Augustine of Hippo" },
       { match_key: "saintaugustine", spelling: "Saint Augustine" },
     ]);
     apply(db, namesSql([nameOf(8018, "Augustine of Hippo", ["Saint augustine"])]));
-    expect(db.prepare("SELECT description, image, kind, year, country FROM names").get()).toEqual({ ...NO_DETAILS });
+    expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual({ ...NO_DETAILS });
     expect(db.prepare("SELECT spelling FROM name_spellings WHERE match_key = 'saintaugustine'").get()).toEqual({ spelling: "Saint augustine" });
   });
 });
@@ -87,7 +87,7 @@ describe("publishing a new year's index", () => {
 const D1_STATEMENT_BYTES = 100_000;
 const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "0037_name_display.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
 
-const NO_DETAILS = { description: null, image: null, kind: NameKind.Other, year: null, country: null };
+const NO_DETAILS = { description: null, kind: NameKind.Other, year: null, country: null };
 // No common words and nothing denied: these tests are about the SQL, not the spelling rules.
 const NO_RULES: SpellingRules = { words: { common: new Set(), meanings: new Map() }, denied: new Map() };
 const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;

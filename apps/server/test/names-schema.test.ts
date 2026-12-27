@@ -67,7 +67,7 @@ describe("the names index", () => {
   });
 
   it("keeps each spelling as written and the name's details for the reveal, all optional", async () => {
-    const details = { description: "Bishop and theologian (354–430)", kind: "person", year: 354, country: "DZ", image: "Augustine_Lateran.jpg" };
+    const details = { description: "Bishop and theologian (354–430)", kind: "person", year: 354, country: "DZ" };
     const [row] = await orm.insert(names).values({ wikidata_id: 8023, name: "Augustine of Hippo", fame: 9, ...details }).returning({ id: names.id });
     await orm.insert(nameSpellings).values([
       { initials: "SA", match_key: "saintaugustine", sound_key: "SNTKSTN", name_id: row!.id, spelling: "Saint Augustine" },
@@ -75,9 +75,9 @@ describe("the names index", () => {
     ]);
     const spellings = await orm.select({ spelling: nameSpellings.spelling }).from(nameSpellings).where(eq(nameSpellings.name_id, row!.id)).orderBy(nameSpellings.id);
     expect(spellings).toEqual([{ spelling: "Saint Augustine" }, { spelling: null }]);
-    const columns = { description: names.description, kind: names.kind, year: names.year, country: names.country, image: names.image };
+    const columns = { description: names.description, kind: names.kind, year: names.year, country: names.country };
     expect(await orm.select(columns).from(names).where(eq(names.id, row!.id))).toEqual([details]);
-    expect((await orm.insert(names).values({ wikidata_id: 8024, name: "Unknown", fame: 1 }).returning(columns))[0]).toEqual({ description: null, kind: null, year: null, country: null, image: null });
+    expect((await orm.insert(names).values({ wikidata_id: 8024, name: "Unknown", fame: 1 }).returning(columns))[0]).toEqual({ description: null, kind: null, year: null, country: null });
     await expect(db.prepare("INSERT INTO names (wikidata_id, name, fame, year) VALUES (8025, 'Plato', 1, -427)").run()).resolves.toBeTruthy();
     for (const country of ["USA", "us", "U"]) await expect(db.prepare("INSERT INTO names (wikidata_id, name, fame, country) VALUES (8026, 'X', 1, ?)").bind(country).run(), country).rejects.toThrow(/CHECK/);
   });

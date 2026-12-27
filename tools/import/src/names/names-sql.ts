@@ -22,7 +22,7 @@ const FAME = columnName(nameSpellings.fame);
 const SPELLING = columnName(nameSpellings.spelling);
 const NAME = columnName(names.name);
 // A name's details, in the order its rows write them.
-const DETAILS = [names.description, names.image, names.kind, names.year, names.country].map(columnName);
+const DETAILS = [names.description, names.kind, names.year, names.country].map(columnName);
 const WIKIDATA_ID = columnName(names.wikidata_id);
 
 /** A group of names written together: their rows and their spellings' rows, as SQL, each under the statement limit. */
@@ -38,7 +38,7 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   const groups: Group[] = [];
   let group: Group | null = null;
   for (const name of indexed) {
-    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.details.description}, ${name.details.image}, ${name.details.kind}, ${name.details.year}, ${name.details.country}, ${name.fame})`);
+    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.details.description}, ${name.details.kind}, ${name.details.year}, ${name.details.country}, ${name.fame})`);
     const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling})`));
     const nameBytes = bytesOf([nameRow]);
     const spellingBytes = bytesOf(spellingRows);

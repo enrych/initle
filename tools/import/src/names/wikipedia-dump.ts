@@ -6,27 +6,25 @@ import { dumpRowLines, firstNumberOf, lastNumberOf, valuesOf } from "./dump-rows
 
 export const DUMP_TABLES = ["page", "page_props", "redirect", "linktarget", "categorylinks"] as const;
 
-/** An article's short description and free lead image's Commons file name, each null when it has none. */
-export type ArticleProps = { description: string | null; image: string | null };
-
-/** An article about one of the items: its page id, title and props, and its redirects with their categories. */
-export type Article = { pageId: number; item: number; title: string; props: ArticleProps; redirects: Redirect[] };
+/**
+ * An article about one of the items: its page id, title and short description (null when it has none), and its
+ * redirects with their categories.
+ */
+export type Article = { pageId: number; item: number; title: string; description: string | null; redirects: Redirect[] };
 type Redirect = { pageId: number; title: string; categories: string[] };
 
 const ARTICLE_NAMESPACE = "0";
 const CATEGORY_NAMESPACE = "14";
 const WIKIBASE_ITEM = "wikibase_item";
 const SHORT_DESCRIPTION = "wikibase-shortdesc";
-const FREE_IMAGE = "page_image_free";
-const NO_PROPS: ArticleProps = { description: null, image: null };
 const IS_REDIRECT = "1";
 const DISAMBIGUATION = "disambiguation";
 
 /** The articles about these Wikidata items, with their redirects in the article namespace (not to a section). */
 export async function readArticles(dir: string, items: ReadonlySet<number>): Promise<Article[]> {
   const itemsByPage = await readArticleItems(dir, items);
-  const props = await readArticleProps(dir, itemsByPage);
-  const articles = await readArticleTitles(dir, itemsByPage, props);
+  const descriptions = await readShortDescriptions(dir, itemsByPage);
+  const articles = await readArticleTitles(dir, itemsByPage, descriptions);
   const redirectTargets = await readRedirectTargets(dir, new Map(articles.map((a) => [a.title, a])));
   const redirects = await readRedirectTitles(dir, redirectTargets);
   const categories = await readRedirectCategories(dir, new Set(redirects.keys()));
@@ -108,29 +106,26 @@ async function readArticleItems(dir: string, items: ReadonlySet<number>): Promis
   return itemsByPage;
 }
 
-/** Each page's short description ("Bishop and theologian (354–430)") and free lead image, for these pages. */
-async function readArticleProps(dir: string, pages: ReadonlyMap<number, number>): Promise<Map<number, ArticleProps>> {
-  const props = new Map<number, ArticleProps>();
+/** Each page's short description ("Bishop and theologian (354–430)"), for these pages. */
+async function readShortDescriptions(dir: string, pages: ReadonlyMap<number, number>): Promise<Map<number, string>> {
+  const descriptions = new Map<number, string>();
   for await (const line of dumpRowLines(dumpFile(dir, "page_props"))) {
     const page = firstNumberOf(line);
     if (!pages.has(page)) continue;
     const [, name, value] = valuesOf(line, 3);
-    const text = value?.trim();
-    if (!text) continue;
-    if (name === SHORT_DESCRIPTION) props.set(page, { ...(props.get(page) ?? NO_PROPS), description: text });
-    if (name === FREE_IMAGE) props.set(page, { ...(props.get(page) ?? NO_PROPS), image: text });
+    if (name === SHORT_DESCRIPTION && value?.trim()) descriptions.set(page, value.trim());
   }
-  return props;
+  return descriptions;
 }
 
-async function readArticleTitles(dir: string, itemsByPage: ReadonlyMap<number, number>, props: ReadonlyMap<number, ArticleProps>): Promise<Article[]> {
+async function readArticleTitles(dir: string, itemsByPage: ReadonlyMap<number, number>, descriptions: ReadonlyMap<number, string>): Promise<Article[]> {
   const articles: Article[] = [];
   for await (const line of dumpRowLines(dumpFile(dir, "page"))) {
     const pageId = firstNumberOf(line);
     const item = itemsByPage.get(pageId);
     if (item === undefined) continue;
     const [, namespace, title, isRedirect] = valuesOf(line, 4);
-    if (namespace === ARTICLE_NAMESPACE && isRedirect !== IS_REDIRECT) articles.push({ pageId, item, title: title!, props: props.get(pageId) ?? NO_PROPS, redirects: [] });
+    if (namespace === ARTICLE_NAMESPACE && isRedirect !== IS_REDIRECT) articles.push({ pageId, item, title: title!, description: descriptions.get(pageId) ?? null, redirects: [] });
   }
   return articles;
 }

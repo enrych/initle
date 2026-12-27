@@ -144,7 +144,7 @@ named from there: `batches/names-<dump>`).
 - **Denied spellings** (`src/names/denied-spellings.ts`): insults and vandalism found in Wikidata's aliases, by name.
   Add a line when a review shows one. `review.md` lists samples of every rule's work.
 - **Details for the reveal**: each spelling keeps the text it is read from; each name gets its article's short
-  description and free lead image's Commons file name (`page_props`), a kind (`src/names/name-kinds.ts`, the first of
+  description (`page_props`), a kind (`src/names/name-kinds.ts`, the first of
   a fixed list its Wikidata classes fit, else "other"), a year (publication, inception, birth or start, the first it
   has) and a country (origin, citizenship or country, as ISO 3166-1 alpha-2), from QLever's `facts-NN.tsv` parts.
 - **Sources and licences**: Wikipedia's dumps (CC BY-SA; the import keeps titles, which are facts) from

@@ -126,7 +126,7 @@ function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number,
     const source: NameSource = {
       wikidataId: article.item,
       title: article.title,
-      details: { ...article.props, ...rules.facts.get(article.item)! },
+      details: { description: article.description, ...rules.facts.get(article.item)! },
       label: rules.labels.get(article.item) ?? null,
       aliases: article.redirects.filter((r) => isAliasRedirect(r.categories)).map((r) => r.title),
       mainRedirect: views.mainRedirects.get(article.pageId) ?? null,

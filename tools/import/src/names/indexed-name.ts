@@ -9,10 +9,10 @@ import type { NameKind } from "./name-kinds";
 export type IndexedSpelling = NameSpelling & { spelling: string };
 
 /**
- * What the reveal shows of a name besides its spellings: its article's short description and free lead image, its
+ * What the reveal shows of a name besides its spellings: its article's short description, its
  * kind, a year (negative before the common era) and a country (ISO 3166-1 alpha-2); each null when unknown.
  */
-export type NameDetails = { description: string | null; image: string | null; kind: NameKind; year: number | null; country: string | null };
+export type NameDetails = { description: string | null; kind: NameKind; year: number | null; country: string | null };
 
 /** A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42). */
 export type IndexedName = { wikidataId: number; name: string; details: NameDetails; fame: number; spellings: IndexedSpelling[] };
