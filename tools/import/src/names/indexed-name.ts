@@ -174,22 +174,25 @@ function isSurnameFirst(alias: string, title: string): boolean {
   return comma > 0 && matchKey(alias.slice(0, comma)) === matchKey(surname);
 }
 
-/** A spelling of its initials alone ("C.A.R." is CAR, spelt "car"): typing a round's initials must never score. */
+/**
+ * A spelling of its initials alone ("C.A.R." is CAR, spelt "car"; "A$" is A, spelt "a"): typing a round's initials
+ * must never score.
+ */
 function isSpeltByItsInitials(spelling: NameSpelling, verdicts: SpellingVerdicts): boolean {
-  const isInitials = spelling.initials.length >= 2 && spelling.matchKey === spelling.initials.toLowerCase();
+  const isInitials = spelling.matchKey === spelling.initials.toLowerCase();
   if (isInitials) verdicts.speltByInitials.push(spelling.matchKey);
   return isInitials;
 }
 
 /**
- * Whether a one-word common word counts as this name's spelling: when the word's article is the name ("Sun"), when
+ * Whether a common word counts as this name's spelling, however its letters split into words ("Ra:IN", "C.AR"): when the word's article is the name ("Sun"), when
  * the owner allowed it (Queen's "queen"), or when the word is past the TOP_COMMON_WORDS most frequent and the name is
  * well known and better known than the word's pages. Views of an everyday word's article say little of how often the
  * word is meant: "House" has 136,000 a year, the series House twelve times as many, and "house" still isn't its name.
  */
 function countsAsTheWord(spelling: NameSpelling, source: NameSource, rules: SpellingRules, verdicts: SpellingVerdicts): boolean {
   const rank = rules.words.common.get(spelling.matchKey);
-  if (spelling.initials.length !== 1 || rank === undefined) return true;
+  if (rank === undefined) return true;
   const meaning = rules.words.meanings.get(spelling.matchKey);
   if (meaning?.item === source.wikidataId) return true;
   const isAllowed = rules.allowedWords.get(source.wikidataId)?.has(spelling.matchKey) === true;

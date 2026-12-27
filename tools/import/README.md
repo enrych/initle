@@ -151,8 +151,9 @@ named from there: `batches/names-<dump>`).
 - **Short names** (`src/names/short-names.ts`): a place's title before its first comma ("Yonkers" of "Yonkers, New
   York"), a company's without its legal form ("Tesla" of "Tesla, Inc."), a club's without its form ("Real Madrid" of
   "Real Madrid CF") is one more spelling, under the same rules.
-- **Initials alone**: a spelling that is only its own initials ("C.A.R." spelt "car", initials CAR) never counts:
-  typing a round's initials must not score.
+- **Initials alone**: a spelling that is only its own initials ("C.A.R." spelt "car", initials CAR; "A$" spelt "a")
+  never counts: typing a round's initials must not score. The common-word rule reads a word however its letters
+  split ("Ra:IN" is "rain").
 - **Denied spellings** (`src/names/denied-spellings.ts`): insults and vandalism found in Wikidata's aliases, by name.
   Add a line when a review shows one. `review.md` lists samples of every rule's work.
 - **Details for the reveal**: each spelling keeps the text it is read from; each name gets its article's short

@@ -128,6 +128,10 @@ describe("the common-word rule: a name must beat its word's own article", () => 
   it("never blocks a spelling of more than one word", async () => {
     expect(await keysOf(source(1, "Grain Elevator", 10))).toEqual(["grainelevator"]);
   });
+
+  it("blocks a common word however its letters split into words, as Ra:IN does 'rain'", async () => {
+    for (const title of ["K.ING", "Ho-Use"]) expect((await indexed(source(1, title, 1_674))).kept, title).toBeNull();
+  });
 });
 
 describe("the alias rules", () => {
@@ -266,6 +270,12 @@ describe("spellings of a name's initials alone", () => {
 
   it("keep a word of its own initial: NASA", async () => {
     expect(await keysOf(source(23548, "NASA", 946_032))).toEqual(["nasa"]);
+  });
+
+  it("are left out at one letter too: typing 'a' in an A round doesn't score Australian dollar", async () => {
+    const dollar = await indexed(source(259502, "Australian dollar", 224_112, ["A$"], "A$"));
+    expect(dollar.kept?.spellings.map((s) => s.matchKey)).toEqual(["australiandollar"]);
+    expect(dollar.verdicts.speltByInitials).toEqual(["a"]);
   });
 });
 
