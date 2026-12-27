@@ -30,4 +30,4 @@ export function mergeFoundNames(kept: PlayEntry[], found: FoundName[]): PlayEntr
   return [...foundElsewhere.reverse(), ...kept.filter((entry) => entry.result !== "accepted" || foundIds.has(entry.nameId))];
 }
 
-const toFoundEntry = (name: FoundName): FoundEntry => ({ text: name.name, result: "accepted", ...name });
+const toFoundEntry = (name: FoundName): FoundEntry => ({ text: name.spelling, result: "accepted", ...name });

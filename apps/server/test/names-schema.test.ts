@@ -36,6 +36,27 @@ describe("the names index", () => {
     await expect(again).rejects.toThrow(/UNIQUE/);
   });
 
+  it("keeps each spelling as written, and a name's description, never blank", async () => {
+    const id = await addName(32, "Augustine of Hippo", 1, ["Saint Augustine"], { description: "Bishop and theologian (354–430)" });
+    const rows = await orm.select({ initials: nameSpellings.initials, spelling: nameSpellings.spelling }).from(nameSpellings).where(eq(nameSpellings.name_id, id)).orderBy(nameSpellings.id);
+    expect(rows).toEqual([
+      { initials: "AOH", spelling: "Augustine of Hippo" },
+      { initials: "SA", spelling: "Saint Augustine" },
+    ]);
+    const insertSpelling = (spelling: string) => db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key, spelling) VALUES ('B', 'blank', ?, 'X', ?)").bind(id, spelling).run();
+    await expect(insertSpelling(" ")).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("UPDATE names SET description = ' ' WHERE id = ?").bind(id).run()).rejects.toThrow(/CHECK/);
+  });
+
+  it("keeps a name's kind from the import's list, and its country as two capitals", async () => {
+    const id = await addName(33, "Inception", 1, [], { kind: "film", year: 2010, country: "US" });
+    const set = (column: string, value: unknown) => db.prepare(`UPDATE names SET ${column} = ? WHERE id = ?`).bind(value, id).run();
+    await expect(set("kind", "movie")).rejects.toThrow(/CHECK/);
+    await expect(set("country", "USA")).rejects.toThrow(/CHECK/);
+    await expect(set("country", "us")).rejects.toThrow(/CHECK/);
+    await set("year", -354);
+  });
+
   it("keeps each spelling's fame beside its initials: never negative, and the best known read from an index", async () => {
     const id = await addName(31, "Ursa Major", 1);
     const insert = (fame: unknown) => db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key, fame) VALUES ('UM', 'ursamajor2', ?, 'X', ?)").bind(id, fame).run();

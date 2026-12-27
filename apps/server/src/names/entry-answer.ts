@@ -18,7 +18,7 @@ export async function answerEntry(secret: string, entry: Entry & EntryPlace, che
   const signFor = (kind: EntryReportKind) => signReceipt(secret, { ...entry, kind });
   if (check.result === "corrected") return { result: "corrected", name: check.name };
   if (check.result === "not_counted") return { result: "not_counted", receipt: await signFor(EntryReportKind.SHOULD_COUNT) };
-  const found = { nameId: check.nameId, name: check.name };
+  const found = { nameId: check.nameId, name: check.name, spelling: check.spelling };
   const outcome = await creditFind(found);
   if (outcome === "already-found") return { result: "already_found", ...found };
   if (outcome !== "counted") return TOO_LATE;

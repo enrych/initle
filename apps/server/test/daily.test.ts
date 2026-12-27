@@ -62,7 +62,7 @@ async function finished(as: Call, day = TODAY): Promise<DailyResult> {
 }
 
 const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
-const found = (...names: string[]) => names.map((name) => ({ nameId: nameIds[name], name, receipt: expect.any(String) }));
+const found = (...names: string[]) => names.map((name) => ({ nameId: nameIds[name], name, spelling: name, receipt: expect.any(String) }));
 const playerRow = async (id: number) =>
   (await db.prepare("SELECT cur_streak, best_streak, last_played_date FROM players WHERE id = ?").bind(id).first<{ cur_streak: number; best_streak: number; last_played_date: string | null }>())!;
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at, ended_at, names_found FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
@@ -173,8 +173,8 @@ describe("an entry", () => {
   it("credits a name once, however it is typed: again it is already found", async () => {
     const { player, as } = await newPlayer();
     await started(as);
-    expect(await enter(as, "Breaking Bad")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Breaking Bad"], name: "Breaking Bad", receipt: expect.any(String) } });
-    expect(await enter(as, "  breaking   BAD ")).toEqual({ status: 200, body: { result: "already_found", nameId: nameIds["Breaking Bad"], name: "Breaking Bad" } });
+    expect(await enter(as, "Breaking Bad")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Breaking Bad"], name: "Breaking Bad", spelling: "Breaking Bad", receipt: expect.any(String) } });
+    expect(await enter(as, "  breaking   BAD ")).toEqual({ status: 200, body: { result: "already_found", nameId: nameIds["Breaking Bad"], name: "Breaking Bad", spelling: "Breaking Bad" } });
     expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
   });
 
@@ -239,7 +239,7 @@ describe("the end", () => {
     vi.setSystemTime(START + SECOND);
     await enter(as, "Breaking Bad");
     vi.setSystemTime(endsAt(START));
-    const missed = NAMES.filter((name) => name !== "Bugs Bunny" && name !== "Breaking Bad").slice(0, 10).map((name) => ({ nameId: nameIds[name], name }));
+    const missed = NAMES.filter((name) => name !== "Bugs Bunny" && name !== "Breaking Bad").slice(0, 10).map((name) => ({ nameId: nameIds[name], name, spelling: name }));
     expect(await finished(as)).toEqual({ day: TODAY, initials: INITIALS, found: found("Bugs Bunny", "Breaking Bad"), missed, streak: 1, best: 1 });
     expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 2 });
   });
@@ -422,15 +422,16 @@ describe("a report", () => {
     ]);
   });
 
-  it("names a name found by the text the player typed, the same in the answer, the game resumed and its result", async () => {
+  it("names a name found by the text the player typed, spelt as the alternate name it matched, the same in the answer, the game resumed and its result", async () => {
     const { as } = await newPlayer();
     await started(as);
-    const typed = "Bob Banner";
+    const typed = "bob banner";
     const answer = (await enter(as, typed)).body;
-    expect(answer).toEqual({ result: "accepted", nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: expect.any(String) });
-    expect((await today(as)).body.game.found).toEqual([{ nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: answer.receipt }]);
+    const bobBanner = { nameId: nameIds["Bruce Banner"], name: "Bruce Banner", spelling: "Bob Banner" };
+    expect(answer).toEqual({ result: "accepted", ...bobBanner, receipt: expect.any(String) });
+    expect((await today(as)).body.game.found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     vi.setSystemTime(endsAt(START));
-    expect((await finished(as)).found).toEqual([{ nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: answer.receipt }]);
+    expect((await finished(as)).found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     expect(await report(as, answer.receipt)).toEqual({ status: 200, body: { ok: true } });
     expect(await reportsOf()).toEqual([{ kind: "should_not_count", initials: INITIALS, text: "bob banner", count: 1 }]);
   });

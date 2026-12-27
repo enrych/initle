@@ -70,5 +70,5 @@ function findsOf(room: RoundsRoom, playerId: string): IndexedName[] {
   if (room.phase === "round") return room.round.finds[playerId] ?? [];
   if (room.phase !== "reveal") return [];
   const found = room.round.names.filter((name) => name.finderIds.includes(playerId));
-  return found.map(({ nameId, name }) => ({ nameId, name }));
+  return found.map(({ nameId, name, spelling }) => ({ nameId, name, spelling }));
 }

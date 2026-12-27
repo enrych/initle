@@ -31,11 +31,11 @@ async function spend(binding: LimiterBinding, key: string, max: number) {
   return ok;
 }
 
-const IP_ACTIONS: string[] = ["account", "feedback-ip", "room-lookup", "player-lookup"] satisfies IpAction[];
+const IP_ACTIONS: string[] = ["account", "feedback-ip", "room-lookup", "player-lookup", "name-lookup"] satisfies IpAction[];
 
 // retry: the limiter counts in fixed windows, so a test that crosses into the next one sees a fresh budget (fresh keys per try).
 describe("the limits table", { retry: 1 }, () => {
-  it("names a real binding for every action, and IP keys only for new accounts, feedback, and room and player lookups", () => {
+  it("names a real binding for every action, and IP keys only for new accounts, feedback, and room, player and name lookups", () => {
     for (const [action, l] of Object.entries(LIMITS)) {
       expect(env[l.binding], action).toBeDefined();
       expect(l.key === "ip", action).toBe(IP_ACTIONS.includes(action));

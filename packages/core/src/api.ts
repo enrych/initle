@@ -179,6 +179,26 @@ export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
 /** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
 export type SoloReportRequest = { token: string; receipt: string };
 
+/** What a name is, as the import classes it. */
+export const NAME_KINDS = ["person", "character", "film", "tv series", "song", "album", "book", "video game", "band", "company", "brand", "product", "software", "website", "city", "country", "place", "building", "event", "team", "ship", "award", "other"] as const;
+export type NameKind = (typeof NAME_KINDS)[number];
+
+/**
+ * GET /api/names/:nameId: what a reveal's details show of a name, opened by a player; each field is null when the
+ * index has nothing for it. `year`: the year it is of (born, released, founded), negative before the common era.
+ * `country`: ISO 3166-1 alpha-2. `description`: Wikipedia's short description. `otherNames`: the other names it goes
+ * by, as written, best known first. `wikidataId`: its Wikidata item's number (Q…), which links to its article.
+ */
+export type NameDetails = {
+  name: string;
+  kind: NameKind | null;
+  year: number | null;
+  country: string | null;
+  description: string | null;
+  otherNames: string[];
+  wikidataId: number;
+};
+
 /** A name the player found, with the receipt a "Shouldn't count" report on it carries. */
 export type FoundName = IndexedName & { receipt: string };
 

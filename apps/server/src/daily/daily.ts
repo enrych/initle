@@ -12,6 +12,7 @@ import {
   EntryReportKind,
   type EntryResult,
   type FoundName,
+  type IndexedName,
   phaseClock,
 } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
@@ -20,6 +21,7 @@ import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, dailyGame, signReceipt } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
+import { type TypedFind, spellNamesFound } from "../names/found-names";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -44,9 +46,6 @@ type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: 
 
 /** The row DAILY_GAMES.withDaily reads, when the date has a Daily. */
 type DailyWithGameRow = { initials: string; started_at: number | null; ended_at: number | null };
-
-/** A name the game found, as DAILY_GAMES.finds reads it. */
-type GameFind = { nameId: number; name: string; text: string | null };
 
 /** The Daily of the player's today, as it stands for them at `now`; nothing is started or changed. */
 export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: number): Promise<DailyToday> {
@@ -142,7 +141,7 @@ async function describeToday(env: DailyEnv, secret: string, { player, today }: D
   const game = startedGameOf(env, { playerId: player.id, day: today }, row);
   if (!game) return { status: "not_started", day: today };
   const finds = await DAILY_GAMES.finds(database(env.DB), game.key);
-  if (game.endedAt === null) return { status: "playing", game: await buildPlayingGame(secret, game, finds), serverNow: now };
+  if (game.endedAt === null) return { status: "playing", game: await buildPlayingGame(env.DB, secret, game, finds), serverNow: now };
   return { status: "ended", result: await buildResult(env.DB, secret, game, finds, { streak: liveStreak(player, today), best: player.best_streak }) };
 }
 
@@ -179,22 +178,26 @@ function endGameStatements(orm: Database, key: GameKey, now: number) {
   return [DAILY_GAMES.end(orm, key, now), streakAfterPlaying(orm, key.playerId, key.day, now)] as const;
 }
 
-async function buildPlayingGame(secret: string, game: StartedGame, finds: GameFind[]): Promise<DailyGame> {
-  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, placeOf(game), finds) };
+async function buildPlayingGame(db: D1Database, secret: string, game: StartedGame, finds: TypedFind[]): Promise<DailyGame> {
+  const found = await spellNamesFound(db, game.initials, finds);
+  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, placeOf(game), found) };
 }
 
-async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: GameFind[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
-  const missed = await famousMissed(db, game.initials, finds.map((find) => find.nameId));
-  return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, placeOf(game), finds), missed, ...streak };
+async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: TypedFind[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
+  const [found, missed] = await Promise.all([
+    spellNamesFound(db, game.initials, finds),
+    famousMissed(db, game.initials, finds.map((find) => find.nameId)),
+  ]);
+  return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, placeOf(game), found), missed, ...streak };
 }
 
 /**
  * Each name found with the receipt that reports it as one that shouldn't count: the one its live answer carried, for
  * the text the player typed (answerEntry).
  */
-async function withReceipts(secret: string, place: EntryPlace, finds: GameFind[]): Promise<FoundName[]> {
+async function withReceipts(secret: string, place: EntryPlace, found: (IndexedName & TypedFind)[]): Promise<FoundName[]> {
   const kind = EntryReportKind.SHOULD_NOT_COUNT;
   return Promise.all(
-    finds.map(async ({ nameId, name, text }) => ({ nameId, name, receipt: await signReceipt(secret, { ...place, text: text ?? name, kind }) })),
+    found.map(async ({ nameId, name, spelling, text }) => ({ nameId, name, spelling, receipt: await signReceipt(secret, { ...place, text: text ?? name, kind }) })),
   );
 }

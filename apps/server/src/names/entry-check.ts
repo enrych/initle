@@ -81,8 +81,8 @@ async function findNameMisspelt(orm: Database, initials: string, typedKey: strin
   const spelling = nearCertainSpelling(typedKey, nearSpellings);
   if (!spelling) return null;
   const [name] = await NAMES_INDEX.mostFamousSpelt(orm, initials, spelling);
-  // A spelling is stored without its spaces and capitals, so the correction is shown as the name itself, and only
-  // when the name is written that way: an alternate name ("Bombay" for Mumbai) has no text of its own to offer.
+  // The correction is offered as the name itself, and only when the name is written that way: an alternate name
+  // ("Bombay" for Mumbai) is never offered.
   return name && matchKey(name.name) === spelling ? name : null;
 }
 

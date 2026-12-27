@@ -219,7 +219,7 @@ describe("an entry", () => {
       const name = nameFor(room, 0);
       await enter(room, ben, name.toLowerCase());
       await enter(room, ben, name);
-      const found = { nameId: nameIds[name], name };
+      const found = { nameId: nameIds[name], name, spelling: name };
       expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...found }, { result: "already_found", ...found }]);
       expect(room.state.phase === "round" && room.state.round.finds).toEqual({ [ben.seatId()]: [found] });
       for (const other of [ana, cy]) expect(JSON.stringify(other.sent)).not.toContain(name);
@@ -301,8 +301,8 @@ describe("a round's deadline", () => {
       await Promise.all([entry, alarm]);
       expect(room.state.phase).toBe("reveal");
       if (room.state.phase !== "reveal") return;
-      expect(room.state.round.names).toEqual([{ nameId: nameIds[name], name, finderIds: [ben.seatId()], points: 3 }]);
-      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[name], name }]);
+      expect(room.state.round.names).toEqual([{ nameId: nameIds[name], name, spelling: name, finderIds: [ben.seatId()], points: 3 }]);
+      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[name], name, spelling: name }]);
     });
   });
 
@@ -358,8 +358,8 @@ describe("a round's deadline", () => {
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       expect(room.state.phase === "reveal" && room.state.round.misses).toEqual([
-        { nameId: nameIds[first!], name: first },
-        { nameId: nameIds[third!], name: third },
+        { nameId: nameIds[first!], name: first, spelling: first },
+        { nameId: nameIds[third!], name: third, spelling: third },
       ]);
     });
   });
@@ -435,7 +435,7 @@ describe("a reveal", () => {
       await startGame(room, seats.ana);
       const typed = `${nameFor(room, 0)}!`;
       await enter(room, seats.ben, typed);
-      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[nameFor(room, 0)], name: nameFor(room, 0) }]);
+      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[nameFor(room, 0)], name: nameFor(room, 0), spelling: nameFor(room, 0) }]);
       const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
@@ -537,9 +537,9 @@ describe("the game's seats", () => {
       expect(room.state.players[dee.seatId()]!.connected).toBe(false);
       const back = await join(room, "dee-again", token);
       expect(back.seatId()).toBe(dee.seatId());
-      expect(back.ofType("view").at(-1)!.view.round!.myFinds).toEqual([{ nameId: nameIds[name], name }]);
+      expect(back.ofType("view").at(-1)!.view.round!.myFinds).toEqual([{ nameId: nameIds[name], name, spelling: name }]);
       await enter(room, back, name);
-      expect(back.replies()).toEqual([{ result: "already_found", nameId: nameIds[name], name }]);
+      expect(back.replies()).toEqual([{ result: "already_found", nameId: nameIds[name], name, spelling: name }]);
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       expect(room.state.players[dee.seatId()]!.score).toBe(4);

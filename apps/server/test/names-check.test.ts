@@ -42,24 +42,31 @@ afterEach(async () => {
 
 describe("an entry that spells a name", () => {
   it("is accepted however it is spaced, dotted or capitalised", async () => {
-    const taylorSwift = { result: "accepted", nameId: await idOf("Taylor Swift"), name: "Taylor Swift" };
+    const taylorSwift = { result: "accepted", nameId: await idOf("Taylor Swift"), name: "Taylor Swift", spelling: "Taylor Swift" };
     for (const typed of ["Taylor Swift", "taylor swift", "TAYLOR  SWIFT", "taylorswift", " Taylor-Swift! "]) expect(await check(db, "TS", typed), typed).toEqual(taylorSwift);
   });
 
   it("is accepted by an alternate name, as the name it is one for", async () => {
-    expect(await check(db, "KOP", "King of Pop")).toEqual({ result: "accepted", nameId: await idOf("Michael Jackson"), name: "Michael Jackson" });
-    expect(await check(db, "B", "Bombay")).toEqual({ result: "accepted", nameId: await idOf("Mumbai"), name: "Mumbai" });
+    expect(await check(db, "KOP", "King of Pop")).toMatchObject({ result: "accepted", nameId: await idOf("Michael Jackson"), name: "Michael Jackson" });
+    expect(await check(db, "B", "Bombay")).toMatchObject({ result: "accepted", nameId: await idOf("Mumbai"), name: "Mumbai" });
+  });
+
+  it("is spelt as the alternate name it matched, written as the index has it, however it was typed", async () => {
+    const id = await add("Hippo Quillon", WELL_KNOWN, ["Quintus Zeno"]);
+    const quintusZeno = { result: "accepted", nameId: id, name: "Hippo Quillon", spelling: "Quintus Zeno" };
+    for (const typed of ["Quintus Zeno", "quintus zeno", "QUINTUSZENO"]) expect(await check(db, "QZ", typed), typed).toEqual(quintusZeno);
+    expect(await check(db, "HQ", "hippo quillon")).toEqual({ ...quintusZeno, spelling: "Hippo Quillon" });
   });
 
   it("is accepted under each reading of a hyphenated name", async () => {
-    const spiderMan = { result: "accepted", nameId: await idOf("Spider-Man"), name: "Spider-Man" };
+    const spiderMan = { result: "accepted", nameId: await idOf("Spider-Man"), name: "Spider-Man", spelling: "Spider-Man" };
     expect(await check(db, "SM", "Spider Man")).toEqual(spiderMan);
     expect(await check(db, "S", "spiderman")).toEqual(spiderMan);
   });
 
   it("is credited to the most famous name when several are spelt that way", async () => {
     const film = await idOf("Barbie", 1286047);
-    expect(await check(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: film, name: "Barbie" });
+    expect(await check(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: film, name: "Barbie", spelling: "Barbie" });
   });
 
   it("is not counted under other initials", async () => {
@@ -93,7 +100,7 @@ describe("an entry that spells a name", () => {
 
 describe("a misspelt entry", () => {
   it("is corrected to the one name a slip away: a letter wrong, missing, added or swapped", async () => {
-    const taylorSwift = { result: "corrected", nameId: await idOf("Taylor Swift"), name: "Taylor Swift" };
+    const taylorSwift = { result: "corrected", nameId: await idOf("Taylor Swift"), name: "Taylor Swift", spelling: "Taylor Swift" };
     for (const typed of ["Taylor Swiff", "Talor Swift", "Taylor Swifft", "Tyalor Swift", "Baylor Swift"]) expect(await check(db, "TS", typed), typed).toEqual(taylorSwift);
   });
 
@@ -108,11 +115,11 @@ describe("a misspelt entry", () => {
     const correction = await check(db, "TS", "Tailor Swift");
     expect(correction).toMatchObject({ result: "corrected", name: "Taylor Swift" });
     const { nameId, name } = correction as Extract<EntryCheck, { result: "corrected" }>;
-    expect(await check(db, "TS", name)).toEqual({ result: "accepted", nameId, name });
+    expect(await check(db, "TS", name)).toEqual({ result: "accepted", nameId, name, spelling: name });
   });
 
   it("is corrected to a spelling several names share: they are one correction", async () => {
-    expect(await check(db, "B", "Barbei")).toEqual({ result: "corrected", nameId: await idOf("Barbie", 1286047), name: "Barbie" });
+    expect(await check(db, "B", "Barbei")).toEqual({ result: "corrected", nameId: await idOf("Barbie", 1286047), name: "Barbie", spelling: "Barbie" });
   });
 
   it("is not corrected when two letters are wrong and it doesn't sound the same", async () => {
@@ -199,13 +206,13 @@ describe("a misspelt entry", () => {
     expect(await check(db, "BR", "Rob Roy")).toEqual(NOT_COUNTED);
     expect(soundKey("shawnmcalister")).toBe(soundKey("shaunmcallister"));
     expect(await check(db, "SM", "Shawn Mcalister")).toEqual(NOT_COUNTED);
-    expect(await check(db, "JS", "John Smith")).toEqual({ result: "accepted", nameId: johnSmith, name: "John Smith" });
+    expect(await check(db, "JS", "John Smith")).toEqual({ result: "accepted", nameId: johnSmith, name: "John Smith", spelling: "John Smith" });
   });
 
   it("is corrected to the well-known name when an obscure one shares its spelling or is as close", async () => {
     await add("John Smith", OBSCURE);
     const famous = await add("John Smith");
-    expect(await check(db, "JS", "Jon Smith")).toEqual({ result: "corrected", nameId: famous, name: "John Smith" });
+    expect(await check(db, "JS", "Jon Smith")).toEqual({ result: "corrected", nameId: famous, name: "John Smith", spelling: "John Smith" });
     await add("Marla Pentek");
     await add("Marlo Pentek", OBSCURE);
     expect(await check(db, "MP", "Marle Pentek")).toMatchObject({ result: "corrected", name: "Marla Pentek" });
@@ -276,13 +283,13 @@ describe("the owner's rulings", () => {
     const taylorSwift = await idOf("Taylor Swift");
     expect(await check(db, "TS", "T Swift")).toEqual(NOT_COUNTED);
     await allow("TS", "tswift", taylorSwift);
-    expect(await check(db, "TS", "T. Swift")).toEqual({ result: "accepted", nameId: taylorSwift, name: "Taylor Swift" });
+    expect(await check(db, "TS", "T. Swift")).toEqual({ result: "accepted", nameId: taylorSwift, name: "Taylor Swift", spelling: "Taylor Swift" });
   });
 
   it("allow before the index is read: the ruled name is credited, not the most famous", async () => {
     const doll = await idOf("Barbie", 472181);
     await allow("B", "barbie", doll);
-    expect(await check(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: doll, name: "Barbie" });
+    expect(await check(db, "B", "Barbie")).toEqual({ result: "accepted", nameId: doll, name: "Barbie", spelling: "Barbie" });
   });
 
   it("deny a spelling the index has: not counted, and never offered as a correction", async () => {
@@ -297,7 +304,7 @@ describe("the owner's rulings", () => {
   it("deny one spelling only: the name still counts by its others", async () => {
     const id = await add("Golden Retriever", WELL_KNOWN, ["Goldie Retriever"]);
     await deny("GR", "goldenretriever");
-    expect(await check(db, "GR", "Goldie Retriever")).toEqual({ result: "accepted", nameId: id, name: "Golden Retriever" });
+    expect(await check(db, "GR", "Goldie Retriever")).toEqual({ result: "accepted", nameId: id, name: "Golden Retriever", spelling: "Goldie Retriever" });
   });
 
   it("are an allow with its name or a deny without one, one per spelling, and keep their name from being deleted", async () => {
@@ -407,7 +414,7 @@ describe("famous names you missed", () => {
     expect((await famousMissed(db, "QZ", [])).map((n) => n.name)).toEqual(QZ_NAMES);
     const [top] = await famousMissed(db, "TS", []);
     const best = await db.prepare("SELECT n.id AS nameId, n.name FROM names n JOIN name_spellings s ON s.name_id = n.id WHERE s.initials = 'TS' ORDER BY n.fame DESC LIMIT 1").first();
-    expect(top).toEqual(best);
+    expect(top).toMatchObject(best!);
   });
 
   it("are never more than a reveal lists", async () => {
@@ -431,12 +438,29 @@ describe("famous names you missed", () => {
     expect((await famousMissed(db, "QZ", [first!, third!])).map((n) => n.name)).toEqual(["Quorin Zell", "Quade Zoller", "Quinby Zuri"]);
   });
 
+  it("are spelt as the alternate name that fits the initials when the name itself doesn't", async () => {
+    const id = await add("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Zeno"]);
+    await addNamesUnderQz();
+    expect((await famousMissed(db, "QZ", []))[0]).toEqual({ nameId: id, name: "Hippo Augustine", spelling: "Quintus Zeno" });
+  });
+
+  it("are spelt as the first alternate name that fits, when several do", async () => {
+    const id = await add("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Zeno", "Quill Zephyr"]);
+    expect(await famousMissed(db, "QZ", [])).toEqual([{ nameId: id, name: "Hippo Augustine", spelling: "Quintus Zeno" }]);
+  });
+
+  it("are never spelt as an alternate name the owner denied", async () => {
+    const id = await add("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Zeno", "Quill Zephyr"]);
+    await deny("QZ", "quintuszeno");
+    expect(await famousMissed(db, "QZ", [])).toEqual([{ nameId: id, name: "Hippo Augustine", spelling: "Quill Zephyr" }]);
+  });
+
   it("list a name once, whatever alternate names it has under the initials", async () => {
     const id = await add("Quentin Zabar", WELL_KNOWN + 50, ["Quent Zabar", "Q Zabar"]);
     await addNamesUnderQz();
     expect((await famousMissed(db, "QZ", [])).slice(0, 2)).toEqual([
-      { nameId: id, name: "Quentin Zabar" },
-      { nameId: expect.any(Number), name: "Quila Zant" },
+      { nameId: id, name: "Quentin Zabar", spelling: "Quentin Zabar" },
+      { nameId: expect.any(Number), name: "Quila Zant", spelling: "Quila Zant" },
     ]);
     expect(await famousMissed(db, "QZ", [])).toHaveLength(QZ_NAMES.length + 1);
   });
@@ -457,7 +481,7 @@ describe("famous names you missed", () => {
   });
 
   it("list names written alike once, as the most famous of them", async () => {
-    expect(await tombRaiders()).toEqual([{ nameId: await idOf("Tomb Raider", 355611), name: "Tomb Raider" }]);
+    expect(await tombRaiders()).toEqual([{ nameId: await idOf("Tomb Raider", 355611), name: "Tomb Raider", spelling: "Tomb Raider" }]);
   });
 
   it("leave out a name the owner denied, unless another of its spellings counts", async () => {

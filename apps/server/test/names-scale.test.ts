@@ -10,6 +10,7 @@ import { pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import { type Entry, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { NAMES_INDEX } from "../src/names/index-queries";
+import { OTHER_NAMES_MAX } from "../src/names/name-details";
 import { drawInitials } from "../src/names/initials-draw";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { PLAYABLE } from "../src/names/playable-initials-repo";
@@ -89,6 +90,12 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       spellingsAmong: NAMES_INDEX.spellingsAmong(orm, "TS", ["tailorswift", "taylorswift"]),
       spellingsSounding: NAMES_INDEX.spellingsSounding(orm, crowded.initials, loudest.sound_key, SOUND_ALIKES_MAX),
       mostFamousWellKnown: NAMES_INDEX.mostFamousWellKnown(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
+      namesFound: NAMES_INDEX.namesFound(orm, "TS", [
+        { nameId: taylorSwift.id, matchKey: "taylorswift", text: "Taylor Swift" },
+        { nameId: taylorSwift.id, matchKey: "tswift", text: "T Swift" },
+      ]),
+      nameAbout: NAMES_INDEX.nameAbout(orm, taylorSwift.id),
+      otherNamesOf: NAMES_INDEX.otherNamesOf(orm, taylorSwift.id, OTHER_NAMES_MAX),
       playableInitials: NAMES_INDEX.playableInitials(orm, { from: "P", before: "Q" }, BAR),
     } satisfies Record<keyof typeof NAMES_INDEX, unknown>;
     for (const [name, query] of Object.entries(queries)) {
@@ -102,10 +109,19 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     expect(plans.spellingsSounding).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_sound \(initials=\? AND sound_key=\? AND fame>\?\)/);
     // The best-known names come off the index in order: no sort, so the limit stops the read.
     expect(plans.mostFamousWellKnown).toMatch(/SEARCH name_spellings USING INDEX name_spellings_fame \(initials=\? AND fame>\?\)/);
-    expect(plans.mostFamousWellKnown).not.toMatch(/TEMP B-TREE/);
+    // Only the names listed, at most the limit, are sorted once they are read.
+    expect(plans.mostFamousWellKnown!.split("SCAN top")[0]).not.toMatch(/TEMP B-TREE/);
     // A name's spellings are matched against found names' and namesakes' by seeking each spelling, never by walking the initials.
     expect(plans.mostFamousWellKnown).toMatch(/SEARCH own_spelling USING INDEX name_spellings_name_id \(name_id=\?\); SEARCH other_spelling USING COVERING INDEX name_spellings_spelling \(initials=\? AND match_key=\?\)/);
     expect(plans.mostFamousWellKnown).not.toMatch(/SEARCH other_spelling USING [A-Z ]*INDEX \w+ \(initials=\?\)/);
+    // Each name listed is spelt by seeking its own spellings under the initials.
+    expect(plans.mostFamousWellKnown).toMatch(/SEARCH shown_spelling USING INDEX name_spellings_fame \(initials=\? AND fame=\? AND name_id=\?\)/);
+    // Each name found is spelt by seeking the one spelling it was found by.
+    expect(plans.namesFound).toMatch(/SEARCH names USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    expect(plans.namesFound).toMatch(/SEARCH name_spellings USING INDEX name_spellings_spelling \(initials=\? AND match_key=\? AND name_id=\?\)/);
+    // A name's details read its row and its own spellings.
+    expect(plans.nameAbout).toMatch(/SEARCH names USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    expect(plans.otherNamesOf).toMatch(/SEARCH name_spellings USING INDEX name_spellings_name_id \(name_id=\?\)/);
 
     // Whole checks, as a game makes them. Each is checked for what it answers, then for what it cost.
     const entries = {

@@ -1,13 +1,11 @@
 // Players' games of the Daily and the names found in them (daily_games, daily_finds).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, lt, names, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, lt, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
+import type { TypedFind } from "../names/found-names";
 
 /** A player's game of one Daily, by the Daily's number. */
 export type GameKey = { playerId: number; day: number };
-
-/** A name found, and the text the player typed for it. */
-type TypedFind = { nameId: number; text: string };
 
 const isGame = (t: typeof dailyGames | typeof dailyFinds, { playerId, day }: GameKey) => and(eq(t.player_id, playerId), eq(t.daily_date, dayDate(day)));
 
@@ -60,7 +58,7 @@ export const DAILY_GAMES = {
    * already has the name or has ended. The time isn't checked here: started_at never changes, so the caller's check
    * of `at` against the clock can't go stale.
    */
-  addFind: (orm: Database, key: GameKey, find: TypedFind, at: number) =>
+  addFind: (orm: Database, key: GameKey, find: TypedFind & { text: string }, at: number) =>
     orm
       .insert(dailyFinds)
       .select(
@@ -88,9 +86,8 @@ export const DAILY_GAMES = {
   /** The names the game found, oldest first, each with the text it was found by (null on finds made before 0036). */
   finds: (orm: Database, key: GameKey) =>
     orm
-      .select({ nameId: names.id, name: names.name, text: dailyFinds.text })
+      .select({ nameId: dailyFinds.name_id, text: dailyFinds.text })
       .from(dailyFinds)
-      .innerJoin(names, eq(names.id, dailyFinds.name_id))
       .where(isGame(dailyFinds, key))
       .orderBy(dailyFinds.found_at, dailyFinds.name_id),
 };
