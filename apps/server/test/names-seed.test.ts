@@ -33,9 +33,13 @@ describe("the names seed", () => {
     expect(seeded.filter((n) => !namesWithSpellings.has(n.id)).map((n) => n.name)).toEqual([]);
   });
 
-  it("has each spelling's fame as its name's", async () => {
-    const rows = await orm.select({ spelling: nameSpellings.fame, name: names.fame }).from(nameSpellings).innerJoin(names, eq(names.id, nameSpellings.name_id));
-    expect(rows.filter((row) => row.spelling !== row.name)).toEqual([]);
+  it("has each name's own spelling at its name's fame, and no alias above it", async () => {
+    const rows = await orm
+      .select({ spelling: nameSpellings.spelling, spellingFame: nameSpellings.fame, name: names.name, nameFame: names.fame })
+      .from(nameSpellings)
+      .innerJoin(names, eq(names.id, nameSpellings.name_id));
+    expect(rows.filter((row) => row.spelling === row.name && row.spellingFame !== row.nameFame)).toEqual([]);
+    expect(rows.filter((row) => row.spellingFame > row.nameFame).length).toBeLessThan(rows.length / 100);
   });
 
   it("has each spelling's sound key as the rules make it", async () => {

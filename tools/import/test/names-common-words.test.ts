@@ -72,6 +72,7 @@ const source = (wikidataId: number, title: string, fame: number, aliases: string
   aliases,
   mainRedirect,
   fame,
+  redirectViews: new Map(),
 });
 
 const place = (wikidataId: number, title: string, fame: number, kind: NameKind = "city", aliases: string[] = []): NameSource => ({
@@ -308,5 +309,21 @@ describe("a person's alias written surname first", () => {
   it("is only a person's, and only when the part before the comma is the surname", async () => {
     expect(await keysOf(place(10, "Kelly Slater", 500_000, "film", ["Slater, Kelly"]))).toContain("slaterkelly");
     expect(await keysOf(place(12, "John Smith", 500_000, "person", ["Brown, John"]))).toContain("brownjohn");
+  });
+});
+
+describe("a spelling's fame", () => {
+  it("is the name's for its title, short name and initials alias", async () => {
+    const khan = await indexed(source(9535, "Shah Rukh Khan", 2_055_912, ["SRK"]));
+    expect(khan.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["shahrukhkhan", 2_055_912], ["srk", 2_055_912]]);
+    const tesla = await indexed(place(478214, "Tesla, Inc.", 1_315_584, "company"));
+    expect(tesla.kept?.spellings.map((s) => s.fame)).toEqual([1_315_584, 1_315_584]);
+  });
+
+  it("is an alias's own redirect views, else 0, so Rasputin's title outranks his aliases and Bangalore still names Bengaluru", async () => {
+    const rasputin = await indexed({ ...source(43989, "Grigori Rasputin", 1_200_000, ["Rasputin", "Rasputin the Mad Monk"]), redirectViews: new Map([["rasputin", 90_000]]) });
+    expect(rasputin.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["grigorirasputin", 1_200_000], ["rasputin", 90_000], ["rasputinthemadmonk", 0]]);
+    const bengaluru = await indexed({ ...source(1355, "Bengaluru", 1_011_198, ["Bangalore"]), redirectViews: new Map([["bangalore", 400_000]]) });
+    expect(bengaluru.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["bengaluru", 1_011_198], ["bangalore", 400_000]]);
   });
 });

@@ -14,7 +14,7 @@ import { DENIED_SPELLINGS, type SpellingOfName } from "./denied-spellings";
 import { isAliasRedirect } from "./alias-redirects";
 import { ALLOWED_CLASSES } from "./classes";
 import { CACHE_DIR, enwikiDir, type NamesRun, readRun, WORD_LIST_DIR, wikidataDir } from "./fetch";
-import { emptyVerdicts, type IndexedName, indexName, isPrimaryTitle, type NameSource, type SpellingRules, type SpellingVerdicts } from "./indexed-name";
+import { displayNameOf, emptyVerdicts, type IndexedName, indexName, isPrimaryTitle, type NameSource, type SpellingRules, type SpellingVerdicts } from "./indexed-name";
 import { namesSql } from "./names-sql";
 import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
@@ -112,13 +112,13 @@ function byName(spellings: readonly SpellingOfName[]): Map<number, Set<string>> 
 }
 
 /** Each article's fame, its most viewed redirect, and its alias redirects best known first. */
-type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]> };
+type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]>; redirectViews: Map<number, Map<string, number>> };
 
 /** Each article's views over the year, its redirects' views included (a view of a redirect is a view of it). */
 async function readViews(run: NamesRun, articles: readonly Article[]): Promise<ArticleViews> {
   const pagesOf = (article: Article) => [article.pageId, ...article.redirects.map((r) => r.pageId)];
   const viewsOf = await readMonthlyViews(CACHE_DIR, run.months, articles.flatMap(pagesOf));
-  const views: ArticleViews = { fame: new Map(), mainRedirects: new Map(), aliases: new Map() };
+  const views: ArticleViews = { fame: new Map(), mainRedirects: new Map(), aliases: new Map(), redirectViews: new Map() };
   for (const article of articles) {
     const monthly = run.months.map(() => 0);
     for (const pageId of pagesOf(article)) viewsOf(pageId).forEach((pageViews, m) => (monthly[m]! += pageViews));
@@ -126,8 +126,19 @@ async function readViews(run: NamesRun, articles: readonly Article[]): Promise<A
     const redirects = byViews(article.redirects, (redirect) => yearlyViews([...viewsOf(redirect.pageId)]));
     if (redirects[0] && redirects[0].views > 0) views.mainRedirects.set(article.pageId, redirects[0].redirect.title);
     views.aliases.set(article.pageId, redirects.filter(({ redirect }) => isAliasRedirect(redirect.categories)).map(({ redirect }) => redirect.title));
+    views.redirectViews.set(article.pageId, viewsByMatchKey(redirects));
   }
   return views;
+}
+
+/** Each redirect's views by its match key, the most viewed where two share one. */
+function viewsByMatchKey(redirects: readonly { redirect: Redirect; views: number }[]): Map<string, number> {
+  const byKey = new Map<string, number>();
+  for (const { redirect, views } of redirects) {
+    const key = matchKey(displayNameOf(redirect.title, null));
+    if (!byKey.has(key)) byKey.set(key, views);
+  }
+  return byKey;
 }
 
 /** Redirects with their views, most viewed first; equal views keep the dump's order, so every build agrees. */
@@ -147,6 +158,7 @@ function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number,
       aliases: views.aliases.get(article.pageId)!,
       mainRedirect: views.mainRedirects.get(article.pageId) ?? null,
       fame: views.fame.get(article.pageId)!,
+      redirectViews: views.redirectViews.get(article.pageId)!,
     };
     const result = indexName({ ...source, aliases: [...source.aliases, ...(rules.wikidataAliases.get(article.item) ?? [])] }, rules.spellings);
     if (!result) continue;

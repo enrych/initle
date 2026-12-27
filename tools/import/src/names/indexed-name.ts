@@ -6,8 +6,12 @@ import { endsWithLegalForm } from "./legal-forms";
 import type { NameKind } from "./name-kinds";
 import { shortNameOf } from "./short-names";
 
-/** A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows. */
-export type IndexedSpelling = NameSpelling & { spelling: string };
+/**
+ * A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows, and its fame: the
+ * name's for its title, short name and initials ("SRK"), else its redirect's own views (0 for an alias with none), so
+ * an obscure alias counts when typed but never ranks as famous.
+ */
+export type IndexedSpelling = NameSpelling & { spelling: string; fame: number };
 
 /**
  * What the reveal shows of a name besides its spellings: its article's short description, its
@@ -20,8 +24,8 @@ export type IndexedName = { wikidataId: number; name: string; details: NameDetai
 
 /**
  * What a name is made from: its article's title, its details, its item's English label (null when it has none), its
- * alternate names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has none), and its
- * fame.
+ * alternate names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has none), its
+ * fame, and its redirects' own views by their match key.
  */
 export type NameSource = {
   wikidataId: number;
@@ -31,6 +35,7 @@ export type NameSource = {
   aliases: readonly string[];
   mainRedirect: string | null;
   fame: number;
+  redirectViews: ReadonlyMap<string, number>;
 };
 
 /**
@@ -91,10 +96,10 @@ export const isPrimaryTitle = (title: string, label: string | null) => displayNa
 export function indexName(source: NameSource, rules: SpellingRules): IndexedResult | null {
   const verdicts = emptyVerdicts();
   const name = displayNameOf(source.title, source.label);
-  const own = writtenSpellingsOf(name);
+  const own = writtenSpellingsOf(name, source.fame);
   if (!own.length) return null;
   const shortName = shortNameOf(name, source.details.kind);
-  const titled = shortName ? unique([...own, ...writtenSpellingsOf(shortName)]) : own;
+  const titled = shortName ? unique([...own, ...writtenSpellingsOf(shortName, source.fame)]) : own;
   const withAliases = addAliases(titled, source, rules, verdicts);
   const allowed = withoutDenied(withAliases, rules.denied.get(source.wikidataId), verdicts);
   const notInitials = allowed.filter((spelling) => !isSpeltByItsInitials(spelling, verdicts));
@@ -127,7 +132,8 @@ function addAliases(titled: readonly IndexedSpelling[], source: NameSource, rule
   const spellings = new Map(titled.map((spelling) => [spellingId(spelling), spelling]));
   const ownKeys = new Set(titled.map((spelling) => spelling.matchKey));
   const mainRedirect = source.mainRedirect ? spellingsOf(displayNameOf(source.mainRedirect, null)) : [];
-  const titleKeys = new Set([...ownKeys, ...mainRedirect.map((spelling) => spelling.matchKey), ...titled.map((spelling) => spelling.initials.toLowerCase())]);
+  const initialsKeys = new Set(titled.map((spelling) => spelling.initials.toLowerCase()));
+  const titleKeys = new Set([...ownKeys, ...mainRedirect.map((spelling) => spelling.matchKey), ...initialsKeys]);
   const tickers = rules.tickers.get(source.wikidataId);
   for (const alias of source.aliases) {
     const shown = displayNameOf(alias, null);
@@ -140,7 +146,8 @@ function addAliases(titled: readonly IndexedSpelling[], source: NameSource, rule
       continue;
     }
     const namesTheArticle = shown !== alias.replace(/_/g, " ").trim();
-    for (const spelling of writtenSpellingsOf(shown)) {
+    const fame = initialsKeys.has(matchKey(shown)) ? source.fame : (source.redirectViews.get(matchKey(shown)) ?? 0);
+    for (const spelling of writtenSpellingsOf(shown, fame)) {
       if (spellings.has(spellingId(spelling))) continue;
       const isTitle = titleKeys.has(spelling.matchKey);
       const isTicker = !isTitle && tickers?.has(spelling.matchKey) === true;
@@ -213,6 +220,6 @@ const isCommonWord = (spelling: NameSpelling, words: OrdinaryWords) => spelling.
 
 const unique = (spellings: readonly IndexedSpelling[]) => [...new Map(spellings.map((spelling) => [spellingId(spelling), spelling])).values()];
 
-const writtenSpellingsOf = (text: string): IndexedSpelling[] => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text }));
+const writtenSpellingsOf = (text: string, fame: number): IndexedSpelling[] => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text, fame }));
 
 export const spellingId = (spelling: NameSpelling) => `${spelling.initials}:${spelling.matchKey}`;

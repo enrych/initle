@@ -9,7 +9,7 @@ const nameOf = (wikidataId: number, name: string, fame: number, aliases: string[
   name,
   details: { description: null, kind, year: null, country: null },
   fame,
-  spellings: [name, ...aliases].flatMap((text) => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text }))),
+  spellings: [name, ...aliases].flatMap((text) => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text, fame }))),
 });
 
 const keysOf = (name: IndexedName) => name.spellings.map((s) => s.matchKey);

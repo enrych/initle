@@ -1,7 +1,8 @@
 // The SQL that writes names to D1: idempotent, so a file applied twice, or a run stopped partway and started
 // again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); of its spellings, those no
 // longer made are deleted and new ones inserted, so a spelling that stays keeps its row (and its id). Each spelling
-// carries its name's fame (name_spellings.fame, an index's copy): the import is its one writer, from the name's row.
+// carries its own fame (name_spellings.fame: the name's for its title, else its redirect's views); the import is its
+// one writer.
 // A name carries its details and each spelling the text it is read from, for the reveal.
 import { names, nameSpellings, type SQL, sql } from "@initle/db";
 import { columnName, literalSql, statement, tableName } from "../sql-literals";
@@ -39,7 +40,7 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   let group: Group | null = null;
   for (const name of indexed) {
     const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.details.description}, ${name.details.kind}, ${name.details.year}, ${name.details.country}, ${name.fame})`);
-    const spellingRows = name.spellings.map((s, position) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling}, ${position})`));
+    const spellingRows = name.spellings.map((s, position) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling}, ${s.fame}, ${position})`));
     const nameBytes = bytesOf([nameRow]);
     const spellingBytes = bytesOf(spellingRows);
     if (spellingBytes > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
@@ -73,8 +74,8 @@ const upsertNames = (group: Group) =>
 /** The group's new spellings, as a table to read from, with each one's name id. */
 const newSpellings = (group: Group): SQL =>
   words(
-    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}, ${SPELLING}, position) AS (VALUES ${values(group.spellingRows)}),`,
-    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}, position) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, ${NAMES}.${columnName(names.fame)}, spelling.${SPELLING}, spelling.position FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
+    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}, ${SPELLING}, ${FAME}, position) AS (VALUES ${values(group.spellingRows)}),`,
+    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}, position) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, spelling.${FAME}, spelling.${SPELLING}, spelling.position FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
   );
 
 // Every name written has a spelling (its own name's), so the new spellings name every name of the group.

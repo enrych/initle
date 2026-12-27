@@ -41,11 +41,15 @@ describe("names SQL", () => {
     const db = migrated();
     apply(db, namesSql([nameOf(42, "Douglas Adams", ["Bop Ad"])]));
     const [kept] = spellingRows(db).filter((row) => row.match_key === "douglasadams");
-    apply(db, namesSql([{ ...nameOf(42, "Douglas Adams", ["Douglas Noel Adams"]), fame: 9 }]));
+    const rebuilt = nameOf(42, "Douglas Adams", ["Douglas Noel Adams"]);
+    apply(db, namesSql([{ ...rebuilt, fame: 9, spellings: rebuilt.spellings.map((s) => ({ ...s, fame: s.spelling === rebuilt.name ? 9 : 2 })) }]));
     expect(spellingRows(db).map((row) => `${row.initials}:${row.match_key}`)).toEqual(["DA:douglasadams", "DNA:douglasnoeladams"]);
     expect(spellingRows(db).find((row) => row.match_key === "douglasadams")!.id).toBe(kept!.id);
     expect(db.prepare("SELECT fame FROM names").get()).toEqual({ fame: 9 });
-    expect(db.prepare("SELECT DISTINCT fame FROM name_spellings").all()).toEqual([{ fame: 9 }]);
+    expect(db.prepare("SELECT match_key, fame FROM name_spellings ORDER BY match_key").all()).toEqual([
+      { match_key: "douglasadams", fame: 9 },
+      { match_key: "douglasnoeladams", fame: 2 },
+    ]);
   });
 });
 
@@ -100,10 +104,10 @@ const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "003
 const NO_DETAILS = { description: null, kind: OTHER_KIND, year: null, country: null };
 // No common words and nothing denied: these tests are about the SQL, not the spelling rules.
 const NO_RULES: SpellingRules = { words: { common: new Map(), meanings: new Map() }, denied: new Map(), allowedWords: new Map(), tickers: new Map() };
-const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;
+const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7, redirectViews: new Map() }, NO_RULES)!.kept!;
 
 const placeOf = (wikidataId: number, title: string, fame: number) =>
-  indexName({ wikidataId, title, details: { ...NO_DETAILS, kind: "city" }, label: title, aliases: [], mainRedirect: null, fame }, NO_RULES)!.kept!;
+  indexName({ wikidataId, title, details: { ...NO_DETAILS, kind: "city" }, label: title, aliases: [], mainRedirect: null, fame, redirectViews: new Map() }, NO_RULES)!.kept!;
 
 /** The server's lookup of the name credited for a spelling (NAMES_INDEX.mostFamousSpelt): the most famous name spelt so. */
 const mostFamousSpelt = (db: DatabaseSync, initials: string, matchKey: string) =>
@@ -152,11 +156,11 @@ describe("indexName", () => {
   });
 
   it("leaves out a name with digits, even when an alternate name has none", () => {
-    expect(indexName({ wikidataId: 1, title: "Blink-182", details: NO_DETAILS, label: "Blink-182", aliases: ["Blink"], mainRedirect: null, fame: 1 }, NO_RULES)).toBeNull();
+    expect(indexName({ wikidataId: 1, title: "Blink-182", details: NO_DETAILS, label: "Blink-182", aliases: ["Blink"], mainRedirect: null, fame: 1, redirectViews: new Map() }, NO_RULES)).toBeNull();
   });
 
   it("keeps each spelling once and drops alternate names with digits", () => {
-    const name = indexName({ wikidataId: 8337, title: "Shah Rukh Khan", details: NO_DETAILS, label: "Shah Rukh Khan", aliases: ["King Khan", "Shahrukh Khan", "shah rukh khan", "SRK 2"], mainRedirect: null, fame: 1 }, NO_RULES)!.kept!;
+    const name = indexName({ wikidataId: 8337, title: "Shah Rukh Khan", details: NO_DETAILS, label: "Shah Rukh Khan", aliases: ["King Khan", "Shahrukh Khan", "shah rukh khan", "SRK 2"], mainRedirect: null, fame: 1, redirectViews: new Map() }, NO_RULES)!.kept!;
     expect(name.spellings.map((s) => `${s.initials}:${s.matchKey}`)).toEqual(["SRK:shahrukhkhan", "KK:kingkhan", "SK:shahrukhkhan"]);
   });
 });
