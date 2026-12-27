@@ -40,8 +40,8 @@ describe("an entry that is a name", () => {
       isChecking: false,
       correction: null,
       entries: [
-        { kind: "found", ...PATTINSON },
-        { kind: "found", ...PLANT },
+        { text: "robert pattinson", result: "accepted", ...PATTINSON },
+        { text: "Robert Plant", result: "accepted", ...PLANT },
       ],
     });
   });
@@ -54,7 +54,7 @@ describe("an entry that is a name", () => {
     });
     await enter(session, "Robert Plant");
     await enter(session, "Robert Plant");
-    expect(seen).toEqual([[], [{ kind: "found", ...PLANT }]]);
+    expect(seen).toEqual([[], [{ text: "Robert Plant", result: "accepted", ...PLANT }]]);
   });
 
   it("is marked already found the second time, and stays found once", async () => {
@@ -63,8 +63,8 @@ describe("an entry that is a name", () => {
     await enter(session, "robert plant");
     const { entries, text } = session.state.get();
     expect(entries).toEqual([
-      { kind: "already-found", name: "Robert Plant" },
-      { kind: "found", ...PLANT },
+      { text: "robert plant", result: "already_found", ...PLANT },
+      { text: "Robert Plant", result: "accepted", ...PLANT },
     ]);
     expect(foundNames(entries)).toEqual([PLANT]);
     expect(notCountedTexts(entries)).toEqual([]);
@@ -79,8 +79,8 @@ describe("an entry that isn't a name", () => {
     await enter(session, "Robert Plant");
     const { entries, text, correction } = session.state.get();
     expect(entries).toEqual([
-      { kind: "found", ...PLANT },
-      { kind: "not-counted", text: "red panda" },
+      { text: "Robert Plant", result: "accepted", ...PLANT },
+      { text: "red panda", result: "not_counted" },
     ]);
     expect(notCountedTexts(entries)).toEqual(["red panda"]);
     expect(foundNames(entries)).toEqual([PLANT]);
@@ -91,7 +91,7 @@ describe("an entry that isn't a name", () => {
     const { session } = playWith({ "red panda": { result: "not_counted" } });
     await enter(session, "red panda");
     await enter(session, "red panda");
-    expect(session.state.get()).toMatchObject({ text: "", entries: [{ kind: "not-counted", text: "red panda" }] });
+    expect(session.state.get()).toMatchObject({ text: "", entries: [{ text: "red panda", result: "not_counted" }] });
   });
 });
 
@@ -111,7 +111,7 @@ describe("a correction", () => {
     expect(session.state.get()).toMatchObject({ text: "Robert Pattinson", isChecking: true, correction: null });
     await accepted;
     expect(sent).toEqual(["Robert Patinson", "Robert Pattinson"]);
-    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ kind: "found", ...PATTINSON }] });
+    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ text: "Robert Pattinson", result: "accepted", ...PATTINSON }] });
   });
 
   it("is dismissed by typing anything else, and Enter then submits what is typed", async () => {
@@ -121,7 +121,7 @@ describe("a correction", () => {
     expect(session.state.get().correction).toBeNull();
     await session.submit();
     expect(sent).toEqual(["Robert Patinson", "Robert Plant"]);
-    expect(session.state.get().entries).toEqual([{ kind: "found", ...PLANT }]);
+    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", result: "accepted", ...PLANT }]);
   });
 
   it("isn't offered once the player has typed something else while it was being checked", async () => {
@@ -144,7 +144,7 @@ describe("while an entry is being checked", () => {
     expect(answers).toHaveLength(1);
     answers[0]!({ result: "accepted", ...PLANT });
     await checked;
-    expect(session.state.get().entries).toEqual([{ kind: "found", ...PLANT }]);
+    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", result: "accepted", ...PLANT }]);
   });
 
   it("what is typed meanwhile stays for the next Enter", async () => {

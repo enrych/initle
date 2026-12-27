@@ -5,8 +5,11 @@ import type { EntryResult, IndexedName } from "@initle/core/client";
 import { useRef, useState } from "react";
 import { type ExternalStore, createExternalStore, useExternalStore } from "../storage/external-store";
 
-/** An entry as the play screen lists it: a name found, or a quiet mark on one that added nothing. */
-export type PlayEntry = ({ kind: "found" } & IndexedName) | { kind: "already-found"; name: string } | { kind: "not-counted"; text: string };
+/** The answers an entry is listed with: a name found, or a quiet mark on one that added nothing. */
+type ListedResult = Exclude<EntryResult, { result: "corrected" | "too_late" }>;
+
+/** An entry as the play screen lists it: the text sent, and the server's answer in its own words. */
+export type PlayEntry = { text: string } & ListedResult;
 
 /** A misspelling the server would correct: what was typed, and the name it would count as. */
 export type Correction = { typed: string; name: string };
@@ -71,12 +74,12 @@ export function usePlaySession(checkEntry: CheckEntry): PlayState & Pick<PlaySes
 
 /** The names found, newest first: the game's score is how many. */
 export function foundNames(entries: readonly PlayEntry[]): IndexedName[] {
-  return entries.flatMap((entry) => (entry.kind === "found" ? [{ nameId: entry.nameId, name: entry.name }] : []));
+  return entries.flatMap((entry) => (entry.result === "accepted" ? [{ nameId: entry.nameId, name: entry.name }] : []));
 }
 
 /** What the player typed that didn't count, newest first. */
 export function notCountedTexts(entries: readonly PlayEntry[]): string[] {
-  return entries.flatMap((entry) => (entry.kind === "not-counted" ? [entry.text] : []));
+  return entries.flatMap((entry) => (entry.result === "not_counted" ? [entry.text] : []));
 }
 
 /** What Enter sends now: nothing while an entry is being checked, or when the input is blank. */
@@ -92,17 +95,11 @@ function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayS
   if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
   // Only what was sent is cleared: anything typed while it was being checked stays for the next Enter.
   const text = isInputUntouched ? "" : state.text;
-  return { ...state, text, entries: addEntry(state.entries, toPlayEntry(sent, answer)) };
-}
-
-function toPlayEntry(sent: string, answer: Exclude<EntryResult, { result: "corrected" | "too_late" }>): PlayEntry {
-  if (answer.result === "accepted") return { kind: "found", nameId: answer.nameId, name: answer.name };
-  if (answer.result === "already_found") return { kind: "already-found", name: answer.name };
-  return { kind: "not-counted", text: sent };
+  return { ...state, text, entries: addEntry(state.entries, { text: sent, ...answer }) };
 }
 
 /** Newest first. A text that didn't count is marked once, however often it is typed. */
 function addEntry(entries: PlayEntry[], entry: PlayEntry): PlayEntry[] {
-  const isMarkedAlready = entry.kind === "not-counted" && entries.some((marked) => marked.kind === "not-counted" && marked.text === entry.text);
+  const isMarkedAlready = entry.result === "not_counted" && entries.some((marked) => marked.result === "not_counted" && marked.text === entry.text);
   return isMarkedAlready ? entries : [entry, ...entries];
 }

@@ -22,7 +22,7 @@ type Props = {
   onSubmit: () => void;
 };
 
-const MARKS: Record<Exclude<PlayEntry["kind"], "found">, string> = { "not-counted": "not counted", "already-found": "already found" };
+const MARKS: Record<Exclude<PlayEntry["result"], "accepted">, string> = { not_counted: "not counted", already_found: "already found" };
 
 /**
  * A timed game while it is played: the initials, the clock, one input with the correction on offer above it, and
@@ -119,16 +119,16 @@ function EntryList({ entries }: { entries: PlayEntry[] }) {
 }
 
 function EntryRow({ entry }: { entry: PlayEntry }) {
-  const isFound = entry.kind === "found";
+  const isFound = entry.result === "accepted";
   return (
     <motion.li initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
-      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.kind === "not-counted" ? entry.text : entry.name}</span>
+      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.result === "not_counted" ? entry.text : entry.name}</span>
       {isFound ? (
         <span className="shrink-0 font-extrabold text-good" aria-hidden>
           ✓
         </span>
       ) : (
-        <span className="shrink-0 text-xs font-bold text-muted">{MARKS[entry.kind]}</span>
+        <span className="shrink-0 text-xs font-bold text-muted">{MARKS[entry.result]}</span>
       )}
     </motion.li>
   );
