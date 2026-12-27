@@ -15,6 +15,6 @@ CREATE INDEX name_spellings_fame ON name_spellings(initials, fame DESC, name_id)
 
 -- Sound-alike candidates within the round's initials, the best known first with their spelling: the sound-alikes of a
 -- misspelling are read from this index alone, and stop at the fame bar. It replaces 0028's (initials, sound_key),
--- which nothing deployed has read: the names tables have had no reader until now.
+-- which nothing deployed reads: the names tables have no reader yet.
 DROP INDEX name_spellings_sound;
 CREATE INDEX name_spellings_sound ON name_spellings(initials, sound_key, fame DESC, match_key);
