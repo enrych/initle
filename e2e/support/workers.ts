@@ -46,11 +46,6 @@ export const FEEDBACK_RECIPIENT = "owner@initle.test";
 
 export const WORKERS_DIR = "e2e/.workers";
 export const workerDir = (name: WorkerName) => `${WORKERS_DIR}/${name}`;
-/**
- * A copy of the local state every Worker starts with (the schema, the names seed, the playable initials) that no
- * Worker ever opens: what the seed holds is read from here, at any time.
- */
-export const SEEDED_STATE_DIR = `${WORKERS_DIR}/seeded/state`;
 export const workerUrl = (name: WorkerName) => `http://localhost:${WORKER_PORTS[name]}`;
 
 // Global setup seeds the maintenance Worker's one player before the Worker starts (no other process may write a

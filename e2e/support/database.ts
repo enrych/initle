@@ -1,13 +1,8 @@
-// Reads of the test Workers' D1. A running Worker's database is read through the Worker itself: wrangler dev's local
-// explorer API (/cdn-cgi/local/explorer, on by default; it mirrors Cloudflare's D1 REST API). Never open a running
-// Worker's SQLite file from a second process (`wrangler d1 execute --local`): that process writes to it too, and it or
-// the Worker's own query fails with SQLITE_BUSY whenever the other wrote in between (#218). Only the seeded copy, which
-// no Worker opens, is read through wrangler.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { SEEDED_STATE_DIR, type WorkerName, workerUrl } from "./workers";
-
-const run = promisify(execFile);
+// Reads of a test Worker's D1, through the running Worker itself: wrangler dev's local explorer API
+// (/cdn-cgi/local/explorer, on by default; it mirrors Cloudflare's D1 REST API). Never open a D1 file from a second
+// process once the suites run (`wrangler d1 execute --local`): that process writes to it too, and it, another such
+// process or the Worker's own query fails with SQLITE_BUSY whenever another wrote in between (#218).
+import { type WorkerName, workerUrl } from "./workers";
 
 /** The Worker's D1 binding, as wrangler.jsonc names it. */
 const DATABASE_BINDING = "DB";
@@ -21,20 +16,6 @@ export async function queryDatabase(worker: WorkerName, sql: string, params: unk
   const databaseId = await findDatabaseId(worker);
   const [{ results }] = await callExplorer<RawResult[]>(worker, `/d1/database/${databaseId}/raw`, { method: "POST", body: JSON.stringify({ sql, params }) });
   return results.rows.map((row) => Object.fromEntries(results.columns.map((column, index) => [column, row[index]])));
-}
-
-/**
- * A read of the database as every Worker starts with it: the names seed and the playable initials built from it.
- * `wrangler d1 execute` takes no bound parameters, so values in `sql` must be ones the test made.
- */
-export async function querySeededDatabase(sql: string): Promise<Record<string, unknown>[]> {
-  // Asynchronous on purpose: wrangler takes seconds, and blocking the test process that long freezes its stubs and
-  // leaves fetch a pooled socket the Worker has already closed ("other side closed").
-  const { stdout } = await run("pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--local", "--persist-to", `../../${SEEDED_STATE_DIR}`, "--json", "--command", sql], {
-    cwd: "apps/server",
-    encoding: "utf8",
-  });
-  return JSON.parse(stdout)[0].results;
 }
 
 async function findDatabaseId(worker: WorkerName) {
