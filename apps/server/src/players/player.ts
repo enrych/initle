@@ -3,10 +3,10 @@
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
 // leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here:
 // a query reads the photo from there for the player's avatar (avatar.ts).
-import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
+import { dayDate, localDay, msToMidnight, TOKEN_HEADER } from "@initle/core";
 import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
 import { calendarNow } from "../platform/calendar";
-import { requestZone, today } from "../platform/time-zones";
+import { requestZone, today, UTC_ZONE } from "../platform/time-zones";
 import { type AvatarSource, avatarColumns } from "./avatar";
 import { zonesAfterRequest } from "./time-zone-change";
 
@@ -80,6 +80,16 @@ export const streakOnOwnDate = (p: Pick<Player, "cur_streak" | "last_played_date
 
 /** The player's today: their local date in the zone stored for them after this request (time-zone-change.ts), else UTC. */
 export function playerToday(req: Request, player?: Player | null): number {
+  return today(playerZone(req, player));
+}
+
+/** How long the player's today lasts from now, in the zone that decides it (playerToday). */
+export function msLeftInPlayerToday(req: Request, player?: Player | null): number {
+  return msToMidnight(playerZone(req, player) ?? UTC_ZONE, calendarNow());
+}
+
+/** The zone that decides the player's today after this request: the one stored for them, else the request's. */
+function playerZone(req: Request, player?: Player | null): string | null {
   const requested = requestZone(req);
-  return today(player ? zonesAfterRequest(player, requested, calendarNow()).time_zone : requested);
+  return player ? zonesAfterRequest(player, requested, calendarNow()).time_zone : requested;
 }

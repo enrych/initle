@@ -47,11 +47,25 @@ export type PushMessage =
 export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; full: boolean };
 
 /**
- * GET and POST /api/me: the player as the app keeps it. `streak`: as it stands on the player's own today.
- * `lastPlayedDay`: the number of the Daily last played, which tells whether today's is still to play; null: none yet.
- * `showPhoto`: the player's choice to show the photo of their sign-in as their avatar; it shows once they have one.
+ * GET and POST /api/me: the player as the app keeps it. `today`: the number of the player's today's Daily, as the
+ * server decides it (their stored zone, a pending one only once its turn has come). `msLeftToday`: how long that date
+ * lasts from the answer, so the app asks again then. `streak`: as it stands on `today`. `lastPlayedDay`: the number of
+ * the Daily last played, which tells whether today's is still to play; null: none yet. `showPhoto`: the player's
+ * choice to show the photo of their sign-in as their avatar; it shows once they have one.
  */
-export type Me = { id: string; name: string; avatar: Avatar; showPhoto: boolean; hidden: boolean; reminders: boolean; streak: number; best: number; lastPlayedDay: number | null };
+export type Me = {
+  id: string;
+  name: string;
+  avatar: Avatar;
+  showPhoto: boolean;
+  hidden: boolean;
+  reminders: boolean;
+  today: number;
+  msLeftToday: number;
+  streak: number;
+  best: number;
+  lastPlayedDay: number | null;
+};
 
 /**
  * A row of GET /api/friends: me and each friend. `today`: the names they found in the Daily of the viewer's today,
