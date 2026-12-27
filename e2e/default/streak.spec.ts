@@ -49,6 +49,6 @@ test("a new visitor has no streak yet", async ({ baseURL, newContext }) => {
   await context.clock.setFixedTime(TEST_NOW);
   const page = await context.newPage();
   await page.goto(`${baseURL}/`);
-  await expect(page.getByText("One puzzle a day. Start a streak!")).toBeVisible();
+  await expect(page.getByText("New initials every day. Start a streak!")).toBeVisible();
   await expect(streakBadge(page)).toHaveCount(0);
 });

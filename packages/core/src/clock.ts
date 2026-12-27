@@ -85,8 +85,8 @@ export function untilText(ms: number): string {
   return h > 0 ? `${h} h ${m} m` : `${m} m`;
 }
 
-/** When today's Daily ends, in the player's own time: "New puzzle at midnight · in 3 h 12 m". */
-export const resetText = (msLeft: number) => `New puzzle at midnight · in ${untilText(msLeft)}`;
+/** When today's Daily ends, in the player's own time: "New initials at midnight · in 3 h 12 m". */
+export const resetText = (msLeft: number) => `New initials at midnight · in ${untilText(msLeft)}`;
 
 /** The streak at risk, shown before playing: "Play today to keep your 6-day streak". */
 export const streakAtRiskText = (streak: number) => `Play today to keep your ${streak}-day streak`;

@@ -253,7 +253,7 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
       <ul className="list-disc space-y-0.5 pl-5 text-sm">
         <li>your nickname, avatar and friend code</li>
         <li>your friends list (you leave your friends' lists too)</li>
-        <li>your Daily results and streaks, and your place on the leaderboards</li>
+        <li>your Daily games with the names you found, your streaks, and your place on the leaderboards</li>
         <li>your room invites and invite notifications</li>
         {signedIn && <li>your Google sign-in, on every device</li>}
       </ul>

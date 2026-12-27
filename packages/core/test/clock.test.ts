@@ -61,7 +61,7 @@ describe("msToMidnight", () => {
 
 describe("UI text", () => {
   it("says when the Daily resets and what's at stake", () => {
-    expect(resetText(3 * H + 12 * 60_000 + 59_000)).toBe("New puzzle at midnight · in 3 h 12 m");
+    expect(resetText(3 * H + 12 * 60_000 + 59_000)).toBe("New initials at midnight · in 3 h 12 m");
     expect(untilText(45 * 60_000)).toBe("45 m");
     expect(untilText(10_000)).toBe("under a minute");
     expect(streakAtRiskText(6)).toBe("Play today to keep your 6-day streak");

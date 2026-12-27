@@ -39,8 +39,7 @@
   ],
   "shortcuts": [
     {
-      "name": "Daily puzzle",
-      "short_name": "Daily",
+      "name": "Daily",
       "url": "/daily",
       "icons": [
         {

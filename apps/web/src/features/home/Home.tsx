@@ -231,7 +231,7 @@ function PlayModes() {
               {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
             </div>
             <span className="text-sm font-bold text-white/90">
-              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "One puzzle a day. Start a streak!"}
+              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "New initials every day. Start a streak!"}
             </span>
             <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
               {resetText(midnight)}
