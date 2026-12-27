@@ -52,6 +52,7 @@ export type SpellingVerdicts = {
   shortAliases: string[];
   legalForms: string[];
   tickers: string[];
+  surnameFirst: string[];
   speltByInitials: string[];
   denied: string[];
   shortNames: string[];
@@ -65,6 +66,7 @@ const DISAMBIGUATION = /\s+\([^()]*\)$/;
 const SHORT_ALIAS_LETTERS = 3;
 // The most frequent words of English: never a name's spelling unless it is the word's own article or the owner's call.
 const TOP_COMMON_WORDS = 5_000;
+const PERSON_KIND: NameKind = "person";
 // The owner's bar for a well-known name, name_settings.well_known_fame's first value (views a year).
 const WELL_KNOWN_FAME = 100_000;
 
@@ -108,6 +110,7 @@ export const emptyVerdicts = (): SpellingVerdicts => ({
   shortAliases: [],
   legalForms: [],
   tickers: [],
+  surnameFirst: [],
   speltByInitials: [],
   denied: [],
   shortNames: [],
@@ -115,7 +118,7 @@ export const emptyVerdicts = (): SpellingVerdicts => ({
 
 /**
  * The title's spellings, then each alias's. An alias is left out when it ends in a company's legal form ("Spotify
- * AB"), when it is the company's stock ticker ("TSLA") or short ("BZN"), unless it is the name's title, main redirect
+ * AB"), when it is a person's name surname first ("Slater, Kelly"), when it is the company's stock ticker ("TSLA") or short ("BZN"), unless it is the name's title, main redirect
  * or the initials of its title ("SRK" of Shah Rukh Khan), or when it is a common word and isn't the name's own title:
  * "Punter" isn't Ricky Ponting's. A title with a disambiguation is the article's own name ("Apple (company)" names
  * Apple Inc. "Apple"), and so is a word whose own article is the name ("Yonkers" leads to Yonkers, New York).
@@ -130,6 +133,10 @@ function addAliases(titled: readonly IndexedSpelling[], source: NameSource, rule
     const shown = displayNameOf(alias, null);
     if (endsWithLegalForm(shown)) {
       verdicts.legalForms.push(matchKey(shown));
+      continue;
+    }
+    if (source.details.kind === PERSON_KIND && isSurnameFirst(shown, source.title)) {
+      verdicts.surnameFirst.push(matchKey(shown));
       continue;
     }
     const namesTheArticle = shown !== alias.replace(/_/g, " ").trim();
@@ -155,6 +162,16 @@ function withoutDenied(spellings: readonly IndexedSpelling[], denied: ReadonlySe
     verdicts.denied.push(spelling.matchKey);
     return false;
   });
+}
+
+/**
+ * A person's name written surname first, as a catalogue files it ("Slater, Robert Kelly" for Kelly Slater): its
+ * initials (SRK) aren't the person's.
+ */
+function isSurnameFirst(alias: string, title: string): boolean {
+  const comma = alias.indexOf(",");
+  const surname = displayNameOf(title, null).split(/\s+/).at(-1)!;
+  return comma > 0 && matchKey(alias.slice(0, comma)) === matchKey(surname);
 }
 
 /** A spelling of its initials alone ("C.A.R." is CAR, spelt "car"): typing a round's initials must never score. */

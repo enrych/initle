@@ -117,14 +117,14 @@ function properNameSection(names: readonly BuiltName[]): string {
 }
 
 function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: BuildReport): string {
-  const { blocked, keptForFame, commonAliases, shortAliases, legalForms, tickers, speltByInitials, denied, shortNames, namesLeftOut } = spellingRules;
+  const { blocked, keptForFame, commonAliases, shortAliases, legalForms, tickers, surnameFirst, speltByInitials, denied, shortNames, namesLeftOut } = spellingRules;
   const pick = (list: readonly string[], size: number) => shuffle(list, mulberry32(SAMPLE_SEED)).slice(0, size).join(" · ");
   const bestKnownBlocked = [...blockedWords].sort((a, b) => b.fame - a.fame).slice(0, BLOCKED_BEST_KNOWN);
   return [
     "## Spelling rules",
     "",
     `- Common words: ${blocked.length} one-word spellings left out, the word being too common or its pages better known than the name; ${keptForFame.length} kept, the name being better known.`,
-    `- Aliases: ${commonAliases.length} left out for being a common word, ${shortAliases.length} for being three letters or fewer, ${legalForms.length} for ending in a company's legal form, ${tickers.length} for being a stock ticker.`,
+    `- Aliases: ${commonAliases.length} left out for being a common word, ${shortAliases.length} for being three letters or fewer, ${legalForms.length} for ending in a company's legal form, ${tickers.length} for being a stock ticker, ${surnameFirst.length} for being a person's name surname first.`,
     `- Spelt by their initials alone ("C.A.R." as "car"): ${speltByInitials.length} left out.`,
     `- Another name's primary title: ${takenByTitles.length} aliases left out.`,
     `- Short names: ${shortNames.length} written, a place's title before its first comma, a company's or a club's without its legal form.`,
@@ -144,6 +144,8 @@ function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: Bu
     `${ALIAS_SAMPLE_SIZE} legal-form aliases left out at random: ${pick(legalForms, ALIAS_SAMPLE_SIZE)}`,
     "",
     `${ALIAS_SAMPLE_SIZE} stock tickers left out at random: ${pick(tickers, ALIAS_SAMPLE_SIZE)}`,
+    "",
+    `${ALIAS_SAMPLE_SIZE} surname-first aliases left out at random: ${pick(surnameFirst, ALIAS_SAMPLE_SIZE)}`,
     "",
     `${ALIAS_SAMPLE_SIZE} spellings of initials left out at random: ${pick(speltByInitials, ALIAS_SAMPLE_SIZE)}`,
     "",

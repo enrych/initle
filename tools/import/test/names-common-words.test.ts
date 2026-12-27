@@ -287,3 +287,16 @@ describe("stock tickers", () => {
     expect(tesla.verdicts.tickers).toEqual(["tsla"]);
   });
 });
+
+describe("a person's alias written surname first", () => {
+  it("is left out, so Kelly Slater doesn't fit SRK", async () => {
+    const slater = await indexed(place(311, "Kelly Slater", 500_000, "person", ["Slater, R. Kelly", "Slater, Robert Kelly", "Robert Kelly Slater"]));
+    expect(slater.kept?.spellings.map((s) => s.matchKey)).toEqual(["kellyslater", "robertkellyslater"]);
+    expect(slater.verdicts.surnameFirst).toEqual(["slaterrkelly", "slaterrobertkelly"]);
+  });
+
+  it("is only a person's, and only when the part before the comma is the surname", async () => {
+    expect(await keysOf(place(10, "Kelly Slater", 500_000, "film", ["Slater, Kelly"]))).toContain("slaterkelly");
+    expect(await keysOf(place(12, "John Smith", 500_000, "person", ["Brown, John"]))).toContain("brownjohn");
+  });
+});
