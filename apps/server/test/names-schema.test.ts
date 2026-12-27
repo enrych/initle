@@ -1,7 +1,7 @@
 import { matchKey, spellingsOf } from "@initle/core";
 import { and, eq, names, nameSpellings } from "@initle/db";
 import { describe, expect, it } from "vitest";
-import { db, orm } from "./helpers";
+import { db, explain, orm } from "./helpers";
 
 // The names index's tables take exactly what core's rules write, and refuse what they never would.
 async function addName(wikidataId: number, name: string, fame: number): Promise<number> {
@@ -41,6 +41,18 @@ describe("the names index", () => {
     expect(row!.id).toBeGreaterThan(0);
     const again = db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key) VALUES ('US', 'unitedstates', ?, 'X')").bind(id).run();
     await expect(again).rejects.toThrow(/UNIQUE/);
+  });
+
+  it("keeps each spelling's fame beside its initials: never negative, and the best known read from an index", async () => {
+    const id = await addName(31, "Ursa Major", 1);
+    const insert = (fame: unknown) => db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key, fame) VALUES ('UM', 'ursamajor2', ?, 'X', ?)").bind(id, fame).run();
+    await expect(insert(-1)).rejects.toThrow(/CHECK/);
+    await expect(insert(null)).rejects.toThrow(/NOT NULL/);
+    expect(await explain("SELECT name_id FROM name_spellings WHERE initials = ? ORDER BY fame DESC LIMIT 10")).toEqual(["SEARCH name_spellings USING COVERING INDEX name_spellings_fame (initials=?)"]);
+    expect(await explain("SELECT DISTINCT match_key FROM name_spellings WHERE initials = ? AND sound_key = ? AND fame >= ?")).toEqual([
+      "SEARCH name_spellings USING COVERING INDEX name_spellings_sound (initials=? AND sound_key=? AND fame>?)",
+      "USE TEMP B-TREE FOR DISTINCT",
+    ]);
   });
 
   it("keeps one row per Wikidata item, and deletes its spellings with it", async () => {
