@@ -8,18 +8,21 @@ import { createInterface } from "node:readline";
 import { createGunzip, createGzip } from "node:zlib";
 import { announceReads, type Database, type PuzzleInD1, readPuzzles } from "../d1";
 import { matchKey } from "@initle/core";
-import { type OrdinaryWords, readCommonWords, titlesOf, type WordMeaning } from "./common-words";
-import { type DeniedSpelling, DENIED_SPELLINGS } from "./denied-spellings";
+import { ALLOWED_WORDS } from "./allowed-words";
+import { type CommonWord, type OrdinaryWords, readCommonWords, titlesOf, type WordMeaning } from "./common-words";
+import { DENIED_SPELLINGS, type SpellingOfName } from "./denied-spellings";
 import { isAliasRedirect } from "./alias-redirects";
 import { ALLOWED_CLASSES } from "./classes";
 import { CACHE_DIR, enwikiDir, type NamesRun, readRun, WORD_LIST_DIR, wikidataDir } from "./fetch";
-import { type IndexedName, indexName, type NameSource, type SpellingRules, type SpellingVerdicts } from "./indexed-name";
+import { emptyVerdicts, type IndexedName, indexName, isPrimaryTitle, type NameSource, type SpellingRules, type SpellingVerdicts } from "./indexed-name";
 import { namesSql } from "./names-sql";
 import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
+import { readTickers } from "./stock-tickers";
+import { withoutOthersTitles } from "./title-owners";
 import { type ItemFacts, readFacts } from "./wikidata-facts";
 import { readBracketLabels, readKinds, readNameItems, readWikidataAliases } from "./wikidata-classes";
-import { type Article, readArticles, readTitleItems, type Redirect } from "./wikipedia-dump";
+import { type Article, readArticles, readTitlePages, type Redirect, type TitlePages } from "./wikipedia-dump";
 
 // About 30 MB of SQL a file: wrangler uploads each to D1's import, which takes up to 5 GB.
 const NAMES_PER_FILE = 100_000;
@@ -34,17 +37,22 @@ export async function buildStep({ out, db }: { out?: string; db: Database }): Pr
   const puzzles = await readPuzzles(db);
   const dir = out ?? join(CACHE_DIR, "..", "batches", `names-${run.dumpDate}`);
   const kinds = await readKinds(wikidataDir(run));
-  const nameItems = await readNameItems(wikidataDir(run), kinds);
+  const { items: nameItems, byProperNameClass } = await readNameItems(wikidataDir(run), kinds);
   const commonWords = await readCommonWords(WORD_LIST_DIR);
   console.log(`${nameItems.size} Wikidata items are names; ${commonWords.size} common words; reading the English Wikipedia dump…`);
-  const wordItems = await readWordItems(run, commonWords);
-  const articles = await readArticles(enwikiDir(run), new Set([...nameItems.keys(), ...wordItems.values()]));
+  const wordPages = await readWordPages(run, commonWords);
+  const wordItems = [...wordPages.pages.values()].flatMap((page) => (page.item === null ? [] : [page.item]));
+  const articles = await readArticles(enwikiDir(run), new Set([...nameItems.keys(), ...wordItems]));
   console.log(`${articles.length} articles; reading page views…`);
   const views = await readViews(run, articles);
+  const fameOfItem = new Map(articles.map((article) => [article.item, views.fame.get(article.pageId)!]));
   const nameArticles = articles.filter((article) => nameItems.has(article.item));
-  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordItems, articles, views.fame, nameItems));
+  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordPages, fameOfItem, nameItems));
   const { built, report } = buildNames(nameArticles, nameItems, views, rules);
-  await writeBatch(dir, built, reviewMarkdown({ ...reportOf(run, nameArticles, built, puzzles), ...report }));
+  const owned = withoutOthersTitles(built, new Set(nameArticles.filter((a) => isPrimaryTitle(a.title, rules.labels.get(a.item) ?? null)).map((a) => a.item)));
+  const byProperName = owned.names.filter((name) => byProperNameClass.has(name.wikidataId));
+  const extras = { ...report, takenByTitles: owned.taken, byProperName };
+  await writeBatch(dir, owned.names, reviewMarkdown({ ...reportOf(run, nameArticles, owned.names, puzzles), ...extras }));
 }
 
 /** Every name of a batch, as build wrote it. */
@@ -52,31 +60,30 @@ export async function* readBuiltNames(dir: string): AsyncGenerator<BuiltName> {
   for await (const line of createInterface({ input: createReadStream(join(dir, NAMES_FILE)).pipe(createGunzip()), crlfDelay: Infinity })) yield JSON.parse(line) as BuiltName;
 }
 
-/** The Wikidata item of each common word's article (by the word's match key), for the words that have one. */
-async function readWordItems(run: NamesRun, commonWords: ReadonlyMap<string, string>): Promise<Map<string, number>> {
-  const titleItems = await readTitleItems(enwikiDir(run), new Set([...commonWords.values()].flatMap(titlesOf)));
-  const wordItems = new Map<string, number>();
-  for (const [key, word] of commonWords) {
-    const item = titlesOf(word).map((title) => titleItems.get(title)).find((found) => found !== undefined);
-    if (item !== undefined) wordItems.set(key, item);
+/** The pages of each common word's title (by the word's match key), and each page's views over the year. */
+type WordPages = { pages: Map<string, TitlePages>; views: Map<number, number> };
+
+/** Each common word's pages: of its own title, else of its singular or plural. */
+async function readWordPages(run: NamesRun, commonWords: ReadonlyMap<string, CommonWord>): Promise<WordPages> {
+  const titlePages = await readTitlePages(enwikiDir(run), new Set([...commonWords.values()].flatMap((common) => titlesOf(common.word))));
+  const pages = new Map<string, TitlePages>();
+  for (const [key, { word }] of commonWords) {
+    const found = titlesOf(word).map((title) => titlePages.get(title)).find((page) => page !== undefined);
+    if (found) pages.set(key, found);
   }
-  return wordItems;
+  const pageIds = [...new Set([...pages.values()].flatMap((page) => page.pageIds))];
+  const viewsOf = await readMonthlyViews(CACHE_DIR, run.months, pageIds);
+  return { pages, views: new Map(pageIds.map((pageId) => [pageId, yearlyViews([...viewsOf(pageId)])])) };
 }
 
-function ordinaryWords(
-  commonWords: ReadonlyMap<string, string>,
-  wordItems: ReadonlyMap<string, number>,
-  articles: readonly Article[],
-  fame: ReadonlyMap<number, number>,
-  nameItems: ReadonlyMap<number, unknown>,
-): OrdinaryWords {
-  const fameOfItem = new Map(articles.map((article) => [article.item, fame.get(article.pageId)!]));
+function ordinaryWords(commonWords: ReadonlyMap<string, CommonWord>, wordPages: WordPages, fameOfItem: ReadonlyMap<number, number>, nameItems: ReadonlyMap<number, unknown>): OrdinaryWords {
   const meanings = new Map<string, WordMeaning>();
-  for (const [key, item] of wordItems) {
-    const itemFame = fameOfItem.get(item);
-    if (itemFame !== undefined) meanings.set(key, { item, fame: itemFame, isName: nameItems.has(item) });
+  for (const [key, page] of wordPages.pages) {
+    const articleFame = page.item === null ? 0 : (fameOfItem.get(page.item) ?? 0);
+    const fame = Math.max(articleFame, ...page.pageIds.map((pageId) => wordPages.views.get(pageId) ?? 0));
+    meanings.set(key, { item: page.item, fame, isName: page.item !== null && nameItems.has(page.item) });
   }
-  return { common: new Set(commonWords.keys()), meanings };
+  return { common: new Map([...commonWords].map(([key, common]) => [key, common.rank])), meanings };
 }
 
 /** What decides a name's display and spellings beyond its article. */
@@ -87,14 +94,20 @@ async function readRules(run: NamesRun, nameArticles: readonly Article[], words:
     labels: await readBracketLabels(wikidataDir(run)),
     wikidataAliases: await readWikidataAliases(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
     facts: await readFacts(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
-    spellings: { words, denied: deniedByName(DENIED_SPELLINGS) },
+    spellings: {
+      words,
+      denied: byName(DENIED_SPELLINGS),
+      allowedWords: byName(ALLOWED_WORDS),
+      tickers: await readTickers(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
+    },
   };
 }
 
-function deniedByName(denied: readonly DeniedSpelling[]): Map<number, Set<string>> {
-  const byName = new Map<number, Set<string>>();
-  for (const { wikidataId, spelling } of denied) byName.set(wikidataId, new Set([...(byName.get(wikidataId) ?? []), matchKey(spelling)]));
-  return byName;
+/** Each name's spellings in the list, by match key. */
+function byName(spellings: readonly SpellingOfName[]): Map<number, Set<string>> {
+  const keys = new Map<number, Set<string>>();
+  for (const { wikidataId, spelling } of spellings) keys.set(wikidataId, new Set([...(keys.get(wikidataId) ?? []), matchKey(spelling)]));
+  return keys;
 }
 
 /** Each article's fame, its most viewed redirect, and its alias redirects best known first. */
@@ -123,7 +136,7 @@ function byViews(redirects: readonly Redirect[], viewsOf: (redirect: Redirect) =
 
 function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number, number[]>, views: ArticleViews, rules: NameRules) {
   const built: BuiltName[] = [];
-  const report: Pick<BuildReport, "spellingRules" | "wikidataAliases"> = { spellingRules: { ...emptyVerdicts(), namesLeftOut: 0 }, wikidataAliases: [] };
+  const report: Pick<BuildReport, "spellingRules" | "wikidataAliases" | "blockedWords"> = { spellingRules: { ...emptyVerdicts(), namesLeftOut: 0 }, wikidataAliases: [], blockedWords: [] };
   for (const article of articles) {
     const source: NameSource = {
       wikidataId: article.item,
@@ -137,6 +150,7 @@ function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number,
     const result = indexName({ ...source, aliases: [...source.aliases, ...(rules.wikidataAliases.get(article.item) ?? [])] }, rules.spellings);
     if (!result) continue;
     addVerdicts(report.spellingRules, result.verdicts, result.name);
+    report.blockedWords.push(...result.verdicts.blocked.map((key) => ({ label: `${key} (${result.name})`, fame: source.fame })));
     if (!result.kept) {
       report.spellingRules.namesLeftOut++;
       continue;
@@ -152,8 +166,6 @@ function spellingsAddedBy(name: IndexedName, fromWikipedia: IndexedName | null):
   const fromWikipediaKeys = new Set(fromWikipedia?.spellings.map((s) => s.matchKey));
   return name.spellings.filter((s) => !fromWikipediaKeys.has(s.matchKey)).map((s) => `${s.matchKey} (${name.name})`);
 }
-
-const emptyVerdicts = (): SpellingVerdicts => ({ blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [], placeShortNames: [] });
 
 /** Adds a name's verdicts to the build's, each spelling with its name: "dog (Dog)". */
 function addVerdicts(all: SpellingVerdicts, verdicts: SpellingVerdicts, name: string): void {

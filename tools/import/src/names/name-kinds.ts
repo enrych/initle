@@ -6,9 +6,6 @@ import type { NAME_KINDS } from "@initle/db";
 export type NameKind = (typeof NAME_KINDS)[number];
 export const OTHER_KIND: NameKind = "other";
 
-/** The kinds of place, whose titles name them "Town, Region": a city, a country, a building or any other place. */
-export const PLACE_KINDS: ReadonlySet<NameKind> = new Set(["city", "country", "building", "place"]);
-
 /** A kind and the Wikidata classes whose instances (of the class or any subclass) are of it. */
 export type KindClasses = { kind: NameKind; classes: readonly string[] };
 

@@ -4,18 +4,28 @@ import { join } from "node:path";
 import { matchKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type OrdinaryWords, readCommonWords, titlesOf } from "../src/names/common-words";
-import { DENIED_SPELLINGS } from "../src/names/denied-spellings";
+import { ALLOWED_WORDS } from "../src/names/allowed-words";
+import { DENIED_SPELLINGS, type SpellingOfName } from "../src/names/denied-spellings";
 import { type NameKind, OTHER_KIND } from "../src/names/name-kinds";
 import { indexName, type NameSource, type SpellingRules } from "../src/names/indexed-name";
 
 // The two lists as they are written: the frequency list ("word count", most frequent first) has names; ENABLE has
-// almost none ("yonkers" is in it, as the plural of "yonker", a youngster).
-const FREQUENT_LINES = ["you 28787591", "friends 1", "dog 1", "sun 1", "jonas 1", "apple 1", "titanic 1", "avatar 1", "homeland 1", "grain 1", "tango 1", "yonkers 1", "sunflower 1", "samara 1", "brunswick 1", "punter 1", "presentations 1", "girlfriend 1", "er 1", "paris 1", "victoria 1", "portland 1"];
-const ENABLE_WORDS = ["you", "yonkers", "friends", "dog", "sun", "apple", "titanic", "avatar", "homeland", "grain", "tango", "sunflower", "samara", "punter", "presentations", "girlfriend", "er", "paris", "victoria"];
+// almost none ("yonkers" is in it, as the plural of "yonker", a youngster). Each word is at its line in en_50k.
+const FREQUENT_RANKS: [string, number][] = [
+  ["you", 1], ["and", 8], ["house", 213], ["run", 322], ["friends", 340], ["dog", 538], ["king", 558], ["sun", 842],
+  ["girlfriend", 966], ["queen", 1014], ["er", 1115], ["paris", 1169], ["apple", 2628], ["victoria", 3800],
+  ["homeland", 5731], ["jonas", 6313], ["grain", 6454], ["tango", 7899], ["portland", 9113], ["titanic", 10012],
+  ["jaws", 10162], ["avatar", 10589], ["sunflower", 20017], ["yonkers", 27818], ["brunswick", 33021],
+  ["presentations", 33893], ["punter", 34500], ["samara", 34928],
+];
+const FREQUENT_LINES = Array.from({ length: 35_000 }, (_, i) => `filler${i} 1`);
+for (const [word, rank] of FREQUENT_RANKS) FREQUENT_LINES[rank - 1] = `${word} 1`;
+const ENABLE_WORDS = ["you", "and", "house", "run", "king", "queen", "yonkers", "friends", "dog", "sun", "apple", "titanic", "avatar", "homeland", "grain", "tango", "sunflower", "samara", "punter", "presentations", "girlfriend", "er", "paris", "victoria", "jaws"];
 
-// Each word's own article: its Wikidata item and fame. The kinds' fames are made up, the names' are the December 2026
-// build's; "sunflower" is the article "Common sunflower" by the redirect "Sunflower", "yonkers" the city by "Yonkers".
-const MEANINGS: [string, number, number][] = [
+// Each word's own pages: its article's Wikidata item (null for a disambiguation page) and the pages' fame. The kinds'
+// fames are made up, the rest are the December 2026 build's; "sunflower" is the article "Common sunflower" by the
+// redirect "Sunflower", "yonkers" the city by "Yonkers".
+const MEANINGS: [string, number | null, number][] = [
   ["friends", 79784, 1_716_318],
   ["sun", 525, 2_402_094],
   ["samara", 894, 182_442],
@@ -26,25 +36,32 @@ const MEANINGS: [string, number, number][] = [
   ["grain", 2995529, 60_000],
   ["sunflower", 171497, 250_000],
   ["tango", 338450, 300_000],
-  ["apple", 89, 900_000],
+  ["apple", 89, 941_220],
   ["avatar", 83090, 400_000],
   ["paris", 90, 1_762_764],
-  ["victoria", 1_000_001, 300_000],
+  ["house", 3947, 136_080],
+  ["king", 12097, 147_342],
+  ["run", null, 18_600],
+  ["queen", null, 63_336],
+  ["jaws", null, 22_296],
+  ["and", null, 43_326],
+  ["victoria", null, 38_664],
+  ["portland", null, 25_740],
 ];
 // Paris, the word's own article, is itself a name.
 const NAME_MEANINGS = new Set(["paris"]);
 
-async function commonWords(): Promise<Set<string>> {
+async function commonWords(): Promise<Map<string, number>> {
   const dir = await mkdtemp(join(tmpdir(), "names-words-"));
   await writeFile(join(dir, "en_50k.txt"), FREQUENT_LINES.join("\n"));
   await writeFile(join(dir, "enable1.txt"), ENABLE_WORDS.join("\n"));
-  return new Set((await readCommonWords(dir)).keys());
+  return new Map([...(await readCommonWords(dir))].map(([key, common]) => [key, common.rank]));
 }
 
 async function rules(): Promise<SpellingRules> {
   const words: OrdinaryWords = { common: await commonWords(), meanings: new Map(MEANINGS.map(([word, item, fame]) => [word, { item, fame, isName: NAME_MEANINGS.has(word) }])) };
-  const denied = new Map(DENIED_SPELLINGS.map((d) => [d.wikidataId, new Set([matchKey(d.spelling)])]));
-  return { words, denied };
+  const byName = (list: readonly SpellingOfName[]) => new Map(list.map((d) => [d.wikidataId, new Set([matchKey(d.spelling)])]));
+  return { words, denied: byName(DENIED_SPELLINGS), allowedWords: byName(ALLOWED_WORDS), tickers: new Map([[478214, new Set(["tsla"])]]) };
 }
 
 const source = (wikidataId: number, title: string, fame: number, aliases: string[] = [], mainRedirect: string | null = null): NameSource => ({
@@ -57,7 +74,10 @@ const source = (wikidataId: number, title: string, fame: number, aliases: string
   fame,
 });
 
-const place = (wikidataId: number, title: string, fame: number, kind: NameKind = "city"): NameSource => ({ ...source(wikidataId, title, fame), details: { description: null, kind, year: null, country: null } });
+const place = (wikidataId: number, title: string, fame: number, kind: NameKind = "city", aliases: string[] = []): NameSource => ({
+  ...source(wikidataId, title, fame, aliases),
+  details: { description: null, kind, year: null, country: null },
+});
 
 async function indexed(name: NameSource) {
   return indexName(name, await rules())!;
@@ -69,6 +89,7 @@ describe("common words", () => {
   it("are frequent words that are in the dictionary, which leaves out the names subtitles are full of", async () => {
     const common = await commonWords();
     for (const word of ["friends", "punter", "presentations", "girlfriend"]) expect(common.has(word), word).toBe(true);
+    expect(common.get("house")).toBe(213);
     for (const name of ["jonas", "brunswick"]) expect(common.has(name), name).toBe(false);
   });
 
@@ -150,14 +171,14 @@ describe("the alias rules", () => {
   });
 });
 
-describe("a place's short name: the title before its first comma", () => {
+describe("a short name: a place's title before its first comma", () => {
   it("is a spelling of the place, as written, beside the full title", async () => {
     const yonkers = await indexed(place(128114, "Yonkers, New York", 283_134));
     expect(yonkers.kept?.spellings.map((s) => [s.initials, s.matchKey, s.spelling])).toEqual([
       ["YNY", "yonkersnewyork", "Yonkers, New York"],
       ["Y", "yonkers", "Yonkers"],
     ]);
-    expect(yonkers.verdicts.placeShortNames).toEqual(["Yonkers"]);
+    expect(yonkers.verdicts.shortNames).toEqual(["Yonkers"]);
     expect(await keysOf(place(28942219, "Mount Willoughby, South Australia", 1_224))).toContain("mountwilloughby");
   });
 
@@ -178,20 +199,91 @@ describe("a place's short name: the title before its first comma", () => {
     expect(await keysOf(place(830149, "Paris, Texas", 128_742))).toContain("paris");
   });
 
-  it("follows the common-word rule when the word's article isn't a name: Victoria", async () => {
+  it("follows the common-word rule when the word's article isn't a name: 'victoria' is among the most frequent words", async () => {
     const british = await indexed(place(2132, "Victoria, British Columbia", 411_900));
-    expect(british.kept?.spellings.map((s) => s.matchKey)).toContain("victoria");
-    expect(british.verdicts.keptForFame).toEqual(["victoria"]);
-    const texan = await indexed(place(829156, "Victoria, Texas", 40_000));
-    expect(texan.kept?.spellings.map((s) => s.matchKey)).not.toContain("victoria");
-    expect(texan.verdicts.blocked).toEqual(["victoria"]);
-    expect(texan.verdicts.placeShortNames).toEqual([]);
+    expect(british.kept?.spellings.map((s) => s.matchKey)).toEqual(["victoriabritishcolumbia"]);
+    expect(british.verdicts.blocked).toEqual(["victoria"]);
+    expect(british.verdicts.shortNames).toEqual([]);
   });
 
   it("is left out when denied for its place", async () => {
     const denied = { ...(await rules()), denied: new Map([[9, new Set(["mountfuji"])]]) };
     const fuji = indexName(place(9, "Mount Fuji, Japan", 1_000), denied)!;
     expect(fuji.kept?.spellings.map((s) => s.matchKey)).toEqual(["mountfujijapan"]);
-    expect(fuji.verdicts.placeShortNames).toEqual([]);
+    expect(fuji.verdicts.shortNames).toEqual([]);
+  });
+});
+
+describe("a short name: a company's or a club's title without its legal form", () => {
+  it("is a spelling of companies and clubs, and of no other kind of name", async () => {
+    expect(await keysOf(place(478214, "Tesla, Inc.", 4_000_000, "company"))).toEqual(["teslainc", "tesla"]);
+    expect(await keysOf(place(483915, "Nike, Inc.", 1_000_000, "company"))).toContain("nike");
+    expect(await keysOf(place(8682, "Real Madrid CF", 2_000_000, "team"))).toEqual(["realmadridcf", "realmadrid"]);
+    expect(await keysOf(place(187278, "Monsters, Inc.", 1_000_000, "film"))).toEqual(["monstersinc"]);
+  });
+
+  it("follows the common-word rule", async () => {
+    const appleInc = await indexed(place(312, "Apple Inc.", 2_212_014, "company"));
+    expect(appleInc.verdicts.shortNames).toEqual(["Apple"]);
+    const acme = await indexed(place(5, "House Inc.", 2_000_000, "company"));
+    expect(acme.kept?.spellings.map((s) => s.matchKey)).toEqual(["houseinc"]);
+    expect(acme.verdicts.blocked).toEqual(["house"]);
+  });
+});
+
+describe("the most frequent words", () => {
+  it("are no name's spelling, however well known the name, unless the word's article is the name", async () => {
+    for (const [title, fame] of [["House (TV series)", 1_592_262], ["King (2025 film)", 1_673_898], ["Run (2020 film)", 527_514], ["And (album)", 3_648]] as const) {
+      const result = await indexed(source(6, title, fame));
+      expect(result.kept, title).toBeNull();
+      expect(result.verdicts.blocked).toEqual([matchKey(title.split(" (")[0]!)]);
+    }
+    expect(await keysOf(source(79784, "Friends", 1_716_318))).toEqual(["friends"]);
+    expect(await keysOf(source(525, "Sun", 2_402_094))).toEqual(["sun"]);
+  });
+
+  it("count for a name the owner allowed: Queen, Apple", async () => {
+    expect(await keysOf(source(15862, "Queen (band)", 1_800_558))).toEqual(["queen"]);
+    expect(await keysOf(source(312, "Apple Inc.", 2_212_014, ["Apple (company)"]))).toEqual(["appleinc", "apple"]);
+    expect((await indexed(source(7, "Queen (film)", 900_000))).kept).toBeNull();
+  });
+});
+
+describe("a word whose title is a disambiguation page", () => {
+  it("counts past the most frequent words for a well-known name: Jaws", async () => {
+    expect(await keysOf(source(189875, "Jaws (film)", 1_053_120))).toEqual(["jaws"]);
+    expect((await indexed(source(8, "Jaws (character)", 66_350))).verdicts.blocked).toEqual(["jaws"]);
+  });
+});
+
+describe("spellings of a name's initials alone", () => {
+  it("are left out, so typing a round's initials never scores", async () => {
+    const car = await indexed(source(929, "Central African Republic", 856_050, ["C.A.R."]));
+    expect(car.kept?.spellings.map((s) => s.matchKey)).toEqual(["centralafricanrepublic"]);
+    expect(car.verdicts.speltByInitials).toEqual(["car"]);
+    for (const title of ["L.O.V.E.", "T.I.M.E.", "G.o.d", "C-I-T-Y", "A N D"]) expect((await indexed(source(9, title, 1_000))).verdicts.speltByInitials, title).toContain(matchKey(title));
+  });
+
+  it("keep a word of its own initial: NASA", async () => {
+    expect(await keysOf(source(23548, "NASA", 946_032))).toEqual(["nasa"]);
+  });
+});
+
+describe("short aliases", () => {
+  it("count when they are the initials of the name's title: SRK", async () => {
+    expect(await keysOf(source(9535, "Shah Rukh Khan", 3_000_000, ["SRK"]))).toEqual(["shahrukhkhan", "srk"]);
+  });
+
+  it("are left out when they aren't: an airport's code", async () => {
+    const bozeman = await indexed(source(2, "Bozeman Yellowstone International Airport", 50_000, ["BZN"]));
+    expect(bozeman.verdicts.shortAliases).toEqual(["bzn"]);
+  });
+});
+
+describe("stock tickers", () => {
+  it("are left out of a company's aliases", async () => {
+    const tesla = await indexed(place(478214, "Tesla, Inc.", 4_000_000, "company", ["TSLA", "Tesla Motors"]));
+    expect(tesla.kept?.spellings.map((s) => s.matchKey)).toEqual(["teslainc", "tesla", "teslamotors"]);
+    expect(tesla.verdicts.tickers).toEqual(["tsla"]);
   });
 });

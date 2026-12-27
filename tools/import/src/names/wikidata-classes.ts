@@ -1,5 +1,6 @@
 // Which Wikidata items are proper names: instances (P31) of an allowed class or of one of its subclasses, and of no
-// denied one; an item that is itself a class (it has a P279, "subclass of") is a kind, never a name. Fetched from
+// denied one; an item that is itself a class (it has a P279, "subclass of") is a kind, never a name, unless it is an
+// instance of a proper-name class (World War II, Christmas, JavaScript). Fetched from
 // QLever as a few answers, cached in the run's directory; the classes' subclasses are fetched again when classes.ts
 // changes.
 import { createHash } from "node:crypto";
@@ -7,7 +8,7 @@ import { createReadStream } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { ALLOWED_CLASSES, DENIED_CLASSES, type NameClass } from "./classes";
+import { ALLOWED_CLASSES, DENIED_CLASSES, type NameClass, PROPER_NAME_CLASSES } from "./classes";
 import { exportTsv, itemNumberOfIri, textOfLiteral } from "./qlever";
 
 /** Items that are names, each with the allowed classes it's an instance of (by their index in ALLOWED_CLASSES). */
@@ -68,37 +69,50 @@ export async function readBracketLabels(dir: string): Promise<Map<number, string
   return labels;
 }
 
+/** The items that are names, and of those the ones only a proper-name class lets in (a kind or under a denied class). */
+export type NameItemsRead = { items: NameItems; byProperNameClass: Set<number> };
+
 /** The items that are names, read from the fetched answers. */
-export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Promise<NameItems> {
-  const { allowedRoots, denied } = await readSubclasses(dir);
+export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Promise<NameItemsRead> {
+  const { allowedRoots, denied, properNames } = await readSubclasses(dir);
   const items: NameItems = new Map();
   const deniedItems = new Set<number>();
+  const properNameItems = new Set<number>();
+  const kindItems = new Set<number>();
   for await (const [itemIri, classIri] of tsvRows(join(dir, INSTANCES_FILE))) {
     const item = itemNumberOfIri(itemIri!);
     const itemClass = itemNumberOfIri(classIri!);
-    if (kinds.has(item)) continue;
+    if (properNames.has(itemClass)) properNameItems.add(item);
+    if (kinds.has(item)) kindItems.add(item);
     if (denied.has(itemClass)) deniedItems.add(item);
     const roots = allowedRoots.get(itemClass);
     if (roots) items.set(item, [...new Set([...(items.get(item) ?? []), ...roots])]);
   }
-  for (const item of deniedItems) items.delete(item);
-  return items;
+  const byProperNameClass = new Set<number>();
+  for (const item of new Set([...kindItems, ...deniedItems])) {
+    if (!properNameItems.has(item)) items.delete(item);
+    else if (items.has(item)) byProperNameClass.add(item);
+  }
+  return { items, byProperNameClass };
 }
 
-/** Each allowed class's subclasses (with the allowed classes they belong to), and every denied class's. */
-async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, number[]>; denied: Set<number> }> {
+/** Each allowed class's subclasses (with the allowed classes they belong to), every denied class's, and every proper-name class's. */
+async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, number[]>; denied: Set<number>; properNames: Set<number> }> {
   const allowedIndex = new Map(ALLOWED_CLASSES.map((c, i) => [classNumber(c), i]));
   const deniedRoots = new Set(DENIED_CLASSES.map(classNumber));
+  const properNameRoots = new Set(PROPER_NAME_CLASSES.map(classNumber));
   const allowedRoots = new Map<number, number[]>();
   const denied = new Set<number>();
+  const properNames = new Set<number>();
   for await (const [rootIri, classIri] of tsvRows(subclassesFile(dir))) {
     const root = itemNumberOfIri(rootIri!);
     const subclass = itemNumberOfIri(classIri!);
     if (deniedRoots.has(root)) denied.add(subclass);
+    if (properNameRoots.has(root)) properNames.add(subclass);
     const index = allowedIndex.get(root);
     if (index !== undefined) allowedRoots.set(subclass, [...(allowedRoots.get(subclass) ?? []), index]);
   }
-  return { allowedRoots, denied };
+  return { allowedRoots, denied, properNames };
 }
 
 export const INSTANCES_FILE = "instances.tsv";

@@ -6,6 +6,7 @@ import { fetchWordLists } from "./common-words";
 import { type Download, downloadAll, type Host } from "./download";
 import { fetchPageviews, yearBefore } from "./pageviews";
 import { fetchClasses } from "./wikidata-classes";
+import { fetchTickers } from "./stock-tickers";
 import { fetchFacts } from "./wikidata-facts";
 import { DUMP_TABLES, dumpFile } from "./wikipedia-dump";
 
@@ -33,6 +34,7 @@ export async function fetchStep({ dumpDate, today }: { dumpDate: string; today: 
   console.log(`Wikidata classes, as of ${today}…`);
   await fetchClasses(wikidataDir(run));
   await fetchFacts(wikidataDir(run));
+  await fetchTickers(wikidataDir(run));
   console.log("The word lists (common words)…");
   await fetchWordLists(WORD_LIST_DIR);
   console.log(`Page views, ${run.months[0]} to ${run.months.at(-1)}…`);

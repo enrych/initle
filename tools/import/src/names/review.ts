@@ -11,6 +11,9 @@ import { OTHER_KIND } from "./name-kinds";
 /** The spelling rules' work, each spelling with its name ("dog (Dog)"), and the names left with no spelling. */
 export type SpellingRulesReport = SpellingVerdicts & { namesLeftOut: number };
 
+/** A spelling a name lost, with the name's fame: "house (House)", 1,592,262. */
+export type LostSpelling = { label: string; fame: number };
+
 export type BuildReport = {
   run: NamesRun;
   articles: number;
@@ -21,6 +24,12 @@ export type BuildReport = {
   spellingRules: SpellingRulesReport;
   /** Spellings that Wikidata's English aliases add to Wikipedia's ("keanu (Keanu Reeves)"). */
   wikidataAliases: string[];
+  /** Common words the names would have, best known first in review.md: the owner's list to allow (allowed-words.ts). */
+  blockedWords: LostSpelling[];
+  /** Aliases left out for being another name's primary title: "southamerica (South Park)". */
+  takenByTitles: string[];
+  /** Names only a proper-name class lets in (classes.ts): kinds or under a denied class otherwise. */
+  byProperName: readonly BuiltName[];
   puzzles: readonly PuzzleInD1[];
 };
 
@@ -28,7 +37,10 @@ const BEST_KNOWN_SHOWN = 8;
 const SAMPLE_SIZE = 200;
 const COMMON_WORD_SAMPLE_SIZE = 100;
 const WIKIDATA_ALIAS_SAMPLE_SIZE = 50;
-const PLACE_SHORT_NAME_SAMPLE_SIZE = 30;
+const SHORT_NAME_SAMPLE_SIZE = 30;
+const PROPER_NAME_SAMPLE_SIZE = 30;
+const PROPER_NAME_BEST_KNOWN = 20;
+const BLOCKED_BEST_KNOWN = 40;
 const ALIAS_SAMPLE_SIZE = 50;
 const DETAILS_SAMPLE_SIZE = 20;
 // The same sample on every build of the same names, so two reviews can be compared.
@@ -36,7 +48,7 @@ const SAMPLE_SEED = 189;
 const WIKIDATA_SOURCE = /^wikidata:Q(\d+)$/;
 
 export function reviewMarkdown(report: BuildReport): string {
-  return [header(report), classTable(report), sample(report.names), detailsSection(report.names), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report.spellingRules), puzzleCoverage(report)].join("\n\n") + "\n";
+  return [header(report), classTable(report), sample(report.names), detailsSection(report.names), properNameSection(report.byProperName), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report), puzzleCoverage(report)].join("\n\n") + "\n";
 }
 
 function header({ run, articles, redirects, aliases, names, spellingRules }: BuildReport): string {
@@ -89,16 +101,37 @@ function wikidataAliasSection(added: readonly string[]): string {
   return ["## Wikidata's aliases", "", `${added.length} spellings come from Wikidata's English aliases alone. ${WIKIDATA_ALIAS_SAMPLE_SIZE} at random: ${picked}`].join("\n");
 }
 
-function spellingRulesSection({ blocked, keptForFame, commonAliases, shortAliases, legalForms, denied, placeShortNames, namesLeftOut }: SpellingRulesReport): string {
+function properNameSection(names: readonly BuiltName[]): string {
+  const bestKnown = [...names].sort((a, b) => b.fame - a.fame).slice(0, PROPER_NAME_BEST_KNOWN);
+  const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, PROPER_NAME_SAMPLE_SIZE);
+  const shown = (list: readonly BuiltName[]) => list.map((n) => `${n.name} (Q${n.wikidataId}, ${n.fame})`).join(" · ");
+  return [
+    "## Proper-name classes",
+    "",
+    `${names.length} names are in only by a proper-name class (classes.ts): Wikidata also files them as a kind or under a denied class.`,
+    "",
+    `${PROPER_NAME_BEST_KNOWN} best known: ${shown(bestKnown)}`,
+    "",
+    `${PROPER_NAME_SAMPLE_SIZE} at random: ${shown(picked)}`,
+  ].join("\n");
+}
+
+function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: BuildReport): string {
+  const { blocked, keptForFame, commonAliases, shortAliases, legalForms, tickers, speltByInitials, denied, shortNames, namesLeftOut } = spellingRules;
   const pick = (list: readonly string[], size: number) => shuffle(list, mulberry32(SAMPLE_SEED)).slice(0, size).join(" · ");
+  const bestKnownBlocked = [...blockedWords].sort((a, b) => b.fame - a.fame).slice(0, BLOCKED_BEST_KNOWN);
   return [
     "## Spelling rules",
     "",
-    `- Common words: ${blocked.length} one-word spellings left out, their word's own article being better known than the name; ${keptForFame.length} kept, the name being better known.`,
-    `- Aliases: ${commonAliases.length} left out for being a common word, ${shortAliases.length} for being three letters or fewer, ${legalForms.length} for ending in a company's legal form.`,
-    `- Places' short names: ${placeShortNames.length} written, the title's part before its first comma.`,
+    `- Common words: ${blocked.length} one-word spellings left out, the word being too common or its pages better known than the name; ${keptForFame.length} kept, the name being better known.`,
+    `- Aliases: ${commonAliases.length} left out for being a common word, ${shortAliases.length} for being three letters or fewer, ${legalForms.length} for ending in a company's legal form, ${tickers.length} for being a stock ticker.`,
+    `- Spelt by their initials alone ("C.A.R." as "car"): ${speltByInitials.length} left out.`,
+    `- Another name's primary title: ${takenByTitles.length} aliases left out.`,
+    `- Short names: ${shortNames.length} written, a place's title before its first comma, a company's or a club's without its legal form.`,
     `- Denied by name (denied-spellings.ts): ${denied.length}${denied.length ? `: ${denied.join(" · ")}` : ""}.`,
     `- ${namesLeftOut} names were left with no spelling and aren't written.`,
+    "",
+    `${BLOCKED_BEST_KNOWN} best-known names' common words left out (allowed-words.ts can let one count): ${bestKnownBlocked.map((lost) => `${lost.label} ${lost.fame}`).join(" · ")}`,
     "",
     `${COMMON_WORD_SAMPLE_SIZE} left out at random: ${pick(blocked, COMMON_WORD_SAMPLE_SIZE)}`,
     "",
@@ -110,7 +143,13 @@ function spellingRulesSection({ blocked, keptForFame, commonAliases, shortAliase
     "",
     `${ALIAS_SAMPLE_SIZE} legal-form aliases left out at random: ${pick(legalForms, ALIAS_SAMPLE_SIZE)}`,
     "",
-    `${PLACE_SHORT_NAME_SAMPLE_SIZE} places' short names at random: ${pick(placeShortNames, PLACE_SHORT_NAME_SAMPLE_SIZE)}`,
+    `${ALIAS_SAMPLE_SIZE} stock tickers left out at random: ${pick(tickers, ALIAS_SAMPLE_SIZE)}`,
+    "",
+    `${ALIAS_SAMPLE_SIZE} spellings of initials left out at random: ${pick(speltByInitials, ALIAS_SAMPLE_SIZE)}`,
+    "",
+    `${ALIAS_SAMPLE_SIZE} aliases left out for another name's primary title at random: ${pick(takenByTitles, ALIAS_SAMPLE_SIZE)}`,
+    "",
+    `${SHORT_NAME_SAMPLE_SIZE} short names at random: ${pick(shortNames, SHORT_NAME_SAMPLE_SIZE)}`,
   ].join("\n");
 }
 

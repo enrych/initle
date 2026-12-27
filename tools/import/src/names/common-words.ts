@@ -26,12 +26,18 @@ const FREQUENT: WordList = {
 };
 const WORD_LISTS = [ENABLE, FREQUENT];
 
-/** A word's ordinary meaning: the Wikidata item of its article, and that article's fame. */
-/** A word's own article: its Wikidata item, its fame, and whether that item is itself a name (Paris, of "paris"). */
-export type WordMeaning = { item: number; fame: number; isName: boolean };
+/** A common word as the frequency list writes it ("don't"), and its line there (1 is the most frequent). */
+export type CommonWord = { word: string; rank: number };
 
-/** The common words, as match keys, and the ordinary meaning of each that has an article. */
-export type OrdinaryWords = { common: ReadonlySet<string>; meanings: ReadonlyMap<string, WordMeaning> };
+/**
+ * A word's ordinary meaning: the fame of its pages (the most viewed of its title's page, a redirect's target, and that
+ * article with its redirects), the Wikidata item of its article (null for a disambiguation page), and whether that
+ * item is itself a name (Paris, of "paris").
+ */
+export type WordMeaning = { item: number | null; fame: number; isName: boolean };
+
+/** The common words' ranks and the ordinary meaning of each that has a page, by match key. */
+export type OrdinaryWords = { common: ReadonlyMap<string, number>; meanings: ReadonlyMap<string, WordMeaning> };
 
 export async function fetchWordLists(dir: string): Promise<void> {
   const downloads: Download[] = WORD_LISTS.map((list) => ({ path: list.path, file: join(dir, list.file) }));
@@ -42,15 +48,16 @@ export async function fetchWordLists(dir: string): Promise<void> {
   }
 }
 
-/** The common words as the frequency list writes them ("don't"), each once, by match key ("dont"). */
-export async function readCommonWords(dir: string): Promise<Map<string, string>> {
+/** The common words, each once, by match key ("dont"). */
+export async function readCommonWords(dir: string): Promise<Map<string, CommonWord>> {
   const dictionary = new Set((await readFile(join(dir, ENABLE.file), "utf8")).split("\n").map(matchKey));
-  const common = new Map<string, string>();
-  for (const line of (await readFile(join(dir, FREQUENT.file), "utf8")).split("\n")) {
+  const common = new Map<string, CommonWord>();
+  const lines = (await readFile(join(dir, FREQUENT.file), "utf8")).split("\n");
+  lines.forEach((line, i) => {
     const word = line.split(" ")[0]!;
     const key = matchKey(word);
-    if (key && dictionary.has(key) && !common.has(key)) common.set(key, word);
-  }
+    if (key && dictionary.has(key) && !common.has(key)) common.set(key, { word, rank: i + 1 });
+  });
   return common;
 }
 

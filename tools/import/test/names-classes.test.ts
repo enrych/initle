@@ -19,6 +19,11 @@ const SOFTWARE_CATEGORY = 900_003;
 const FOOD = 900_004;
 const WIKIMEDIA_INTERNAL_ITEM = classNumber(DENIED_CLASSES.find((c) => c.label === "Wikimedia internal item")!.id);
 const LIST_ARTICLE = 900_005;
+const WAR = classNumber("Q198");
+const WORLD_WAR = 900_006;
+const PROGRAMMING_LANGUAGE = classNumber("Q9143");
+const LANGUAGE = classNumber(DENIED_CLASSES.find((c) => c.label === "language")!.id);
+const HOLIDAY = classNumber("Q1445650");
 
 const ITEMS = {
   recordLabel: 1, // an instance of business, and a subclass of it: a kind
@@ -29,6 +34,9 @@ const ITEMS = {
   douglasAdams: 6,
   theHitchhikersGuide: 7, // one literary work
   listOfNovels: 8, // a list article: a literary work's subclass would let it in, the denied class keeps it out
+  worldWarII: 9, // an instance of world war (a war), and a subclass of war: a kind, but of a proper-name class
+  python: 10, // an instance of programming language, which is a language (denied)
+  publicHoliday: 11, // a subclass of holiday, and an instance of nothing: a kind
 };
 
 const instances: [number, number][] = [
@@ -41,8 +49,10 @@ const instances: [number, number][] = [
   [ITEMS.theHitchhikersGuide, LITERARY_WORK],
   [ITEMS.listOfNovels, LITERARY_WORK],
   [ITEMS.listOfNovels, LIST_ARTICLE],
+  [ITEMS.worldWarII, WORLD_WAR],
+  [ITEMS.python, PROGRAMMING_LANGUAGE],
 ];
-const classesThemselves = [ITEMS.recordLabel, ITEMS.enterpriseResourcePlanning, ITEMS.kobeBeef, ITEMS.jatakaTales];
+const classesThemselves = [ITEMS.recordLabel, ITEMS.enterpriseResourcePlanning, ITEMS.kobeBeef, ITEMS.jatakaTales, ITEMS.worldWarII, ITEMS.publicHoliday];
 const subclasses: [number, number][] = [
   [ORGANIZATION, ORGANIZATION],
   [ORGANIZATION, BUSINESS],
@@ -50,6 +60,11 @@ const subclasses: [number, number][] = [
   [CREATIVE_WORK, LITERARY_WORK],
   [HUMAN, HUMAN],
   [WIKIMEDIA_INTERNAL_ITEM, LIST_ARTICLE],
+  [WAR, WAR],
+  [WAR, WORLD_WAR],
+  [PROGRAMMING_LANGUAGE, PROGRAMMING_LANGUAGE],
+  [LANGUAGE, PROGRAMMING_LANGUAGE],
+  [HOLIDAY, HOLIDAY],
 ];
 
 async function nameItemsOfAnswers() {
@@ -67,12 +82,19 @@ async function fetchedAnswers(): Promise<string> {
 
 describe("which Wikidata items are names", () => {
   it("takes instances of an allowed class or its subclasses, and leaves out items that are classes themselves", async () => {
-    const items = await nameItemsOfAnswers();
-    expect([...items.keys()].sort((a, b) => a - b)).toEqual([ITEMS.sonyMusic, ITEMS.douglasAdams, ITEMS.theHitchhikersGuide]);
+    const { items } = await nameItemsOfAnswers();
+    expect([...items.keys()].sort((a, b) => a - b)).toEqual([ITEMS.sonyMusic, ITEMS.douglasAdams, ITEMS.theHitchhikersGuide, ITEMS.worldWarII, ITEMS.python]);
+  });
+
+  it("takes an instance of a proper-name class even when it is a class itself or under a denied class, never its subclasses", async () => {
+    const { items, byProperNameClass } = await nameItemsOfAnswers();
+    expect([...byProperNameClass].sort((a, b) => a - b)).toEqual([ITEMS.worldWarII, ITEMS.python]);
+    expect(items.get(ITEMS.worldWarII)).toEqual([allowed("Q198")]);
+    expect(items.has(ITEMS.publicHoliday)).toBe(false);
   });
 
   it("names the allowed classes each one is an instance of", async () => {
-    const items = await nameItemsOfAnswers();
+    const { items } = await nameItemsOfAnswers();
     expect(items.get(ITEMS.sonyMusic)).toEqual([allowed("Q43229")]);
     expect(items.get(ITEMS.theHitchhikersGuide)).toEqual([allowed("Q17537576")]);
   });

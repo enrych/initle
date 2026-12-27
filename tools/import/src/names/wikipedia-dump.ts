@@ -32,27 +32,26 @@ export async function readArticles(dir: string, items: ReadonlySet<number>): Pro
   return articles;
 }
 
+/** The pages a title reaches: its own page (an article, a disambiguation page or a redirect), then a redirect's target. */
+export type TitlePages = { pageIds: number[]; item: number | null };
+
 /**
- * The Wikidata item of the article each of these titles is, or redirects to (not to a section of one); a title of a
- * disambiguation page, or of no page, has none.
+ * The pages of each of these titles that has one, with the Wikidata item of the article among them (a redirect's
+ * target, not a section of one); a disambiguation page has no item.
  */
-export async function readTitleItems(dir: string, titles: ReadonlySet<string>): Promise<Map<string, number>> {
+export async function readTitlePages(dir: string, titles: ReadonlySet<string>): Promise<Map<string, TitlePages>> {
   const pages = await readPagesTitled(dir, titles);
   const redirectTargets = await readRedirectTargetTitles(dir, new Set([...pages.values()].filter((page) => page.isRedirect).map((page) => page.pageId)));
   const targets = await readPagesTitled(dir, new Set(redirectTargets.values()));
-  const articleOf = (page: TitledPage) => (page.isRedirect ? targets.get(redirectTargets.get(page.pageId) ?? "") : page);
-  const articles = new Map<string, number>();
+  const pageIdsOf = new Map<string, number[]>();
   for (const [title, page] of pages) {
-    const article = articleOf(page);
-    if (article && !article.isRedirect) articles.set(title, article.pageId);
+    const target = page.isRedirect ? targets.get(redirectTargets.get(page.pageId) ?? "") : undefined;
+    pageIdsOf.set(title, target ? [page.pageId, target.pageId] : [page.pageId]);
   }
-  const items = await readPageItems(dir, new Set(articles.values()));
-  const titleItems = new Map<string, number>();
-  for (const [title, pageId] of articles) {
-    const item = items.get(pageId);
-    if (item !== undefined) titleItems.set(title, item);
-  }
-  return titleItems;
+  const items = await readPageItems(dir, new Set([...pageIdsOf.values()].flat()));
+  const titlePages = new Map<string, TitlePages>();
+  for (const [title, pageIds] of pageIdsOf) titlePages.set(title, { pageIds, item: pageIds.map((pageId) => items.get(pageId)).find((item) => item !== undefined) ?? null });
+  return titlePages;
 }
 
 export const dumpFile = (dir: string, table: (typeof DUMP_TABLES)[number]) => join(dir, `${table}.sql.gz`);

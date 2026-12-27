@@ -150,6 +150,8 @@ describe("matchKey", () => {
 
   it("keeps digits, so typed text with digits matches no name in the index", () => {
     expect(matchKey("3 Idiots")).toBe("3idiots");
+    expect(matchKey("3 Idiots")).not.toBe(matchKey("Idiots"));
+    expect(soundKey(matchKey("3 Idiots"))).not.toBe(soundKey(matchKey("Idiots")));
   });
 });
 

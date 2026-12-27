@@ -2,10 +2,10 @@
 // that Wikidata's crowd-edited aliases carry, found by reading the best-known names' aliases after each build. Data,
 // not code: add a line and build again.
 
-/** A spelling to leave out, by the name's Wikidata item and the text as Wikidata has it. */
-export type DeniedSpelling = { wikidataId: number; spelling: string };
+/** A spelling of one name, by the name's Wikidata item and the text as Wikidata or Wikipedia has it. */
+export type SpellingOfName = { wikidataId: number; spelling: string };
 
-export const DENIED_SPELLINGS: readonly DeniedSpelling[] = [
+export const DENIED_SPELLINGS: readonly SpellingOfName[] = [
   { wikidataId: 76, spelling: "Barry Soetoro" },
   { wikidataId: 36812, spelling: "Bulliam" },
   { wikidataId: 11975, spelling: "Britney Bitch" },

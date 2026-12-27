@@ -127,20 +127,32 @@ named from there: `batches/names-<dump>`).
 | 4. publish | `names publish batches/names-<dump> [--remote]` | Without `--remote`, a dry run: the counts, a few names, and the most D1 rows the publish writes. With it, applies every file in order after you type the confirmation, recording each in `applied-remote.txt`; run again after a failure and it carries on from the first file not applied. |
 
 - **Which names**: `src/names/classes.ts` lists the allowed classes (an item counts if it is an instance of one, or of any
-  subclass) and the denied ones. An item that is itself a class (it has a "subclass of") is a kind, never a name.
-  Change the lists, then run fetch (it asks only for the changed classes) and build again.
+  subclass) and the denied ones. An item that is itself a class (it has a "subclass of") is a kind, never a name,
+  unless it is an instance of a proper-name class (war, holiday, programming language, fictional character, …):
+  World War II, Christmas and JavaScript are also filed as classes. Change the lists, then run fetch (it asks only
+  for the changed classes) and build again.
 - **Which redirects**: `src/names/alias-redirects.ts` keeps a redirect only when editors tagged it as another name
   ("Redirects from alternative names", "… from initialisms", …) and not as a misspelling, a subtopic, a member and the like.
 - **Common words** (`src/names/common-words.ts`): a common word is one of the 50,000 most frequent words of English
   film subtitles (hermitdave/FrequencyWords, OpenSubtitles 2018) that is also in the ENABLE dictionary, which leaves
   out the names subtitles are full of (Jonas, Brunswick): 32,641 words. Both lists are downloaded at a pinned commit and
-  checked by SHA-256. A one-word spelling that is a common word counts only when the name is better known than the
-  word's own Wikipedia article: the article of exactly that title (or its singular or plural), directly or by a redirect
-  of that title. A word with no article, or whose title is a disambiguation page, or whose article is the name itself
-  (Sun, Friends), counts.
+  checked by SHA-256. A one-word spelling that is a common word counts when the word's own Wikipedia article (exactly
+  that title, or its singular or plural, directly or by a redirect) is the name itself (Sun, Friends), or when the
+  owner allowed it (`src/names/allowed-words.ts`: Queen, Apple). Otherwise it counts only when the word is past the
+  5,000 most frequent, the name is well known (100,000 views a year) and the name is better known than the word's
+  pages (its title's page, a disambiguation page included, a redirect's target and that article): Jaws, but not
+  House or King. `review.md` lists the best-known names that lost a word, for the owner to allow.
 - **Aliases** (`src/names/indexed-name.ts`): an alias that is a common word counts only when it is the name's own title
   or a disambiguated title of its article ("Apple (company)"), or the word's article is the name; an alias of three
-  letters or fewer counts only when it is the name's title or most viewed redirect (NASA, but not "MS" for Mississippi).
+  letters or fewer counts only when it is the name's title, most viewed redirect or the initials of its title (NASA,
+  SRK for Shah Rukh Khan, but not "MS" for Mississippi); a company's stock ticker (Wikidata, `stock-tickers.tsv`)
+  never counts. An alias that is another name's own title, with that article at the title, is that name's alone:
+  "South America" isn't South Park's (`src/names/title-owners.ts`).
+- **Short names** (`src/names/short-names.ts`): a place's title before its first comma ("Yonkers" of "Yonkers, New
+  York"), a company's without its legal form ("Tesla" of "Tesla, Inc."), a club's without its form ("Real Madrid" of
+  "Real Madrid CF") is one more spelling, under the same rules.
+- **Initials alone**: a spelling that is only its own initials ("C.A.R." spelt "car", initials CAR) never counts:
+  typing a round's initials must not score.
 - **Denied spellings** (`src/names/denied-spellings.ts`): insults and vandalism found in Wikidata's aliases, by name.
   Add a line when a review shows one. `review.md` lists samples of every rule's work.
 - **Details for the reveal**: each spelling keeps the text it is read from; each name gets its article's short

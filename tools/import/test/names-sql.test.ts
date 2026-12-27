@@ -99,7 +99,7 @@ const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "003
 
 const NO_DETAILS = { description: null, kind: OTHER_KIND, year: null, country: null };
 // No common words and nothing denied: these tests are about the SQL, not the spelling rules.
-const NO_RULES: SpellingRules = { words: { common: new Set(), meanings: new Map() }, denied: new Map() };
+const NO_RULES: SpellingRules = { words: { common: new Map(), meanings: new Map() }, denied: new Map(), allowedWords: new Map(), tickers: new Map() };
 const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;
 
 const placeOf = (wikidataId: number, title: string, fame: number) =>
