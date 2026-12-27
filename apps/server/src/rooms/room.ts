@@ -19,6 +19,7 @@ import {
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { logFailure } from "../platform/log";
+import { timeScale } from "../platform/time-scale";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
@@ -202,8 +203,7 @@ export class Room extends Server<Env> {
   /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
   private async apply(action: RoundsAction, from?: Connection<ConnState>): Promise<ReduceError | null> {
     const before = this.state;
-    // TEST_TIME_SCALE (tests only, never in wrangler.jsonc) divides every room timer; unset in production.
-    const result = reduceRounds(before, action, Date.now(), { timeScale: Number(this.env.TEST_TIME_SCALE) || 1 });
+    const result = reduceRounds(before, action, Date.now(), { timeScale: timeScale(this.env) });
     if (result.error && from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
     for (const event of result.events) this.dispatchEvent(event);
     if (result.state !== before) {

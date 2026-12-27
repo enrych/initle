@@ -1,6 +1,5 @@
-import { ROUND_REVEAL_MS, type RoundsView } from "@initle/core/client";
-import { useCountdown } from "../../shared/time/time";
-import { cn } from "../../shared/ui/cn";
+import { useCountdown } from "../time/time";
+import { cn } from "./cn";
 
 const RING_COLOR = "#4f8cff";
 /** The ring turns red for the last seconds. */
@@ -36,6 +35,3 @@ export function TimerRing({ deadline, offset, total, color = RING_COLOR, size = 
     </div>
   );
 }
-
-/** The full length of the phase the room's clock is timing: a round runs the length the host picked, its reveal a fixed time. */
-export const timedPhaseMs = (view: RoundsView): number => (view.phase === "round" ? view.settings.roundMs : ROUND_REVEAL_MS);

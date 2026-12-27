@@ -1,5 +1,6 @@
-// A Worker without PROGRESS_SECRET fails closed: a sign-in can't start, with a clear message. It has no POSTHOG_KEY
-// either (POSTHOG_HOST points at the `posthog` stand-in): analytics sends nothing.
+// A Worker without PROGRESS_SECRET fails closed: a sign-in or a Solo game can't start, with a clear message. It has no
+// POSTHOG_KEY either (POSTHOG_HOST points at the `posthog` stand-in): analytics sends nothing.
+import { ROUND_LENGTHS_MS } from "@initle/core";
 import { apiClient, newToken, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
 
@@ -9,6 +10,12 @@ test("without PROGRESS_SECRET, Google sign-in fails closed", async ({ baseURL })
   const start = await device.post("/api/auth/google/start");
   expect(start.status).toBe(503);
   expect(start.body.error).toMatch(/Sign-in is unavailable/);
+});
+
+test("without PROGRESS_SECRET, Solo fails closed", async ({ baseURL }) => {
+  const start = await apiClient(baseURL!, { token: newToken() }).post("/api/solo/games", { durationMs: ROUND_LENGTHS_MS[0] });
+  expect(start.status).toBe(503);
+  expect(start.body.error).toMatch(/Solo is unavailable/);
 });
 
 test("without POSTHOG_KEY, opening the app sends no analytics", async ({ baseURL, posthog }) => {

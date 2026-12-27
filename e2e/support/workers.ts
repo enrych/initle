@@ -38,7 +38,7 @@ export const INSPECTOR_PORT_BASE = PORT_BASE + 100;
  */
 export const TEST_NOW = "2026-12-15T12:00:00.000Z";
 
-/** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
+/** Game timers on the test Workers (a room's, a Solo game's) run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 
 /** Where the test Workers email feedback (FEEDBACK_TO). wrangler dev's local email binding only logs what it is sent. */
@@ -46,6 +46,11 @@ export const FEEDBACK_RECIPIENT = "owner@initle.test";
 
 export const WORKERS_DIR = "e2e/.workers";
 export const workerDir = (name: WorkerName) => `${WORKERS_DIR}/${name}`;
+/**
+ * A copy of the local state every Worker starts with (the schema, the names seed, the playable initials) that no
+ * Worker ever opens: what the seed holds is read from here, at any time.
+ */
+export const SEEDED_STATE_DIR = `${WORKERS_DIR}/seeded/state`;
 export const workerUrl = (name: WorkerName) => `http://localhost:${WORKER_PORTS[name]}`;
 
 // Global setup seeds the maintenance Worker's one player before the Worker starts (no other process may write a

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
 import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
-import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, SEEDED_STATE_DIR, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -33,7 +33,7 @@ export default async function globalSetup() {
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
   // A sign-in's cookies are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
-  // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
+  // TEST_TIME_SCALE divides every game timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
   const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
@@ -62,14 +62,15 @@ const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 
 /**
  * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed and the playable
- * initials built from it (no cron runs here to build them), migrated once and copied.
+ * initials built from it (no cron runs here to build them), migrated once and copied; and one more copy that no
+ * Worker opens, for the suites to read the seed from.
  */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   await run("apps/server", ["exec", "tsx", "scripts/rebuild-playable-initials.ts", "--persist-to", localStateDirectory("default")]);
-  for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
+  for (const copy of [SEEDED_STATE_DIR, ...WORKER_NAMES.filter((name) => name !== "default").map((name) => `${workerDir(name)}/state`)]) cpSync(`${workerDir("default")}/state`, copy, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
 }

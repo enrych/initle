@@ -31,6 +31,17 @@ export function useCountdown(deadline: number | null, offset: number, intervalMs
   return Math.max(0, deadline - (now + offset));
 }
 
+/** Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. */
+export function useDeadlinePassed(deadline: number, offset: number): boolean {
+  const msLeft = () => deadline - (Date.now() + offset);
+  const [passed, setPassed] = useState(() => msLeft() <= 0);
+  useEffect(() => {
+    const timer = setTimeout(() => setPassed(true), Math.max(0, msLeft()));
+    return () => clearTimeout(timer);
+  }, [deadline, offset]);
+  return passed;
+}
+
 /** Milliseconds to this device's next local midnight: when its next Daily comes out. */
 export function msToLocalMidnight(now = Date.now()): number {
   return msToMidnight(browserTimeZone() ?? FALLBACK_ZONE, now);

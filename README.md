@@ -27,7 +27,7 @@ This branch (`135-feat-initle-2`) is Initle 2.0 being built ([#135](https://gith
 
 - **Rooms**: 2 to 10 players join with a 4-letter code or a link. The lobby works: seats, the host, invites, the stage screen. The rules of a game of rounds are in `packages/core/src/rounds` (each name scores 1, plus 1 for every player in the round who missed it); starting and playing one in a room is [#193](https://github.com/enrych/initle/issues/193).
 - **Daily** (`/daily`): a placeholder until [#192](https://github.com/enrych/initle/issues/192). Streaks, their reminders and the streak board are kept.
-- **Solo** (`/solo`): a placeholder until [#194](https://github.com/enrych/initle/issues/194).
+- **Solo** (`/solo`): practice on random initials for 60, 90 or 120 seconds, then the reveal: your names, what didn't count, and famous ones you missed. No streak and nothing kept: the game is a token the server signs (`PROGRESS_SECRET`) and the browser holds.
 - **Stage screen** (`/stage/CODE`): a big read-only screen for a TV or laptop while phones act as controllers.
 
 ## Architecture
@@ -56,7 +56,7 @@ pnpm dev     # applies migrations and the names seed to the local D1, then runs 
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
 
-Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `PROGRESS_SECRET`, any long random string, which signs its cookies), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
+Features stay off without their secrets: Solo and Google sign-in need `PROGRESS_SECRET` (any long random string, locally a `PROGRESS_SECRET=...` line in `apps/server/.dev.vars`: it signs a Solo game and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 
@@ -121,9 +121,10 @@ apps/
   web/        React 19 + Vite + Tailwind 4 app: phones and the stage screen
     src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications,
                    feedback, privacy, about)
-    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, routing, ...)
+    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, play, routing, ...);
+                   play/ is the screen of a timed game, which Solo, the Daily and rooms share
   server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
-    src/           one folder per feature (daily, rooms, players, auth, push, reminders, feedback, analytics),
+    src/           one folder per feature (daily, solo, rooms, names, players, auth, push, reminders, feedback, analytics),
                    platform/ for what they share
     migrations/   D1 schema, applied in order
     seeds/        the names seed for local dev and tests

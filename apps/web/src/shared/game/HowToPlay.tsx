@@ -1,6 +1,6 @@
 import { Board } from "./Board";
 
-const EXAMPLE = { initials: "B B", names: "Breaking Bad, Big Ben, Bugs Bunny…" };
+const EXAMPLE = { initials: "BB", names: "Breaking Bad, Big Ben, Bugs Bunny…" };
 
 // TODO(#196): the full rules (proper names only, which characters count).
 export function HowToPlay() {

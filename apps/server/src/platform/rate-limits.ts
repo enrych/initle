@@ -22,7 +22,7 @@ export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER" | "
 export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
   // Per IP. Sized for carrier NAT, where thousands of phones share one address: 5 new accounts a second.
   IP_LIMITER: { limit: 300, period: 60 },
-  // Per account, per action: one a second, 2-3x the fastest human typing guesses.
+  // Per account, per action: one a second, 2-3x the fastest a person types names.
   PLAY_LIMITER: { limit: 60, period: 60 },
   // Per account, per action: a person makes a handful of rooms, friends or invites a minute, not 20.
   WRITE_LIMITER: { limit: 20, period: 60 },
@@ -38,13 +38,17 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
 
 /**
  * Every limited action, its key and its binding. `account` is a new player row; the others are named for the routes
- * that use them: invite-answer, room (create), invite (a room's invites,
- * or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me), push
- * (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per account and
- * per IP), player-socket and stage-socket (a room socket's connect, by its role), player-lookup (GET /api/players/:code).
+ * that use them: solo-game (start, reveal), solo-entry, solo-report, invite-answer, room (create), invite (a room's
+ * invites, or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me),
+ * push (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per
+ * account and per IP), player-socket and stage-socket (a room socket's connect, by its role), player-lookup
+ * (GET /api/players/:code).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
+  "solo-game": { key: "account", binding: "PLAY_LIMITER" },
+  "solo-entry": { key: "account", binding: "PLAY_LIMITER" },
+  "solo-report": { key: "account", binding: "PLAY_LIMITER" },
   "invite-answer": { key: "account", binding: "PLAY_LIMITER" },
   room: { key: "account", binding: "WRITE_LIMITER" },
   invite: { key: "account", binding: "WRITE_LIMITER" },

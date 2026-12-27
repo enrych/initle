@@ -1,14 +1,14 @@
 import type { RoundsView } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { HowToPlay } from "../../shared/game/HowToPlay";
+import { TimerRing } from "../../shared/ui/TimerRing";
 import { Modal } from "../../shared/ui/ui";
 import { useRoomInvite } from "./InviteSheet";
 import { rememberLastRoom } from "./lastRoom";
-import { roomRoles, useRoom } from "./room";
+import { roomRoles, timedPhaseMs, useRoom } from "./room";
 import { HostPicker, RoomMenu } from "./RoomMenu";
 import { LobbyScreen } from "./screens/Lobby";
 import { PausedOverlay } from "./screens/PausedOverlay";
-import { TimerRing, timedPhaseMs } from "./Timer";
 
 /** A seated player's room: the header, the phase's screen, and the menu's sheets. */
 export function RoomShell() {
