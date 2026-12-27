@@ -49,7 +49,7 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
   );
 }
 
-function RevealList({ title, children }: { title: string; children: ReactNode }) {
+export function RevealList({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="space-y-1">
       <h2 className="font-display text-xl">{title}</h2>
@@ -58,7 +58,7 @@ function RevealList({ title, children }: { title: string; children: ReactNode })
   );
 }
 
-function RevealRow({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
+export function RevealRow({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
   return (
     <li className="flex min-h-10 items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
       <span className={cn("truncate font-bold", className)}>{text}</span>

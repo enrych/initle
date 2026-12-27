@@ -1,5 +1,5 @@
-// What a player may report from a Solo game's reveal: the server signs each entry it answers that could be reported,
-// and takes a report only with that receipt back, unchanged.
+// What a player may report from a game's reveal (Solo, a room): the server signs each entry it answers that could be
+// reported, and takes a report only with that receipt back, unchanged, under the game's initials.
 import { ENTRY_REPORT_KINDS, type EntryReportKind, readSignedJson, signJson } from "@initle/core";
 import { z } from "zod";
 import { HttpError } from "../platform/errors";
@@ -8,7 +8,7 @@ import { HttpError } from "../platform/errors";
 export type EntryReceipt = { initials: string; text: string; kind: EntryReportKind };
 
 /** What the signature is for (core signJson): no other signed value, a game's token included, passes as a receipt. */
-const RECEIPT_PURPOSE = "solo-receipt";
+const RECEIPT_PURPOSE = "entry-receipt";
 const RECEIPT_NOT_VALID = "That entry can't be reported.";
 
 const SignedReceipt = z.strictObject({

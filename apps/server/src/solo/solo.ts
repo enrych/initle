@@ -4,11 +4,11 @@ import { EntryReportKind, type EntryResult, HOUR_MS, type NameId, type RoundLeng
 import { type EntryCheck, checkEntry } from "../names/entry-check";
 import { famousMissed } from "../names/famous-missed";
 import { drawInitials } from "../names/initials-draw";
+import { readReceipt, signReceipt } from "../names/entry-receipt";
 import { recordReport } from "../names/review-queue";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
-import { readReceipt, signReceipt } from "./entry-receipt";
 import { type StartedGame, readGame, signGame } from "./game-token";
 
 type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;

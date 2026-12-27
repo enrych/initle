@@ -111,6 +111,8 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
           }
           if (e.code === "ROOM_FULL") return setFatal({ emoji: "🈵", title: "This room is full" });
           if (e.code === "BANNED") return setFatal({ emoji: "👋", title: REMOVED_TITLE });
+          // The room shows the game meanwhile (WaitingForNextGame) and seats the player once it's over.
+          if (e.code === "GAME_IN_PROGRESS") return;
         }
         toast(e.message, "bad");
       }),
@@ -136,7 +138,8 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
         <Button onClick={() => location.reload()}>Play here instead</Button>
       </Centered>
     );
-  if (!conn.view || !conn.view.me)
+  if (conn.view && !conn.view.me) return <WaitingForNextGame />;
+  if (!conn.view)
     return (
       <Centered>
         <Spinner className="h-8 w-8" />
@@ -148,6 +151,17 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
     <RoomContext.Provider value={conn}>
       <RoomShell />
     </RoomContext.Provider>
+  );
+}
+
+/** Turned away while a game is on: the player joins by themselves once the room is back in the lobby. */
+function WaitingForNextGame() {
+  return (
+    <Centered>
+      <div className="text-6xl">⏳</div>
+      <h1 className="font-display text-2xl font-bold">Game in progress</h1>
+      <p className="text-muted">You'll be in the next one. Stay on this page.</p>
+    </Centered>
   );
 }
 

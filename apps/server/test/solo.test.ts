@@ -266,9 +266,9 @@ describe("a report", () => {
     const refused = { status: 400, body: { error: "That entry can't be reported." } };
     expect(await report(game, alterToken(receipt, { text: "Something Else" }))).toEqual(refused);
     expect(await report(game, alterToken(receipt, { kind: "should_not_count" }))).toEqual(refused);
-    expect(await report(game, await signJson("another-secret", { initials: INITIALS, text: "Red Panda", kind: "should_count" }, "solo-receipt"))).toEqual(refused);
+    expect(await report(game, await signJson("another-secret", { initials: INITIALS, text: "Red Panda", kind: "should_count" }, "entry-receipt"))).toEqual(refused);
     expect(await report(game, game.token)).toEqual(refused);
-    const otherInitials = await signJson(SECRET, { initials: "RB", text: "Red Panda", kind: "should_count" }, "solo-receipt");
+    const otherInitials = await signJson(SECRET, { initials: "RB", text: "Red Panda", kind: "should_count" }, "entry-receipt");
     expect(await report(game, otherInitials)).toEqual(refused);
     expect(await post("/api/solo/reports", { token: game.token, kind: "should_count", text: "Red Panda" })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await reportsOf()).toEqual([]);
