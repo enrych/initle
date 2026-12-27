@@ -8,6 +8,7 @@ import {
   type DailyReportRequest,
   type DailyResult,
   type DailyToday,
+  dateDay,
   EntryReportKind,
   type EntryResult,
   type FoundName,
@@ -30,6 +31,11 @@ import { DAILY_GAMES, type GameKey } from "./games-repo";
 import { STREAKS, streakAfterPlaying } from "./streak";
 
 type DailyEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
+
+/** Left games one hourly run ends at most: more than an hour's worth at any size we plan for; the next run takes the rest. */
+const LEFT_GAMES_PER_RUN = 2_000;
+/** Left games ended per D1 batch: two statements each. */
+const LEFT_GAMES_PER_BATCH = 50;
 
 /** Who plays, their zones after this request (time-zone-change.ts: the stored one decides their today), and the number of its Daily. */
 export type DailyPlayer = { player: Player; zones: PlayerZones; today: number };
@@ -102,6 +108,23 @@ export async function reportDailyEntry(env: DailyEnv, player: Player, request: D
 
 /** The zones as a start stores them: a player who never named a zone plays on UTC's dates, from then on too. */
 const zonesPinned = (zones: PlayerZones): PlayerZones => ({ ...zones, time_zone: zones.time_zone ?? UTC_ZONE });
+
+/**
+ * The hourly job: ends the games left running whose clock ran out by `at`, each at its clock's end, so its date counts
+ * for the player's streak (no "streak at risk" for a player who played and walked away) and it reaches the boards.
+ */
+export async function endLeftGames(env: Pick<Env, "DB" | "TEST_TIME_SCALE">, at: number): Promise<number> {
+  const orm = database(env.DB);
+  const clock = phaseClock(timeScale(env));
+  const left = await DAILY_GAMES.leftRunning(orm, at - clock.length(DAILY_LENGTH_MS), LEFT_GAMES_PER_RUN);
+  for (let from = 0; from < left.length; from += LEFT_GAMES_PER_BATCH) {
+    const [first, ...rest] = left.slice(from, from + LEFT_GAMES_PER_BATCH).flatMap((game) => endGameStatements(orm, keyOf(game), clock.after(game.started_at, DAILY_LENGTH_MS)));
+    await orm.batch([first!, ...rest]);
+  }
+  return left.length;
+}
+
+const keyOf = (game: { player_id: number; daily_date: string }): GameKey => ({ playerId: game.player_id, day: dateDay(game.daily_date) });
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
 

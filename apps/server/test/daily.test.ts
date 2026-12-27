@@ -364,6 +364,27 @@ describe("dates", () => {
   });
 });
 
+describe("a game left running", () => {
+  const runHourly = (at: number) => worker.scheduled({ scheduledTime: at, cron: "0 * * * *", noRetry() {} } as ScheduledController, dailyEnv);
+
+  it("is ended by the hourly job at its clock's end: its date counts for the streak and it reaches the boards", async () => {
+    const { player, as } = await newPlayer();
+    const still = await newPlayer();
+    await started(as);
+    await enter(as, "Big Ben");
+    vi.setSystemTime(START + 30 * SECOND);
+    await started(still.as);
+    vi.setSystemTime(endsAt(START) + 10 * SECOND);
+    await runHourly(Date.now());
+    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 1 });
+    expect(await playerRow(player.id)).toMatchObject({ cur_streak: 1, last_played_date: dayDate(TODAY) });
+    expect(await gameRow(still.player.id)).toMatchObject({ ended_at: null });
+    forgetBoards();
+    expect((await call("GET", "/api/leaderboard", as)).body.me).toMatchObject({ found: 1 });
+    expect((await today(as)).body).toMatchObject({ status: "ended", result: { found: found("Big Ben"), streak: 1 } });
+  });
+});
+
 describe("a report", () => {
   const reportsOf = async () =>
     (await db.prepare("SELECT kind, initials, text, count FROM entry_reviews WHERE kind LIKE 'should%' ORDER BY kind, text").all<{ kind: string; initials: string; text: string; count: number }>()).results;
@@ -456,8 +477,9 @@ describe("the write budget", () => {
         await finish(as_);
       }),
     };
+    // The start: the game's row and its entry among the games running (daily_games_unfinished, for the hourly job).
     // The end: the game's row and its board entry; the player's row with its streak indexes, and the copy of the date
     // the old game's trigger keeps (last_solved_date, until #156 drops it).
-    expect(cost).toEqual({ start: 1, find: 1, foundAgain: 0, end: 7 });
+    expect(cost).toEqual({ start: 2, find: 1, foundAgain: 0, end: 7 });
   });
 });

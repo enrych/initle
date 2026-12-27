@@ -451,6 +451,7 @@ export const dailyGames = sqliteTable(
     check("daily_games_names_found", sql`names_found >= 0`),
     check("daily_games_ended", sql`(ended_at IS NULL) = (names_found IS NULL)`),
     index("daily_games_board").on(t.daily_date, sql`names_found DESC`, t.started_at).where(sql`names_found IS NOT NULL`),
+    index("daily_games_unfinished").on(t.started_at).where(sql`ended_at IS NULL`),
   ],
 );
 

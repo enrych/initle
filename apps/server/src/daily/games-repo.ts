@@ -1,6 +1,6 @@
 // Players' games of the Daily and the names found in them (daily_games, daily_finds).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, names, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, lt, names, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A player's game of one Daily, by the Daily's number. */
@@ -68,6 +68,14 @@ export const DAILY_GAMES = {
       )
       .onConflictDoNothing()
       .returning({ name_id: dailyFinds.name_id }),
+  /** Games not ended that started before `startedBefore`, oldest first, at most `limit`: their clock ran out. */
+  leftRunning: (orm: Database, startedBefore: number, limit: number) =>
+    orm
+      .select({ player_id: dailyGames.player_id, daily_date: dailyGames.daily_date, started_at: dailyGames.started_at })
+      .from(dailyGames)
+      .where(and(isNull(dailyGames.ended_at), lt(dailyGames.started_at, startedBefore)))
+      .orderBy(dailyGames.started_at)
+      .limit(limit),
   /** The names the game found, oldest first. */
   finds: (orm: Database, key: GameKey) =>
     orm
