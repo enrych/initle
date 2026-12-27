@@ -42,7 +42,7 @@ export async function buildStep({ out, db }: { out?: string; db: Database }): Pr
   console.log(`${articles.length} articles; reading page views…`);
   const views = await readViews(run, articles);
   const nameArticles = articles.filter((article) => nameItems.has(article.item));
-  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordItems, articles, views.fame));
+  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordItems, articles, views.fame, nameItems));
   const { built, report } = buildNames(nameArticles, nameItems, views, rules);
   await writeBatch(dir, built, reviewMarkdown({ ...reportOf(run, nameArticles, built, puzzles), ...report }));
 }
@@ -63,12 +63,18 @@ async function readWordItems(run: NamesRun, commonWords: ReadonlyMap<string, str
   return wordItems;
 }
 
-function ordinaryWords(commonWords: ReadonlyMap<string, string>, wordItems: ReadonlyMap<string, number>, articles: readonly Article[], fame: ReadonlyMap<number, number>): OrdinaryWords {
+function ordinaryWords(
+  commonWords: ReadonlyMap<string, string>,
+  wordItems: ReadonlyMap<string, number>,
+  articles: readonly Article[],
+  fame: ReadonlyMap<number, number>,
+  nameItems: ReadonlyMap<number, unknown>,
+): OrdinaryWords {
   const fameOfItem = new Map(articles.map((article) => [article.item, fame.get(article.pageId)!]));
   const meanings = new Map<string, WordMeaning>();
   for (const [key, item] of wordItems) {
     const itemFame = fameOfItem.get(item);
-    if (itemFame !== undefined) meanings.set(key, { item, fame: itemFame });
+    if (itemFame !== undefined) meanings.set(key, { item, fame: itemFame, isName: nameItems.has(item) });
   }
   return { common: new Set(commonWords.keys()), meanings };
 }
@@ -147,7 +153,7 @@ function spellingsAddedBy(name: IndexedName, fromWikipedia: IndexedName | null):
   return name.spellings.filter((s) => !fromWikipediaKeys.has(s.matchKey)).map((s) => `${s.matchKey} (${name.name})`);
 }
 
-const emptyVerdicts = (): SpellingVerdicts => ({ blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [] });
+const emptyVerdicts = (): SpellingVerdicts => ({ blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [], placeShortNames: [] });
 
 /** Adds a name's verdicts to the build's, each spelling with its name: "dog (Dog)". */
 function addVerdicts(all: SpellingVerdicts, verdicts: SpellingVerdicts, name: string): void {

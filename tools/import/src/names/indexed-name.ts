@@ -3,7 +3,7 @@
 import { matchKey, type NameSpelling, spellingsOf } from "@initle/core";
 import type { OrdinaryWords } from "./common-words";
 import { endsWithLegalForm } from "./legal-forms";
-import type { NameKind } from "./name-kinds";
+import { type NameKind, PLACE_KINDS } from "./name-kinds";
 
 /** A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows. */
 export type IndexedSpelling = NameSpelling & { spelling: string };
@@ -36,7 +36,15 @@ export type NameSource = {
 export type SpellingRules = { words: OrdinaryWords; denied: ReadonlyMap<number, ReadonlySet<string>> };
 
 /** The spellings each rule left out or let through, by match key, for review.md. */
-export type SpellingVerdicts = { blocked: string[]; keptForFame: string[]; commonAliases: string[]; shortAliases: string[]; legalForms: string[]; denied: string[] };
+export type SpellingVerdicts = {
+  blocked: string[];
+  keptForFame: string[];
+  commonAliases: string[];
+  shortAliases: string[];
+  legalForms: string[];
+  denied: string[];
+  placeShortNames: string[];
+};
 
 /** A name as shown, what is written of it (null when no spelling is left), and the rules' verdicts on its spellings. */
 export type IndexedResult = { name: string; kept: IndexedName | null; verdicts: SpellingVerdicts };
@@ -56,17 +64,21 @@ export function displayNameOf(title: string, label: string | null): string {
 }
 
 /**
- * The name with the spellings of its title and of the alternate names the rules let through, each kept once; null
+ * The name with the spellings of its title, of a place's short name ("Yonkers" of "Yonkers, New York") and of the
+ * alternate names the rules let through, each kept once; null
  * when its own name is left out (a name with digits doesn't count, even if an alternate name has none).
  */
 export function indexName(source: NameSource, rules: SpellingRules): IndexedResult | null {
-  const verdicts: SpellingVerdicts = { blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [] };
+  const verdicts: SpellingVerdicts = { blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [], placeShortNames: [] };
   const name = displayNameOf(source.title, source.label);
   const own = writtenSpellingsOf(name);
   if (!own.length) return null;
-  const withAliases = addAliases(own, source, rules.words, verdicts);
+  const shortName = shortPlaceNameOf(name, source.details.kind);
+  const withShortName = shortName ? unique([...own, ...writtenSpellingsOf(shortName)]) : own;
+  const withAliases = addAliases(withShortName, source, rules.words, verdicts);
   const allowed = withoutDenied(withAliases, rules.denied.get(source.wikidataId), verdicts);
-  const spellings = allowed.filter((spelling) => beatsTheWord(spelling, source, rules.words, verdicts));
+  const spellings = allowed.filter((spelling) => (spelling.spelling === shortName && isWordAName(spelling, rules.words)) || beatsTheWord(spelling, source, rules.words, verdicts));
+  if (shortName && spellings.some((spelling) => spelling.spelling === shortName)) verdicts.placeShortNames.push(shortName);
   return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, details: source.details, fame: source.fame, spellings } : null, verdicts };
 }
 
@@ -124,9 +136,27 @@ function beatsTheWord(spelling: NameSpelling, source: NameSource, words: Ordinar
   return beats;
 }
 
+/**
+ * The word's own article is itself a name ("paris" is Paris). A place's short name may share it: the lookup credits
+ * the better-known name, so Paris, Texas spelling "paris" never takes it from Paris.
+ */
+const isWordAName = (spelling: NameSpelling, words: OrdinaryWords) => words.meanings.get(spelling.matchKey)?.isName === true;
+
 const isWordForName = (spelling: NameSpelling, source: NameSource, words: OrdinaryWords) => words.meanings.get(spelling.matchKey)?.item === source.wikidataId;
 
 const isCommonWord = (spelling: NameSpelling, words: OrdinaryWords) => spelling.initials.length === 1 && words.common.has(spelling.matchKey);
+
+/**
+ * A place's name before the first comma of its title, the name people use: "Yonkers" of "Yonkers, New York". Null
+ * for a title without a comma, and for any other kind of name: "Crosby, Stills, Nash & Young" isn't "Crosby".
+ */
+function shortPlaceNameOf(name: string, kind: NameKind): string | null {
+  if (!PLACE_KINDS.has(kind)) return null;
+  const comma = name.indexOf(",");
+  return comma > 0 ? name.slice(0, comma).trim() || null : null;
+}
+
+const unique = (spellings: readonly IndexedSpelling[]) => [...new Map(spellings.map((spelling) => [spellingId(spelling), spelling])).values()];
 
 const writtenSpellingsOf = (text: string): IndexedSpelling[] => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text }));
 

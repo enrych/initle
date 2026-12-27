@@ -28,6 +28,7 @@ const BEST_KNOWN_SHOWN = 8;
 const SAMPLE_SIZE = 200;
 const COMMON_WORD_SAMPLE_SIZE = 100;
 const WIKIDATA_ALIAS_SAMPLE_SIZE = 50;
+const PLACE_SHORT_NAME_SAMPLE_SIZE = 30;
 const ALIAS_SAMPLE_SIZE = 50;
 const DETAILS_SAMPLE_SIZE = 20;
 // The same sample on every build of the same names, so two reviews can be compared.
@@ -88,13 +89,14 @@ function wikidataAliasSection(added: readonly string[]): string {
   return ["## Wikidata's aliases", "", `${added.length} spellings come from Wikidata's English aliases alone. ${WIKIDATA_ALIAS_SAMPLE_SIZE} at random: ${picked}`].join("\n");
 }
 
-function spellingRulesSection({ blocked, keptForFame, commonAliases, shortAliases, legalForms, denied, namesLeftOut }: SpellingRulesReport): string {
+function spellingRulesSection({ blocked, keptForFame, commonAliases, shortAliases, legalForms, denied, placeShortNames, namesLeftOut }: SpellingRulesReport): string {
   const pick = (list: readonly string[], size: number) => shuffle(list, mulberry32(SAMPLE_SEED)).slice(0, size).join(" · ");
   return [
     "## Spelling rules",
     "",
     `- Common words: ${blocked.length} one-word spellings left out, their word's own article being better known than the name; ${keptForFame.length} kept, the name being better known.`,
     `- Aliases: ${commonAliases.length} left out for being a common word, ${shortAliases.length} for being three letters or fewer, ${legalForms.length} for ending in a company's legal form.`,
+    `- Places' short names: ${placeShortNames.length} written, the title's part before its first comma.`,
     `- Denied by name (denied-spellings.ts): ${denied.length}${denied.length ? `: ${denied.join(" · ")}` : ""}.`,
     `- ${namesLeftOut} names were left with no spelling and aren't written.`,
     "",
@@ -107,6 +109,8 @@ function spellingRulesSection({ blocked, keptForFame, commonAliases, shortAliase
     `${ALIAS_SAMPLE_SIZE} short aliases left out at random: ${pick(shortAliases, ALIAS_SAMPLE_SIZE)}`,
     "",
     `${ALIAS_SAMPLE_SIZE} legal-form aliases left out at random: ${pick(legalForms, ALIAS_SAMPLE_SIZE)}`,
+    "",
+    `${PLACE_SHORT_NAME_SAMPLE_SIZE} places' short names at random: ${pick(placeShortNames, PLACE_SHORT_NAME_SAMPLE_SIZE)}`,
   ].join("\n");
 }
 

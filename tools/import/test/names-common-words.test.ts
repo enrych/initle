@@ -5,13 +5,13 @@ import { matchKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type OrdinaryWords, readCommonWords, titlesOf } from "../src/names/common-words";
 import { DENIED_SPELLINGS } from "../src/names/denied-spellings";
-import { OTHER_KIND } from "../src/names/name-kinds";
+import { type NameKind, OTHER_KIND } from "../src/names/name-kinds";
 import { indexName, type NameSource, type SpellingRules } from "../src/names/indexed-name";
 
 // The two lists as they are written: the frequency list ("word count", most frequent first) has names; ENABLE has
 // almost none ("yonkers" is in it, as the plural of "yonker", a youngster).
-const FREQUENT_LINES = ["you 28787591", "friends 1", "dog 1", "sun 1", "jonas 1", "apple 1", "titanic 1", "avatar 1", "homeland 1", "grain 1", "tango 1", "yonkers 1", "sunflower 1", "samara 1", "brunswick 1", "punter 1", "presentations 1", "girlfriend 1", "er 1"];
-const ENABLE_WORDS = ["you", "yonkers", "friends", "dog", "sun", "apple", "titanic", "avatar", "homeland", "grain", "tango", "sunflower", "samara", "punter", "presentations", "girlfriend", "er"];
+const FREQUENT_LINES = ["you 28787591", "friends 1", "dog 1", "sun 1", "jonas 1", "apple 1", "titanic 1", "avatar 1", "homeland 1", "grain 1", "tango 1", "yonkers 1", "sunflower 1", "samara 1", "brunswick 1", "punter 1", "presentations 1", "girlfriend 1", "er 1", "paris 1", "victoria 1", "portland 1"];
+const ENABLE_WORDS = ["you", "yonkers", "friends", "dog", "sun", "apple", "titanic", "avatar", "homeland", "grain", "tango", "sunflower", "samara", "punter", "presentations", "girlfriend", "er", "paris", "victoria"];
 
 // Each word's own article: its Wikidata item and fame. The kinds' fames are made up, the names' are the December 2026
 // build's; "sunflower" is the article "Common sunflower" by the redirect "Sunflower", "yonkers" the city by "Yonkers".
@@ -28,7 +28,11 @@ const MEANINGS: [string, number, number][] = [
   ["tango", 338450, 300_000],
   ["apple", 89, 900_000],
   ["avatar", 83090, 400_000],
+  ["paris", 90, 1_762_764],
+  ["victoria", 1_000_001, 300_000],
 ];
+// Paris, the word's own article, is itself a name.
+const NAME_MEANINGS = new Set(["paris"]);
 
 async function commonWords(): Promise<Set<string>> {
   const dir = await mkdtemp(join(tmpdir(), "names-words-"));
@@ -38,7 +42,7 @@ async function commonWords(): Promise<Set<string>> {
 }
 
 async function rules(): Promise<SpellingRules> {
-  const words: OrdinaryWords = { common: await commonWords(), meanings: new Map(MEANINGS.map(([word, item, fame]) => [word, { item, fame }])) };
+  const words: OrdinaryWords = { common: await commonWords(), meanings: new Map(MEANINGS.map(([word, item, fame]) => [word, { item, fame, isName: NAME_MEANINGS.has(word) }])) };
   const denied = new Map(DENIED_SPELLINGS.map((d) => [d.wikidataId, new Set([matchKey(d.spelling)])]));
   return { words, denied };
 }
@@ -52,6 +56,8 @@ const source = (wikidataId: number, title: string, fame: number, aliases: string
   mainRedirect,
   fame,
 });
+
+const place = (wikidataId: number, title: string, fame: number, kind: NameKind = "city"): NameSource => ({ ...source(wikidataId, title, fame), details: { description: null, kind, year: null, country: null } });
 
 async function indexed(name: NameSource) {
   return indexName(name, await rules())!;
@@ -141,5 +147,51 @@ describe("the alias rules", () => {
     const obama = await indexed(source(76, "Barack Obama", 5_000_000, ["Barry Soetoro", "Barack Hussein Obama"]));
     expect(obama.kept?.spellings.map((s) => s.matchKey)).toEqual(["barackobama", "barackhusseinobama"]);
     expect(obama.verdicts.denied).toEqual(["barrysoetoro"]);
+  });
+});
+
+describe("a place's short name: the title before its first comma", () => {
+  it("is a spelling of the place, as written, beside the full title", async () => {
+    const yonkers = await indexed(place(128114, "Yonkers, New York", 283_134));
+    expect(yonkers.kept?.spellings.map((s) => [s.initials, s.matchKey, s.spelling])).toEqual([
+      ["YNY", "yonkersnewyork", "Yonkers, New York"],
+      ["Y", "yonkers", "Yonkers"],
+    ]);
+    expect(yonkers.verdicts.placeShortNames).toEqual(["Yonkers"]);
+    expect(await keysOf(place(28942219, "Mount Willoughby, South Australia", 1_224))).toContain("mountwilloughby");
+  });
+
+  it("is for every kind of place, and no other kind of name", async () => {
+    expect(await keysOf(place(1, "Hollywood Bowl, Los Angeles", 1_000, "building"))).toContain("hollywoodbowl");
+    expect(await keysOf(place(2, "Lake Tahoe, California", 1_000, "place"))).toContain("laketahoe");
+    expect(await keysOf(place(3, "Crosby, Stills, Nash & Young", 1_000, "band"))).not.toContain("crosby");
+    expect(await keysOf(place(4, "Paris, Texas", 538_224, "film"))).not.toContain("paris");
+    expect(await keysOf(source(5, "Smith, Jones", 1_000))).not.toContain("smith");
+  });
+
+  it("is given to each place it names: Portland, Oregon and Portland, Maine", async () => {
+    expect(await keysOf(place(6106, "Portland, Oregon", 850_974))).toContain("portland");
+    expect(await keysOf(place(49201, "Portland, Maine", 416_232))).toContain("portland");
+  });
+
+  it("may be the name of a better-known name: Paris, Texas spells 'paris'", async () => {
+    expect(await keysOf(place(830149, "Paris, Texas", 128_742))).toContain("paris");
+  });
+
+  it("follows the common-word rule when the word's article isn't a name: Victoria", async () => {
+    const british = await indexed(place(2132, "Victoria, British Columbia", 411_900));
+    expect(british.kept?.spellings.map((s) => s.matchKey)).toContain("victoria");
+    expect(british.verdicts.keptForFame).toEqual(["victoria"]);
+    const texan = await indexed(place(829156, "Victoria, Texas", 40_000));
+    expect(texan.kept?.spellings.map((s) => s.matchKey)).not.toContain("victoria");
+    expect(texan.verdicts.blocked).toEqual(["victoria"]);
+    expect(texan.verdicts.placeShortNames).toEqual([]);
+  });
+
+  it("is left out when denied for its place", async () => {
+    const denied = { ...(await rules()), denied: new Map([[9, new Set(["mountfuji"])]]) };
+    const fuji = indexName(place(9, "Mount Fuji, Japan", 1_000), denied)!;
+    expect(fuji.kept?.spellings.map((s) => s.matchKey)).toEqual(["mountfujijapan"]);
+    expect(fuji.verdicts.placeShortNames).toEqual([]);
   });
 });

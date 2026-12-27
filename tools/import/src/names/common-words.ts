@@ -27,7 +27,8 @@ const FREQUENT: WordList = {
 const WORD_LISTS = [ENABLE, FREQUENT];
 
 /** A word's ordinary meaning: the Wikidata item of its article, and that article's fame. */
-export type WordMeaning = { item: number; fame: number };
+/** A word's own article: its Wikidata item, its fame, and whether that item is itself a name (Paris, of "paris"). */
+export type WordMeaning = { item: number; fame: number; isName: boolean };
 
 /** The common words, as match keys, and the ordinary meaning of each that has an article. */
 export type OrdinaryWords = { common: ReadonlySet<string>; meanings: ReadonlyMap<string, WordMeaning> };

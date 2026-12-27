@@ -102,6 +102,17 @@ const NO_DETAILS = { description: null, kind: OTHER_KIND, year: null, country: n
 const NO_RULES: SpellingRules = { words: { common: new Set(), meanings: new Map() }, denied: new Map() };
 const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;
 
+const placeOf = (wikidataId: number, title: string, fame: number) =>
+  indexName({ wikidataId, title, details: { ...NO_DETAILS, kind: "city" }, label: title, aliases: [], mainRedirect: null, fame }, NO_RULES)!.kept!;
+
+/** The server's lookup of the name credited for a spelling (NAMES_INDEX.mostFamousSpelt): the most famous name spelt so. */
+const mostFamousSpelt = (db: DatabaseSync, initials: string, matchKey: string) =>
+  db
+    .prepare(
+      "SELECT n.name, COALESCE(s.spelling, n.name) AS spelling FROM name_spellings s JOIN names n ON n.id = s.name_id WHERE s.initials = ? AND s.match_key = ? ORDER BY n.fame DESC, n.id LIMIT 1",
+    )
+    .get(initials, matchKey);
+
 /** Letters for a number, so made-up names have no digits: 0 → "A", 27 → "BB". */
 const letters = (n: number) => n.toString(26).replace(/./g, (digit) => String.fromCharCode(65 + parseInt(digit, 26)));
 
@@ -118,6 +129,16 @@ const nameIds = (db: DatabaseSync) =>
 
 const spellingRows = (db: DatabaseSync) =>
   db.prepare("SELECT id, initials, match_key FROM name_spellings ORDER BY initials, match_key").all() as { id: number; initials: string; match_key: string }[];
+
+describe("a place's short name in the index", () => {
+  it("credits the best-known place of a shared short name: Portland, Oregon over Maine, Paris over Paris, Texas", () => {
+    const db = migrated();
+    apply(db, namesSql([placeOf(6106, "Portland, Oregon", 850_974), placeOf(49201, "Portland, Maine", 416_232), placeOf(90, "Paris", 1_762_764), placeOf(830149, "Paris, Texas", 128_742)]));
+    expect(mostFamousSpelt(db, "P", "portland")).toEqual({ name: "Portland, Oregon", spelling: "Portland" });
+    expect(mostFamousSpelt(db, "P", "paris")).toEqual({ name: "Paris", spelling: "Paris" });
+    expect(mostFamousSpelt(db, "PT", "paristexas")).toEqual({ name: "Paris, Texas", spelling: "Paris, Texas" });
+  });
+});
 
 describe("indexName", () => {
   it("shows a title without its disambiguation", () => {
