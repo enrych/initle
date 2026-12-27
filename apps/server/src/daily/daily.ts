@@ -17,7 +17,7 @@ import {
 import { type Database, database } from "@initle/db/d1";
 import { answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
-import { reportEntry, requireGameOver, signReceipt } from "../names/entry-reports";
+import { reportEntry, signReceipt } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -75,14 +75,14 @@ export async function checkDailyEntry(env: DailyEnv, player: Player, request: Da
 }
 
 /**
- * Ends the player's game of `day` at `now`, once its time is up, and counts the date for their streak; then its
- * result. Asked again, it ends nothing more and answers the same result.
+ * Ends the player's game of `day` at `now` and counts the date for their streak; then its result. The page asks when
+ * its clock runs out, which can be a moment before the server's: an ended game takes no more entries, so its reveal
+ * never lists a name that could still count. Asked again, it ends nothing more and answers the same result.
  */
 export async function finishDailyGame(env: DailyEnv, { player, today }: DailyPlayer, day: number, now: number): Promise<DailyResult> {
   const secret = requireDailySecret(env);
   const orm = database(env.DB);
   const game = await requireGame(env, orm, { playerId: player.id, day });
-  if (game.endedAt === null) requireGameOver(game.endsAt, now);
   const [, , finds, [streak]] = await orm.batch([...endGameStatements(orm, game.key, now), DAILY_GAMES.finds(orm, game.key), STREAKS.of(orm, player.id)]);
   return buildResult(env.DB, secret, game, finds, { streak: liveStreak(streak!, today), best: streak!.best_streak });
 }
@@ -91,7 +91,7 @@ export async function finishDailyGame(env: DailyEnv, { player, today }: DailyPla
 export async function reportDailyEntry(env: DailyEnv, player: Player, request: DailyReportRequest, now: number): Promise<void> {
   const secret = requireDailySecret(env);
   const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
-  await reportEntry(env.DB, secret, { receipt: request.receipt, initials: game.initials, endsAt: game.endsAt }, now);
+  await reportEntry(env.DB, secret, { receipt: request.receipt, initials: game.initials, endsAt: closedAt(game) }, now);
 }
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
@@ -126,6 +126,9 @@ function startedGameOf(env: DailyEnv, key: GameKey, row: GameRow): StartedGame |
 
 /** An ended game takes no entries, even inside its time: its count is settled. */
 const isTakingEntries = (game: StartedGame, receivedAt: number) => game.endedAt === null && receivedAt < game.endsAt;
+
+/** When the game stopped taking entries: its clock ran out, or it was ended a moment before. */
+const closedAt = (game: StartedGame) => Math.min(game.endsAt, game.endedAt ?? game.endsAt);
 
 /** Ending a game: once, and its date counted for the streak only by the batch that ends it (streakAfterPlaying). */
 function endGameStatements(orm: Database, key: GameKey, now: number) {

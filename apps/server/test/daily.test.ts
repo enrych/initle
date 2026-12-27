@@ -199,11 +199,15 @@ describe("an entry", () => {
 });
 
 describe("the end", () => {
-  it("is refused while the game is played, so the reveal never lists names that could still be typed", async () => {
-    const { as } = await newPlayer();
+  it("asked a moment early (the page's clock ran out first), closes the game: nothing more counts, so the reveal lists nothing that could", async () => {
+    const { player, as } = await newPlayer();
     await started(as);
-    vi.setSystemTime(endsAt(START) - 1);
-    expect(await finish(as)).toEqual({ status: 409, body: { error: "That game is still being played." } });
+    await enter(as, "Big Ben");
+    vi.setSystemTime(endsAt(START) - SECOND);
+    expect(await finished(as)).toMatchObject({ found: found("Big Ben"), streak: 1 });
+    expect((await enter(as, "Bad Bunny")).body).toEqual({ result: "too_late" });
+    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START) - SECOND, names_found: 1 });
+    expect(await report(as, (await today(as)).body.result.found[0].receipt)).toEqual({ status: 200, body: { ok: true } });
     expect(await finish({ token: newToken() })).toEqual({ status: 404, body: { error: "That Daily isn't started." } });
   });
 
