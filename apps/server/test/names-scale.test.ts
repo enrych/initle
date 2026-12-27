@@ -103,6 +103,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     // The best-known names come off the index in order: no sort, so the limit stops the read.
     expect(plans.mostFamousWellKnown).toMatch(/SEARCH name_spellings USING INDEX name_spellings_fame \(initials=\? AND fame>\?\)/);
     expect(plans.mostFamousWellKnown).not.toMatch(/TEMP B-TREE/);
+    // A name's spellings are matched against found names' and namesakes' by seeking each spelling, never by walking the initials.
+    expect(plans.mostFamousWellKnown).toMatch(/SEARCH own_spelling USING INDEX name_spellings_name_id \(name_id=\?\); SEARCH other_spelling USING COVERING INDEX name_spellings_spelling \(initials=\? AND match_key=\?\)/);
+    expect(plans.mostFamousWellKnown).not.toMatch(/SEARCH other_spelling USING [A-Z ]*INDEX \w+ \(initials=\?\)/);
 
     // Whole checks, as a game makes them. Each is checked for what it answers, then for what it cost.
     const entries = {
@@ -172,8 +175,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       // A slip that isn't a spelling reads nothing, so thousands of slips cost what a few do.
       notCountedLongestSearched: NEAR + QUEUED,
       notCountedLongestEntry: QUEUED,
-      // The found names are read once from the list given and skipped once in the index.
-      famousMissed: FOUND + READS_PER_ROW * (FAMOUS_MISSED_MAX + FOUND),
+      // The found names are read twice from the list given (to skip them in the index, then to match spellings
+      // against) and skipped once in the index; each name listed has its spellings matched against theirs and its namesakes'.
+      famousMissed: 2 * FOUND + READS_PER_ROW * (FAMOUS_MISSED_MAX * 3 + FOUND),
     };
     for (const [name, rows] of Object.entries(rowsReadAtMost)) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(rows);
     expect(cost.accepted).toMatchObject({ n: 1, statements: 2 });

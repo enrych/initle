@@ -1,6 +1,6 @@
 // Every read of the names index (names, name_spellings) and of the owner's rulings over it. Each is an index seek:
 // test/names-scale.test.ts checks the plans and the rows read on a production-sized index.
-import { NAME_RULING, type SQL, and, desc, eq, gte, lt, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
+import { NAME_RULING, type SQL, alias, and, desc, eq, gte, lt, nameRulings, nameSettings, nameSpellings, names, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A name as a game credits it (@initle/core IndexedName). */
@@ -17,6 +17,24 @@ const NOT_DENIED = sql`NOT EXISTS (
  * from these: an obscure name counts when typed right, and is never offered.
  */
 const WELL_KNOWN = sql`${nameSpellings.fame} >= (SELECT ${nameSettings.well_known_fame} FROM ${nameSettings})`;
+
+const ownSpelling = alias(nameSpellings, "own_spelling");
+const otherSpelling = alias(nameSpellings, "other_spelling");
+
+/**
+ * That the name of the spelling read (name_spellings) has no spelling under `initials` that a name `otherIs` also has.
+ * The order and indexes are forced: left to the planner, it walks every spelling under the initials for each name.
+ */
+const sharesNoSpellingWith = (initials: string, otherIs: SQL) => sql`NOT EXISTS (
+  SELECT 1 FROM ${nameSpellings} AS ${ownSpelling} INDEXED BY name_spellings_name_id
+  CROSS JOIN ${nameSpellings} AS ${otherSpelling} INDEXED BY name_spellings_spelling ON ${otherSpelling.initials} = ${ownSpelling.initials} AND ${otherSpelling.match_key} = ${ownSpelling.match_key}
+  WHERE ${ownSpelling.name_id} = ${nameSpellings.name_id} AND ${ownSpelling.initials} = ${initials} AND ${otherIs}
+)`;
+
+/** The other spelling's name comes before the read one's in a list of names most famous first. */
+const OTHER_IS_MORE_FAMOUS = sql`(${otherSpelling.fame} > ${nameSpellings.fame} OR (${otherSpelling.fame} = ${nameSpellings.fame} AND ${otherSpelling.name_id} < ${nameSpellings.name_id}))`;
+/** The other spelling's name is written as the read one's is. */
+const OTHER_IS_WRITTEN_ALIKE = sql`(SELECT ${names.name} FROM ${names} WHERE ${names.id} = ${otherSpelling.name_id}) = (SELECT ${names.name} FROM ${names} WHERE ${names.id} = ${nameSpellings.name_id})`;
 
 /** The most keys one spellingsAmong takes: D1 binds at most 100 values to a statement, and two are the initials and the ruling. */
 export const SPELLINGS_AMONG_MAX = 98;
@@ -75,15 +93,23 @@ export const NAMES_INDEX = {
       .from(sql`(SELECT match_key, COUNT(*) OVER () AS spellings FROM (${upToOnePastMax}))`)
       .where(sql`spellings <= ${max}`);
   },
-  /** The well-known names under these initials but `exceptNameIds`, most famous first. */
-  mostFamousWellKnown: (orm: Database, initials: string, exceptNameIds: readonly number[], limit: number) => {
-    const isNotExcepted = sql`${nameSpellings.name_id} NOT IN (SELECT value FROM json_each(${JSON.stringify(exceptNameIds)}))`;
+  /**
+   * The well-known names under these initials, most famous first, but those spelt like one of `foundNameIds` (two
+   * things may share a name, and typing it finds them all), and of names written alike only the most famous.
+   */
+  mostFamousWellKnown: (orm: Database, initials: string, foundNameIds: readonly number[], limit: number) => {
+    const found = sql`(SELECT value FROM json_each(${JSON.stringify(foundNameIds)}))`;
+    // The found names are skipped off the index itself; spelt like one is then checked for the few names left.
+    const isNotFound = sql`${nameSpellings.name_id} NOT IN ${found}`;
+    // The unary + keeps the list off the index: else each spelling checked is sought once per found name.
+    const isNotSpeltLikeFound = sharesNoSpellingWith(initials, sql`+${otherSpelling.name_id} IN ${found}`);
+    const isNotWrittenLikeBetterKnown = sharesNoSpellingWith(initials, and(OTHER_IS_MORE_FAMOUS, OTHER_IS_WRITTEN_ALIKE)!);
     // Grouped as the index is ordered, so a name with several spellings under the initials comes once and no row
     // past the limit is read.
     const top = orm
       .select({ name_id: nameSpellings.name_id, fame: nameSpellings.fame })
       .from(nameSpellings)
-      .where(and(eq(nameSpellings.initials, initials), WELL_KNOWN, isNotExcepted, NOT_DENIED))
+      .where(and(eq(nameSpellings.initials, initials), WELL_KNOWN, isNotFound, NOT_DENIED, isNotSpeltLikeFound, isNotWrittenLikeBetterKnown))
       .groupBy(nameSpellings.fame, nameSpellings.name_id)
       .orderBy(desc(nameSpellings.fame), nameSpellings.name_id)
       .limit(limit)
