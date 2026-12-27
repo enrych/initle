@@ -1,74 +1,60 @@
-// A one-word spelling that is also an ordinary English word ("dog", "grain") counts only when the thing it names is
-// better known than the word's ordinary meaning: the film Dog doesn't make "dog" a name, Apple Inc. does make "apple"
-// one. When the word names a Wikidata kind (dog, the animal: its article's title, or a redirect to it), the name must
-// have more views than that article; when it's only in the ENABLE word list (public domain, the word-game standard), the name must be
-// well known. Spellings of more than one word are never blocked.
+// Common English words, and what each ordinarily means. A common word is one of the 50,000 most frequent words of
+// English film subtitles (OpenSubtitles 2018, counted by hermitdave/FrequencyWords, CC BY-SA 4.0) that is also in the
+// ENABLE dictionary (public domain): subtitles are full of names ("jonas" is the 6,313th word, "yonkers" the
+// 27,818th) and a dictionary has none. What a word ordinarily means is English Wikipedia's article of exactly that
+// title, reached directly or by a redirect of that title ("Friend" redirects to "Friendship"), its singular or
+// plural standing in when the word's own form has none; never a broader article found another way.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { matchKey } from "@initle/core";
-import { type Download, downloadAll } from "./download";
-import { displayNameOf, type IndexedName } from "./indexed-name";
+import { type Download, downloadAll, type Host } from "./download";
 
-// Pinned by commit and checked by SHA-256, so every import reads the same list (172,823 words). Fetched, not
-// committed: 1.7 MB the repo doesn't need, and the checksum makes it as fixed as a committed file.
-const ENABLE_HOST = { base: "https://raw.githubusercontent.com/dolph/dictionary", connections: 1 };
-const ENABLE_PATH = "694bf9529e986f9175dcbf5fe5875d111941b708/enable1.txt";
-const ENABLE_SHA256 = "3f16130220645692ed49c7134e24a18504c2ca55b3c012f7290e3e77c63b1a89";
-const ENABLE_FILE = "enable1.txt";
+// Each list is pinned by commit and checked by SHA-256, so every import reads the same words. Fetched, not committed:
+// files the repo doesn't need, and the checksum makes them as fixed as committed ones.
+const GITHUB_RAW: Host = { base: "https://raw.githubusercontent.com", connections: 1 };
+type WordList = { path: string; file: string; sha256: string };
+const ENABLE: WordList = {
+  path: "dolph/dictionary/694bf9529e986f9175dcbf5fe5875d111941b708/enable1.txt",
+  file: "enable1.txt",
+  sha256: "3f16130220645692ed49c7134e24a18504c2ca55b3c012f7290e3e77c63b1a89",
+};
+const FREQUENT: WordList = {
+  path: "hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/en/en_50k.txt",
+  file: "en_50k.txt",
+  sha256: "5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458",
+};
+const WORD_LISTS = [ENABLE, FREQUENT];
 
-/** Ordinary English words, as match keys: the dictionary's, and the kinds' with the fame of their meaning. */
-export type OrdinaryWords = { dictionary: ReadonlySet<string>; kindFame: ReadonlyMap<string, number> };
+/** A word's ordinary meaning: the Wikidata item of its article, and that article's fame. */
+export type WordMeaning = { item: number; fame: number };
 
-/** What the rule did to a name: the name with the spellings it kept (null when none is left), and its ordinary words. */
-export type CommonWordVerdict = { kept: IndexedName | null; blocked: string[]; keptForFame: string[] };
+/** The common words, as match keys, and the ordinary meaning of each that has an article. */
+export type OrdinaryWords = { common: ReadonlySet<string>; meanings: ReadonlyMap<string, WordMeaning> };
 
-export async function fetchWordList(dir: string): Promise<void> {
-  const download: Download = { path: ENABLE_PATH, file: join(dir, ENABLE_FILE) };
-  await downloadAll([download], [ENABLE_HOST], () => {});
-  const sha = createHash("sha256").update(await readFile(download.file)).digest("hex");
-  if (sha !== ENABLE_SHA256) throw new Error(`${download.file} isn't the pinned word list (SHA-256 ${sha}).`);
-}
-
-export async function readDictionary(dir: string): Promise<Set<string>> {
-  return new Set((await readFile(join(dir, ENABLE_FILE), "utf8")).split("\n").map(matchKey).filter(Boolean));
-}
-
-/** A kind of thing: its article's title, the titles that redirect to it, and its fame. */
-export type Kind = { title: string; redirects: readonly string[]; fame: number };
-
-/**
- * The fame of each word's ordinary meaning: the best known kind named by it. A kind is named by its title, and by a
- * redirect that is a dictionary word ("Sunflower" redirects to "Common sunflower"); other redirects to it are too
- * loose ("Pooch") to make a word ordinary.
- */
-export function kindFameOf(kinds: Iterable<Kind>, dictionary: ReadonlySet<string>): Map<string, number> {
-  const fame = new Map<string, number>();
-  for (const kind of kinds) {
-    const redirectWords = kind.redirects.map(wordOf).filter((word) => dictionary.has(word));
-    for (const word of [wordOf(kind.title), ...redirectWords]) if (word) fame.set(word, Math.max(fame.get(word) ?? 0, kind.fame));
+export async function fetchWordLists(dir: string): Promise<void> {
+  const downloads: Download[] = WORD_LISTS.map((list) => ({ path: list.path, file: join(dir, list.file) }));
+  await downloadAll(downloads, [GITHUB_RAW], () => {});
+  for (const list of WORD_LISTS) {
+    const sha = createHash("sha256").update(await readFile(join(dir, list.file))).digest("hex");
+    if (sha !== list.sha256) throw new Error(`${join(dir, list.file)} isn't the pinned word list (SHA-256 ${sha}).`);
   }
-  return fame;
 }
 
-const wordOf = (title: string) => matchKey(displayNameOf(title, null));
-
-export function applyCommonWordRule(name: IndexedName, words: OrdinaryWords, wellKnownFame: number): CommonWordVerdict {
-  const blocked: string[] = [];
-  const keptForFame: string[] = [];
-  const spellings = name.spellings.filter((spelling) => {
-    if (spelling.initials.length !== 1 || !isOrdinaryWord(spelling.matchKey, words)) return true;
-    const beatsTheWord = beats(name.fame, spelling.matchKey, words, wellKnownFame);
-    (beatsTheWord ? keptForFame : blocked).push(spelling.matchKey);
-    return beatsTheWord;
-  });
-  return { kept: spellings.length ? { ...name, spellings } : null, blocked, keptForFame };
+/** The common words as the frequency list writes them ("don't"), each once, by match key ("dont"). */
+export async function readCommonWords(dir: string): Promise<Map<string, string>> {
+  const dictionary = new Set((await readFile(join(dir, ENABLE.file), "utf8")).split("\n").map(matchKey));
+  const common = new Map<string, string>();
+  for (const line of (await readFile(join(dir, FREQUENT.file), "utf8")).split("\n")) {
+    const word = line.split(" ")[0]!;
+    const key = matchKey(word);
+    if (key && dictionary.has(key) && !common.has(key)) common.set(key, word);
+  }
+  return common;
 }
 
-const isOrdinaryWord = (word: string, words: OrdinaryWords) => words.kindFame.has(word) || words.dictionary.has(word);
-
-/** Is a name of this fame better known than the word's ordinary meaning? */
-function beats(fame: number, word: string, words: OrdinaryWords, wellKnownFame: number): boolean {
-  const kindFame = words.kindFame.get(word);
-  return kindFame === undefined ? fame >= wellKnownFame : fame > kindFame;
+/** The titles that may be a word's article, best first: the word itself, then its singular or plural. */
+export function titlesOf(word: string): string[] {
+  const otherForm = word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : `${word}s`;
+  return [word, otherForm].map((form) => form.charAt(0).toUpperCase() + form.slice(1));
 }

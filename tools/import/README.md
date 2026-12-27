@@ -131,20 +131,38 @@ named from there: `batches/names-<dump>`).
   Change the lists, then run fetch (it asks only for the changed classes) and build again.
 - **Which redirects**: `src/names/alias-redirects.ts` keeps a redirect only when editors tagged it as another name
   ("Redirects from alternative names", "… from initialisms", …) and not as a misspelling, a subtopic, a member and the like.
-- **Ordinary words** (`src/names/common-words.ts`): a one-word spelling that is an ordinary English word counts only when
-  the name is better known than the word. If a Wikidata kind has that name (the dog, the animal), the name needs more
-  views than the kind's article; if the word is only in the ENABLE list (downloaded at a pinned commit and checked by
-  SHA-256), it needs `--well-known-fame` (default `WELL_KNOWN_FAME` in `@initle/core`, the value `name_settings` is
-  seeded with). Blocked spellings aren't written, nor a name left with none; `review.md` lists samples of both ways.
+- **Common words** (`src/names/common-words.ts`): a common word is one of the 50,000 most frequent words of English
+  film subtitles (hermitdave/FrequencyWords, OpenSubtitles 2018) that is also in the ENABLE dictionary, which leaves
+  out the names subtitles are full of (Jonas, Brunswick): 32,641 words. Both lists are downloaded at a pinned commit and
+  checked by SHA-256. A one-word spelling that is a common word counts only when the name is better known than the
+  word's own Wikipedia article: the article of exactly that title (or its singular or plural), directly or by a redirect
+  of that title. A word with no article, or whose title is a disambiguation page, or whose article is the name itself
+  (Sun, Friends), counts.
+- **Aliases** (`src/names/indexed-name.ts`): an alias that is a common word counts only when it is the name's own title
+  or a disambiguated title of its article ("Apple (company)"), or the word's article is the name; an alias of three
+  letters or fewer counts only when it is the name's title or most viewed redirect (NASA, but not "MS" for Mississippi).
+- **Denied spellings** (`src/names/denied-spellings.ts`): insults and vandalism found in Wikidata's aliases, by name.
+  Add a line when a review shows one. `review.md` lists samples of every rule's work.
 - **Sources and licences**: Wikipedia's dumps (CC BY-SA; the import keeps titles, which are facts) from
   dumps.wikimedia.org and its mirror mirror.accum.se; Wikidata (CC0) through QLever (qlever.dev, which allows 600 s of
-  query time an hour; the import waits when it's used up); Wikimedia's page view dumps (CC0); the ENABLE word list (public domain). Downloads use the
+  query time an hour; the import waits when it's used up); Wikimedia's page view dumps (CC0); the ENABLE word list (public domain); hermitdave/FrequencyWords (CC BY-SA 4.0; the import keeps the words, which are facts). Downloads use the
   project's User-Agent, at most two connections to dumps.wikimedia.org and three to the mirror, and resume where they
   stopped.
 - **Idempotent**: each SQL file upserts its names by Wikidata item and replaces their spellings, so a file applied twice,
   or a publish stopped partway and run again, leaves the same rows. A name's `id` stays the same across yearly imports.
   A name production has that the batch hasn't loses its spellings (`unlist.sql`), so no lookup finds it, but its row
   stays: finds and rulings refer to names, and a name is never deleted or renumbered.
+
+### Owner steps (the full index in the dev database)
+
+The seed has only the best-known names (about 3,400); to play with all of them, load the whole batch into the dev D1
+(`apps/server/.wrangler`, about 1.5 GB, about 6 minutes) from the checkout you play in:
+
+1. `pnpm --filter server dev` once, so the dev database has its tables (it applies the migrations and the seed); stop it.
+2. `names publish batches/names-<dump> --local` and type the confirmation.
+3. `pnpm --filter server dev` again: the seed it reloads is a subset of the batch, so nothing changes.
+
+To load it again (a new build, or a fresh dev database), delete `batches/names-<dump>/applied-local.txt` first.
 
 ### Owner steps (production)
 

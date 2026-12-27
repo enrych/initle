@@ -24,4 +24,3 @@ export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";
-export { WELL_KNOWN_FAME } from "./names/well-known";

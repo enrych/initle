@@ -29,12 +29,6 @@ export const ALLOWED_CLASSES: readonly NameClass[] = [
   { id: "Q11446", label: "ship" },
 ];
 
-/**
- * Classes whose instances are kinds of thing, as much as classes are: a taxon (the common sunflower) is what an
- * ordinary word means, though Wikidata files it as an instance rather than a class.
- */
-export const KIND_CLASSES: readonly NameClass[] = [{ id: "Q16521", label: "taxon" }];
-
 /** Never a name, even when also typed as one of the above: Wikipedia's own pages, and kinds Wikidata files oddly. */
 export const DENIED_CLASSES: readonly NameClass[] = [
   { id: "Q17442446", label: "Wikimedia internal item" },

@@ -60,6 +60,20 @@ describe("initialsReadings: the character rules", () => {
     expect(initialsReadings("Mexican−American War")).toEqual(["MAW", "MW"]);
   });
 
+  it("reads a hyphenated phrase, one joined by a small word, only split: every word counts", () => {
+    expect(initialsReadings("Mother-in-Law")).toEqual(["MIL"]);
+    expect(initialsReadings("She-Hulk: Attorney-at-Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Jack-in-the-Box")).toEqual(["JITB"]);
+    expect(initialsReadings("Rock-and-Roll")).toEqual(["RAR"]);
+    expect(initialsReadings("Ab-Cd Ef-Gh Ij-Kl Mn-Op Man-of-War")).toEqual(["ACEGIKMOMOW", "AEIMMOW"]);
+  });
+
+  it("reads a colon as a word break, not part of a word", () => {
+    expect(initialsReadings("She-Hulk: Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("She-Hulk:Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Spider-Man: No Way Home")).toEqual(["SMNWH", "SNWH"]);
+  });
+
   it("reads each hyphenated word both ways, independently", () => {
     expect(initialsReadings("Jean-Paul Belmondo-Smith")).toEqual(["JB", "JBS", "JPB", "JPBS"]);
   });

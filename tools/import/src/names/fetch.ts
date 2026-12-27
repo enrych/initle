@@ -2,7 +2,7 @@
 // fetches only what's missing. Downloaded files are data, read by the import, never run.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fetchWordList } from "./common-words";
+import { fetchWordLists } from "./common-words";
 import { type Download, downloadAll, type Host } from "./download";
 import { fetchPageviews, yearBefore } from "./pageviews";
 import { fetchClasses } from "./wikidata-classes";
@@ -10,7 +10,7 @@ import { DUMP_TABLES, dumpFile } from "./wikipedia-dump";
 
 export const CACHE_DIR = join(import.meta.dirname, "..", "..", ".cache");
 const RUN_FILE = join(CACHE_DIR, "names-run.json");
-export const WORD_LIST_DIR = join(CACHE_DIR, "enable");
+export const WORD_LIST_DIR = join(CACHE_DIR, "word-lists");
 
 // The official host takes two connections from one client; mirror.accum.se (an official mirror) takes three more.
 const ENWIKI_HOSTS: Host[] = [
@@ -31,8 +31,8 @@ export async function fetchStep({ dumpDate, today }: { dumpDate: string; today: 
   await downloadAll(DUMP_TABLES.map((table) => dumpDownload(dumpDate, table)), ENWIKI_HOSTS, () => {});
   console.log(`Wikidata classes, as of ${today}…`);
   await fetchClasses(wikidataDir(run));
-  console.log("The ENABLE word list…");
-  await fetchWordList(WORD_LIST_DIR);
+  console.log("The word lists (common words)…");
+  await fetchWordLists(WORD_LIST_DIR);
   console.log(`Page views, ${run.months[0]} to ${run.months.at(-1)}…`);
   await fetchPageviews(CACHE_DIR, run.months, PAGEVIEW_HOSTS);
   await writeFile(RUN_FILE, JSON.stringify(run, null, 2));

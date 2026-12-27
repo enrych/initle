@@ -1,7 +1,7 @@
 // A name's initials and the keys it is matched by, the rows of name_spellings: one owner for the importer, the server
 // and the web.
 import { soundKey } from "./sound-key";
-import { splitWords, type Word } from "./words";
+import { isHyphenatedPhrase, splitWords, type Word } from "./words";
 
 /** One accepted way to type a name: its initials ("SM") and its match key ("spiderman"). */
 export type NameSpelling = { initials: string; matchKey: string; soundKey: string };
@@ -31,13 +31,16 @@ export const MAX_HYPHENATED_WORDS_READ_EACH_WAY = 3;
 function variantsOf(name: string): string[][] {
   const { words, hasDigits, hasOtherScript } = splitWords(name);
   if (hasDigits || hasOtherScript || !words.length) return [];
-  if (words.filter((word) => word.parts.length > 1).length > MAX_HYPHENATED_WORDS_READ_EACH_WAY)
-    return [words.map((word) => word.parts.join("")), words.flatMap((word) => word.parts)];
+  if (words.filter((word) => readingsOfWord(word).length > 1).length > MAX_HYPHENATED_WORDS_READ_EACH_WAY)
+    return [words.flatMap((word) => readingsOfWord(word)[0]!), words.flatMap((word) => word.parts)];
   return words.reduce<string[][]>((variants, word) => variants.flatMap((variant) => readingsOfWord(word).map((reading) => [...variant, ...reading])), [[]]);
 }
 
-/** A word as one word, and a hyphenated word also as its parts. */
-const readingsOfWord = (word: Word): string[][] => (word.parts.length > 1 ? [[word.parts.join("")], word.parts] : [word.parts]);
+/** A word as one word, and a hyphenated word also as its parts; a hyphenated phrase only as its parts. */
+function readingsOfWord(word: Word): string[][] {
+  if (word.parts.length === 1 || isHyphenatedPhrase(word)) return [word.parts];
+  return [[word.parts.join("")], word.parts];
+}
 
 const initialsOf = (words: readonly string[]) => words.map((word) => word[0]!.toUpperCase()).join("");
 

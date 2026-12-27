@@ -14,6 +14,7 @@ const ARTICLE_NAMESPACE = "0";
 const CATEGORY_NAMESPACE = "14";
 const WIKIBASE_ITEM = "wikibase_item";
 const IS_REDIRECT = "1";
+const DISAMBIGUATION = "disambiguation";
 
 /** The articles about these Wikidata items, with their redirects in the article namespace (not to a section). */
 export async function readArticles(dir: string, items: ReadonlySet<number>): Promise<Article[]> {
@@ -26,7 +27,67 @@ export async function readArticles(dir: string, items: ReadonlySet<number>): Pro
   return articles;
 }
 
+/**
+ * The Wikidata item of the article each of these titles is, or redirects to (not to a section of one); a title of a
+ * disambiguation page, or of no page, has none.
+ */
+export async function readTitleItems(dir: string, titles: ReadonlySet<string>): Promise<Map<string, number>> {
+  const pages = await readPagesTitled(dir, titles);
+  const redirectTargets = await readRedirectTargetTitles(dir, new Set([...pages.values()].filter((page) => page.isRedirect).map((page) => page.pageId)));
+  const targets = await readPagesTitled(dir, new Set(redirectTargets.values()));
+  const articleOf = (page: TitledPage) => (page.isRedirect ? targets.get(redirectTargets.get(page.pageId) ?? "") : page);
+  const articles = new Map<string, number>();
+  for (const [title, page] of pages) {
+    const article = articleOf(page);
+    if (article && !article.isRedirect) articles.set(title, article.pageId);
+  }
+  const items = await readPageItems(dir, new Set(articles.values()));
+  const titleItems = new Map<string, number>();
+  for (const [title, pageId] of articles) {
+    const item = items.get(pageId);
+    if (item !== undefined) titleItems.set(title, item);
+  }
+  return titleItems;
+}
+
 export const dumpFile = (dir: string, table: (typeof DUMP_TABLES)[number]) => join(dir, `${table}.sql.gz`);
+
+type TitledPage = { pageId: number; isRedirect: boolean };
+
+/** The article-namespace pages of these titles. */
+async function readPagesTitled(dir: string, titles: ReadonlySet<string>): Promise<Map<string, TitledPage>> {
+  const pages = new Map<string, TitledPage>();
+  for await (const line of dumpRowLines(dumpFile(dir, "page"))) {
+    const [pageId, namespace, title, isRedirect] = valuesOf(line, 4);
+    if (namespace === ARTICLE_NAMESPACE && titles.has(title!)) pages.set(title!, { pageId: Number(pageId), isRedirect: isRedirect === IS_REDIRECT });
+  }
+  return pages;
+}
+
+/** The title each of these redirects leads to, for redirects to a whole article. */
+async function readRedirectTargetTitles(dir: string, redirectIds: ReadonlySet<number>): Promise<Map<number, string>> {
+  const targets = new Map<number, string>();
+  for await (const line of dumpRowLines(dumpFile(dir, "redirect"))) {
+    const [from, namespace, title, interwiki, fragment] = valuesOf(line, 5);
+    if (namespace === ARTICLE_NAMESPACE && !interwiki && !fragment && redirectIds.has(Number(from))) targets.set(Number(from), title!);
+  }
+  return targets;
+}
+
+/** The Wikidata item of each of these pages, leaving out disambiguation pages. */
+async function readPageItems(dir: string, pageIds: ReadonlySet<number>): Promise<Map<number, number>> {
+  const items = new Map<number, number>();
+  const disambiguations = new Set<number>();
+  for await (const line of dumpRowLines(dumpFile(dir, "page_props"))) {
+    const page = firstNumberOf(line);
+    if (!pageIds.has(page)) continue;
+    const [, name, value] = valuesOf(line, 3);
+    if (name === DISAMBIGUATION) disambiguations.add(page);
+    if (name === WIKIBASE_ITEM && value?.startsWith("Q")) items.set(page, Number(value.slice(1)));
+  }
+  for (const page of disambiguations) items.delete(page);
+  return items;
+}
 
 /** Each page's Wikidata item, for the pages about these items. */
 async function readArticleItems(dir: string, items: ReadonlySet<number>): Promise<Map<number, number>> {

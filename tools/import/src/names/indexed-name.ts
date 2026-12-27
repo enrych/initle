@@ -1,13 +1,30 @@
-// A name as the import writes it: the thing, its fame and every accepted spelling (its title and its alternate names).
-import { type NameSpelling, spellingsOf } from "@initle/core";
+// A name as the import writes it: the thing, its fame and every accepted spelling (its title and its alternate names),
+// with the rules that decide which spellings count.
+import { matchKey, type NameSpelling, spellingsOf } from "@initle/core";
+import type { OrdinaryWords } from "./common-words";
+import { endsWithLegalForm } from "./legal-forms";
 
 /** A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42). */
 export type IndexedName = { wikidataId: number; name: string; fame: number; spellings: NameSpelling[] };
 
-/** What a name is made from: its article's title, its item's English label (null when it has none), its aliases. */
-type NameSource = { wikidataId: number; title: string; label: string | null; aliases: readonly string[]; fame: number };
+/**
+ * What a name is made from: its article's title, its item's English label (null when it has none), its alternate
+ * names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has none), and its fame.
+ */
+export type NameSource = { wikidataId: number; title: string; label: string | null; aliases: readonly string[]; mainRedirect: string | null; fame: number };
+
+/** What decides a name's spellings beyond its own: the common words and spellings denied by name ("Bulliam"). */
+export type SpellingRules = { words: OrdinaryWords; denied: ReadonlyMap<number, ReadonlySet<string>> };
+
+/** The spellings each rule left out or let through, by match key, for review.md. */
+export type SpellingVerdicts = { blocked: string[]; keptForFame: string[]; commonAliases: string[]; shortAliases: string[]; legalForms: string[]; denied: string[] };
+
+/** A name as shown, what is written of it (null when no spelling is left), and the rules' verdicts on its spellings. */
+export type IndexedResult = { name: string; kept: IndexedName | null; verdicts: SpellingVerdicts };
 
 const DISAMBIGUATION = /\s+\([^()]*\)$/;
+// An alias this short ("MS", "co") is an abbreviation shared by too many things to name one, unless it is the name.
+const SHORT_ALIAS_LETTERS = 3;
 
 /**
  * A Wikipedia title as shown: "Thriller (album)" → "Thriller". Brackets at its end are a disambiguation unless the
@@ -20,16 +37,76 @@ export function displayNameOf(title: string, label: string | null): string {
 }
 
 /**
- * The name with the spellings of its title and alternate names, each kept once; null when its own name is left out
- * (a name with digits doesn't count, even if an alternate name has none).
+ * The name with the spellings of its title and of the alternate names the rules let through, each kept once; null
+ * when its own name is left out (a name with digits doesn't count, even if an alternate name has none).
  */
-export function indexName(source: NameSource): IndexedName | null {
+export function indexName(source: NameSource, rules: SpellingRules): IndexedResult | null {
+  const verdicts: SpellingVerdicts = { blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [] };
   const name = displayNameOf(source.title, source.label);
   const own = spellingsOf(name);
   if (!own.length) return null;
-  const spellings = new Map(own.map((spelling) => [spellingId(spelling), spelling]));
-  for (const alias of source.aliases) for (const spelling of spellingsOf(displayNameOf(alias, null))) if (!spellings.has(spellingId(spelling))) spellings.set(spellingId(spelling), spelling);
-  return { wikidataId: source.wikidataId, name, fame: source.fame, spellings: [...spellings.values()] };
+  const withAliases = addAliases(own, source, rules.words, verdicts);
+  const allowed = withoutDenied(withAliases, rules.denied.get(source.wikidataId), verdicts);
+  const spellings = allowed.filter((spelling) => beatsTheWord(spelling, source, rules.words, verdicts));
+  return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, fame: source.fame, spellings } : null, verdicts };
 }
+
+/**
+ * The own spellings, then each alias's. An alias is left out when it ends in a company's legal form ("Spotify AB"),
+ * when it is short and isn't the name's title or main
+ * redirect, or when it is a common word and isn't the name's own title: "Punter" isn't Ricky Ponting's. A title with
+ * a disambiguation is the article's own name ("Apple (company)" names Apple Inc. "Apple"), and so is a word whose
+ * own article is the name ("Yonkers" leads to Yonkers, New York).
+ */
+function addAliases(own: readonly NameSpelling[], source: NameSource, words: OrdinaryWords, verdicts: SpellingVerdicts): NameSpelling[] {
+  const spellings = new Map(own.map((spelling) => [spellingId(spelling), spelling]));
+  const ownKeys = new Set(own.map((spelling) => spelling.matchKey));
+  const mainRedirect = source.mainRedirect ? spellingsOf(displayNameOf(source.mainRedirect, null)) : [];
+  const titleKeys = new Set([...ownKeys, ...mainRedirect.map((spelling) => spelling.matchKey)]);
+  for (const alias of source.aliases) {
+    const shown = displayNameOf(alias, null);
+    if (endsWithLegalForm(shown)) {
+      verdicts.legalForms.push(matchKey(shown));
+      continue;
+    }
+    const namesTheArticle = shown !== alias.replace(/_/g, " ").trim();
+    for (const spelling of spellingsOf(shown)) {
+      if (spellings.has(spellingId(spelling))) continue;
+      const isShort = spelling.matchKey.length <= SHORT_ALIAS_LETTERS && !titleKeys.has(spelling.matchKey);
+      const isOtherWord = isCommonWord(spelling, words) && !namesTheArticle && !ownKeys.has(spelling.matchKey) && !isWordForName(spelling, source, words);
+      if (isShort) verdicts.shortAliases.push(spelling.matchKey);
+      else if (isOtherWord) verdicts.commonAliases.push(spelling.matchKey);
+      else spellings.set(spellingId(spelling), spelling);
+    }
+  }
+  return [...spellings.values()];
+}
+
+function withoutDenied(spellings: readonly NameSpelling[], denied: ReadonlySet<string> | undefined, verdicts: SpellingVerdicts): NameSpelling[] {
+  if (!denied) return [...spellings];
+  return spellings.filter((spelling) => {
+    if (!denied.has(spelling.matchKey)) return true;
+    verdicts.denied.push(spelling.matchKey);
+    return false;
+  });
+}
+
+/**
+ * A common word counts as this name's spelling only when the name is better known than the word's ordinary meaning:
+ * the film Dog doesn't make "dog" a name, Apple Inc. does make "apple" one. A word whose article is the name itself
+ * ("Sun"), or that has no article of its own, counts.
+ */
+function beatsTheWord(spelling: NameSpelling, source: NameSource, words: OrdinaryWords, verdicts: SpellingVerdicts): boolean {
+  if (!isCommonWord(spelling, words)) return true;
+  const meaning = words.meanings.get(spelling.matchKey);
+  if (!meaning || meaning.item === source.wikidataId) return true;
+  const beats = source.fame > meaning.fame;
+  (beats ? verdicts.keptForFame : verdicts.blocked).push(spelling.matchKey);
+  return beats;
+}
+
+const isWordForName = (spelling: NameSpelling, source: NameSource, words: OrdinaryWords) => words.meanings.get(spelling.matchKey)?.item === source.wikidataId;
+
+const isCommonWord = (spelling: NameSpelling, words: OrdinaryWords) => spelling.initials.length === 1 && words.common.has(spelling.matchKey);
 
 const spellingId = (spelling: NameSpelling) => `${spelling.initials}:${spelling.matchKey}`;
