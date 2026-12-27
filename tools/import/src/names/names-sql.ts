@@ -2,7 +2,7 @@
 // again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); of its spellings, those no
 // longer made are deleted and new ones inserted, so a spelling that stays keeps its row (and its id). Each spelling
 // carries its name's fame (name_spellings.fame, an index's copy): the import is its one writer, from the name's row.
-// A name carries its short description and each spelling the text it is read from, for the reveal.
+// A name carries its details and each spelling the text it is read from, for the reveal.
 import { names, nameSpellings, type SQL, sql } from "@initle/db";
 import { columnName, literalSql, statement, tableName } from "../sql-literals";
 import type { IndexedName } from "./indexed-name";
@@ -21,7 +21,8 @@ const NAME_ID = columnName(nameSpellings.name_id);
 const FAME = columnName(nameSpellings.fame);
 const SPELLING = columnName(nameSpellings.spelling);
 const NAME = columnName(names.name);
-const DESCRIPTION = columnName(names.description);
+// A name's details, in the order its rows write them.
+const DETAILS = [names.description, names.image, names.kind, names.year, names.country].map(columnName);
 const WIKIDATA_ID = columnName(names.wikidata_id);
 
 /** A group of names written together: their rows and their spellings' rows, as SQL, each under the statement limit. */
@@ -37,7 +38,7 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   const groups: Group[] = [];
   let group: Group | null = null;
   for (const name of indexed) {
-    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.description}, ${name.fame})`);
+    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.details.description}, ${name.details.image}, ${name.details.kind}, ${name.details.year}, ${name.details.country}, ${name.fame})`);
     const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling})`));
     const nameBytes = bytesOf([nameRow]);
     const spellingBytes = bytesOf(spellingRows);
@@ -64,8 +65,8 @@ const words = (...parts: SQL[]) => sql.join(parts, sql.raw(" "));
 const upsertNames = (group: Group) =>
   statement(
     words(
-      sql`INSERT INTO ${NAMES} (${WIKIDATA_ID}, ${NAME}, ${DESCRIPTION}, ${columnName(names.fame)}) VALUES ${values(group.nameRows)}`,
-      sql`ON CONFLICT (${WIKIDATA_ID}) DO UPDATE SET ${NAME} = excluded.${NAME}, ${DESCRIPTION} = excluded.${DESCRIPTION}, ${columnName(names.fame)} = excluded.${columnName(names.fame)}`,
+      sql`INSERT INTO ${NAMES} (${WIKIDATA_ID}, ${NAME}, ${sql.join(DETAILS, sql`, `)}, ${columnName(names.fame)}) VALUES ${values(group.nameRows)}`,
+      sql`ON CONFLICT (${WIKIDATA_ID}) DO UPDATE SET ${sql.join([NAME, ...DETAILS, columnName(names.fame)].map((column) => sql`${column} = excluded.${column}`), sql`, `)}`,
     ),
   );
 

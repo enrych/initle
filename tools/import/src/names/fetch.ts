@@ -6,6 +6,7 @@ import { fetchWordLists } from "./common-words";
 import { type Download, downloadAll, type Host } from "./download";
 import { fetchPageviews, yearBefore } from "./pageviews";
 import { fetchClasses } from "./wikidata-classes";
+import { fetchFacts } from "./wikidata-facts";
 import { DUMP_TABLES, dumpFile } from "./wikipedia-dump";
 
 export const CACHE_DIR = join(import.meta.dirname, "..", "..", ".cache");
@@ -31,6 +32,7 @@ export async function fetchStep({ dumpDate, today }: { dumpDate: string; today: 
   await downloadAll(DUMP_TABLES.map((table) => dumpDownload(dumpDate, table)), ENWIKI_HOSTS, () => {});
   console.log(`Wikidata classes, as of ${today}…`);
   await fetchClasses(wikidataDir(run));
+  await fetchFacts(wikidataDir(run));
   console.log("The word lists (common words)…");
   await fetchWordLists(WORD_LIST_DIR);
   console.log(`Page views, ${run.months[0]} to ${run.months.at(-1)}…`);

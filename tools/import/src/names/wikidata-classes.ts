@@ -17,7 +17,7 @@ type NameItems = Map<number, number[]>;
 const ENGLISH_LANGUAGES = ["en", "mul"];
 /** An item's English label wins over its "mul" one. */
 const ENGLISH_TAG = '"@en';
-const ENGLISH_ARTICLE = "?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> .";
+export const ENGLISH_ARTICLE = "?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> .";
 
 export async function fetchClasses(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
@@ -101,15 +101,15 @@ async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, 
   return { allowedRoots, denied };
 }
 
-const INSTANCES_FILE = "instances.tsv";
+export const INSTANCES_FILE = "instances.tsv";
 const KINDS_FILE = "kinds.tsv";
 const LABELS_FILE = "bracket-labels-en-mul.tsv";
 // An answer of millions of rows is fetched in parts, items by the first digit of their id, so each stays well inside
 // QLever's time per query and its budget, and a part cut short is fetched again alone. The parts compare the id as
 // text: QLever's comparison of IRIs (?item < wd:Q45) skips items it stores apart, without an error.
 const ENTITY = "http://www.wikidata.org/entity/Q";
-type ItemPart = { number: number; filter: string };
-const ITEM_PARTS: ItemPart[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit, i) => ({
+export type ItemPart = { number: number; filter: string };
+export const ITEM_PARTS: ItemPart[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit, i) => ({
   number: i + 1,
   filter: `STRSTARTS(STR(?item), "${ENTITY}${digit}")`,
 }));
@@ -122,7 +122,7 @@ const classesHash = () =>
     .digest("hex")
     .slice(0, 12);
 
-async function fetchOnce(file: string, query: { select: string; where: string }): Promise<void> {
+export async function fetchOnce(file: string, query: { select: string; where: string }): Promise<void> {
   try {
     await access(file);
     return;
@@ -134,7 +134,7 @@ async function fetchOnce(file: string, query: { select: string; where: string })
 }
 
 /** A TSV answer's rows, its header skipped. */
-async function* tsvRows(file: string): AsyncGenerator<string[]> {
+export async function* tsvRows(file: string): AsyncGenerator<string[]> {
   let header = true;
   for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
     if (header) {

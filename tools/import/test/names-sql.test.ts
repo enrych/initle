@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { displayNameOf, indexName, type SpellingRules } from "../src/names/indexed-name";
+import { NameKind } from "../src/names/name-kinds";
 import { namesSql } from "../src/names/names-sql";
 import { unlistSql } from "../src/names/publish";
 
@@ -49,17 +50,17 @@ describe("names SQL", () => {
 });
 
 describe("what the reveal shows", () => {
-  it("writes each name's short description and each spelling as written, and rewrites both on the next build", () => {
+  it("writes each name's details and each spelling as written, and rewrites them on the next build", () => {
     const db = migrated();
-    const augustine = { ...nameOf(8018, "Augustine of Hippo", ["Saint Augustine"]), description: "Bishop and theologian (354–430)" };
-    apply(db, namesSql([augustine]));
-    expect(db.prepare("SELECT description FROM names").get()).toEqual({ description: "Bishop and theologian (354–430)" });
+    const details = { description: "Bishop and theologian (354–430)", image: "Augustine_Lateran.jpg", kind: NameKind.Person, year: 354, country: "DZ" };
+    apply(db, namesSql([{ ...nameOf(8018, "Augustine of Hippo", ["Saint Augustine"]), details }]));
+    expect(db.prepare("SELECT description, image, kind, year, country FROM names").get()).toEqual(details);
     expect(db.prepare("SELECT match_key, spelling FROM name_spellings ORDER BY match_key").all()).toEqual([
       { match_key: "augustineofhippo", spelling: "Augustine of Hippo" },
       { match_key: "saintaugustine", spelling: "Saint Augustine" },
     ]);
-    apply(db, namesSql([{ ...nameOf(8018, "Augustine of Hippo", ["Saint augustine"]), description: null }]));
-    expect(db.prepare("SELECT description FROM names").get()).toEqual({ description: null });
+    apply(db, namesSql([nameOf(8018, "Augustine of Hippo", ["Saint augustine"])]));
+    expect(db.prepare("SELECT description, image, kind, year, country FROM names").get()).toEqual({ ...NO_DETAILS });
     expect(db.prepare("SELECT spelling FROM name_spellings WHERE match_key = 'saintaugustine'").get()).toEqual({ spelling: "Saint augustine" });
   });
 });
@@ -86,9 +87,10 @@ describe("publishing a new year's index", () => {
 const D1_STATEMENT_BYTES = 100_000;
 const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "0037_name_display.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
 
+const NO_DETAILS = { description: null, image: null, kind: NameKind.Other, year: null, country: null };
 // No common words and nothing denied: these tests are about the SQL, not the spelling rules.
 const NO_RULES: SpellingRules = { words: { common: new Set(), meanings: new Map() }, denied: new Map() };
-const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, description: null, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;
+const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;
 
 /** Letters for a number, so made-up names have no digits: 0 → "A", 27 → "BB". */
 const letters = (n: number) => n.toString(26).replace(/./g, (digit) => String.fromCharCode(65 + parseInt(digit, 26)));
@@ -119,11 +121,11 @@ describe("indexName", () => {
   });
 
   it("leaves out a name with digits, even when an alternate name has none", () => {
-    expect(indexName({ wikidataId: 1, title: "Blink-182", description: null, label: "Blink-182", aliases: ["Blink"], mainRedirect: null, fame: 1 }, NO_RULES)).toBeNull();
+    expect(indexName({ wikidataId: 1, title: "Blink-182", details: NO_DETAILS, label: "Blink-182", aliases: ["Blink"], mainRedirect: null, fame: 1 }, NO_RULES)).toBeNull();
   });
 
   it("keeps each spelling once and drops alternate names with digits", () => {
-    const name = indexName({ wikidataId: 8337, title: "Shah Rukh Khan", description: "Indian actor (born 1965)", label: "Shah Rukh Khan", aliases: ["King Khan", "Shahrukh Khan", "shah rukh khan", "SRK 2"], mainRedirect: null, fame: 1 }, NO_RULES)!.kept!;
+    const name = indexName({ wikidataId: 8337, title: "Shah Rukh Khan", details: NO_DETAILS, label: "Shah Rukh Khan", aliases: ["King Khan", "Shahrukh Khan", "shah rukh khan", "SRK 2"], mainRedirect: null, fame: 1 }, NO_RULES)!.kept!;
     expect(name.spellings.map((s) => `${s.initials}:${s.matchKey}`)).toEqual(["SRK:shahrukhkhan", "KK:kingkhan", "SK:shahrukhkhan"]);
   });
 });

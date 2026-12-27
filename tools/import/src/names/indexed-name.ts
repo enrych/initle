@@ -3,25 +3,29 @@
 import { matchKey, type NameSpelling, spellingsOf } from "@initle/core";
 import type { OrdinaryWords } from "./common-words";
 import { endsWithLegalForm } from "./legal-forms";
+import type { NameKind } from "./name-kinds";
 
 /** A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows. */
 export type IndexedSpelling = NameSpelling & { spelling: string };
 
 /**
- * A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42), `description` its article's short
- * description (null when it has none).
+ * What the reveal shows of a name besides its spellings: its article's short description and free lead image, its
+ * kind, a year (negative before the common era) and a country (ISO 3166-1 alpha-2); each null when unknown.
  */
-export type IndexedName = { wikidataId: number; name: string; description: string | null; fame: number; spellings: IndexedSpelling[] };
+export type NameDetails = { description: string | null; image: string | null; kind: NameKind; year: number | null; country: string | null };
+
+/** A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42). */
+export type IndexedName = { wikidataId: number; name: string; details: NameDetails; fame: number; spellings: IndexedSpelling[] };
 
 /**
- * What a name is made from: its article's title and short description, its item's English label (null when it has
- * none), its alternate names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has
- * none), and its fame.
+ * What a name is made from: its article's title, its details, its item's English label (null when it has none), its
+ * alternate names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has none), and its
+ * fame.
  */
 export type NameSource = {
   wikidataId: number;
   title: string;
-  description: string | null;
+  details: NameDetails;
   label: string | null;
   aliases: readonly string[];
   mainRedirect: string | null;
@@ -63,7 +67,7 @@ export function indexName(source: NameSource, rules: SpellingRules): IndexedResu
   const withAliases = addAliases(own, source, rules.words, verdicts);
   const allowed = withoutDenied(withAliases, rules.denied.get(source.wikidataId), verdicts);
   const spellings = allowed.filter((spelling) => beatsTheWord(spelling, source, rules.words, verdicts));
-  return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, description: source.description, fame: source.fame, spellings } : null, verdicts };
+  return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, details: source.details, fame: source.fame, spellings } : null, verdicts };
 }
 
 /**

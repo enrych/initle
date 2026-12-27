@@ -17,6 +17,7 @@ import { type IndexedName, indexName, type NameSource, type SpellingRules, type 
 import { namesSql } from "./names-sql";
 import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
+import { type ItemFacts, readFacts } from "./wikidata-facts";
 import { readBracketLabels, readKinds, readNameItems, readWikidataAliases } from "./wikidata-classes";
 import { type Article, readArticles, readTitleItems } from "./wikipedia-dump";
 
@@ -73,12 +74,13 @@ function ordinaryWords(commonWords: ReadonlyMap<string, string>, wordItems: Read
 }
 
 /** What decides a name's display and spellings beyond its article. */
-type NameRules = { labels: ReadonlyMap<number, string>; wikidataAliases: ReadonlyMap<number, string[]>; spellings: SpellingRules };
+type NameRules = { labels: ReadonlyMap<number, string>; wikidataAliases: ReadonlyMap<number, string[]>; facts: ReadonlyMap<number, ItemFacts>; spellings: SpellingRules };
 
 async function readRules(run: NamesRun, nameArticles: readonly Article[], words: OrdinaryWords): Promise<NameRules> {
   return {
     labels: await readBracketLabels(wikidataDir(run)),
     wikidataAliases: await readWikidataAliases(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
+    facts: await readFacts(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
     spellings: { words, denied: deniedByName(DENIED_SPELLINGS) },
   };
 }
@@ -124,7 +126,7 @@ function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number,
     const source: NameSource = {
       wikidataId: article.item,
       title: article.title,
-      description: article.description,
+      details: { ...article.props, ...rules.facts.get(article.item)! },
       label: rules.labels.get(article.item) ?? null,
       aliases: article.redirects.filter((r) => isAliasRedirect(r.categories)).map((r) => r.title),
       mainRedirect: views.mainRedirects.get(article.pageId) ?? null,

@@ -143,6 +143,10 @@ named from there: `batches/names-<dump>`).
   letters or fewer counts only when it is the name's title or most viewed redirect (NASA, but not "MS" for Mississippi).
 - **Denied spellings** (`src/names/denied-spellings.ts`): insults and vandalism found in Wikidata's aliases, by name.
   Add a line when a review shows one. `review.md` lists samples of every rule's work.
+- **Details for the reveal**: each spelling keeps the text it is read from; each name gets its article's short
+  description and free lead image's Commons file name (`page_props`), a kind (`src/names/name-kinds.ts`, the first of
+  a fixed list its Wikidata classes fit, else "other"), a year (publication, inception, birth or start, the first it
+  has) and a country (origin, citizenship or country, as ISO 3166-1 alpha-2), from QLever's `facts-NN.tsv` parts.
 - **Sources and licences**: Wikipedia's dumps (CC BY-SA; the import keeps titles, which are facts) from
   dumps.wikimedia.org and its mirror mirror.accum.se; Wikidata (CC0) through QLever (qlever.dev, which allows 600 s of
   query time an hour; the import waits when it's used up); Wikimedia's page view dumps (CC0); the ENABLE word list (public domain); hermitdave/FrequencyWords (CC BY-SA 4.0; the import keeps the words, which are facts). Downloads use the

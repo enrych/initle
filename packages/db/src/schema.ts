@@ -297,13 +297,23 @@ export const names = sqliteTable(
     wikidata_id: integer().notNull().unique(),
     name: text().notNull(),
     fame: integer().notNull(),
-    // Wikipedia's short description; null when it has none, or the import hasn't written one yet.
+    // What the reveal shows; each null when the sources have none, or the import hasn't written one yet.
+    // Wikipedia's short description.
     description: text(),
+    // The importer's display kind ("film"; tools/import name-kinds.ts owns the set).
+    kind: text(),
+    // Negative before the common era.
+    year: integer(),
+    // ISO 3166-1 alpha-2.
+    country: text(),
+    // The free lead image's Wikimedia Commons file name.
+    image: text(),
   },
   () => [
     check("names_wikidata_id", sql`wikidata_id > 0`),
     check("names_name", sql`trim(name) <> ''`),
     check("names_fame", sql`fame >= 0`),
+    check("names_country", sql`country GLOB '[A-Z][A-Z]'`),
   ],
 );
 

@@ -6,6 +6,7 @@ import type { BuiltName } from "./build";
 import type { NameClass } from "./classes";
 import type { NamesRun } from "./fetch";
 import type { SpellingVerdicts } from "./indexed-name";
+import { NameKind } from "./name-kinds";
 
 /** The spelling rules' work, each spelling with its name ("dog (Dog)"), and the names left with no spelling. */
 export type SpellingRulesReport = SpellingVerdicts & { namesLeftOut: number };
@@ -28,12 +29,13 @@ const SAMPLE_SIZE = 200;
 const COMMON_WORD_SAMPLE_SIZE = 100;
 const WIKIDATA_ALIAS_SAMPLE_SIZE = 50;
 const ALIAS_SAMPLE_SIZE = 50;
+const DETAILS_SAMPLE_SIZE = 20;
 // The same sample on every build of the same names, so two reviews can be compared.
 const SAMPLE_SEED = 189;
 const WIKIDATA_SOURCE = /^wikidata:Q(\d+)$/;
 
 export function reviewMarkdown(report: BuildReport): string {
-  return [header(report), classTable(report), sample(report.names), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report.spellingRules), puzzleCoverage(report)].join("\n\n") + "\n";
+  return [header(report), classTable(report), sample(report.names), detailsSection(report.names), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report.spellingRules), puzzleCoverage(report)].join("\n\n") + "\n";
 }
 
 function header({ run, articles, redirects, aliases, names, spellingRules }: BuildReport): string {
@@ -60,6 +62,25 @@ function classTable({ names, classes }: BuildReport): string {
 function sample(names: readonly BuiltName[]): string {
   const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, SAMPLE_SIZE);
   return [`## ${SAMPLE_SIZE} names at random`, "", picked.map((n) => `${n.name} (Q${n.wikidataId}, ${n.fame} views)`).join(" · ")].join("\n");
+}
+
+/** How many names have each detail, by kind, and some names with all of theirs. */
+function detailsSection(names: readonly BuiltName[]): string {
+  const share = (has: (name: BuiltName) => boolean) => `${((100 * names.filter(has).length) / names.length).toFixed(1)}%`;
+  const kinds = new Map<string, number>();
+  for (const name of names) kinds.set(name.details.kind, (kinds.get(name.details.kind) ?? 0) + 1);
+  const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, DETAILS_SAMPLE_SIZE);
+  return [
+    "## Details for the reveal",
+    "",
+    `Names with a description ${share((n) => n.details.description !== null)}, an image ${share((n) => n.details.image !== null)}, a kind other than other ${share((n) => n.details.kind !== NameKind.Other)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
+    "",
+    `Kinds: ${[...kinds].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${kind} ${count}`).join(" · ")}`,
+    "",
+    `${DETAILS_SAMPLE_SIZE} at random:`,
+    "",
+    ...picked.map((n) => `- ${n.name} (Q${n.wikidataId}): ${n.details.kind}, ${n.details.year ?? "-"}, ${n.details.country ?? "-"}, "${n.details.description ?? "-"}", ${n.details.image ?? "-"}; spellings ${n.spellings.map((s) => `${s.initials} "${s.spelling}"`).join(", ")}`),
+  ].join("\n");
 }
 
 function wikidataAliasSection(added: readonly string[]): string {

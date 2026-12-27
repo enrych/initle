@@ -5,6 +5,7 @@ import { matchKey } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type OrdinaryWords, readCommonWords, titlesOf } from "../src/names/common-words";
 import { DENIED_SPELLINGS } from "../src/names/denied-spellings";
+import { NameKind } from "../src/names/name-kinds";
 import { indexName, type NameSource, type SpellingRules } from "../src/names/indexed-name";
 
 // The two lists as they are written: the frequency list ("word count", most frequent first) has names; ENABLE has
@@ -45,7 +46,7 @@ async function rules(): Promise<SpellingRules> {
 const source = (wikidataId: number, title: string, fame: number, aliases: string[] = [], mainRedirect: string | null = null): NameSource => ({
   wikidataId,
   title,
-  description: null,
+  details: { description: null, image: null, kind: NameKind.Other, year: null, country: null },
   label: null,
   aliases,
   mainRedirect,
