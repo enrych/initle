@@ -38,8 +38,8 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
  * that use them: solo-game (start, reveal), solo-entry, solo-report, invite-answer, room (create), invite (a room's
  * invites, or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me),
  * push (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per
- * account and per IP), room-lookup (GET /api/rooms/:code, and a room socket's connect), player-lookup
- * (GET /api/players/:code).
+ * account and per IP), room-lookup (GET /api/rooms/:code, POST /api/rooms/:code/invites, and a room socket's
+ * connect), player-lookup (GET /api/players/:code).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
@@ -56,9 +56,9 @@ export const LIMITS = {
   auth: { key: "account", binding: "WRITE_LIMITER" },
   feedback: { key: "account", binding: "FEEDBACK_LIMITER" },
   "feedback-ip": { key: "ip", binding: "FEEDBACK_IP_LIMITER" },
-  // Every way of asking whether a code is a room shares this one budget: the status check, and a socket's connect
-  // in either role (a room answers it; a code that is no room's closes it). A phone checks the status at most 3
-  // times getting into a room and connects at most 9 times a minute while it can't get through (partysocket's
+  // Every way of asking whether a code is a room shares this one budget: the status check, a room's invites, and a
+  // socket's connect in either role (a room answers it; a code that is no room's closes it). A phone checks the status
+  // at most 3 times getting into a room and connects at most 9 times a minute while it can't get through (partysocket's
   // backoff), so a full room's 10 phones and its TV on one home IP, all stuck, ask 129 times a minute. At 300 a
   // minute, trying all 160,000 room codes takes an IP 8.9 hours.
   "room-lookup": { key: "ip", binding: "IP_LIMITER" },

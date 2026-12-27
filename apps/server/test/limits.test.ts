@@ -186,7 +186,7 @@ describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
     if (!socket) return { status: res.status, first: null };
     const first = new Promise<ServerMessage | null>((resolve) => {
       socket.addEventListener("message", (e) => resolve(JSON.parse(e.data as string)));
-      if (role === "player") resolve(null);
+      if (role === SocketRole.PLAYER) resolve(null);
     });
     socket.accept();
     const message = await first;
@@ -199,7 +199,7 @@ describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
   it("a TV's stage screen connects, and again every time its connection drops", async () => {
     const [code, ip] = [await newRoom(), freshIp()];
     for (let attempt = 0; attempt < CONNECTS_A_MINUTE_WHEN_STUCK; attempt++) {
-      const { status, first } = await connectAndClose(code, ip, "stage");
+      const { status, first } = await connectAndClose(code, ip, SocketRole.STAGE);
       expect(status, `connect ${attempt + 1}`).toBe(101);
       expect(first).toMatchObject({ type: "view", view: { code, me: null, phase: "lobby" } });
     }
@@ -208,6 +208,8 @@ describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
   /** What a phone asks getting into a room: Home's check of its recent room, the join form's, the room page's. */
   const STATUS_CHECKS_PER_JOIN = 3;
   const checkRoom = (code: string, from: string) => call(`/api/rooms/${code}`, { method: "GET", ip: from });
+  /** An invite of no one: a room's code answers it, a code that is no room's is a 404. */
+  const inviteNoOne = (code: string, from: string) => call(`/api/rooms/${code}/invites`, { token: newToken(), ip: from, body: { friends: [] } });
 
   it("a full room's phones and a TV on one home IP all get in, even with every one of them stuck reconnecting", async () => {
     const [code, ip] = [await newRoom(), freshIp()];
@@ -216,29 +218,31 @@ describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
       for (let check = 0; check < STATUS_CHECKS_PER_JOIN; check++) expect(await (await checkRoom(code, ip)).json()).toEqual({ exists: true, phase: "lobby", full: false });
     }
     for (let attempt = 0; attempt < CONNECTS_A_MINUTE_WHEN_STUCK; attempt++) {
-      for (let phone = 0; phone < CONFIG.MAX_PLAYERS; phone++) statuses.push((await connectAndClose(code, ip, "player")).status);
-      statuses.push((await connectAndClose(code, ip, "stage")).status);
+      for (let phone = 0; phone < CONFIG.MAX_PLAYERS; phone++) statuses.push((await connectAndClose(code, ip, SocketRole.PLAYER)).status);
+      statuses.push((await connectAndClose(code, ip, SocketRole.STAGE)).status);
     }
     expect(new Set(statuses)).toEqual(new Set([101]));
     expect(statuses).toHaveLength((CONFIG.MAX_PLAYERS + 1) * CONNECTS_A_MINUTE_WHEN_STUCK);
   });
 
-  it("counts every way of asking whether a code is a room on one budget per IP: the status check and both kinds of socket (#211)", async () => {
+  it("counts every way of asking whether a code is a room on one budget per IP: the status check, an invite and both kinds of socket", async () => {
     const [code, ip] = [await newRoom(), freshIp()];
-    const waysToAsk = 3;
+    const waysToAsk = 4;
     for (let i = 0; i < BUDGETS.IP_LIMITER.limit - waysToAsk; i++) await allowed(env, "room-lookup", { ip });
     expect((await checkRoom(code, ip)).status).toBe(200);
-    expect((await connectAndClose(code, ip, "player")).status).toBe(101);
-    expect((await connectAndClose(code, ip, "stage")).status).toBe(101);
+    expect((await inviteNoOne(code, ip)).status).toBe(200);
+    expect((await connectAndClose(code, ip, SocketRole.PLAYER)).status).toBe(101);
+    expect((await connectAndClose(code, ip, SocketRole.STAGE)).status).toBe(101);
 
     // Over budget: refused before any Room is reached, whether or not the code is a room's.
     for (const asked of [code, "ZZZZ"]) {
       expect(await refusal(await checkRoom(asked, ip)), `status of ${asked}`).toEqual(TOO_FAST_RESPONSE);
-      expect(await refusal(await connect(asked, ip, "player")), `player socket to ${asked}`).toEqual(TOO_FAST_RESPONSE);
-      expect(await refusal(await connect(asked, ip, "stage")), `stage socket to ${asked}`).toEqual(TOO_FAST_RESPONSE);
+      expect(await refusal(await inviteNoOne(asked, ip)), `invites to ${asked}`).toEqual(TOO_FAST_RESPONSE);
+      expect(await refusal(await connect(asked, ip, SocketRole.PLAYER)), `player socket to ${asked}`).toEqual(TOO_FAST_RESPONSE);
+      expect(await refusal(await connect(asked, ip, SocketRole.STAGE)), `stage socket to ${asked}`).toEqual(TOO_FAST_RESPONSE);
     }
     expect((await checkRoom(code, freshIp())).status).toBe(200);
-    expect((await connectAndClose(code, freshIp(), "stage")).status).toBe(101);
+    expect((await connectAndClose(code, freshIp(), SocketRole.STAGE)).status).toBe(101);
   });
 
   it("answers plain HTTP to a room's socket path 404, without waking a Room for the name", async () => {

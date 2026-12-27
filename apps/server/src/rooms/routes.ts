@@ -51,8 +51,9 @@ export const rooms = new Hono<PlayerEnv>()
     return json(await (await getServerByName(c.env.Room, code)).status());
   })
   // Room invites between friends: every path below needs a player first (an unknown one without a token is a 401).
+  // A room's invites answer whether its code is a room's, so they share the room lookups' budget, counted first.
   .use("/api/invites*", player)
-  .use("/api/rooms/:code/invites", player)
+  .use("/api/rooms/:code/invites", limitIp("room-lookup"), player)
   .get("/api/invites", async (c) => json({ invites: await listInvites(c.env, c.var.player!) }))
   .post("/api/rooms/:code/invites", limit("invite"), async (c) => {
     const room = c.req.param("code");
