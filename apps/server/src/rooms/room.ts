@@ -232,6 +232,16 @@ export class Room extends Server<Env> {
     }
   }
 
+  // partyserver's default onException and onError print the error raw, with a failed query's parameters, the room
+  // code and the connection id. The labels leave both ids out: `this.name` can itself throw inside an error hook.
+  onException(error: unknown) {
+    logFailure("Room handler failed", error);
+  }
+
+  onError(_conn: Connection, error: unknown) {
+    logFailure("Room socket failed", error);
+  }
+
   /** An event goes to the one player it is for; a kick to everyone, and it closes the kicked player's sockets. */
   private dispatchEvent(event: RoundsEvent) {
     const msg = JSON.stringify({ type: "event", event } satisfies ServerMessage);

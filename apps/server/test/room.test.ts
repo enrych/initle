@@ -3,10 +3,12 @@ import { type RoundsRoom, emojiAvatar, initialRoundsRoom, sha256Hex, toRoundsVie
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
-import { describe, expect, it } from "vitest";
-import { count, countingDb, db, makePlayer, newToken, signInWithGoogle } from "./helpers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FAILED_QUERY_PARAMETERS, count, countingDb, db, failQuery, makePlayer, newToken, signInWithGoogle } from "./helpers";
 
 type RoomInternals = { state: RoundsRoom; onMessage: (conn: unknown, raw: string) => Promise<void> };
+/** What partyserver calls with an error a Room handler threw, or one on a socket. */
+type RoomErrorHooks = { onException: (error: unknown) => void | Promise<void>; onError: (conn: unknown, error: unknown) => void | Promise<void> };
 type Sent = { type: string; code?: string; message?: string };
 
 const AVATAR = "🦊";
@@ -169,5 +171,25 @@ describe("Room messages", () => {
       await (instance as unknown as RoomInternals).onMessage(stranger.conn, JSON.stringify({ type: "pause" }));
       expect(stranger.sent).toEqual([{ type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." }]);
     });
+  });
+});
+
+describe("Room errors", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("logs what a handler threw, or a socket's error, without a failed query's parameters", async () => {
+    const code = "RRRS";
+    await (await getServerByName(env.Room, code)).create(code);
+    const failedQuery = await failQuery();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runInDurableObject(roomStub(code), async (instance) => {
+      const room = instance as unknown as RoomErrorHooks;
+      await room.onException(failedQuery);
+      await room.onError(socket("c1").conn, failedQuery);
+    });
+
+    const lines = logged.mock.calls.map((args) => args.map(String).join(" "));
+    expect(lines).toEqual([expect.stringMatching(/^Room handler failed: Failed query: insert into "identities"/), expect.stringMatching(/^Room socket failed: Failed query: insert into "identities"/)]);
+    for (const parameter of FAILED_QUERY_PARAMETERS) expect(lines.join("\n")).not.toContain(parameter);
   });
 });
