@@ -3,7 +3,9 @@ import { respondToError } from "../platform/errors";
 import { type ReceivedAtVariables, stampReceivedAt } from "../platform/received-at";
 import { parseBody, readJson } from "../platform/request";
 import { json } from "../platform/responses";
-import { type Player, playerToday, playerZone } from "../players/player";
+import { type Player, playerToday } from "../players/player";
+import { zonesAfterRequest } from "../players/time-zone-change";
+import { calendarNow } from "../platform/calendar";
 import { requestZone, today } from "../platform/time-zones";
 import { type PlayerEnv, limit, player, resolvePlayer } from "../players/resolve-player";
 import { friendsBoard, globalBoard } from "./boards";
@@ -12,10 +14,10 @@ import { DAILY_ENTRY_INVALID, DAILY_REQUEST_INVALID, DailyEntryRequest, DailyRep
 
 type DailyRoutesEnv = PlayerEnv & { Variables: ReceivedAtVariables };
 
-/** The request's player, the zone that decides their today, and its Daily. */
+/** The request's player, their zones after this request (the stored one decides their today), and its Daily. */
 function dailyPlayerOf(req: Request, player: Player): DailyPlayer {
-  const zone = playerZone(player, requestZone(req), Date.now());
-  return { player, zone, today: today(zone) };
+  const zones = zonesAfterRequest(player, requestZone(req), calendarNow());
+  return { player, zones, today: today(zones.time_zone) };
 }
 
 export const daily = new Hono<DailyRoutesEnv>()

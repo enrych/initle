@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { linkTokenHash } from "../src/auth/sign-in";
 import { forgetBoards } from "../src/daily/boards";
 import { DAILY_GAMES } from "../src/daily/games-repo";
+import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
 import { addName, count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
 
@@ -310,11 +311,44 @@ describe("dates", () => {
     expect(await count("daily_games", "player_id = ?", player.id)).toBe(1);
   });
 
-  it("change with the zone at most once a day: a player who moved a day back can't then move a day ahead", async () => {
+  it("of a traveller (Delhi to New York) come one by one: each played once, in order, none skipped", async () => {
     const { player, as } = await newPlayer();
-    expect((await started({ ...as, zone: "Etc/GMT+12" })).game.day).toBe(TODAY - 1);
-    expect((await start({ ...as, zone: "Etc/GMT-14" })).body).toMatchObject({ status: "playing", game: { day: TODAY - 1 } });
-    expect(await count("daily_games", "player_id = ?", player.id)).toBe(1);
+    const delhi = { ...as, zone: "Asia/Kolkata" };
+    const newYork = { ...as, zone: "America/New_York" };
+    const play = async (as_: Call, at: number) => {
+      vi.setSystemTime(at);
+      const game = (await started(as_)).game;
+      vi.setSystemTime(endsAt(at));
+      await finished(as_, game.day);
+      return game.day;
+    };
+    // 19:30 in Delhi on the 10th.
+    expect(await play(delhi, START + 4 * HOUR_MS)).toBe(TODAY);
+    // Landed: 16:00 on the 10th in New York, already the 11th in Delhi, whose dates the player is still on.
+    expect(await play(newYork, START + 10 * HOUR_MS)).toBe(TODAY + 1);
+    // 08:00 on the 11th in New York: the 11th is played; New York's dates take over once both zones are past it.
+    vi.setSystemTime(START + 26 * HOUR_MS);
+    expect((await start(newYork)).body).toMatchObject({ status: "ended", result: { day: TODAY + 1 } });
+    // 01:00 on the 12th in New York.
+    expect(await play(newYork, START + 44 * HOUR_MS)).toBe(TODAY + 2);
+    expect(await playerRow(player.id)).toMatchObject({ cur_streak: 3, last_played_date: dayDate(TODAY + 2) });
+  });
+
+  it("move to a zone asked for only on the next date: until the player's date ends, its Daily stays theirs", async () => {
+    const { player, as } = await newPlayer();
+    await started({ ...as, zone: "UTC" });
+    vi.setSystemTime(endsAt(START));
+    await finished({ ...as, zone: "UTC" });
+    const inKolkata = { ...as, zone: "Asia/Kolkata" };
+    const zonesOf = () => db.prepare("SELECT time_zone, pending_time_zone FROM players WHERE id = ?").bind(player.id).first();
+    // 23:00 UTC on the 10th is 04:30 on the 11th in Kolkata: the player's date is still the 10th.
+    vi.setSystemTime(Date.parse("2027-03-10T23:00:00Z"));
+    expect((await start(inKolkata)).body).toMatchObject({ status: "ended", result: { day: TODAY } });
+    expect(await zonesOf()).toEqual({ time_zone: "UTC", pending_time_zone: validZone("Asia/Kolkata") });
+    // 00:30 UTC on the 11th: the 10th has ended in both zones.
+    vi.setSystemTime(Date.parse("2027-03-11T00:30:00Z"));
+    expect((await started(inKolkata)).game.day).toBe(TODAY + 1);
+    expect(await zonesOf()).toEqual({ time_zone: validZone("Asia/Kolkata"), pending_time_zone: null });
   });
 
   it("a game left before its end is ended by the next day's start, and its date counts for the streak", async () => {
@@ -404,7 +438,9 @@ describe("the boards", () => {
 describe("the write budget", () => {
   it("is a few rows per game: a start, one per name found, and the end with its streak", async () => {
     const { db: counted, trips } = countingDb(db);
-    const { as } = await newPlayer();
+    const { player, as } = await newPlayer();
+    // A zone stored already, as a player who has opened the app has: storing a first zone writes 4 rows once.
+    await db.prepare("UPDATE players SET time_zone = 'UTC' WHERE id = ?").bind(player.id).run();
     const as_ = { ...as, env: { ...dailyEnv, DB: counted } as Env };
     const written = async (step: () => Promise<unknown>) => {
       const before = trips.rowsWritten;

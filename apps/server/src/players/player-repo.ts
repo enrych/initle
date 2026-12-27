@@ -1,7 +1,8 @@
 import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, HOUR_MS, randomString, sha256Hex, uuidv7 } from "@initle/core";
-import { QueryBuilder, and, devices, eq, isNull, lt, lte, or, players, sql } from "@initle/db";
-import { type Database, database } from "@initle/db/d1";
-import { PLAYER_COLUMNS, type Player, TIME_ZONE_CHANGE_GAP_MS, playersAsP } from "./player";
+import { QueryBuilder, and, devices, eq, lt, players, sql } from "@initle/db";
+import { database } from "@initle/db/d1";
+import { PLAYER_COLUMNS, type Player, playersAsP } from "./player";
+import { type PlayerZones, saveZones } from "./time-zone-change";
 
 /** Codes grow to 7 characters once players reach 30% of the 32^6 six-character codes, so random picks rarely clash. */
 const CODE_GROW_AT = 0.3 * FRIEND_CODE_ALPHABET.length ** FRIEND_CODE_SHORT_LENGTH;
@@ -85,7 +86,8 @@ function newPlayerRow(id: number, accountId: string, code: string, fields: NewPl
     best_streak: 0,
     last_played_date: null,
     time_zone: null,
-    time_zone_changed_at: null,
+    pending_time_zone: null,
+    pending_time_zone_asked_on: null,
     streak_reminders: fields.streakReminders,
     signed_in: 0,
   };
@@ -112,26 +114,11 @@ export async function updateProfile(db: D1Database, playerId: number, profile: P
     .where(eq(players.id, playerId));
 }
 
-/**
- * Store when the player was last seen, at most once per `minGapMs`, and the zone the request named, if any, when the
- * stored one may change to it (timeZoneChange).
- */
-export async function saveLastSeen(db: D1Database, playerId: number, now: number, zone: string | null, minGapMs: number): Promise<void> {
+/** Store when the player was last seen, at most once per `minGapMs`, and their zones after this request (time-zone-change.ts). */
+export async function saveLastSeen(db: D1Database, player: Player, zones: PlayerZones, now: number, minGapMs: number): Promise<void> {
   const orm = database(db);
-  const seen = orm.update(players).set({ last_seen_at: now }).where(and(eq(players.id, playerId), lt(players.last_seen_at, now - minGapMs)));
-  await orm.batch([seen, timeZoneChange(orm, playerId, zone, now)]);
-}
-
-/**
- * The statement that stores `zone` as the player's at `now`: only a zone, only when it differs, and at most once per
- * TIME_ZONE_CHANGE_GAP_MS (the rule playerZone reads by). Atomic, so two requests at once change it once.
- */
-export function timeZoneChange(orm: Database, playerId: number, zone: string | null, now: number) {
-  const canChange = or(isNull(players.time_zone_changed_at), lte(players.time_zone_changed_at, now - TIME_ZONE_CHANGE_GAP_MS));
-  return orm
-    .update(players)
-    .set({ time_zone: zone, time_zone_changed_at: now })
-    .where(and(eq(players.id, playerId), sql`${zone} IS NOT NULL`, sql`${players.time_zone} IS NOT ${zone}`, canChange));
+  const seen = orm.update(players).set({ last_seen_at: now }).where(and(eq(players.id, player.id), lt(players.last_seen_at, now - minGapMs)));
+  await orm.batch([seen, saveZones(orm, player.id, player, zones)]);
 }
 
 /**

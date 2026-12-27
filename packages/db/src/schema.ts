@@ -91,7 +91,8 @@ export const players = sqliteTable(
     last_solved_date: text(),
     last_played_date: text(),
     show_photo: integer().notNull().default(1),
-    time_zone_changed_at: integer(),
+    pending_time_zone: text(),
+    pending_time_zone_asked_on: text(),
   },
   (t) => [
     check("players_account_id", sql`length(account_id) = 36`),
@@ -103,6 +104,7 @@ export const players = sqliteTable(
     check("players_last_solved_date", sql.raw(`last_solved_date IS NULL OR last_solved_date GLOB ${DATE_GLOB}`)),
     check("players_last_played_date", sql.raw(`last_played_date IS NULL OR last_played_date GLOB ${DATE_GLOB}`)),
     check("players_show_photo", sql`show_photo IN (0, 1)`),
+    check("players_pending_time_zone_asked_on", sql.raw(`pending_time_zone_asked_on IS NULL OR pending_time_zone_asked_on GLOB ${DATE_GLOB}`)),
     index("players_streak").on(t.show_on_leaderboard, t.cur_streak),
     index("players_streak_due").on(t.last_solved_puzzle_id, t.time_zone),
     index("players_streak_due_by_date").on(t.last_solved_date, t.time_zone),

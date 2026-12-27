@@ -3,10 +3,12 @@
 // (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
 // leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here:
 // a query reads the photo from there for the player's avatar (avatar.ts).
-import { DAY_MS, dayDate, localDay, TOKEN_HEADER } from "@initle/core";
+import { dayDate, localDay, TOKEN_HEADER } from "@initle/core";
 import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
+import { calendarNow } from "../platform/calendar";
 import { requestZone, today } from "../platform/time-zones";
 import { type AvatarSource, avatarColumns } from "./avatar";
+import { zonesAfterRequest } from "./time-zone-change";
 
 const TOKEN_RE = /^[0-9a-f]{16,128}$/;
 
@@ -23,10 +25,11 @@ export type Player = AvatarSource & {
   best_streak: number;
   /** The date of the Daily last played: the streak lives while it's yesterday or later. */
   last_played_date: string | null;
-  /** IANA zone: decides the player's today (playerZone) and when reminders go out. */
+  /** IANA zone: decides the player's today (playerToday) and when reminders go out. */
   time_zone: string | null;
-  /** When time_zone last changed (ms): null when it never has since that was kept. */
-  time_zone_changed_at: number | null;
+  /** A zone the player's requests moved to, waiting for its turn (time-zone-change.ts), and the date it was asked on. */
+  pending_time_zone: string | null;
+  pending_time_zone_asked_on: string | null;
   /** 1: send a reminder before the streak breaks. The settings opt-out sets 0. */
   streak_reminders: number;
   /** 1 if the player has a saved sign-in (identities), for analytics' is_signed_in. */
@@ -50,7 +53,8 @@ export const PLAYER_COLUMNS = {
   best_streak: playersAsP.best_streak,
   last_played_date: playersAsP.last_played_date,
   time_zone: playersAsP.time_zone,
-  time_zone_changed_at: playersAsP.time_zone_changed_at,
+  pending_time_zone: playersAsP.pending_time_zone,
+  pending_time_zone_asked_on: playersAsP.pending_time_zone_asked_on,
   streak_reminders: playersAsP.streak_reminders,
   signed_in: sql<number>`EXISTS ${hasSignIn}`,
 };
@@ -74,22 +78,8 @@ export function liveStreak(p: Pick<Player, "cur_streak" | "last_played_date">, t
 /** A player's streak as it stands at `now` on their own date (their time zone, not the viewer's). */
 export const streakOnOwnDate = (p: Pick<Player, "cur_streak" | "last_played_date" | "time_zone">, now: number) => liveStreak(p, localDay(p.time_zone, now));
 
-/**
- * How long a stored zone stays before a request may change it. The zone decides the date of the player's Daily: were
- * it free to change, switching zones would open yesterday's Daily (to save a streak) or tomorrow's, the same day.
- * A traveller's new zone is taken on their first request a day after the last change.
- */
-export const TIME_ZONE_CHANGE_GAP_MS = DAY_MS;
-
-/** Whether the player's stored zone may change at `now`. The write that changes it checks the same (timeZoneChange). */
-const canChangeTimeZone = (p: Pick<Player, "time_zone_changed_at">, now: number) => p.time_zone_changed_at === null || now - p.time_zone_changed_at >= TIME_ZONE_CHANGE_GAP_MS;
-
-/** The zone that decides the player's today at `now`: the one the request names when the stored one may change to it, else the stored one. */
-export function playerZone(player: Player | null | undefined, requested: string | null, now: number): string | null {
-  if (!player) return requested;
-  if (requested === null || requested === player.time_zone || !canChangeTimeZone(player, now)) return player.time_zone;
-  return requested;
+/** The player's today: their local date in the zone stored for them after this request (time-zone-change.ts), else UTC. */
+export function playerToday(req: Request, player?: Player | null): number {
+  const requested = requestZone(req);
+  return today(player ? zonesAfterRequest(player, requested, calendarNow()).time_zone : requested);
 }
-
-/** The player's today: their local date in playerZone, else UTC. */
-export const playerToday = (req: Request, player?: Player | null) => today(playerZone(player, requestZone(req), Date.now()));

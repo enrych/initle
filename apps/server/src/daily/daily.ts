@@ -24,14 +24,15 @@ import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
 import { type Player, liveStreak } from "../players/player";
-import { timeZoneChange } from "../players/player-repo";
+import { type PlayerZones, saveZones } from "../players/time-zone-change";
+import { UTC_ZONE } from "../platform/time-zones";
 import { DAILY_GAMES, type GameKey } from "./games-repo";
 import { STREAKS, streakAfterPlaying } from "./streak";
 
 type DailyEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
-/** Who plays, the zone that decides their today (playerZone), and the number of its Daily. */
-export type DailyPlayer = { player: Player; zone: string | null; today: number };
+/** Who plays, their zones after this request (time-zone-change.ts: the stored one decides their today), and the number of its Daily. */
+export type DailyPlayer = { player: Player; zones: PlayerZones; today: number };
 
 /** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
 type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number; endedAt: number | null };
@@ -50,8 +51,9 @@ export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer): Promis
 
 /**
  * Starts the Daily of the player's today at `receivedAt`, or answers the game already started (the clock is never
- * restarted) or ended. The zone that decided the date is stored with the start, and the game starts only
- * if it is the player's zone then: a request in another zone at once changes neither. Yesterday's game, if the player left it before it ended, ends first: having played it keeps
+ * restarted) or ended. The zone that decided the date is stored with the start (UTC for a player who
+ * never named one), and the game starts only if it is the player's zone then: a request in another zone at once
+ * changes neither. Yesterday's game, if the player left it before it ended, ends first: having played it keeps
  * the streak. Without the secret to sign its receipts, no game starts.
  */
 export async function startDailyGame(env: DailyEnv, todays: DailyPlayer, receivedAt: number): Promise<DailyToday> {
@@ -62,7 +64,8 @@ export async function startDailyGame(env: DailyEnv, todays: DailyPlayer, receive
   const [[daily], leftYesterday] = await orm.batch([DAILY_GAMES.withDaily(orm, key), DAILY_GAMES.unfinished(orm, yesterday)]);
   if (!daily) return { status: "not_ready", day: key.day };
   if (leftYesterday.length > 0) await orm.batch(endGameStatements(orm, yesterday, receivedAt));
-  const [, , [row]] = await orm.batch([timeZoneChange(orm, key.playerId, todays.zone, receivedAt), DAILY_GAMES.start(orm, key, todays.zone, receivedAt), DAILY_GAMES.withDaily(orm, key)]);
+  const zones = zonesPinned(todays.zones);
+  const [, , [row]] = await orm.batch([saveZones(orm, key.playerId, todays.player, zones), DAILY_GAMES.start(orm, key, zones.time_zone, receivedAt), DAILY_GAMES.withDaily(orm, key)]);
   return describeToday(env, secret, todays, row);
 }
 
@@ -96,6 +99,9 @@ export async function reportDailyEntry(env: DailyEnv, player: Player, request: D
   const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
   await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: closedAt(game) }, now);
 }
+
+/** The zones as a start stores them: a player who never named a zone plays on UTC's dates, from then on too. */
+const zonesPinned = (zones: PlayerZones): PlayerZones => ({ ...zones, time_zone: zones.time_zone ?? UTC_ZONE });
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
 
