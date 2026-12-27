@@ -79,6 +79,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     // A well-known name with many namesakes, most of them obscure.
     for (let k = 0; k < NAMESAKES; k++) await addName(FIRST_MADE_UP_WIKIDATA_ID + k, "Zebedee Quillfeather", k === 0 ? WELL_KNOWN : 1000 + k);
 
+    // A game on the last day of those years: the Dailies of its earliest date in use on are left out of its draw.
+    const DRAWN_AT = Date.parse("2036-12-29T12:00:00Z");
+
     const plans: Record<string, string> = {};
     const queries = {
       allowedName: NAMES_INDEX.allowedName(orm, "TS", "tswift"),
@@ -209,11 +212,15 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
       .bind(YEARS_PLAYED_DAYS, playable)
       .run();
 
+    // A game on the last day of those years: the Dailies of its earliest date in use on are left out of its draw.
+    const DRAWN_AT = Date.parse("2036-12-29T12:00:00Z");
+
     const plans: Record<string, string> = {};
     const queries = {
       settings: PLAYABLE.settings(orm),
       count: PLAYABLE.count(orm),
-      byDrawNumbers: PLAYABLE.byDrawNumbers(orm, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+      drawNumbersOfDailiesFrom: PLAYABLE.drawNumbersOfDailiesFrom(orm, "2036-12-28"),
+      byDrawNumbersNotDailiesFrom: PLAYABLE.byDrawNumbersNotDailiesFrom(orm, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "2036-12-28"),
       byDate: DAILIES.byDate(orm, "2037-06-01"),
       datesWithout: DAILIES.datesWithout(orm, ["2037-06-01", "2037-06-02", "2037-06-03", "2037-06-04"]),
       pickLongestUnused: DAILIES.pickLongestUnused(orm, "2037-06-02", "2036-06-02", 0.5),
@@ -221,7 +228,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     for (const [name, query] of Object.entries(queries)) plans[name] = (await explain(sqlOf(query))).join("; ");
     // The playable initials are read whole by the pick alone; nothing scans the Dailies.
     for (const [name, plan] of Object.entries(plans)) expect(`${name}: ${plan}`).not.toMatch(/SCAN dailies\b/);
-    for (const name of ["count", "byDrawNumbers"]) expect(`${name}: ${plans[name]}`).not.toMatch(/SCAN playable_initials\b/);
+    for (const name of ["count", "drawNumbersOfDailiesFrom", "byDrawNumbersNotDailiesFrom"]) expect(`${name}: ${plans[name]}`).not.toMatch(/SCAN playable_initials\b/);
     expect(plans.pickLongestUnused).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials \(initials=\? AND daily_date>\?\)/);
 
     const cost = {
@@ -230,20 +237,21 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
         await rebuildPlayableInitialsIfAsked(on, Date.now());
         await pickDailiesAhead(on, Date.parse("2030-01-01T12:00:00Z"));
       }),
-      drawOfTen: await costOf((on) => drawInitials(on, 10)),
+      drawOfTen: await costOf((on) => drawInitials(on, 10, DRAWN_AT)),
       pickDaily: await costOf((on) => pickDaily(on, "2037-06-01")),
     };
-    expect(await drawInitials(db, 10)).toMatchObject({ result: "drawn" });
+    expect(await drawInitials(db, 10, DRAWN_AT)).toMatchObject({ result: "drawn" });
     expect(await pickDaily(db, "2037-06-01")).toMatchObject({ result: "picked" });
-    const drawMs = await averageMs(200, () => drawInitials(db, 10));
+    const drawMs = await averageMs(200, () => drawInitials(db, 10, DRAWN_AT));
 
     console.info(JSON.stringify({ spellings, playable, playableInitialsRowsRead: allLettersRead, slowestLetterMs: Math.round(slowestLetterMs), rebuildMs: Math.round(rebuildMs), countPlan, plans, cost, avgMs: { draw: drawMs } }, null, 2));
     // The settings row, and which of four dates have no Daily.
     expect(cost.hourlyJobIdle).toMatchObject({ n: 2, statements: 2 });
     expect(cost.hourlyJobIdle.rowsRead).toBeLessThanOrEqual(1 + 4 + READS_PER_ROW * 4);
-    // The count, then the numbers given, read as a list and each one's row.
-    expect(cost.drawOfTen).toMatchObject({ n: 2, statements: 2 });
-    expect(cost.drawOfTen.rowsRead).toBeLessThanOrEqual(READS_PER_ROW + 10 + READS_PER_ROW * 10);
+    // The count and the Dailies left out (two dates, each with its playable row), then the numbers given, read as a
+    // list and each one's row, and the Dailies left out again.
+    expect(cost.drawOfTen).toMatchObject({ n: 2, statements: 3 });
+    expect(cost.drawOfTen.rowsRead).toBeLessThanOrEqual(READS_PER_ROW + 2 * 2 * READS_PER_ROW + 10 + READS_PER_ROW * 10 + 2 * READS_PER_ROW);
     // Every playable initials, looked up among the Dailies and sorted: about 8 rows each by D1's count.
     expect(cost.pickDaily.rowsRead).toBeLessThanOrEqual(10 * playable);
   });

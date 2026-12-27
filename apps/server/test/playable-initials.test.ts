@@ -1,6 +1,6 @@
 // Playable initials (#191): which initials are served, and a game's random draw from them, on the dev seed of real
 // names plus the made-up names each test adds.
-import { DAY_MS, HOUR_MS } from "@initle/core";
+import { DAY_MS, HOUR_MS, dayDate, dayNumber } from "@initle/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { drawInitials } from "../src/names/initials-draw";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
@@ -34,9 +34,14 @@ function shrinkingPoolAfterTheFirstRead(real: D1Database, keep: number) {
     if (++reads.n === 1) await real.prepare("DELETE FROM playable_initials WHERE draw_number > ?").bind(keep).run();
     return result;
   };
-  const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
-    ({ bind: (...values: unknown[]) => wrap(statement.bind(...values)), raw: () => shrinkAfterFirst(statement.raw()), all: () => shrinkAfterFirst(statement.all()) }) as unknown as D1PreparedStatement;
-  return { db: { prepare: (query: string) => wrap(real.prepare(query)) } as unknown as D1Database, reads };
+  const realOf = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const wrapped = { bind: (...values: unknown[]) => wrap(statement.bind(...values)), raw: () => shrinkAfterFirst(statement.raw()), all: () => shrinkAfterFirst(statement.all()) };
+    realOf.set(wrapped, statement);
+    return wrapped as unknown as D1PreparedStatement;
+  };
+  const batch = (statements: D1PreparedStatement[]) => shrinkAfterFirst(real.batch(statements.map((statement) => realOf.get(statement)!)));
+  return { db: { prepare: (query: string) => wrap(real.prepare(query)), batch } as unknown as D1Database, reads };
 }
 
 /** `count` made-up names that all fit `initials`, of `fame`. */
@@ -152,14 +157,14 @@ describe("a game's draw of initials", () => {
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     const random = [0.99, 0, 0.5, 0.25];
-    expect(await drawInitials(db, 4, inTurn(random))).toEqual({ result: "drawn", initials: random.map((r) => landsOn(pool, r)) });
+    expect(await drawInitials(db, 4, NOW, inTurn(random))).toEqual({ result: "drawn", initials: random.map((r) => landsOn(pool, r)) });
     expect(new Set(random.map((r) => landsOn(pool, r))).size).toBe(4);
   });
 
   it("draws again when a number comes up twice, so no initials are drawn twice", async () => {
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
-    const draw = await drawInitials(db, 3, inTurn([0.5, 0.5, 0.5, 0.1, 0.1, 0.9]));
+    const draw = await drawInitials(db, 3, NOW, inTurn([0.5, 0.5, 0.5, 0.1, 0.1, 0.9]));
     expect(draw).toEqual({ result: "drawn", initials: [landsOn(pool, 0.5), landsOn(pool, 0.1), landsOn(pool, 0.9)] });
   });
 
@@ -168,7 +173,7 @@ describe("a game's draw of initials", () => {
     const pool = await playable();
     const drawn: string[] = [];
     for (let k = 0; k < pool.length; k++) {
-      const draw = await drawInitials(db, 1, inTurn([(k + 0.5) / pool.length]));
+      const draw = await drawInitials(db, 1, NOW, inTurn([(k + 0.5) / pool.length]));
       drawn.push(...(draw.result === "drawn" ? draw.initials : []));
     }
     expect(drawn).toEqual(pool.map((p) => p.initials));
@@ -177,25 +182,47 @@ describe("a game's draw of initials", () => {
   it("draws at random when given no source: different games get different initials", async () => {
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const games = new Set<string>();
-    for (let game = 0; game < 20; game++) games.add(JSON.stringify(await drawInitials(db, 10)));
+    for (let game = 0; game < 20; game++) games.add(JSON.stringify(await drawInitials(db, 10, NOW)));
     expect(games.size).toBeGreaterThan(15);
   });
 
   it("is not ready while fewer initials are playable than asked for, as before the index is imported", async () => {
-    expect(await drawInitials(db, 10)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 10, NOW)).toEqual({ result: "not-ready" });
     await setSettings(1_000_000, 30);
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const pool = await playable();
     expect(pool.length).toBeGreaterThan(0);
     expect(pool.length).toBeLessThan(10);
-    expect(await drawInitials(db, pool.length + 1)).toEqual({ result: "not-ready" });
-    expect(await drawInitials(db, pool.length)).toMatchObject({ result: "drawn" });
+    expect(await drawInitials(db, pool.length + 1, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, pool.length, NOW)).toMatchObject({ result: "drawn" });
+  });
+
+  it("never draws a Daily's initials from the earliest date in use on, so a game can't show a Daily's names early", async () => {
+    await rebuildPlayableInitialsIfAsked(db, NOW);
+    const pool = await playable();
+    const [past, yesterday, today, ahead] = [pool[0]!.initials, pool[1]!.initials, pool[2]!.initials, pool[3]!.initials];
+    const day = dayNumber(NOW);
+    const dailies: [number, string][] = [[day - 2, past], [day - 1, yesterday], [day, today], [day + 2, ahead]];
+    await db.batch(dailies.map(([daily, initials]) => db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dayDate(daily), initials)));
+    const drawnAll = await drawInitials(db, pool.length - 3, NOW);
+    expect(drawnAll).toMatchObject({ result: "drawn" });
+    expect(drawnAll.result === "drawn" ? [...drawnAll.initials].sort() : []).toEqual([past, ...pool.slice(4).map((p) => p.initials)].sort());
+    expect(await drawInitials(db, pool.length - 2, NOW)).toEqual({ result: "not-ready" });
+    // Each initials left is drawn on an equal share of the random numbers.
+    const left = [past, ...pool.slice(4).map((p) => p.initials)];
+    const drawn: string[] = [];
+    for (let k = 0; k < left.length; k++) {
+      const draw = await drawInitials(db, 1, NOW, inTurn([(k + 0.5) / left.length]));
+      drawn.push(...(draw.result === "drawn" ? draw.initials : []));
+    }
+    expect(drawn.sort()).toEqual(left.sort());
+    await db.prepare("DELETE FROM dailies").run();
   });
 
   it("draws once more when a rebuild lands between its two reads", async () => {
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const { db: rebuiltMeanwhile, reads } = shrinkingPoolAfterTheFirstRead(db, 5);
-    const draw = await drawInitials(rebuiltMeanwhile, 3, inTurn([0.99, 0.5, 0]));
+    const draw = await drawInitials(rebuiltMeanwhile, 3, NOW, inTurn([0.99, 0.5, 0]));
     const after = await playable();
     expect(after).toHaveLength(5);
     expect(draw).toEqual({ result: "drawn", initials: [landsOn(after, 0.99), landsOn(after, 0.5), landsOn(after, 0)] });
@@ -205,7 +232,7 @@ describe("a game's draw of initials", () => {
   it("takes two D1 trips", async () => {
     await rebuildPlayableInitialsIfAsked(db, NOW);
     const { db: counted, trips } = countingDb(db);
-    await drawInitials(counted, 10);
+    await drawInitials(counted, 10, NOW);
     expect(trips.n).toBe(2);
   });
 });

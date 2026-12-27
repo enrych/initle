@@ -14,10 +14,10 @@ type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
 const TOO_LATE: EntryResult = { result: "too_late" };
 
-/** A new game of `durationMs`, on initials drawn at random from the playable ones. */
-export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs): Promise<SoloGame> {
+/** A new game of `durationMs`, asked for at `receivedAt`, on initials drawn at random from the playable ones. */
+export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, receivedAt: number): Promise<SoloGame> {
   const secret = requireSoloSecret(env);
-  const initials = await drawGameInitials(env.DB);
+  const initials = await drawGameInitials(env.DB, receivedAt);
   // The clock starts once the initials are drawn: the draw's own time isn't taken from the player's.
   const startedAt = Date.now();
   const game: StartedGame = { initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, durationMs) };
@@ -49,8 +49,8 @@ export async function reportSoloEntry(env: SoloEnv, request: SoloReportRequest, 
 const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "Solo");
 
 /** One set of playable initials, or a 503 while there are none to play (the names aren't imported, or their playable initials aren't built). */
-async function drawGameInitials(db: D1Database): Promise<string> {
-  const draw = await drawInitials(db, 1);
+async function drawGameInitials(db: D1Database, now: number): Promise<string> {
+  const draw = await drawInitials(db, 1, now);
   const initials = draw.result === "drawn" ? draw.initials[0] : undefined;
   if (initials === undefined) throw new HttpError(503, "Initle has no initials to play yet. Try again in a little while.");
   return initials;
