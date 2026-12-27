@@ -31,6 +31,15 @@ export function useCountdown(deadline: number | null, offset: number, intervalMs
   return Math.max(0, deadline - (now + offset));
 }
 
+/**
+ * How far the server's clock is ahead of this one, from a request sent at `sentAt` that the server answered with its
+ * time `serverNow`: the server's time is taken as halfway through the round trip.
+ */
+export function clockOffset(sentAt: number, serverNow: number): number {
+  const now = Date.now();
+  return serverNow + (now - sentAt) / 2 - now;
+}
+
 /** Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. */
 export function useDeadlinePassed(deadline: number, offset: number): boolean {
   const msLeft = () => deadline - (Date.now() + offset);

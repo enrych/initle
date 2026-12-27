@@ -8,7 +8,7 @@ import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundNames, notCountedTexts, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
-import { useDeadlinePassed } from "../../shared/time/time";
+import { clockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
@@ -55,8 +55,9 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
   const start = async () => {
     setIsStarting(true);
     try {
+      const sentAt = Date.now();
       const game = await startSoloGame(durationMs);
-      onStarted({ game, clockOffset: game.startedAt - Date.now() });
+      onStarted({ game, clockOffset: clockOffset(sentAt, game.startedAt) });
     } catch (e) {
       toast(errorMessage(e, "Couldn't start a game. Try again."), "bad");
       setIsStarting(false);

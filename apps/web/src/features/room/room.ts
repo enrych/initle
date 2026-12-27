@@ -3,6 +3,7 @@ import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
 import { playerReady } from "../../shared/player/player";
+import { clockOffset } from "../../shared/time/time";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
 type RoomError = { code: string; message: string };
@@ -99,12 +100,6 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
 function joinMessage(): ClientMessage {
   const identity = getIdentity();
   return { type: "join", token: identity.token, name: identity.name || UNNAMED_PLAYER, avatar: identity.avatar };
-}
-
-/** How far the server's clock is ahead of this one, from a ping sent at `sentAt` (half the round trip each way). */
-function clockOffset(sentAt: number, serverNow: number): number {
-  const now = Date.now();
-  return serverNow + (now - sentAt) / 2 - now;
 }
 
 export const RoomContext = createContext<RoomApi | null>(null);
