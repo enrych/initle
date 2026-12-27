@@ -79,6 +79,9 @@ describe("the names index", () => {
     expect(await orm.select(columns).from(names).where(eq(names.id, row!.id))).toEqual([details]);
     expect((await orm.insert(names).values({ wikidata_id: 8024, name: "Unknown", fame: 1 }).returning(columns))[0]).toEqual({ description: null, kind: null, year: null, country: null });
     await expect(db.prepare("INSERT INTO names (wikidata_id, name, fame, year) VALUES (8025, 'Plato', 1, -427)").run()).resolves.toBeTruthy();
+    for (const [column, value] of [["kind", "movie"], ["description", " "]])
+      await expect(db.prepare(`INSERT INTO names (wikidata_id, name, fame, ${column}) VALUES (8027, 'X', 1, ?)`).bind(value).run(), column).rejects.toThrow(/CHECK/);
+    await expect(db.prepare("INSERT INTO name_spellings (initials, match_key, name_id, sound_key, spelling) VALUES ('X', 'x', ?, 'X', '')").bind(row!.id).run()).rejects.toThrow(/CHECK/);
     for (const country of ["USA", "us", "U"]) await expect(db.prepare("INSERT INTO names (wikidata_id, name, fame, country) VALUES (8026, 'X', 1, ?)").bind(country).run(), country).rejects.toThrow(/CHECK/);
   });
 });

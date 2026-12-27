@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { displayNameOf, indexName, type SpellingRules } from "../src/names/indexed-name";
-import { NameKind } from "../src/names/name-kinds";
+import { displayNameOf, indexName, type NameDetails, type SpellingRules } from "../src/names/indexed-name";
+import { OTHER_KIND } from "../src/names/name-kinds";
 import { namesSql } from "../src/names/names-sql";
 import { unlistSql } from "../src/names/publish";
 
@@ -52,7 +52,7 @@ describe("names SQL", () => {
 describe("what the reveal shows", () => {
   it("writes each name's details and each spelling as written, and rewrites them on the next build", () => {
     const db = migrated();
-    const details = { description: "Bishop and theologian (354–430)", kind: NameKind.Person, year: 354, country: "DZ" };
+    const details: NameDetails = { description: "Bishop and theologian (354–430)", kind: "person", year: 354, country: "DZ" };
     apply(db, namesSql([{ ...nameOf(8018, "Augustine of Hippo", ["Saint Augustine"]), details }]));
     expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual(details);
     expect(db.prepare("SELECT match_key, spelling FROM name_spellings ORDER BY match_key").all()).toEqual([
@@ -62,6 +62,16 @@ describe("what the reveal shows", () => {
     apply(db, namesSql([nameOf(8018, "Augustine of Hippo", ["Saint augustine"])]));
     expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual({ ...NO_DETAILS });
     expect(db.prepare("SELECT spelling FROM name_spellings WHERE match_key = 'saintaugustine'").get()).toEqual({ spelling: "Saint augustine" });
+  });
+});
+
+describe("the order of a name's spellings", () => {
+  it("is its own name first, then its alternate names in the order given (best known first), by row id", () => {
+    const db = migrated();
+    apply(db, namesSql([nameOf(8018, "Augustine of Hippo", ["Saint Augustine", "Aurelius Augustinus", "Augustine"]), nameOf(76, "Barack Obama", ["Barack Hussein Obama"])]));
+    const spellings = (name: string) => db.prepare("SELECT spelling FROM name_spellings JOIN names ON names.id = name_id WHERE names.name = ? ORDER BY name_spellings.id").all(name).map((row) => row.spelling);
+    expect(spellings("Augustine of Hippo")).toEqual(["Augustine of Hippo", "Saint Augustine", "Aurelius Augustinus", "Augustine"]);
+    expect(spellings("Barack Obama")).toEqual(["Barack Obama", "Barack Hussein Obama"]);
   });
 });
 
@@ -85,9 +95,9 @@ describe("publishing a new year's index", () => {
 });
 
 const D1_STATEMENT_BYTES = 100_000;
-const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "0037_name_display.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
+const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql", "0037_names_spelling_description.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
 
-const NO_DETAILS = { description: null, kind: NameKind.Other, year: null, country: null };
+const NO_DETAILS = { description: null, kind: OTHER_KIND, year: null, country: null };
 // No common words and nothing denied: these tests are about the SQL, not the spelling rules.
 const NO_RULES: SpellingRules = { words: { common: new Set(), meanings: new Map() }, denied: new Map() };
 const nameOf = (wikidataId: number, title: string, aliases: string[]) => indexName({ wikidataId, title, details: NO_DETAILS, label: title, aliases, mainRedirect: null, fame: 7 }, NO_RULES)!.kept!;

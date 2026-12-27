@@ -11,7 +11,7 @@ export const DUMP_TABLES = ["page", "page_props", "redirect", "linktarget", "cat
  * redirects with their categories.
  */
 export type Article = { pageId: number; item: number; title: string; description: string | null; redirects: Redirect[] };
-type Redirect = { pageId: number; title: string; categories: string[] };
+export type Redirect = { pageId: number; title: string; categories: string[] };
 
 const ARTICLE_NAMESPACE = "0";
 const CATEGORY_NAMESPACE = "14";

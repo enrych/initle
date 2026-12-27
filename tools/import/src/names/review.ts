@@ -6,7 +6,7 @@ import type { BuiltName } from "./build";
 import type { NameClass } from "./classes";
 import type { NamesRun } from "./fetch";
 import type { SpellingVerdicts } from "./indexed-name";
-import { NameKind } from "./name-kinds";
+import { OTHER_KIND } from "./name-kinds";
 
 /** The spelling rules' work, each spelling with its name ("dog (Dog)"), and the names left with no spelling. */
 export type SpellingRulesReport = SpellingVerdicts & { namesLeftOut: number };
@@ -73,7 +73,7 @@ function detailsSection(names: readonly BuiltName[]): string {
   return [
     "## Details for the reveal",
     "",
-    `Names with a description ${share((n) => n.details.description !== null)}, a kind other than other ${share((n) => n.details.kind !== NameKind.Other)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
+    `Names with a description ${share((n) => n.details.description !== null)}, a kind other than other ${share((n) => n.details.kind !== OTHER_KIND)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
     "",
     `Kinds: ${[...kinds].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${kind} ${count}`).join(" · ")}`,
     "",

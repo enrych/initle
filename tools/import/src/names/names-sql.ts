@@ -39,7 +39,7 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   let group: Group | null = null;
   for (const name of indexed) {
     const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.details.description}, ${name.details.kind}, ${name.details.year}, ${name.details.country}, ${name.fame})`);
-    const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling})`));
+    const spellingRows = name.spellings.map((s, position) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling}, ${position})`));
     const nameBytes = bytesOf([nameRow]);
     const spellingBytes = bytesOf(spellingRows);
     if (spellingBytes > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
@@ -73,8 +73,8 @@ const upsertNames = (group: Group) =>
 /** The group's new spellings, as a table to read from, with each one's name id. */
 const newSpellings = (group: Group): SQL =>
   words(
-    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}, ${SPELLING}) AS (VALUES ${values(group.spellingRows)}),`,
-    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, ${NAMES}.${columnName(names.fame)}, spelling.${SPELLING} FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
+    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}, ${SPELLING}, position) AS (VALUES ${values(group.spellingRows)}),`,
+    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}, position) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, ${NAMES}.${columnName(names.fame)}, spelling.${SPELLING}, spelling.position FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
   );
 
 // Every name written has a spelling (its own name's), so the new spellings name every name of the group.
@@ -87,12 +87,14 @@ const deleteOldSpellings = (group: Group) =>
     ),
   );
 
-// "WHERE true" lets SQLite read the ON CONFLICT clause after an INSERT … SELECT as the upsert's.
+// "WHERE true" lets SQLite read the ON CONFLICT clause after an INSERT … SELECT as the upsert's. New rows are inserted
+// in each name's order (its own name first, then its alternate names best known first), so their ids follow it: the
+// reveal reads a name's spellings in id order.
 const insertNewSpellings = (group: Group) =>
   statement(
     words(
       newSpellings(group),
-      sql`INSERT INTO ${SPELLINGS} (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}) SELECT ${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING} FROM made WHERE true`,
+      sql`INSERT INTO ${SPELLINGS} (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}) SELECT ${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING} FROM made WHERE true ORDER BY ${NAME_ID}, position`,
       sql`ON CONFLICT (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}) DO UPDATE SET ${SOUND_KEY} = excluded.${SOUND_KEY}, ${FAME} = excluded.${FAME}, ${SPELLING} = excluded.${SPELLING}`,
       sql`WHERE ${SOUND_KEY} IS NOT excluded.${SOUND_KEY} OR ${FAME} IS NOT excluded.${FAME} OR ${SPELLING} IS NOT excluded.${SPELLING}`,
     ),

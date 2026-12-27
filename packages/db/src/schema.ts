@@ -290,6 +290,9 @@ export const feedback = sqliteTable(
   ],
 );
 
+/** What a name is, as the import classes it (core NameKind). */
+export const NAME_KINDS = ["person", "character", "film", "tv series", "song", "album", "book", "video game", "band", "company", "brand", "product", "software", "website", "city", "country", "place", "building", "event", "team", "ship", "award", "other"] as const;
+
 export const names = sqliteTable(
   "names",
   {
@@ -297,21 +300,21 @@ export const names = sqliteTable(
     wikidata_id: integer().notNull().unique(),
     name: text().notNull(),
     fame: integer().notNull(),
-    // What the reveal shows; each null when the sources have none, or the import hasn't written one yet.
-    // Wikipedia's short description.
+    /** Wikipedia's short description (0037), shown in a name's details; null when the import found none. */
     description: text(),
-    // The importer's display kind ("film"; tools/import name-kinds.ts owns the set).
-    kind: text(),
-    // Negative before the common era.
+    kind: text({ enum: NAME_KINDS }),
+    /** The year it is of (born, released, founded), negative before the common era. */
     year: integer(),
-    // ISO 3166-1 alpha-2.
+    /** ISO 3166-1 alpha-2. */
     country: text(),
   },
   () => [
     check("names_wikidata_id", sql`wikidata_id > 0`),
     check("names_name", sql`trim(name) <> ''`),
     check("names_fame", sql`fame >= 0`),
-    check("names_country", sql`country GLOB '[A-Z][A-Z]'`),
+    check("names_description", sql`description IS NULL OR trim(description) <> ''`),
+    check("names_kind", sql.raw(`kind IS NULL OR kind IN (${NAME_KINDS.map((kind) => `'${kind}'`).join(", ")})`)),
+    check("names_country", sql`country IS NULL OR (length(country) = 2 AND country NOT GLOB '*[^A-Z]*')`),
   ],
 );
 
@@ -326,7 +329,7 @@ export const nameSpellings = sqliteTable(
       .references(() => names.id, { onDelete: "cascade" }),
     sound_key: text().notNull(),
     fame: integer().notNull().default(0),
-    // The spelling as written ("Senator Amidala"), for the reveal; null on rows the import hasn't rewritten yet.
+    /** The spelling as written (0037): the name's own name or an alternate one. Null on rows written before it. */
     spelling: text(),
   },
   (t) => [
@@ -334,6 +337,7 @@ export const nameSpellings = sqliteTable(
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     check("name_spellings_fame", sql`fame >= 0`),
+    check("name_spellings_spelling", sql`spelling IS NULL OR trim(spelling) <> ''`),
     index("name_spellings_sound").on(t.initials, t.sound_key, sql`fame DESC`, t.match_key),
     index("name_spellings_name_id").on(t.name_id),
     index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),

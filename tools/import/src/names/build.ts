@@ -19,7 +19,7 @@ import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
 import { type ItemFacts, readFacts } from "./wikidata-facts";
 import { readBracketLabels, readKinds, readNameItems, readWikidataAliases } from "./wikidata-classes";
-import { type Article, readArticles, readTitleItems } from "./wikipedia-dump";
+import { type Article, readArticles, readTitleItems, type Redirect } from "./wikipedia-dump";
 
 // About 30 MB of SQL a file: wrangler uploads each to D1's import, which takes up to 5 GB.
 const NAMES_PER_FILE = 100_000;
@@ -91,32 +91,28 @@ function deniedByName(denied: readonly DeniedSpelling[]): Map<number, Set<string
   return byName;
 }
 
-/** Each article's fame and most viewed redirect. */
-type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string> };
+/** Each article's fame, its most viewed redirect, and its alias redirects best known first. */
+type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]> };
 
 /** Each article's views over the year, its redirects' views included (a view of a redirect is a view of it). */
 async function readViews(run: NamesRun, articles: readonly Article[]): Promise<ArticleViews> {
   const pagesOf = (article: Article) => [article.pageId, ...article.redirects.map((r) => r.pageId)];
   const viewsOf = await readMonthlyViews(CACHE_DIR, run.months, articles.flatMap(pagesOf));
-  const views: ArticleViews = { fame: new Map(), mainRedirects: new Map() };
+  const views: ArticleViews = { fame: new Map(), mainRedirects: new Map(), aliases: new Map() };
   for (const article of articles) {
     const monthly = run.months.map(() => 0);
     for (const pageId of pagesOf(article)) viewsOf(pageId).forEach((pageViews, m) => (monthly[m]! += pageViews));
     views.fame.set(article.pageId, yearlyViews(monthly));
-    const mainRedirect = mostViewed(article.redirects, (redirect) => yearlyViews([...viewsOf(redirect.pageId)]));
-    if (mainRedirect) views.mainRedirects.set(article.pageId, mainRedirect.title);
+    const redirects = byViews(article.redirects, (redirect) => yearlyViews([...viewsOf(redirect.pageId)]));
+    if (redirects[0] && redirects[0].views > 0) views.mainRedirects.set(article.pageId, redirects[0].redirect.title);
+    views.aliases.set(article.pageId, redirects.filter(({ redirect }) => isAliasRedirect(redirect.categories)).map(({ redirect }) => redirect.title));
   }
   return views;
 }
 
-function mostViewed<T>(pages: readonly T[], viewsOf: (page: T) => number): T | null {
-  let best: T | null = null;
-  let bestViews = 0;
-  for (const page of pages) {
-    const pageViews = viewsOf(page);
-    if (pageViews > bestViews) [best, bestViews] = [page, pageViews];
-  }
-  return best;
+/** Redirects with their views, most viewed first; equal views keep the dump's order, so every build agrees. */
+function byViews(redirects: readonly Redirect[], viewsOf: (redirect: Redirect) => number): { redirect: Redirect; views: number }[] {
+  return redirects.map((redirect) => ({ redirect, views: viewsOf(redirect) })).sort((a, b) => b.views - a.views);
 }
 
 function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number, number[]>, views: ArticleViews, rules: NameRules) {
@@ -128,7 +124,7 @@ function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number,
       title: article.title,
       details: { description: article.description, ...rules.facts.get(article.item)! },
       label: rules.labels.get(article.item) ?? null,
-      aliases: article.redirects.filter((r) => isAliasRedirect(r.categories)).map((r) => r.title),
+      aliases: views.aliases.get(article.pageId)!,
       mainRedirect: views.mainRedirects.get(article.pageId) ?? null,
       fame: views.fame.get(article.pageId)!,
     };

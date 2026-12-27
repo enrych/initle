@@ -2,7 +2,7 @@
 // country. Fetched from QLever with the classes, in the same parts, and cached in the run's directory.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { KIND_CLASSES, kindOf, NameKind } from "./name-kinds";
+import { KIND_CLASSES, kindOf, type NameKind, OTHER_KIND } from "./name-kinds";
 import { itemNumberOfIri, textOfLiteral } from "./qlever";
 import { ENGLISH_ARTICLE, fetchOnce, INSTANCES_FILE, ITEM_PARTS, type ItemPart, tsvRows } from "./wikidata-classes";
 
@@ -33,7 +33,7 @@ export async function readFacts(dir: string, items: ReadonlySet<number>): Promis
   const facts = new Map<number, ItemFacts>();
   for (const item of items) {
     const itemValues = values.get(item);
-    facts.set(item, { kind: kinds.get(item) ?? NameKind.Other, year: yearOf(itemValues), country: countryOf(itemValues) });
+    facts.set(item, { kind: kinds.get(item) ?? OTHER_KIND, year: yearOf(itemValues), country: countryOf(itemValues) });
   }
   return facts;
 }

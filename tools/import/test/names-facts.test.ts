@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NameKind } from "../src/names/name-kinds";
+import { OTHER_KIND } from "../src/names/name-kinds";
 import { ITEM_PARTS } from "../src/names/wikidata-classes";
 import { factsFile, kindSubclassesFile, readFacts } from "../src/names/wikidata-facts";
 
@@ -37,10 +37,10 @@ async function cached(): Promise<string> {
 describe("a name's facts from Wikidata", () => {
   it("are its kind, the year of the first property it has (the earliest value) and the country of the first", async () => {
     const facts = await readFacts(await cached(), new Set([76, 8018, 859, 44578, 42]));
-    expect(facts.get(76)).toEqual({ kind: NameKind.Person, year: 1961, country: "US" });
-    expect(facts.get(8018)).toEqual({ kind: NameKind.Person, year: 354, country: "DZ" });
-    expect(facts.get(859)).toEqual({ kind: NameKind.Person, year: -427, country: null });
-    expect(facts.get(44578)).toEqual({ kind: NameKind.Film, year: 1997, country: "US" });
-    expect(facts.get(42)).toEqual({ kind: NameKind.Other, year: null, country: null });
+    expect(facts.get(76)).toEqual({ kind: "person", year: 1961, country: "US" });
+    expect(facts.get(8018)).toEqual({ kind: "person", year: 354, country: "DZ" });
+    expect(facts.get(859)).toEqual({ kind: "person", year: -427, country: null });
+    expect(facts.get(44578)).toEqual({ kind: "film", year: 1997, country: "US" });
+    expect(facts.get(42)).toEqual({ kind: OTHER_KIND, year: null, country: null });
   });
 });
