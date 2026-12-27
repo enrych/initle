@@ -7,23 +7,28 @@ import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import { avatarOf } from "./avatar";
 import { addFriend, removeFriend } from "./friends";
-import { type Player, liveStreak, playerToday } from "./player";
+import { type Player, liveStreak, msLeftInPlayerToday, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
 import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
-/** The player as the app keeps it, their streak as it stands on day `today` (the player's own today). */
-const meResponse = (p: Player, today: number): Me => ({
-  id: p.friend_code,
-  name: p.name,
-  avatar: avatarOf(p),
-  showPhoto: p.show_photo === 1,
-  hidden: !p.show_on_leaderboard,
-  reminders: p.streak_reminders === 1,
-  streak: liveStreak(p, today),
-  best: p.best_streak,
-  lastPlayedDay: p.last_played_date === null ? null : dateDay(p.last_played_date),
-});
+/** The player as the app keeps it, with their own today as this request decides it, and their streak on it. */
+function meResponse(req: Request, p: Player): Me {
+  const today = playerToday(req, p);
+  return {
+    id: p.friend_code,
+    name: p.name,
+    avatar: avatarOf(p),
+    showPhoto: p.show_photo === 1,
+    hidden: !p.show_on_leaderboard,
+    reminders: p.streak_reminders === 1,
+    today,
+    msLeftToday: msLeftInPlayerToday(req, p),
+    streak: liveStreak(p, today),
+    best: p.best_streak,
+    lastPlayedDay: p.last_played_date === null ? null : dateDay(p.last_played_date),
+  };
+}
 
 export const players = new Hono<PlayerEnv>()
   .onError(respondToError)
@@ -32,7 +37,7 @@ export const players = new Hono<PlayerEnv>()
     const token = requireToken(c.req.raw);
     const input = parseBody(ProfileRequest, await readJson(c.req.raw), PROFILE_INVALID);
     const me = await saveProfile(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
-    return json(meResponse(me, playerToday(c.req.raw, me)));
+    return json(meResponse(c.req.raw, me));
   })
   // Delete my account and everything kept for it. create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -45,10 +50,11 @@ export const players = new Hono<PlayerEnv>()
     // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
     const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
     if (!me) return json(null);
-    // The app calls this once per open: a game_opened for analytics, and presence for the friends list.
+    // The app calls this once per open, and again when the player's date ends: a game_opened for analytics, and presence
+    // for the friends list.
     ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
     rememberOpened(c.env, ctxOf(c), c.req.raw, me);
-    return json(meResponse(me, playerToday(c.req.raw, me)));
+    return json(meResponse(c.req.raw, me));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", limitIp("player-lookup"), async (c) => {
     const code = c.req.param("code");

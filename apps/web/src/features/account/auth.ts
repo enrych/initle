@@ -6,7 +6,7 @@ import { createExternalStore, useExternalStore } from "../../shared/storage/exte
 import { GOOGLE_CONFIRM, GOOGLE_SIGNED_IN, clearGoogleResult, readGoogleResult } from "../../shared/player/google-return";
 import { ApiError, call } from "../../shared/api/http";
 import { resetIdentity, saveIdentity } from "../../shared/player/identity";
-import { ensureProfile, forgetPlayer, rememberPlayer } from "../../shared/player/player";
+import { ensureProfile, forgetPlayer, rememberPlayerFromServer } from "../../shared/player/player";
 import { currentSubscription, pushEndpoint, syncPush } from "../notifications/push";
 import { store } from "../../shared/storage/storage";
 
@@ -135,7 +135,7 @@ function loadSignedInPlayer(): Promise<Me> {
 /** This device now plays as `me`: adopt their name and emoji so nothing overwrites them. */
 function adoptPlayer(me: Me): Me {
   saveIdentity({ name: me.name, avatar: me.avatar.emoji });
-  rememberPlayer(me);
+  rememberPlayerFromServer(me);
   return me;
 }
 

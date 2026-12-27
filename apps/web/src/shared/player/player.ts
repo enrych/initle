@@ -45,7 +45,26 @@ export function rememberPlayer(me: Me) {
   player.set(me);
 }
 
+let playerDateEnd: ReturnType<typeof setTimeout> | undefined;
+
+/** The server sent the player: this device plays as them, and asks again once their date ends there (a new day's streak). */
+export function rememberPlayerFromServer(me: Me) {
+  rememberPlayer(me);
+  clearTimeout(playerDateEnd);
+  playerDateEnd = setTimeout(() => void reloadPlayer(), me.msLeftToday);
+}
+
+async function reloadPlayer() {
+  try {
+    const me = await call<Me | null>("/api/me");
+    if (me) rememberPlayerFromServer(me);
+  } catch {
+    // Unreachable: the device shows the last day's streak until the app is next opened, which asks again.
+  }
+}
+
 export function forgetPlayer() {
+  clearTimeout(playerDateEnd);
   store.remove(ME_KEY);
   player.set(null);
 }
@@ -90,7 +109,7 @@ function saveProfile(settings: PlayerSettings): Promise<Me> {
   if (profileSave) return profileSave.then(() => saveProfile(settings));
   profileSave = callWithBody<Me>("/api/me", "POST", { name: identity.name, avatar: identity.avatar, ...settings })
     .then((me) => {
-      rememberPlayer(me);
+      rememberPlayerFromServer(me);
       return me;
     })
     .catch((e: unknown) => {
@@ -144,7 +163,7 @@ async function checkPlayer(): Promise<void> {
     // null: the server didn't make a player for this device (too many new players from this network).
     const me = await call<Me | null>("/api/me");
     if (!me) return enterGuestMode(TOO_MANY_PLAYERS_MESSAGE);
-    rememberPlayer(me);
+    rememberPlayerFromServer(me);
     if (getIdentity().name) await saveProfile({});
   } catch {
     // Unreachable or refused: the app plays on, and the next ensureProfile asks again.

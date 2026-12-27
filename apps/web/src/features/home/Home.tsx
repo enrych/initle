@@ -218,7 +218,7 @@ function RejoinCard({ code }: { code: string }) {
 
 /** Daily, Solo, playing with friends and the leaderboards: one card each. */
 function PlayModes() {
-  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight.
+  // Re-rendered every 30 s: the time left to the next Daily.
   const midnight = useMidnight(30_000);
   const streak = useStreakStatus();
   return (
