@@ -364,6 +364,7 @@ export const nameRulings = sqliteTable(
 /** Why an entry is in the review queue: what its check made of it, or what a player reported in the reveal. */
 export const ENTRY_REVIEW_KINDS = ["corrected", "not_counted", "should_count", "should_not_count"] as const;
 
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare: a new entry writes one row, not two. */
 export const entryReviews = sqliteTable(
   "entry_reviews",
   {
