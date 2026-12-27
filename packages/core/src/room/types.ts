@@ -123,7 +123,10 @@ export type ViewSeat = {
   id: string;
   name: string;
   avatar: Avatar;
-  /** Friend code, so the invite picker can grey out who's already here. */
+  /**
+   * Friend code, so the invite picker can grey out who's already here. Null for a guest's seat, and for every seat in
+   * the stage screen's view.
+   */
   friendId: string | null;
   score: number;
   connected: boolean;

@@ -10,12 +10,15 @@ import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
 import { logFailure } from "./platform/log";
 import { maintenance, writesPaused } from "./platform/maintenance";
-import { json, notFound } from "./platform/responses";
+import { TOO_FAST, allowed } from "./platform/rate-limits";
+import { requestIp } from "./platform/request";
+import { error, json, notFound } from "./platform/responses";
 import { today } from "./platform/time-zones";
 import { players } from "./players/routes";
 import { push } from "./push/routes";
 import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders/reminders";
 import { rooms } from "./rooms/routes";
+import { CONNECT_LIMITS, socketRole } from "./rooms/socket-role";
 
 export { Room } from "./rooms/room";
 
@@ -62,8 +65,10 @@ async function routeRoomSocket(req: Request, env: Env, pathname: string): Promis
   // partyserver answers 400 for unknown namespaces (a retired one, say). Only Room exists.
   if (!pathname.startsWith(ROOM_PATH)) return new Response("Not found", { status: 404 });
   const res = await routePartykitRequest(req, env, {
-    onBeforeConnect: (_req, lobby) => {
+    // Before the Room is reached: a script walking the room codes is stopped here, whether or not a code is a room's.
+    onBeforeConnect: async (connect, lobby) => {
       if (!ROOM_CODE_RE.test(lobby.name)) return new Response("Invalid room code", { status: 400 });
+      if (!(await allowed(env, CONNECT_LIMITS[socketRole(connect)], { ip: requestIp(connect) }))) return error(429, TOO_FAST);
     },
   });
   return res ?? new Response("Not found", { status: 404 });
