@@ -254,7 +254,7 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
         <li>your nickname, avatar and friend code</li>
         <li>your friends list (you leave your friends' lists too)</li>
         <li>your Daily results and streaks, and your place on the leaderboards</li>
-        <li>your Solo progress, room invites and invite notifications</li>
+        <li>your room invites and invite notifications</li>
         {signedIn && <li>your Google sign-in, on every device</li>}
       </ul>
       <p className="text-sm font-bold">This can't be undone. You'll start again as a new guest.</p>
