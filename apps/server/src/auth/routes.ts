@@ -3,7 +3,7 @@ import { type AccountStatus } from "@initle/core";
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
 import { z } from "zod";
-import { parseBody, readOptionalJson } from "../platform/request";
+import { BAD_REQUEST, parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
 import { validEndpoint } from "../push/push";
 import { Endpoint } from "../push/requests";
@@ -56,7 +56,7 @@ export const auth = new Hono<PlayerEnv>()
     // Signing out of a player nothing can sign back into would lose it for good.
     if ((await linkedProviders(c.env.DB, me)).length === 0) return error(400, "Save your progress first, or you'd lose this player.");
     // This browser's push subscription belongs to the player leaving it.
-    const { endpoint } = parseBody(SignOutRequest, await readOptionalJson(c.req.raw), { other: "Bad request." });
+    const { endpoint } = parseBody(SignOutRequest, await readOptionalJson(c.req.raw), BAD_REQUEST);
     const push = validEndpoint(c.env, endpoint) ? { playerId: me.id, endpoint } : undefined;
     await signOut(c.env.DB, requireToken(c.req.raw), push);
     return json({ ok: true });

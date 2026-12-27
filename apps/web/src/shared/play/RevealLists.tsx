@@ -1,12 +1,12 @@
-import type { IndexedName } from "@initle/core/client";
+import type { FoundName, IndexedName } from "@initle/core/client";
 import { type ReactNode, useState } from "react";
 import { cn } from "../ui/cn";
 import { errorMessage } from "../ui/errorMessage";
 import { toast } from "../ui/Toasts";
-import type { FoundEntry, NotCountedEntry } from "./play-session";
+import type { NotCountedEntry } from "./play-session";
 
 type Props = {
-  found: FoundEntry[];
+  found: FoundName[];
   notCounted: NotCountedEntry[];
   /** The best-known names the player didn't find. */
   missed: IndexedName[];

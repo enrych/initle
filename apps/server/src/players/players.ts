@@ -9,8 +9,9 @@ import { forgetAccount, forgetToken } from "./accounts";
 import { avatarOf } from "./avatar";
 import { publishShownPlayerChange } from "./events";
 import { type Player, streakOnOwnDate } from "./player";
-import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
 import { calendarNow } from "../platform/calendar";
+import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
+import { zonesAfterRequest } from "./time-zone-change";
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
 
@@ -100,8 +101,9 @@ export async function deleteAccount(db: D1Database, token: string): Promise<stri
   return accountId;
 }
 
-/** The app opened: store presence and the request's zone in the background (at most once a minute, or on a new zone). */
+/** The app opened: store presence (at most once a minute) and the player's zones after the request's, in the background. */
 export function rememberOpened(env: Env, ctx: ExecutionContext, req: Request, player: Player): void {
   if (writesPaused(env)) return;
-  ctx.waitUntil(saveLastSeen(env.DB, player.id, Date.now(), requestZone(req), LAST_SEEN_GAP_MS).catch((e) => logFailure("rememberOpened", e)));
+  const zones = zonesAfterRequest(player, requestZone(req), calendarNow());
+  ctx.waitUntil(saveLastSeen(env.DB, player, zones, Date.now(), LAST_SEEN_GAP_MS).catch((e) => logFailure("rememberOpened", e)));
 }

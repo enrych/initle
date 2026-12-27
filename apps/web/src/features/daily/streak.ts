@@ -1,7 +1,7 @@
 // The Daily streak belongs to the player, signed in or not: the server keeps it, and this device shows the copy it
 // was last sent with the player.
-import { localDay, type Me } from "@initle/core/client";
-import { useCachedMe } from "../../shared/player/player";
+import { type DailyResult, localDay, type Me } from "@initle/core/client";
+import { cachedMe, rememberPlayer, useCachedMe } from "../../shared/player/player";
 import { store } from "../../shared/storage/storage";
 import { browserTimeZone } from "../../shared/time/time";
 
@@ -27,6 +27,13 @@ export function streakStatusOf(me: Pick<Me, "streak" | "lastPlayedDay"> | null, 
   const alive = lastPlayedDay >= today - 1 && me.streak > 0;
   const playedToday = lastPlayedDay >= today;
   return { streak: alive ? me.streak : 0, playedToday, atRisk: alive && !playedToday };
+}
+
+/** A Daily just ended: the player's streak as the server counted it, on this device until the server sends the player again. */
+export function rememberDailyPlayed({ day, streak, best }: Pick<DailyResult, "day" | "streak" | "best">) {
+  const me = cachedMe();
+  if (!me) return;
+  rememberPlayer({ ...me, streak, best, lastPlayedDay: Math.max(me.lastPlayedDay ?? day, day) });
 }
 
 /**

@@ -1,52 +1,38 @@
-// The Daily's boards: me and my friends, and the longest streaks.
-// TODO(#192): each friend's result of today's Daily, and the day's ranking.
-import { dayDate, dayNumber, type FriendRow, type Leaderboard } from "@initle/core";
-import { QueryBuilder, and, desc, eq, friends, gt, gte, inArray, or } from "@initle/db";
-import { database } from "@initle/db/d1";
+// The Daily's boards: me and my friends with our games of today's Daily, the day's best games, and the longest streaks.
+import { type DailyBoardRow, dayDate, dayNumber, type FriendRow, type Leaderboard, MINUTE_MS } from "@initle/core";
+import { type Database, database } from "@initle/db/d1";
 import { calendarNow } from "../platform/calendar";
 import { TtlCache } from "../platform/ttl-cache";
-import { type AvatarSource, avatarColumns, avatarOf } from "../players/avatar";
+import { avatarOf } from "../players/avatar";
 import { onShownPlayerChange } from "../players/events";
-import { type Player, playersAsP, streakOnOwnDate } from "../players/player";
+import { type Player, streakOnOwnDate } from "../players/player";
+import { BOARD_SIZE, type BoardGameRow, DAILY_BOARDS, type StreakRow } from "./boards-repo";
 
-const BOARD_SIZE = 50;
-/** players.show_on_leaderboard of a player on the global boards. */
-const SHOWN = 1;
-/** Extra streak-board candidates read, for the few whose streak lapsed on their own date but not on UTC's. */
-const STREAK_SLACK = 25;
-/** Streak candidates: last day played on or after this many days before UTC's date (alive on some date somewhere). */
-const STREAK_CANDIDATE_DAYS = 2;
-
-/** How a player shows on a board. */
-const SHOWN_COLUMNS = { friend_code: playersAsP.friend_code, name: playersAsP.name, ...avatarColumns(playersAsP) };
-/** What their streak is on their own date. */
-const STREAK_COLUMNS = {
-  cur_streak: playersAsP.cur_streak,
-  best_streak: playersAsP.best_streak,
-  last_played_date: playersAsP.last_played_date,
-  time_zone: playersAsP.time_zone,
-};
-
-type StreakRow = AvatarSource & { friend_code: string; name: string; cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
+/** What every viewer sees of a day's board and the streak board. */
+type SharedBoards = { top: BoardGameRow[]; total: number; streaks: StreakRow[] };
 
 /**
- * The global board is the same for every viewer, so each isolate keeps it 10 s per UTC day: views cost no D1 reads
- * in between. Short on purpose: a player who hides leaves every isolate's board within 10 s. This isolate drops it
- * at once when one of its requests changes it (forgetBoards).
+ * The global boards are the same for every viewer, so each isolate keeps them 10 s per Daily and UTC day: views cost
+ * no D1 reads in between. Short on purpose: a player who hides, or a game that ends, reaches every isolate's boards
+ * within 10 s. This isolate drops them at once when one of its requests hides or shows a player (forgetBoards).
  */
-const streakCandidatesByUtcDay = new TtlCache<number, StreakRow[]>({ ttlMs: 10_000, maxEntries: 2 });
+const sharedBoardsByDay = new TtlCache<string, SharedBoards>({ ttlMs: 10_000, maxEntries: 8 });
+/**
+ * How many finished a date's Daily, per isolate: counting reads every finished game (20,000 rows at 10,000 games), so
+ * it is read again only every 5 minutes. A count a few minutes behind is fine beside a top read every 10 s.
+ */
+const totalsByDate = new TtlCache<string, number>({ ttlMs: 5 * MINUTE_MS, maxEntries: 8 });
 
-/** A player changed how they show here: the next view reads the board again. */
-export const forgetBoards = () => streakCandidatesByUtcDay.clear();
+/** A player changed how they show here: the next view reads the boards again. */
+export function forgetBoards() {
+  sharedBoardsByDay.clear();
+  totalsByDate.clear();
+}
 onShownPlayerChange(forgetBoards);
 
-/** Me plus my friends, with their streaks as of `now`, each on their own date. */
-export async function friendsBoard(db: D1Database, me: Player, now = calendarNow()): Promise<FriendRow[]> {
-  const myFriends = new QueryBuilder().select({ friend_id: friends.friend_id }).from(friends).where(eq(friends.player_id, me.id));
-  const rows = await database(db)
-    .select({ ...SHOWN_COLUMNS, ...STREAK_COLUMNS, last_seen_at: playersAsP.last_seen_at })
-    .from(playersAsP)
-    .where(or(eq(playersAsP.id, me.id), inArray(playersAsP.id, myFriends)));
+/** Me plus my friends, with our games of the Daily of `today` (the viewer's) and streaks as of `now`, each on our own date. */
+export async function friendsBoard(db: D1Database, me: Player, today: number, now = calendarNow()): Promise<FriendRow[]> {
+  const rows = await DAILY_BOARDS.friendsWithGames(database(db), me.id, dayDate(today));
   return rows.map((r) => ({
     id: r.friend_code,
     name: r.name,
@@ -55,26 +41,57 @@ export async function friendsBoard(db: D1Database, me: Player, now = calendarNow
     lastSeen: r.last_seen_at ?? 0,
     streak: streakOnOwnDate(r, now),
     best: r.best_streak,
+    today: r.names_found,
   }));
 }
 
-/** The longest streaks alive on each player's own date, longest first. Hidden players are left out. */
-export async function globalBoard(db: D1Database, me: Player | null, now = calendarNow()): Promise<Leaderboard> {
-  const candidates = await readStreakCandidates(db, dayNumber(now));
-  const alive = candidates.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);
+/**
+ * The Daily of `today` (the viewer's): its best finished games, how many finished, and my place once I have; and the
+ * longest streaks alive on each player's own date. Hidden players are left out of both, and never push me down.
+ */
+export async function globalBoard(db: D1Database, me: Player | null, today: number, now = calendarNow()): Promise<Leaderboard> {
+  const orm = database(db);
+  const date = dayDate(today);
+  const shared = await readSharedBoards(orm, date, dayNumber(now));
+  const myPlace = me ? (placeInTop(shared.top, me) ?? (await readMyPlace(orm, date, me))) : null;
+  const alive = shared.streaks.filter((r) => streakOnOwnDate(r, now) > 0).slice(0, BOARD_SIZE);
   return {
+    day: today,
+    top: shared.top.map((r, i) => toDailyBoardRow(r, i + 1, me)),
+    // The total is older than the top and my place: never fewer than they show.
+    total: Math.max(shared.total, shared.top.length, myPlace?.rank ?? 0),
+    me: myPlace,
     streaks: alive.map((r, i) => ({ rank: i + 1, id: r.friend_code, name: r.name, avatar: avatarOf(r), me: r.friend_code === me?.friend_code, streak: r.cur_streak, best: r.best_streak })),
   };
 }
 
-/** Every shown streak alive on some date somewhere, longest first: globalBoard keeps those alive on each player's own date. */
-function readStreakCandidates(db: D1Database, utcDay: number): Promise<StreakRow[]> {
-  return streakCandidatesByUtcDay.getOrLoad(utcDay, () =>
-    database(db)
-      .select({ ...SHOWN_COLUMNS, ...STREAK_COLUMNS })
-      .from(playersAsP)
-      .where(and(eq(playersAsP.show_on_leaderboard, SHOWN), gt(playersAsP.cur_streak, 0), gte(playersAsP.last_played_date, dayDate(utcDay - STREAK_CANDIDATE_DAYS))))
-      .orderBy(desc(playersAsP.cur_streak), desc(playersAsP.last_played_date))
-      .limit(BOARD_SIZE + STREAK_SLACK),
-  );
+const toDailyBoardRow = (r: BoardGameRow, rank: number, me: Player | null): DailyBoardRow => ({ rank, id: r.friend_code, name: r.name, avatar: avatarOf(r), me: r.friend_code === me?.friend_code, found: r.names_found });
+
+/**
+ * The day's top games, its total and the streak board's candidates, as every viewer sees them: one D1 trip, the
+ * total read in it only when its own cache has none.
+ */
+function readSharedBoards(orm: Database, date: string, utcDay: number): Promise<SharedBoards> {
+  return sharedBoardsByDay.getOrLoad(`${date}:${utcDay}`, async () => {
+    const cachedTotal = totalsByDate.get(date);
+    if (cachedTotal !== undefined) {
+      const [top, streaks] = await orm.batch([DAILY_BOARDS.top(orm, date), DAILY_BOARDS.streakCandidates(orm, utcDay)]);
+      return { top, total: cachedTotal, streaks };
+    }
+    const [top, streaks, [counted]] = await orm.batch([DAILY_BOARDS.top(orm, date), DAILY_BOARDS.streakCandidates(orm, utcDay), DAILY_BOARDS.total(orm, date)]);
+    totalsByDate.set(date, counted!.n);
+    return { top, total: counted!.n, streaks };
+  });
+}
+
+/** My place when my game is in the top: no read. */
+function placeInTop(top: BoardGameRow[], me: Player): Leaderboard["me"] {
+  const at = top.findIndex((r) => r.friend_code === me.friend_code);
+  return at === -1 ? null : { rank: at + 1, found: top[at]!.names_found };
+}
+
+/** My finished game of `date` and its place among the shown ones, read fresh: null until it ends. */
+async function readMyPlace(orm: Database, date: string, me: Player): Promise<Leaderboard["me"]> {
+  const [row] = await DAILY_BOARDS.myPlace(orm, date, me.id);
+  return row ? { rank: row.ahead + 1, found: row.found } : null;
 }

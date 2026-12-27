@@ -19,6 +19,7 @@ async function openApp(token: string, zone?: string) {
   await Promise.allSettled(pending);
   return (await res.json()) as { streak: number; lastPlayedDay: number | null };
 }
+const zonesOf = async (id: number) => db.prepare("SELECT time_zone, pending_time_zone FROM players WHERE id = ?").bind(id).first();
 const zoneOf = async (id: number) => (await db.prepare("SELECT time_zone FROM players WHERE id = ?").bind(id).first<{ time_zone: string | null }>())!.time_zone;
 
 afterEach(() => {
@@ -26,7 +27,7 @@ afterEach(() => {
 });
 
 describe("the player's today", () => {
-  it("is their local date: the zone the page sends, else the one stored, else UTC", async () => {
+  it("is their local date in the zone stored: the first one sent, another one only once the player's date has ended", async () => {
     // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
@@ -35,13 +36,18 @@ describe("the player's today", () => {
     await setStreak(player.id, 4, 4, dateDay("2027-08-09"));
     expect(await openApp(token)).toMatchObject({ streak: 4, lastPlayedDay: dateDay("2027-08-09") });
     expect((await openApp(token, "Mars/Olympus")).streak).toBe(4);
-    expect(await zoneOf(player.id)).toBeNull();
+    expect(await zonesOf(player.id)).toEqual({ time_zone: null, pending_time_zone: null });
     expect((await openApp(token, "Pacific/Kiritimati")).streak).toBe(0);
-    expect(await zoneOf(player.id)).toBe("Pacific/Kiritimati");
+    expect(await zonesOf(player.id)).toEqual({ time_zone: "Pacific/Kiritimati", pending_time_zone: null });
     // No zone sent: the stored one.
     expect((await openApp(token)).streak).toBe(0);
-    expect((await openApp(token, "Etc/GMT+12")).streak).toBe(4);
-    expect(await zoneOf(player.id)).toBe("Etc/GMT+12");
+    // Another zone: pending while the player's date, the 11th in Kiritimati, lasts.
+    expect((await openApp(token, "Etc/GMT+12")).streak).toBe(0);
+    expect(await zonesOf(player.id)).toEqual({ time_zone: "Pacific/Kiritimati", pending_time_zone: "Etc/GMT+12" });
+    // 13:00 UTC on the 12th: past the 11th in both zones, so Etc/GMT+12 takes over (01:00 on the 12th there).
+    vi.setSystemTime(Date.parse("2027-08-12T13:00:00Z"));
+    await openApp(token, "Etc/GMT+12");
+    expect(await zonesOf(player.id)).toEqual({ time_zone: "Etc/GMT+12", pending_time_zone: null });
     expect(Math.abs(localDay("Pacific/Kiritimati", Date.now()) - dayNumber(Date.now()))).toBeLessThanOrEqual(1);
   });
 
@@ -75,12 +81,12 @@ describe("streaks on boards use each player's own date", () => {
       await addFriend(db, viewer, p.friend_code);
     }
     // Both played the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
-    const rows = await friendsBoard(db, viewer, now);
+    const rows = await friendsBoard(db, viewer, dayNumber(now), now);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
     expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);
     expect((await publicProfile(db, behind.friend_code, now))!.streak).toBe(30);
     forgetBoards();
-    const names = (await globalBoard(db, null, now)).streaks.map((r) => r.name);
+    const names = (await globalBoard(db, null, dayNumber(now), now)).streaks.map((r) => r.name);
     expect(names).toContain("Behind");
     expect(names).not.toContain("Ahead");
   });

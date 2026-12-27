@@ -16,6 +16,9 @@ export const requestIp = (req: Request): string => req.headers.get("cf-connectin
 /** What a 400 says: per field that failed (its first path segment), else `other`. */
 export type InvalidMessages = { other: string; fields?: Record<string, string> };
 
+/** A 400 for a body with no field a person could fix: one a page never sends. */
+export const BAD_REQUEST: InvalidMessages = { other: "Bad request." };
+
 /** The body in its schema's typed, normalised shape, or a 400 with the message for what failed. */
 export function parseBody<T>(schema: ZodType<T>, body: unknown, messages: InvalidMessages): T {
   const parsed = schema.safeParse(body);

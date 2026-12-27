@@ -78,7 +78,7 @@ describe("friendsBoard", () => {
     await setStreak(pal.id, 3, 5, 99); // played yesterday (today = 100): alive
     await setStreak(me.id, 2, 2, 90); // lapsed
 
-    const friends = await friendsBoard(db, me, noon(100));
+    const friends = await friendsBoard(db, me, 100, noon(100));
     expect(friends.map((r) => r.id).sort()).toEqual([me.friend_code, pal.friend_code].sort());
     expect(friends.find((r) => r.me)).toMatchObject({ id: me.friend_code, streak: 0, best: 2 });
     expect(friends.find((r) => r.id === pal.friend_code)).toMatchObject({ me: false, streak: 3, best: 5 });
@@ -100,7 +100,7 @@ describe("globalBoard", () => {
     await setStreak(hid.id, 30, 30, today);
 
     forgetBoards();
-    const board = await globalBoard(db, tieNew, noon(today));
+    const board = await globalBoard(db, tieNew, today, noon(today));
     expect(board.streaks.map((r) => [r.rank, r.name, r.streak, r.best, r.me])).toEqual([
       [1, "long", 9, 9, false],
       [2, "tieNew", 4, 6, true],
@@ -113,11 +113,11 @@ describe("globalBoard", () => {
     const { player: shy, token } = await makePlayer("shy");
     await setStreak(shy.id, 5, 5, today);
     forgetBoards();
-    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
+    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     const late = (await makePlayer("late")).player;
     await setStreak(late.id, 8, 8, today);
-    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
+    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     await saveProfile(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
-    expect((await globalBoard(db, null, noon(today))).streaks.map((r) => r.name)).toEqual(["late"]);
+    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late"]);
   });
 });

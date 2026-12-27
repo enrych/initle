@@ -1,6 +1,7 @@
-import type { Avatar as PlayerAvatar } from "@initle/core/client";
+import type { FriendRow, Avatar as PlayerAvatar } from "@initle/core/client";
 import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
+import { rankFriendsToday, todayLabel } from "./social";
 
 export function LeaderboardRow({ rank, avatar, name, me, right, sub }: { rank?: number; avatar: PlayerAvatar; name: string; me?: boolean; right: string; sub?: string }) {
   return (
@@ -16,5 +17,25 @@ export function LeaderboardRow({ rank, avatar, name, me, right, sub }: { rank?: 
       </span>
       <span className="font-display text-xl">{right}</span>
     </li>
+  );
+}
+
+/** Today's Daily among me and my friends, ranked: on the Friends page and under the Daily's result. */
+export function FriendsToday({ rows, limit }: { rows: FriendRow[]; limit?: number }) {
+  const ranked = rankFriendsToday(rows).slice(0, limit);
+  return (
+    <ol className="space-y-2" aria-label="Today with friends">
+      {ranked.map((row, i) => (
+        <LeaderboardRow
+          key={row.id}
+          rank={row.today === null ? undefined : i + 1}
+          avatar={row.avatar}
+          name={row.name}
+          me={row.me}
+          right={todayLabel(row.today)}
+          sub={row.streak > 0 ? `🔥 ${row.streak}-day streak` : undefined}
+        />
+      ))}
+    </ol>
   );
 }

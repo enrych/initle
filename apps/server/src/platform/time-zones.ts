@@ -7,11 +7,14 @@ const MAX_ZONE_LENGTH = 64;
 /** Fixed offsets Intl leaves out of its list: Etc/GMT-14 … Etc/GMT+12. */
 const FIXED_OFFSET_HOURS = Array.from({ length: 27 }, (_, i) => i - 14);
 
+/** The zone of a player who never named one. */
+export const UTC_ZONE = "UTC";
+
 let known: Set<string> | null = null;
 
 /** Every zone this runtime lists (Intl's canonical names), plus UTC and the fixed offsets. */
 export function allZones(): Set<string> {
-  known ??= new Set([...Intl.supportedValuesOf("timeZone"), "UTC", ...FIXED_OFFSET_HOURS.map(fixedOffsetZone)]);
+  known ??= new Set([...Intl.supportedValuesOf("timeZone"), UTC_ZONE, ...FIXED_OFFSET_HOURS.map(fixedOffsetZone)]);
   return known;
 }
 

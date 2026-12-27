@@ -11,6 +11,8 @@ describe("schema (#94)", () => {
     const tables = await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
       "dailies",
+      "daily_finds",
+      "daily_games",
       "daily_results",
       "devices",
       "entry_reviews",
@@ -38,6 +40,7 @@ describe("schema (#94)", () => {
       `SELECT m.name AS t, f."from", f."table", f.on_delete FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'players' ORDER BY 1, 2`,
     );
     expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
+      "daily_games.player_id CASCADE",
       "daily_results.player_id CASCADE",
       "devices.player_id CASCADE",
       "feedback.player_id SET NULL",

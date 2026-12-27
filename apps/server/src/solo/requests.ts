@@ -1,6 +1,5 @@
 // The bodies the Solo routes take (@initle/core's Solo requests), entries trimmed.
 import {
-  ENTRY_MAX_LENGTH,
   EntryReceiptText,
   EntryText,
   ROUND_LENGTHS_MS,
@@ -26,5 +25,3 @@ export const SoloRevealRequest = z.strictObject({ token: Token, foundNameIds: Fo
 export const SoloReportRequest = z.strictObject({ token: Token, receipt: EntryReceiptText }) satisfies z.ZodType<SoloReportBody>;
 
 export const SOLO_START_INVALID = { other: "Bad request.", fields: { durationMs: `Pick ${ROUND_LENGTHS_MS.map((ms) => ms / SECOND_MS).join(", ")} seconds.` } };
-export const SOLO_ENTRY_INVALID = { other: "Bad request.", fields: { text: `Type a name of up to ${ENTRY_MAX_LENGTH} characters.` } };
-export const SOLO_REQUEST_INVALID = { other: "Bad request." };

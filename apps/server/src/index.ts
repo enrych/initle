@@ -2,6 +2,7 @@ import { ROOM_CODE_RE } from "@initle/core";
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
+import { endLeftGames } from "./daily/daily";
 import { daily } from "./daily/routes";
 import { pickDailiesAhead } from "./daily/schedule";
 import { feedback } from "./feedback/routes";
@@ -40,13 +41,14 @@ const api = new Hono<{ Bindings: Env }>()
 
 /**
  * The hourly job, in order: the playable initials when a rebuild is asked for, then the next Dailies drawn from them (so
- * requests only read), the review queue's old one-offs, then the streak reminders of the zones where it's evening
+ * requests only read), the review queue's old one-offs, the Dailies left running (their dates count before reminders ask), then the streak reminders of the zones where it's evening
  * now. One failing doesn't stop the others.
  */
 const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknown> }[] = [
   { name: "Rebuilding the playable initials", run: (env, at) => rebuildPlayableInitialsIfAsked(env.DB, at) },
   { name: "Picking the next Dailies", run: (env, at) => pickDailiesAhead(env.DB, at) },
   { name: "Pruning the review queue", run: (env, at) => pruneReviewQueue(env.DB, at) },
+  { name: "Ending left Dailies", run: (env, at) => endLeftGames(env, at) },
   { name: "Queueing streak reminders", run: (env, at) => queueReminders(env, at) },
 ];
 

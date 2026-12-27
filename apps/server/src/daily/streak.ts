@@ -1,20 +1,31 @@
 // A streak counts the consecutive dates on which a player played the Daily, each date on the player's own calendar.
-// TODO(#192): the Daily runs streakAfterPlaying in the batch that ends a player's game.
 import { dayDate } from "@initle/core";
-import { and, eq, isNull, lt, or, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailyGames, eq, exists, isNotNull, isNull, lt, or, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /**
- * The statement that moves a player's streak on for having played the Daily of `day`: one longer when they played
- * the day before, else back to 1. A date counts once, however often this runs for it, and an earlier date than the
- * last one played (a player who flew west) changes nothing.
+ * The statement that moves a player's streak on for having played the Daily of `day`, run in the batch that ends
+ * their game of it: one longer when they played the day before, else back to 1. Only a game that has ended counts,
+ * whatever it found. A date counts once, however often this runs for it, and an earlier date than the last one
+ * played (a player who flew west) changes nothing. `now` is when the game ended: the hourly job ends a left game at its
+ * clock's end, which can be before the player was last seen.
  */
 export function streakAfterPlaying(orm: Database, playerId: number, day: number, now: number) {
   const date = dayDate(day);
+  const endedGame = new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(dailyGames)
+    .where(and(eq(dailyGames.player_id, players.id), eq(dailyGames.daily_date, date), isNotNull(dailyGames.ended_at)));
   const isDateNotCounted = or(isNull(players.last_played_date), lt(players.last_played_date, date));
   const streak = sql<number>`CASE WHEN ${players.last_played_date} = ${dayDate(day - 1)} THEN ${players.cur_streak} + 1 ELSE 1 END`;
   return orm
     .update(players)
-    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_played_date: date, last_seen_at: now })
-    .where(and(eq(players.id, playerId), isDateNotCounted));
+    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_played_date: date, last_seen_at: sql`MAX(${players.last_seen_at}, ${now})` })
+    .where(and(eq(players.id, playerId), isDateNotCounted, exists(endedGame)));
 }
+
+export const STREAKS = {
+  /** The player's streak as stored: a list of 1 row. */
+  of: (orm: Database, playerId: number) =>
+    orm.select({ cur_streak: players.cur_streak, best_streak: players.best_streak, last_played_date: players.last_played_date }).from(players).where(eq(players.id, playerId)),
+};
