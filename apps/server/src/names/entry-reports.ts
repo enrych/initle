@@ -1,5 +1,8 @@
 // Until when a player may report from a game's reveal: a report is taken only with an entry's receipt
-// (entry-receipt.ts) back, unchanged, while the game's reports are open.
+// (entry-receipt.ts) back, unchanged, while the game's reports are open. The one rule, in every mode: reports open when
+// the game's entries stop counting and close when its reveal does. The Daily's and Solo's reveal is a page the player
+// keeps, so theirs close REPORT_WINDOW_MS after the game; a room's reveal is a phase of the room, so its reports close
+// when the room moves on (rooms/room.ts queueReport).
 import { HOUR_MS } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { type EntryPlace, readReceipt } from "./entry-receipt";
