@@ -57,10 +57,10 @@ describe("the share text", () => {
 describe("after a Daily", () => {
   it("the player's streak is the one the server counted, played today", async () => {
     const { streak, player } = await load();
-    const me: Me = { id: "ABC123", name: "Ana", avatar: { kind: "emoji", emoji: "🦊" }, showPhoto: true, hidden: false, reminders: true, streak: 4, best: 4, lastPlayedDay: DAY - 1 };
+    const me: Me = { id: "ABC123", name: "Ana", avatar: { kind: "emoji", emoji: "🦊" }, showPhoto: true, hidden: false, reminders: true, today: DAY, msLeftToday: 3_600_000, streak: 4, best: 4, lastPlayedDay: DAY - 1 };
     player.rememberPlayer(me);
     streak.rememberDailyPlayed({ day: DAY, streak: 5, best: 5 });
     expect(player.cachedMe()).toEqual({ ...me, streak: 5, best: 5, lastPlayedDay: DAY });
-    expect(streak.streakStatusOf(player.cachedMe(), DAY)).toEqual({ streak: 5, playedToday: true, atRisk: false });
+    expect(streak.streakStatusOf(player.cachedMe())).toEqual({ streak: 5, playedToday: true, atRisk: false });
   });
 });
