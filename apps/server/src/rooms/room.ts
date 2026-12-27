@@ -1,32 +1,48 @@
 import {
   CONFIG,
+  type EntryReport,
+  type EntryResult,
+  type ErrorCode,
   emojiAvatar,
   idleTtlMs,
   initialRoundsRoom,
+  initialsOfReport,
   parseClientMessage,
   reduceRounds,
   RoomCloseCode,
   toRoundsView,
   type ClientMessage,
   type InviteTarget,
-  type ReduceError,
   type RoomStatus,
   type RoundsAction,
-  type RoundsEvent,
+  type KickedEvent,
+  type RoundsResult,
   type RoundsRoom,
   type SeatAccount,
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
+import { checkEntry } from "../names/entry-check";
+import { drawInitials } from "../names/initials-draw";
+import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
 import { timeScale } from "../platform/time-scale";
+import { withTimeout } from "../platform/timeout";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
+import { NOT_COUNTED, TOO_LATE, findReplyOf } from "./entry-replies";
+import { InFlightWork } from "./in-flight";
+import { MessageWindows } from "./message-windows";
+import { findRoundMisses } from "./round-misses";
 import { seatToken } from "./seat-tokens";
 import { socketRole } from "./socket-role";
 
-type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
+/**
+ * A socket's part in the room. `waiting`: a player turned away while a game is on, shown the room as the stage screen
+ * sees it until the lobby, when the client joins again.
+ */
+type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "waiting" } | { role: "pending" };
 
 /**
  * Where the room is saved. Not "room": that key holds the rooms the game before this one saved, in another shape.
@@ -38,8 +54,25 @@ export const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
+/**
+ * Entries and reports per player per window: one a second, 2-3x the fastest a person types names. Counted by seat, so
+ * a reconnect doesn't reset it.
+ */
+export const PLAYER_ENTRY_LIMIT = 60;
+/** Entries per room per window: a full room typing a name every two seconds each. Bounds what one room asks of D1. */
+export const ROOM_ENTRY_LIMIT = 300;
+export const ENTRY_WINDOW_MS = 60_000;
+/** How long an entry's check may take before its typist is told to send it again. A round's end waits this long at most. */
+export const ENTRY_CHECK_TIMEOUT_MS = 3_000;
+/** The one key the room's own entry count is kept under. */
+const WHOLE_ROOM = "room";
+
+const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
+const CHECK_FAILED = "Couldn't check that. Try again.";
+const TOO_FAST = "Slow down.";
 
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
+type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -73,8 +106,8 @@ export class Room extends Server<Env> {
    */
   async addInvites(inviterToken: string, list: InviteTarget[], inviter?: SeatAccount): Promise<{ added: string[]; error?: string }> {
     const before = new Set(this.state.invites.map((i) => i.id));
-    const err = await this.apply({ type: "invite", inviterToken: await seatToken(inviterToken), list, inviter });
-    if (err) return { added: [], error: err.message };
+    const { error } = await this.apply({ type: "invite", inviterToken: await seatToken(inviterToken), list, inviter });
+    if (error) return { added: [], error: error.message };
     const ids = new Set(list.map((t) => t.id));
     return { added: this.state.invites.filter((i) => ids.has(i.id) && !before.has(i.id)).map((i) => i.id) };
   }
@@ -93,8 +126,13 @@ export class Room extends Server<Env> {
     return { exists: true, phase: this.state.phase, players: this.state.order.length, full: this.state.order.length >= CONFIG.MAX_PLAYERS };
   }
 
-  /** Each socket's message count in its current window (SOCKET_LIMIT). In memory: hibernation only follows quiet. */
-  private rates = new Map<string, { start: number; n: number }>();
+  /** Each socket's messages (SOCKET_LIMIT). */
+  private socketMessages = new MessageWindows(SOCKET_WINDOW_MS);
+  /** Each seat's entries and reports (PLAYER_ENTRY_LIMIT), and the whole room's entries (ROOM_ENTRY_LIMIT). */
+  private playerEntries = new MessageWindows(ENTRY_WINDOW_MS);
+  private roomEntries = new MessageWindows(ENTRY_WINDOW_MS);
+  /** Entries being checked: a round's end waits for them. */
+  private entryChecks = new InFlightWork();
 
   onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
     if (!this.state.created) {
@@ -121,17 +159,107 @@ export class Room extends Server<Env> {
 
     const st = conn.state;
     if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." });
-    // TODO(#193): `start` (draw the game's initials) and a player's entries (check each against the names index).
+    if (msg.type === "start") return this.startGame(conn, st.playerId);
+    if (msg.type === "entry") return this.enter(conn, st.playerId, msg, now);
+    if (msg.type === "report") return this.report(conn, st.playerId, msg, now);
     await this.apply({ ...msg, playerId: st.playerId }, conn);
   }
 
   /** Counts the message; over SOCKET_LIMIT in the window: one error, then the rest of the window is dropped. */
   private isOverSocketLimit(conn: Connection<ConnState>, now: number): boolean {
-    let rate = this.rates.get(conn.id);
-    if (!rate || now - rate.start >= SOCKET_WINDOW_MS) this.rates.set(conn.id, (rate = { start: now, n: 0 }));
-    if (++rate.n <= SOCKET_LIMIT) return false;
-    if (rate.n === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: "Slow down." });
+    const sent = this.socketMessages.count(conn.id, now);
+    if (sent <= SOCKET_LIMIT) return false;
+    if (sent === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: TOO_FAST });
     return true;
+  }
+
+  /** The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. */
+  private async startGame(conn: Connection<ConnState>, playerId: string) {
+    const initials = await this.drawGameInitials();
+    if (!initials) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: NO_INITIALS });
+    await this.apply({ type: "start", playerId, initials }, conn);
+  }
+
+  /** The round count's worth of playable initials; null when there aren't enough yet, or the draw failed. */
+  private async drawGameInitials(): Promise<string[] | null> {
+    try {
+      const draw = await drawInitials(this.env.DB, this.state.settings.roundCount, Date.now());
+      return draw.result === "drawn" ? draw.initials : null;
+    } catch (e) {
+      logFailure("Drawing a room's initials failed", e);
+      return null;
+    }
+  }
+
+  /**
+   * A player's entry, `receivedAt` as it arrived: refused once the round's deadline has passed, else checked against
+   * the names index and recorded. The check is tracked, so the round's end waits for it.
+   */
+  private async enter(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, receivedAt: number) {
+    const refusal = this.entryBudgetRefusal(playerId, receivedAt);
+    if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
+    const initials = this.initialsTakingEntriesAt(receivedAt);
+    if (initials === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
+    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt));
+  }
+
+  /** Why an entry or report is over its player's or the room's budget; null when it is within both. */
+  private entryBudgetRefusal(playerId: string, now: number): { code: ErrorCode; message: string } | null {
+    const isOver = this.playerEntries.count(playerId, now) > PLAYER_ENTRY_LIMIT || this.roomEntries.count(WHOLE_ROOM, now) > ROOM_ENTRY_LIMIT;
+    return isOver ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
+  }
+
+  /**
+   * The initials of the round taking entries at `receivedAt`; null when none is: between rounds, while paused, and
+   * from the deadline on. An entry refused here is never checked, so a pause that lands after the deadline (before
+   * the round's end) can't let a late one count.
+   */
+  private initialsTakingEntriesAt(receivedAt: number): string | null {
+    const room = this.state;
+    if (room.phase !== "round" || room.deadline === null || receivedAt >= room.deadline) return null;
+    return room.round.initials;
+  }
+
+  /** The check's answer is recorded by the engine, which says what became of a find; a correction goes only to the typist. */
+  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number) {
+    const check = await this.checkInTime(initials, entry.text, receivedAt);
+    if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: CHECK_FAILED });
+    if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
+    if (check.result === "not_counted") {
+      await this.apply({ type: "not-counted", playerId, text: entry.text, receivedAt });
+      return this.replyToEntry(conn, entry.entryId, NOT_COUNTED);
+    }
+    const found = { nameId: check.nameId, name: check.name };
+    const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
+    const outcome = events.find((event) => event.type === "find-result")!.outcome;
+    this.replyToEntry(conn, entry.entryId, findReplyOf(outcome, found));
+  }
+
+  /** The names index's check of an entry, or null when it failed or took too long. */
+  private async checkInTime(initials: string, text: string, receivedAt: number) {
+    try {
+      return await withTimeout(checkEntry(this.env.DB, { initials, text }, receivedAt), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
+    } catch (e) {
+      logFailure("Checking a room entry failed", e);
+      return null;
+    }
+  }
+
+  private replyToEntry(conn: Connection<ConnState>, entryId: number, result: EntryResult) {
+    this.sendTo(conn, { type: "entry-result", entryId, result });
+  }
+
+  /** A report from the reveal, on one of the player's own entries, goes to the review queue under the round's initials. */
+  private async report(conn: Connection<ConnState>, playerId: string, report: EntryReport, now: number) {
+    const refusal = this.entryBudgetRefusal(playerId, now);
+    if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
+    const initials = initialsOfReport(this.state, playerId, report);
+    if (initials === null) return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: "Only your own entries can be reported, in the reveal." });
+    try {
+      await recordReport(this.env.DB, report.kind, { initials, text: report.text }, now);
+    } catch (e) {
+      logFailure("Queueing a room report failed", e);
+    }
   }
 
   /** Seat this socket (a new seat, or the token's own again) and close any older socket of the same seat. */
@@ -147,14 +275,21 @@ export class Room extends Server<Env> {
     // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
     if (current && current !== existing) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
     const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
-    const err = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
-    if (err) return;
+    const { error } = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
+    if (error?.code === "GAME_IN_PROGRESS") return this.waitForNextGame(conn);
+    if (error) return;
     // The reducer may seat an account on its existing seat (another device), not the id we offered.
     const playerId = this.seatOf(token);
     if (!playerId) return;
     this.closeOtherSockets(conn, playerId);
     conn.setState({ role: "player", playerId });
     this.broadcastViews();
+  }
+
+  /** A newcomer during a game watches it as the stage screen does; their client joins again once the room is in the lobby. */
+  private waitForNextGame(conn: Connection<ConnState>) {
+    conn.setState({ role: "waiting" });
+    this.sendTo(conn, { type: "view", view: toRoundsView(this.state, null, Date.now()) });
   }
 
   /** The seat holding this (hashed) token. */
@@ -173,7 +308,7 @@ export class Room extends Server<Env> {
   }
 
   async onClose(conn: Connection<ConnState>) {
-    this.rates.delete(conn.id);
+    this.socketMessages.forget(conn.id);
     const st = conn.state;
     if (!st || st.role !== "player") return;
     const stillHere = [...this.getConnections<ConnState>()].some(
@@ -182,37 +317,63 @@ export class Room extends Server<Env> {
     if (!stillHere) await this.apply({ type: "leave", playerId: st.playerId });
   }
 
+  /**
+   * The only clock: a round, its reveal and an idle room each end here. A timed phase's alarm is set at its deadline;
+   * an early one (a clock skew) is set again, and an untimed room's (lobby, final, paused) clears the room once
+   * nobody is connected.
+   */
   async onAlarm() {
     const now = Date.now();
-    const anyone = [...this.getConnections()].length > 0;
-    if (this.state.deadline !== null && now >= this.state.deadline) {
-      // TODO(#193): a round's deadline ends it with `round-end`; `tick` only moves a reveal on.
-      await this.apply({ type: "tick" });
-      await this.schedule();
-      return;
-    }
-    if (!anyone && this.state.deadline === null) {
-      // Idle room: forget it entirely so the code can be reused.
-      await this.ctx.storage.deleteAll();
-      this.state = initialRoundsRoom(this.name);
-      return;
-    }
+    const isDue = this.state.deadline !== null && now >= this.state.deadline;
+    if (isDue) await this.endTimedPhase();
+    else if (this.state.deadline === null && !this.hasConnections()) return this.forgetRoom();
     await this.schedule();
   }
 
-  /** Run an action through the reducer; persist, reschedule and broadcast if anything changed. Returns the reducer's error, if any. */
-  private async apply(action: RoundsAction, from?: Connection<ConnState>): Promise<ReduceError | null> {
+  /** A round ends with `round-end`; a reveal moves on with `tick`. */
+  private async endTimedPhase() {
+    if (this.state.phase === "round") await this.endRound();
+    else await this.apply({ type: "tick" });
+  }
+
+  /**
+   * Entries are refused from the deadline on (initialsTakingEntriesAt), so once the checks under way are done, no
+   * find can be on its way: the round is scored with the misses. The engine refuses the end if the round was paused
+   * or ended meanwhile; a paused round ends here again once resumed.
+   */
+  private async endRound() {
+    await this.entryChecks.drain();
+    if (this.state.phase !== "round") return;
+    const misses = await findRoundMisses(this.env.DB, this.state.round);
+    await this.apply({ type: "round-end", misses });
+  }
+
+  private hasConnections(): boolean {
+    return [...this.getConnections()].length > 0;
+  }
+
+  /** Nobody is here and nothing is timed: the room is forgotten, so its code can be used again. */
+  private async forgetRoom() {
+    await this.ctx.storage.deleteAll();
+    this.state = initialRoundsRoom(this.name);
+  }
+
+  /**
+   * Run an action through the reducer; persist, reschedule and broadcast if anything changed. A kick is told to the
+   * room here; a find's result is for the entry's caller to reply with.
+   */
+  private async apply(action: RoundsAction, from?: Connection<ConnState>): Promise<RoundsResult> {
     const before = this.state;
     const result = reduceRounds(before, action, Date.now(), { timeScale: timeScale(this.env) });
     if (result.error && from) this.sendTo(from, { type: "error", code: result.error.code, message: result.error.message });
-    for (const event of result.events) this.dispatchEvent(event);
+    for (const event of result.events) if (event.type === "kicked") this.tellKicked(event);
     if (result.state !== before) {
       this.state = result.state;
       await this.persist();
       await this.schedule();
       this.broadcastViews();
     }
-    return result.error ?? null;
+    return result;
   }
 
   /**
@@ -232,13 +393,9 @@ export class Room extends Server<Env> {
     }
   }
 
-  /** An event goes to the one player it is for; a kick to everyone, and it closes the kicked player's sockets. */
-  private dispatchEvent(event: RoundsEvent) {
+  /** A kick is told to everyone, and closes the kicked player's sockets. */
+  private tellKicked(event: KickedEvent) {
     const msg = JSON.stringify({ type: "event", event } satisfies ServerMessage);
-    if (event.type !== "kicked") {
-      for (const c of this.getConnections<ConnState>()) if (c.state?.role === "player" && c.state.playerId === event.to) c.send(msg);
-      return;
-    }
     for (const c of this.getConnections<ConnState>()) {
       if (c.state?.role === "player" && c.state.playerId === event.playerId) {
         c.send(msg);
