@@ -4,8 +4,11 @@ import { type SoloGame, readSignedJson, signJson } from "@initle/core";
 import { z } from "zod";
 import { HttpError } from "../platform/errors";
 
-/** A game as the server started it: its initials, and the time entries count in (the server's clock). */
-export type StartedGame = Omit<SoloGame, "token">;
+/**
+ * A game as the server started it: its id (what its entries' receipts are bound to), its initials, and the time
+ * entries count in (the server's clock).
+ */
+export type StartedGame = Omit<SoloGame, "token"> & { id: string };
 
 /** What the signature is for (core signJson): no other signed value passes as a Solo game. */
 const TOKEN_PURPOSE = "solo-game";
@@ -14,6 +17,7 @@ const GAME_NOT_VALID = "That game can't be played any more. Start a new one.";
 // The signature says this Worker's secret signed the value, not which build did: one signed in another shape is
 // refused like a forged one.
 const SignedGame = z.strictObject({
+  id: z.uuid(),
   initials: z.string().regex(/^[A-Z]+$/),
   startedAt: z.number().int(),
   endsAt: z.number().int(),

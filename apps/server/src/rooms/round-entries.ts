@@ -3,7 +3,7 @@
 // (core EntryResult).
 import type { EntryResult, FindOutcome, IndexedName } from "@initle/core";
 import { type EntryCheck, checkEntry } from "../names/entry-check";
-import { type EntryReceipt, readReceipt } from "../names/entry-receipt";
+import { type EntryPlace, type EntryReceipt, readReceipt } from "../names/entry-receipt";
 import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -72,10 +72,10 @@ export function roomSigningSecret(env: Pick<Env, "PROGRESS_SECRET">): string | n
   }
 }
 
-/** The entry a receipt was signed for under `initials`; null when it is forged, altered or from other initials. */
-export async function readEntryReceipt(secret: string, receipt: string, initials: string): Promise<EntryReceipt | null> {
+/** The entry a receipt was signed for at `place`; null when it is forged, altered or from another game or initials. */
+export async function readEntryReceipt(secret: string, receipt: string, place: EntryPlace): Promise<EntryReceipt | null> {
   try {
-    return await readReceipt(secret, receipt, initials);
+    return await readReceipt(secret, receipt, place);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     return null;
