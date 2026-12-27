@@ -1,5 +1,6 @@
-// Solo practice (#194): pick a length, play random initials from the dev seed against the clock, then the reveal
-// and a report from it. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// Solo practice (#194): pick a length, play random initials from the dev seed against the clock (a correction
+// accepted with Enter, a name typed again, a non-name), then the reveal and a report from it. The test Workers' game
+// timers run TIME_SCALE times faster, so the 60 s game lasts 12.
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { spellingsOf } from "@initle/core";
 import { querySeededDatabase } from "../support/database";
@@ -49,7 +50,13 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
   const announcement = page.getByRole("main").getByRole("status");
 
-  await input.fill(toFind);
+  // One letter too many: a slip the server corrects, and Enter again accepts.
+  const misspelt = toFind + toFind.at(-1);
+  await input.fill(misspelt);
+  await input.press("Enter");
+  await expect(page.getByText("Enter to accept", { exact: true })).toBeVisible();
+  await expect(announcement).toHaveText(`${misspelt}: did you mean ${toFind}? Enter to accept`);
+  await expect(input).toHaveValue(misspelt);
   await input.press("Enter");
   await expect(newestEntry).toHaveText(`${toFind}✓`);
   await expect(announcement).toHaveText(`${toFind}: found`);
