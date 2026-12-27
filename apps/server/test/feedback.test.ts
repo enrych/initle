@@ -83,6 +83,22 @@ describe("POST /api/feedback", () => {
     expect(logged).toHaveBeenCalledWith(expect.stringContaining("Emailing feedback"), expect.stringContaining("Recipient is not verified"));
   });
 
+  it("answers 500 when the feedback can't be saved, logging the statement and never the message or the contact (#208)", async () => {
+    const { token } = await makePlayer();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await db.exec("CREATE TRIGGER refuse_feedback BEFORE INSERT ON feedback BEGIN SELECT RAISE(ABORT, 'feedback refused'); END");
+    try {
+      expect(await post({ ...VALID, contact: "fia@example.com" }, { token, env: withEmail().env })).toEqual({ status: 500, body: { error: "Something went wrong." } });
+    } finally {
+      await db.exec("DROP TRIGGER refuse_feedback");
+    }
+
+    const text = logged.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
+    for (const part of [VALID.message, "fia@example.com"]) expect(text).not.toContain(part);
+    expect(text).toMatch(/^500 POST \/api\/feedback: Failed query: insert into "feedback" /);
+    expect(text).toContain("feedback refused");
+  });
+
   it("only stores the feedback when no recipient is set", async () => {
     const { token, player } = await makePlayer();
     const email = withEmail({ to: null });

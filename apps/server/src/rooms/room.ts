@@ -18,6 +18,7 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
+import { logFailure } from "../platform/log";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
@@ -226,7 +227,7 @@ export class Room extends Server<Env> {
     try {
       return await findPlayer(this.env.DB, token);
     } catch (e) {
-      console.error("findPlayerOfToken failed", e);
+      logFailure("findPlayerOfToken failed", e);
       return null;
     }
   }
