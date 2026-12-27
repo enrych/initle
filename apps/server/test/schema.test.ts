@@ -30,7 +30,7 @@ describe("schema (#94)", () => {
       "room_invites",
       "solo_progress",
     ]);
-    for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT$/);
+    for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT(, WITHOUT ROWID)?$/);
   });
 
   it("links every player column with a cascading foreign key, but feedback's, which outlives the player", async () => {

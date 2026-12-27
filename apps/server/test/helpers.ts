@@ -69,14 +69,17 @@ export const count = async (table: string, where = "1=1", ...binds: unknown[]) =
 
 /**
  * What `real` is asked while a test runs: D1 trips (every statement run on its own, and every batch, is one), the
- * statements in them, and the rows D1 read for them.
+ * statements in them, and the rows D1 read and wrote for them.
  */
 export function countingDb(real: D1Database) {
-  const trips = { n: 0, statements: 0, rowsRead: 0 };
-  const count = <R extends { meta: { rows_read: number } }>(results: R[]): R[] => {
+  const trips = { n: 0, statements: 0, rowsRead: 0, rowsWritten: 0 };
+  const count = <R extends { meta: { rows_read: number; rows_written: number } }>(results: R[]): R[] => {
     trips.n++;
     trips.statements += results.length;
-    for (const result of results) trips.rowsRead += result.meta.rows_read;
+    for (const result of results) {
+      trips.rowsRead += result.meta.rows_read;
+      trips.rowsWritten += result.meta.rows_written;
+    }
     return results;
   };
   const realOf = new WeakMap<object, D1PreparedStatement>();

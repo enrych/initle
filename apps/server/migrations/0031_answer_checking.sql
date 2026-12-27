@@ -43,6 +43,8 @@ CREATE TABLE entry_reviews (
   last_at INTEGER NOT NULL,
   PRIMARY KEY (kind, initials, text),
   CHECK ((kind = 'corrected') = (corrected_name_id IS NOT NULL))
-) STRICT;
+-- Without a rowid the key is the table: a new entry writes one row, not a row and its key's index. Every entry that
+-- isn't accepted writes here, and D1's free plan limits rows written a day.
+) STRICT, WITHOUT ROWID;
 -- Deleting a name looks for the entries corrected to it.
 CREATE INDEX entry_reviews_corrected_name_id ON entry_reviews(corrected_name_id) WHERE corrected_name_id IS NOT NULL;
