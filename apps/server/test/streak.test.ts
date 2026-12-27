@@ -1,6 +1,6 @@
 // Playing the Daily moves the streak (daily/streak.ts): it counts consecutive dates played, on the player's own
 // calendar (#91, #168).
-import { dateDay, localDay } from "@initle/core";
+import { dateDay, dayDate, localDay } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { streakAfterPlaying } from "../src/daily/streak";
 import { streakOnOwnDate } from "../src/players/player";
@@ -10,10 +10,19 @@ type Streak = { cur_streak: number; best_streak: number; last_played_date: strin
 
 const streakRow = async (id: number) => (await db.prepare("SELECT cur_streak, best_streak, last_played_date, time_zone FROM players WHERE id = ?").bind(id).first<Streak>())!;
 
+/** The player's game of the Daily of `day`, ended at `now`: what the batch that runs streakAfterPlaying has just written. */
+async function endGame(playerId: number, day: number, now: number) {
+  await db.batch([
+    db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, 'AB') ON CONFLICT DO NOTHING").bind(dayDate(day)),
+    db.prepare("INSERT INTO daily_games (player_id, daily_date, started_at, ended_at, names_found) VALUES (?, ?, ?, ?, 0) ON CONFLICT DO NOTHING").bind(playerId, dayDate(day), now, now),
+  ]);
+}
+
 /** The player plays the Daily of their today at the instant `iso`, in `zone`. Their day, and their streak right after. */
 async function playAt(iso: string, zone: string, playerId: number) {
   const now = Date.parse(iso);
   const day = localDay(zone, now);
+  await endGame(playerId, day, now);
   await streakAfterPlaying(orm, playerId, day, now);
   return { day, streak: streakOnOwnDate({ ...(await streakRow(playerId)), time_zone: zone }, now) };
 }
@@ -71,6 +80,17 @@ describe("playing the Daily moves the streak", () => {
     // Honolulu is still on the 9th: an earlier date, played as today, leaves the streak as it is.
     expect(await playAt("2027-05-10T05:00:00Z", "Pacific/Honolulu", player.id)).toEqual({ day: dateDay("2027-05-09"), streak: 1 });
     expect(await playAt("2027-05-11T12:00:00Z", "Pacific/Honolulu", player.id)).toEqual({ day: dateDay("2027-05-11"), streak: 2 });
+  });
+
+  it("moves only for a game of the date that has ended", async () => {
+    const { player } = await makePlayer();
+    const now = Date.parse("2027-07-10T10:00:00Z");
+    const day = dateDay("2027-07-10");
+    await streakAfterPlaying(orm, player.id, day, now);
+    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 0, last_played_date: null });
+    await endGame(player.id, day, now);
+    await streakAfterPlaying(orm, player.id, day, now);
+    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 1, last_played_date: "2027-07-10" });
   });
 
   it("the best streak never goes down", async () => {

@@ -61,15 +61,16 @@ function newVapidKeys() {
 const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 
 /**
- * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed and the playable
- * initials built from it (no cron runs here to build them), migrated once and copied; and one more copy that no
- * Worker opens, for the suites to read the seed from.
+ * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed, the playable
+ * initials built from it and the Dailies around TEST_NOW picked from those (no cron runs here to do either), migrated
+ * once and copied; and one more copy that no Worker opens, for the suites to read the seed from.
  */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   await run("apps/server", ["exec", "tsx", "scripts/rebuild-playable-initials.ts", "--persist-to", localStateDirectory("default")]);
+  await run("apps/server", ["exec", "tsx", "scripts/pick-dailies-ahead.ts", "--persist-to", localStateDirectory("default"), "--at", TEST_NOW]);
   for (const copy of [SEEDED_STATE_DIR, ...WORKER_NAMES.filter((name) => name !== "default").map((name) => `${workerDir(name)}/state`)]) cpSync(`${workerDir("default")}/state`, copy, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);

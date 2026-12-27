@@ -45,11 +45,26 @@ export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; p
  */
 export type Me = { id: string; name: string; avatar: Avatar; showPhoto: boolean; hidden: boolean; reminders: boolean; streak: number; best: number; lastPlayedDay: number | null };
 
-/** A row of GET /api/friends: me and each friend. */
-export type FriendRow = { id: string; name: string; avatar: Avatar; me: boolean; lastSeen: number; streak: number; best: number };
+/**
+ * A row of GET /api/friends: me and each friend. `today`: the names they found in the Daily of the viewer's today,
+ * once their game is over; null before.
+ */
+export type FriendRow = { id: string; name: string; avatar: Avatar; me: boolean; lastSeen: number; streak: number; best: number; today: number | null };
 
-/** GET /api/leaderboard: the longest streaks alive. */
-export type Leaderboard = { streaks: { rank: number; id: string; name: string; avatar: Avatar; me: boolean; streak: number; best: number }[] };
+/** A finished game of one Daily on the global board: ranked by names found, then who played first. */
+export type DailyBoardRow = { rank: number; id: string; name: string; avatar: Avatar; me: boolean; found: number };
+
+/**
+ * GET /api/leaderboard: the Daily of the viewer's today (`day`): its best games, how many finished it, and the
+ * viewer's own place once they have (null before); and the longest streaks alive.
+ */
+export type Leaderboard = {
+  day: number;
+  top: DailyBoardRow[];
+  total: number;
+  me: { rank: number; found: number } | null;
+  streaks: { rank: number; id: string; name: string; avatar: Avatar; me: boolean; streak: number; best: number }[];
+};
 
 /** GET /api/players/:code: what anyone may see of a player. */
 export type Profile = { id: string; name: string; avatar: Avatar; streak: number; best: number };
@@ -138,3 +153,39 @@ export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
 
 /** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
 export type SoloReportRequest = { token: string; receipt: string };
+
+/** A name the player found, with the receipt a "Shouldn't count" report on it carries. */
+export type FoundName = IndexedName & { receipt: string };
+
+/**
+ * A Daily being played, on the server's clock: entries count until `endsAt`. `found`: the names found so far, oldest
+ * first, so a reload or another device picks the game up where it stands.
+ */
+export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundName[] };
+
+/**
+ * A Daily once it is over: the names found (oldest first), the well-known ones missed (most famous first), and the
+ * player's streak and best streak after it.
+ */
+export type DailyResult = { day: number; initials: string; found: FoundName[]; missed: IndexedName[]; streak: number; best: number };
+
+/**
+ * GET /api/daily, and POST /api/daily/games (which starts the game, or answers the one already started): the Daily
+ * of the player's today (`day`, the Daily's number) as it stands for them. `not_ready`: no initials are picked for it
+ * yet. `playing`: `serverNow` is the server's clock as it answered, for the page's countdown. A game whose time is up
+ * stays `playing` until POST /api/daily/results ends it.
+ */
+export type DailyToday =
+  | { status: "not_ready"; day: number }
+  | { status: "not_started"; day: number }
+  | { status: "playing"; game: DailyGame; serverNow: number }
+  | { status: "ended"; result: DailyResult };
+
+/** POST /api/daily/entries, answered with an EntryResult: `day` is the game's, which a game crossing midnight keeps. */
+export type DailyEntryRequest = { day: number; text: string };
+
+/** POST /api/daily/results, once the game's time is up: ends it (once) and answers its DailyResult. */
+export type DailyResultRequest = { day: number };
+
+/** POST /api/daily/reports, from the game's end until its reports close. */
+export type DailyReportRequest = { day: number; receipt: string };

@@ -1,0 +1,71 @@
+// The Daily (#192): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
+// name, a non-name), then the reveal with a report, the share text, and the streak the game kept; another device of
+// the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
+// game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
+// server (apps/server/test/daily.test.ts).
+import { dayNumber } from "@initle/core";
+import type { Page } from "@playwright/test";
+import { PHONE } from "../support/devices";
+import { expect, test } from "../support/fixtures";
+import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/names";
+import { newDeviceOf } from "../support/player-device";
+import { storedToken } from "../support/storage";
+import { TEST_NOW } from "../support/workers";
+
+/** Longer than the sped-up game, with room for a busy machine. */
+const GAME_OVER_TIMEOUT_MS = 40_000;
+/** The Daily of the Workers' date: the browsers are on UTC, as the Workers' calendar is. */
+const DAY = dayNumber(Date.parse(TEST_NOW));
+
+const yourNames = (page: Page) => page.getByRole("region", { name: "Your names" }).getByRole("listitem");
+const shareText = (page: Page) => page.getByTestId("daily-share-text");
+const streakTile = (page: Page) => page.getByText("Streak", { exact: true }).locator("..");
+
+test("the Daily: one go on today's initials, the reveal, the share text, and the same result and streak on another device", async ({ baseURL, newContext, shot }) => {
+  const names = await readPlayableNames();
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/daily`);
+  await expect(page.getByText(`Daily #${DAY}`)).toBeVisible();
+  await page.getByRole("button", { name: "Start" }).click();
+
+  const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
+  const spaced = (await board.getAttribute("aria-label"))!;
+  const { toFind, bestKnownOther } = pickNames(names, spaced.replaceAll(" ", ""));
+  const input = page.getByRole("textbox", { name: `A name that fits ${spaced}` });
+  const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
+
+  // One letter too many: a slip the server corrects, and Enter again accepts.
+  await input.fill(toFind + toFind.at(-1));
+  await input.press("Enter");
+  await expect(page.getByText("Enter to accept", { exact: true })).toBeVisible();
+  await input.press("Enter");
+  await expect(newestEntry).toHaveText(`${toFind}✓`);
+  await input.fill(NOT_A_NAME);
+  await input.press("Enter");
+  await expect(newestEntry).toHaveText(`${NOT_A_NAME}not counted`);
+  // A reload picks the game up where it stands: the same clock, the same entries.
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Your entries" }).getByRole("listitem")).toHaveText([`${NOT_A_NAME}not counted`, `${toFind}✓`]);
+  await shot(page, "daily-play", 300);
+
+  await expect(yourNames(page)).toHaveText([`${toFind}Shouldn't count`], { timeout: GAME_OVER_TIMEOUT_MS });
+  await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toHaveText(bestKnownOther);
+  const didNotCount = page.getByRole("region", { name: "Didn't count" });
+  await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();
+  await expect(didNotCount.getByRole("button", { name: `Reported: ${NOT_A_NAME}` })).toBeDisabled();
+  const result = `Initle #${DAY} · ${spaced} · 1 name`;
+  await expect(shareText(page)).toHaveText(result);
+  await expect(streakTile(page)).toHaveText("1Streak");
+  await shot(page, "daily-result", 600);
+
+  // The same player on another phone: the game is over, with the same result, and Home says today's is done.
+  const secondPhone = await (await newDeviceOf(newContext, await storedToken(page))).newPage();
+  await secondPhone.goto(`${baseURL}/daily`);
+  await expect(shareText(secondPhone)).toHaveText(result);
+  await expect(yourNames(secondPhone)).toHaveText([`${toFind}Shouldn't count`]);
+  await expect(streakTile(secondPhone)).toHaveText("1Streak");
+  await expect(secondPhone.getByRole("button", { name: "Start" })).toHaveCount(0);
+  await secondPhone.goto(`${baseURL}/`);
+  await expect(secondPhone.getByText(/^🔥 \d+$/)).toHaveText("🔥 1");
+  await expect(secondPhone.getByText("Done today. See you tomorrow!")).toBeVisible();
+});

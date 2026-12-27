@@ -213,3 +213,13 @@ describe("an entry that can't be taken", () => {
     expect(sent).toEqual(["Robert Plant"]);
   });
 });
+
+describe("a game picked up again", () => {
+  it("lists the entries entered before, and adds new ones on top", async () => {
+    const before = [{ text: "Robert Plant", ...ACCEPTED_PLANT }];
+    const session = createPlaySession(async () => ACCEPTED_PATTINSON, before);
+    expect(session.state.get().entries).toEqual(before);
+    await enter(session, "Robert Pattinson");
+    expect(foundEntries(session.state.get().entries).map((entry) => entry.name)).toEqual(["Robert Pattinson", "Robert Plant"]);
+  });
+});

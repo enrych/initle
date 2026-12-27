@@ -5,24 +5,15 @@ import { apiClient, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { SEEDED_PLAYERS } from "../support/seeded-players";
+import { newDeviceOf } from "../support/player-device";
 import { storedMe, storedToken } from "../support/storage";
-import { TEST_NOW } from "../support/workers";
-import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 
 test("friends through an invite link, a friend's streak on both boards, hiding from global boards", async ({ baseURL, newContext, shot }) => {
   const lena = SEEDED_PLAYERS.longestStreak;
   const streak = `🔥 ${lena.streak.days}`;
   const alice = await (await newContext(PHONE)).newPage();
   // Lena's phone: a device that holds her player.
-  const lenaContext = await newContext(PHONE);
-  await lenaContext.clock.setFixedTime(TEST_NOW);
-  await lenaContext.addInitScript(
-    ({ key, token }) => {
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ token, name: "", avatar: "🦊" }));
-    },
-    { key: IDENTITY_KEY, token: lena.token },
-  );
-  const lenaPage = await lenaContext.newPage();
+  const lenaPage = await (await newDeviceOf(newContext, lena.token)).newPage();
 
   await openFriendsPage(alice, baseURL!);
   const aliceMe = (await storedMe(alice))!;
