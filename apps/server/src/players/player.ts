@@ -60,7 +60,7 @@ export const PLAYER_COLUMNS = {
 };
 
 /** A device token in its canonical form (trimmed, lower case), or null when it isn't one. */
-export function normalizeToken(raw: string | null | undefined): string | null {
+function normalizeToken(raw: string | null | undefined): string | null {
   const token = raw?.trim().toLowerCase();
   return token && TOKEN_RE.test(token) ? token : null;
 }

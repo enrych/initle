@@ -116,7 +116,7 @@ export const ErrorCode = {
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 /** `to`: the player to tell; null when the action came from no seat (a Worker call). */
-export type ReduceError = { to: string | null; code: ErrorCode; message: string };
+type ReduceError = { to: string | null; code: ErrorCode; message: string };
 
 export type ReduceResult<R, E> = { state: R; events: E[]; error?: ReduceError };
 

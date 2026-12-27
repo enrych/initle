@@ -8,7 +8,7 @@ import { type EntryReview, deleteOneOffsTypedBefore, saveEntryReview } from "./r
 export type EntryReviewKind = EntryReview["kind"];
 
 /** A player's report from the reveal: an entry that didn't count and should, or a name that counted and shouldn't. */
-export type ReportKind = Extract<EntryReviewKind, "should_count" | "should_not_count">;
+type ReportKind = Extract<EntryReviewKind, "should_count" | "should_not_count">;
 
 /**
  * Days an entry typed once stays in the queue. What players keep typing is typed again within a month and stays;

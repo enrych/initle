@@ -6,10 +6,10 @@ import { playerReady } from "../../shared/player/player";
 import { createEntryRequests, createReportRequests } from "./room-requests";
 import { clockOffset } from "../../shared/time/time";
 
-export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
+type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
 type RoomError = { code: string; message: string };
 
-export type RoomApi = {
+type RoomApi = {
   view: RoundsView | null;
   status: ConnStatus;
   offset: number;

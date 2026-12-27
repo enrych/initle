@@ -56,7 +56,7 @@ type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { ro
  */
 const STORAGE_KEY = "rounds-room";
 /** Messages per socket per window: 3 a second, bursts included. Pings come every 15 s; this caps a flood of joins or bad messages. */
-export const SOCKET_LIMIT = 30;
+const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
