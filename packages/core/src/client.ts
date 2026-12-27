@@ -7,6 +7,7 @@ export * from "./config";
 export { suggestName } from "./account";
 export * from "./api";
 export * from "./avatar";
+export { ENTRY_MAX_LENGTH } from "./names/entry-length";
 export { matchKey } from "./names/spellings";
 export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export * from "./room/types";
