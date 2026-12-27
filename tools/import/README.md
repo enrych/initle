@@ -3,7 +3,7 @@
 Fills the names index (`names`, `name_spellings`, #189). The puzzle pipeline of the game before 2.0 (packs, hints, the
 Wikidata and TMDB adapters, batches) is gone.
 
-- `src/names/`: the names rules applied to Wikidata and Wikipedia. On this branch it writes the dev and test seed,
+- `src/names/`: the names rules applied to Wikidata and Wikipedia. It writes the dev and test seed,
   `apps/server/seeds/names.sql`: `pnpm --filter @initle/import run names seed` (`--refresh` fetches again; what it
   fetched is cached in `.cache/`, gitignored). The seed is never applied to production.
 - `src/d1.ts`: D1 through wrangler in `apps/server` (its `wrangler.jsonc` names the database), for the production

@@ -66,7 +66,7 @@ async function send(path: string, init: RequestInit | undefined): Promise<Respon
   }
 }
 
-export const authHeaders = (): Record<string, string> => ({ [TOKEN_HEADER]: getIdentity().token });
+const authHeaders = (): Record<string, string> => ({ [TOKEN_HEADER]: getIdentity().token });
 
 /** `request` as this device's player (its token). */
 export const call = <T>(path: string, init?: RequestInit): Promise<T> => request<T>(path, { ...init, headers: { ...authHeaders(), ...(init?.headers ?? {}) } });

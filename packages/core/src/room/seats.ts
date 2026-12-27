@@ -10,7 +10,7 @@ type Create = RoomActionOf<"create">;
 type Join = RoomActionOf<"join">;
 
 /** The seat the player now holds, or why the room turned them away. */
-export type JoinResult = { ok: true; seat: Seat } | { ok: false; code: ErrorCode; message: string };
+type JoinResult = { ok: true; seat: Seat } | { ok: false; code: ErrorCode; message: string };
 
 /**
  * A player's connection closed: the seat stays, for a rejoin. Everyone gone (closed laptops, dinner) freezes the game

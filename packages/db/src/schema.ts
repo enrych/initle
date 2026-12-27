@@ -465,9 +465,12 @@ export const dailyFinds = sqliteTable(
       .notNull()
       .references(() => names.id, { onDelete: "restrict" }),
     found_at: integer().notNull(),
+    /** As the player typed it (0036); null only on finds made before that column, on development databases. */
+    text: text(),
   },
   (t) => [
     primaryKey({ columns: [t.player_id, t.daily_date, t.name_id] }),
+    check("daily_finds_text", sql`text IS NULL OR length(text) >= 1`),
     foreignKey({ columns: [t.player_id, t.daily_date], foreignColumns: [dailyGames.player_id, dailyGames.daily_date] }).onDelete("cascade"),
   ],
 );

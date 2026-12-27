@@ -17,9 +17,9 @@
   --color-ink: #ffffff;
   --color-muted: #cdbcff;
   --color-cream: #fff3d6;
-  --color-crack: #3f8cff;
-  --color-fake: #ff4fa0;
-  --color-set: #ffc531;
+  --color-play: #3f8cff;
+  --color-accent: #ff4fa0;
+  --color-primary: #ffc531;
   --color-good: #3ee07f;
   --color-bad: #ff5b5b;
   --color-outline: #160731;
@@ -65,7 +65,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-set);
+  outline: 3px solid var(--color-primary);
   outline-offset: 3px;
 }
 
@@ -114,7 +114,7 @@ body {
     font-weight: 600;
   }
   .field:focus {
-    border-color: var(--color-set);
+    border-color: var(--color-primary);
     box-shadow: inset 0 4px 0 rgb(0 0 0 / 0.35), 0 0 0 4px rgb(255 197 49 / 0.25);
   }
   /* A pressable 3D button */

@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkTokenHash } from "../src/auth/sign-in";
 import { forgetBoards } from "../src/daily/boards";
+import { startDailyGame } from "../src/daily/daily";
 import { DAILY_GAMES } from "../src/daily/games-repo";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
@@ -21,6 +22,8 @@ const TODAY = dateDay("2027-03-10");
 const INITIALS = "BB";
 /** Under BB, most famous first: the reveal lists at most 10 missed. */
 const NAMES = ["Breaking Bad", "Bad Bunny", "Bugs Bunny", "Big Ben", "Boba Brown", "Bjorn Borg", "Brigitte Bardot", "Bilbo Baggins", "Bruce Banner", "Big Brother", "Blue Bell", "Baby Boom"];
+/** Other names some of NAMES go by, as the index keeps them. */
+const ALTERNATE_NAMES: Record<string, string[]> = { "Bruce Banner": ["Bob Banner"] };
 const FIRST_WIKIDATA_ID = 4_000_000_000;
 const SECOND = 1_000;
 
@@ -74,7 +77,7 @@ async function scheduleDaily(day: number, initials = INITIALS) {
 }
 
 beforeAll(async () => {
-  for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000);
+  for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[name]);
   for (let day = TODAY - 3; day <= TODAY + 2; day++) await scheduleDaily(day);
   // Every name here is well known: corrections and the reveal's misses use only those.
   await db.prepare("UPDATE name_settings SET well_known_fame = 1").run();
@@ -126,6 +129,21 @@ describe("starting", () => {
         body: { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: [] }, serverNow: START },
       });
     }
+  });
+
+  it("starts the clock once the Daily is read, as Solo's starts once its initials are drawn: the server's reads aren't the player's time", async () => {
+    const { player } = await makePlayer();
+    const readingTakes2s = {
+      prepare: (query: string) => db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        const results = await db.batch(statements);
+        vi.setSystemTime(Date.now() + 2 * SECOND);
+        return results;
+      },
+    } as unknown as D1Database;
+    const todays = { player, zones: { time_zone: null, pending_time_zone: null, pending_time_zone_asked_on: null }, today: TODAY };
+    const today = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays, START);
+    expect(today).toMatchObject({ status: "playing", game: { startedAt: START + 2 * SECOND, endsAt: endsAt(START + 2 * SECOND) } });
   });
 
   it("is one attempt: started again, or after a reload, it resumes the same game without restarting the clock", async () => {
@@ -243,7 +261,7 @@ describe("the end", () => {
     vi.setSystemTime(START + 10 * SECOND);
     await finished(as);
     const key = { playerId: player.id, day: TODAY };
-    expect(await DAILY_GAMES.addFind(database(db), key, nameIds["Bad Bunny"]!, START + 5 * SECOND)).toEqual([]);
+    expect(await DAILY_GAMES.addFind(database(db), key, { nameId: nameIds["Bad Bunny"]!, text: "Bad Bunny" }, START + 5 * SECOND)).toEqual([]);
     expect(await gameRow(player.id)).toMatchObject({ names_found: 1 });
     expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
   });
@@ -402,6 +420,19 @@ describe("a report", () => {
       { kind: "should_count", initials: INITIALS, text: "blue banana", count: 1 },
       { kind: "should_not_count", initials: INITIALS, text: "big brother", count: 1 },
     ]);
+  });
+
+  it("names a name found by the text the player typed, the same in the answer, the game resumed and its result", async () => {
+    const { as } = await newPlayer();
+    await started(as);
+    const typed = "Bob Banner";
+    const answer = (await enter(as, typed)).body;
+    expect(answer).toEqual({ result: "accepted", nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: expect.any(String) });
+    expect((await today(as)).body.game.found).toEqual([{ nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: answer.receipt }]);
+    vi.setSystemTime(endsAt(START));
+    expect((await finished(as)).found).toEqual([{ nameId: nameIds["Bruce Banner"], name: "Bruce Banner", receipt: answer.receipt }]);
+    expect(await report(as, answer.receipt)).toEqual({ status: 200, body: { ok: true } });
+    expect(await reportsOf()).toEqual([{ kind: "should_not_count", initials: INITIALS, text: "bob banner", count: 1 }]);
   });
 
   it("is taken for an hour after the game ends, and only with a receipt the server signed for the Daily's initials", async () => {

@@ -8,7 +8,7 @@ import { Leaderboard } from "../Podium";
 import { useRoom } from "../room";
 
 /** Confetti for the end of a whole game. */
-export const BIG_WIN_CONFETTI = { count: 180, originY: 0.45, spread: 1.3 };
+const BIG_WIN_CONFETTI = { count: 180, originY: 0.45, spread: 1.3 };
 /** The confetti waits for the podium to rise. */
 const CONFETTI_DELAY_MS = 1_400;
 

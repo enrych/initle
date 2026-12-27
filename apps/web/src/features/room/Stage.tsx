@@ -84,7 +84,7 @@ export function StagePage() {
 }
 
 function Reconnecting() {
-  return <p className="text-center text-xl text-set">Reconnecting…</p>;
+  return <p className="text-center text-xl text-primary">Reconnecting…</p>;
 }
 
 function StageLobby({ view, url, host }: { view: RoundsView; url: string; host: string }) {

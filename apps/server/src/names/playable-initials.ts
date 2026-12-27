@@ -9,13 +9,18 @@ const FIRST_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 /**
  * The hourly job's step: rebuild the playable initials when a rebuild is asked for (name_settings.playable_rebuilt_at
  * is NULL), and read one row otherwise. The index only changes with an import, so nothing rebuilds on a timer: a new
- * database starts asked, the import asks when it finishes, and a changed setting asks by itself. Returns how many
- * are playable, or null when no rebuild was asked for.
+ * database starts asked, the import asks when it finishes, and a changed setting asks by itself. A rebuild that finds
+ * none (an empty or half-imported index) keeps the playable initials and stays asked for. Returns how many are
+ * playable, or null when no rebuild was asked for.
  */
 export async function rebuildPlayableInitialsIfAsked(db: D1Database, now: number): Promise<number | null> {
   const settings = await readPlayableSettings(db);
   if (settings.playable_rebuilt_at !== null) return null;
   const playable = await countPlayableInitials(db, settings);
+  if (playable.length === 0) {
+    console.error("No playable initials: the rebuild is left asked for, so the next run tries again", { well_known_fame: settings.well_known_fame, min_well_known: settings.min_well_known });
+    return 0;
+  }
   await replacePlayableInitials(db, playable, settings, now);
   console.log("Playable initials rebuilt", { playable: playable.length, well_known_fame: settings.well_known_fame, min_well_known: settings.min_well_known });
   return playable.length;

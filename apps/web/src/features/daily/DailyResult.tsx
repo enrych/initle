@@ -78,7 +78,7 @@ function ShareCard({ result }: { result: DailyResult }) {
       <p className="panel p-4 text-center text-xl font-bold" data-testid="daily-share-text">
         {text}
       </p>
-      <Button size="lg" variant="crack" className="w-full" onClick={() => void share()}>
+      <Button size="lg" variant="play" className="w-full" onClick={() => void share()}>
         Share result
       </Button>
     </>

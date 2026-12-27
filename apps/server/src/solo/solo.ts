@@ -1,12 +1,12 @@
 // Solo practice: random initials, a clock the player picked, and nothing kept. The game itself is a signed token the
 // browser holds (game-token.ts), so every use case here starts by reading it back.
 import { type EntryResult, type RoundLengthMs, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, phaseClock } from "@initle/core";
-import { answerEntry } from "../names/entry-answer";
+import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
-import { drawInitials } from "../names/initials-draw";
+import { NO_INITIALS_YET, drawInitials } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -14,13 +14,11 @@ import { type StartedGame, readGame, signGame } from "./game-token";
 
 type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
-const TOO_LATE: EntryResult = { result: "too_late" };
-
 /** A new game of `durationMs`, asked for at `receivedAt`, on initials drawn at random from the playable ones. */
 export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, receivedAt: number): Promise<SoloGame> {
   const secret = requireSoloSecret(env);
   const initials = await drawGameInitials(env.DB, receivedAt);
-  // The clock starts once the initials are drawn: the draw's own time isn't taken from the player's.
+  // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
   const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, durationMs) };
   const token = await signGame(secret, game);
@@ -35,7 +33,7 @@ export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, re
   const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, receivedAt);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
-  return answerEntry(secret, entry, check, async (nameId) => !request.foundNameIds.includes(nameId));
+  return answerEntry(secret, entry, check, async ({ nameId }) => (request.foundNameIds.includes(nameId) ? "already-found" : "counted"));
 }
 
 /** The famous names the player missed, once the game is over: never earlier, when they could still be typed. */
@@ -60,6 +58,6 @@ const placeOf = (game: StartedGame): EntryPlace => ({ game: soloGame(game.id), i
 /** One set of playable initials, or a 503 while there are none to play (the names aren't imported, or their playable initials aren't built). */
 async function drawGameInitials(db: D1Database, now: number): Promise<string> {
   const draw = await drawInitials(db, 1, now);
-  if (draw.result === "not-ready") throw new HttpError(503, "Initle has no initials to play yet. Try again in a little while.");
+  if (draw.result === "not-ready") throw new HttpError(503, NO_INITIALS_YET);
   return draw.initials[0]!;
 }

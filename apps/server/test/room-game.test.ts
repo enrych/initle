@@ -6,7 +6,9 @@ import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BACK_SOON } from "../src/platform/maintenance";
+import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
 import { addName, countingDb, db, newToken } from "./helpers";
@@ -204,7 +206,7 @@ describe("starting a game", () => {
     await inRoom(async (room, { ana }) => {
       await send(room, ana, { type: "settings", roundCount: 4 });
       await send(room, ana, { type: "start" });
-      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: "Initle has no initials to play yet. Try again in a little while." });
+      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: NO_INITIALS_YET });
       expect(room.state.phase).toBe("lobby");
     });
   });
@@ -428,6 +430,20 @@ describe("a reveal", () => {
     });
   });
 
+  it("reports a name found by the text its typist typed, not the name it counted as", async () => {
+    await inRoom(async (room, seats) => {
+      await startGame(room, seats.ana);
+      const typed = `${nameFor(room, 0)}!`;
+      await enter(room, seats.ben, typed);
+      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[nameFor(room, 0)], name: nameFor(room, 0) }]);
+      const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      expect(await report(room, seats.ben, found!)).toEqual(ACCEPTED);
+      expect(await reviews()).toEqual([{ kind: "should_not_count", initials: roundInitials(room), text: typed.toLowerCase(), count: 1 }]);
+    });
+  });
+
   it("refuses a receipt from another room's round, though under the same initials", async () => {
     const receiptsByInitials: Record<string, string> = {};
     await inRoom(async (room, { ana, ben }) => {
@@ -586,7 +602,7 @@ describe("entry limits", () => {
         await enter(room, ben, "1");
       }
       await send(room, ben, { type: "entry", entryId: 999, text: "Anything" });
-      expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: "Slow down." });
+      expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: TOO_FAST });
       await enter(room, cy, "1");
       expect(cy.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
       vi.setSystemTime(START + ENTRY_WINDOW_MS);
@@ -606,7 +622,7 @@ describe("entry limits", () => {
         await enter(room, seats[sent % seats.length]!, "1");
       }
       await send(room, ana, { type: "entry", entryId: 999, text: "Anything" });
-      expect(ana.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: "Slow down." });
+      expect(ana.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: TOO_FAST });
     });
   });
 });

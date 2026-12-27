@@ -134,7 +134,7 @@ export function FriendsPage() {
         </Link>
         <div className="flex items-center gap-2">
           <Link to="/daily">
-            <Button size="sm" variant="crack" className="whitespace-nowrap">
+            <Button size="sm" variant="play" className="whitespace-nowrap">
               Today's Daily
             </Button>
           </Link>

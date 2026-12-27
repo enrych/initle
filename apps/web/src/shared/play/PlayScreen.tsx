@@ -75,7 +75,7 @@ function CorrectionLine({ correction }: { correction: Correction | null }) {
     <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold">
       {correction && (
         <motion.span key={correction.name} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-          <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-set">{correction.name}?</b>{" "}
+          <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-primary">{correction.name}?</b>{" "}
           <span className="text-xs text-muted">Enter to accept</span>
         </motion.span>
       )}
@@ -111,7 +111,7 @@ function EntryForm({ initials, play, onType, onSubmit }: Pick<Props, "initials" 
         autoFocus
         className="field h-14 w-full px-4 text-lg"
       />
-      <Button type="submit" variant="crack" size="lg" disabled={play.isChecking || !hasEntryToSend} aria-label="Enter">
+      <Button type="submit" variant="play" size="lg" disabled={play.isChecking || !hasEntryToSend} aria-label="Enter">
         {play.isChecking ? <Spinner /> : "↵"}
       </Button>
     </form>

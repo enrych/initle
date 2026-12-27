@@ -11,7 +11,7 @@ import type { Player } from "./player";
 export type PlayerZones = Pick<Player, "time_zone" | "pending_time_zone" | "pending_time_zone_asked_on">;
 
 /** The zone that decides the player's date at `now`: the pending one once its turn has come, else the stored one. */
-export function zoneInEffect(zones: PlayerZones, now: number): string | null {
+function zoneInEffect(zones: PlayerZones, now: number): string | null {
   if (zones.pending_time_zone === null || zones.pending_time_zone_asked_on === null) return zones.time_zone;
   const askedOn = zones.pending_time_zone_asked_on;
   const isPastAskedOn = (zone: string | null) => dayDate(localDay(zone, now)) > askedOn;

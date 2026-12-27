@@ -97,24 +97,26 @@ export type RoomAction =
 /** The host removed this seat: the server closes its sockets. */
 export type KickedEvent = { type: "kicked"; playerId: string };
 
-export type ErrorCode =
-  | "NOT_HOST"
-  | "BAD_PHASE"
-  | "ROOM_FULL"
-  | "ROOM_NOT_FOUND"
-  | "NOT_ENOUGH_PLAYERS"
-  | "RATE_LIMITED"
-  | "UNKNOWN_PLAYER"
-  | "BAD_MESSAGE"
-  | "BAD_NAME"
-  | "BANNED"
+export const ErrorCode = {
+  NOT_HOST: "NOT_HOST",
+  BAD_PHASE: "BAD_PHASE",
+  ROOM_FULL: "ROOM_FULL",
+  ROOM_NOT_FOUND: "ROOM_NOT_FOUND",
+  NOT_ENOUGH_PLAYERS: "NOT_ENOUGH_PLAYERS",
+  RATE_LIMITED: "RATE_LIMITED",
+  UNKNOWN_PLAYER: "UNKNOWN_PLAYER",
+  BAD_MESSAGE: "BAD_MESSAGE",
+  BAD_NAME: "BAD_NAME",
+  BANNED: "BANNED",
   /** A game is on: a new seat can only be taken in the lobby. */
-  | "GAME_IN_PROGRESS"
+  GAME_IN_PROGRESS: "GAME_IN_PROGRESS",
   /** The server couldn't set the game up: nothing changed, try again. */
-  | "TRY_AGAIN";
+  TRY_AGAIN: "TRY_AGAIN",
+} as const;
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 /** `to`: the player to tell; null when the action came from no seat (a Worker call). */
-export type ReduceError = { to: string | null; code: ErrorCode; message: string };
+type ReduceError = { to: string | null; code: ErrorCode; message: string };
 
 export type ReduceResult<R, E> = { state: R; events: E[]; error?: ReduceError };
 

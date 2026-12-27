@@ -1,9 +1,8 @@
 import {
   CONFIG,
   ENTRY_NOT_CHECKED,
-  EntryReportKind,
   type EntryResult,
-  type ErrorCode,
+  ErrorCode,
   emojiAvatar,
   idleTtlMs,
   initialRoundsRoom,
@@ -14,6 +13,8 @@ import {
   SocketRole,
   toRoundsView,
   type ClientMessage,
+  type FindOutcome,
+  type IndexedName,
   type InviteTarget,
   type OpenRound,
   type RoomStatus,
@@ -25,18 +26,20 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { type EntryPlace, type EntryReceipt, roomRound, signReceipt } from "../names/entry-receipt";
-import { drawInitials } from "../names/initials-draw";
+import { TOO_LATE, answerEntry } from "../names/entry-answer";
+import { type EntryPlace, roomRound } from "../names/entry-receipt";
+import { NO_INITIALS_YET, drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
 import { BACK_SOON, writesPaused } from "../platform/maintenance";
+import { TOO_FAST } from "../platform/rate-limits";
 import { timeScale } from "../platform/time-scale";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { InFlightWork } from "./in-flight";
 import { MessageWindows } from "./message-windows";
-import { EntryBudgets, TOO_LATE, checkEntryInTime, findReplyOf, readEntryReceipt, roomSigningSecret } from "./round-entries";
+import { EntryBudgets, checkEntryInTime, readEntryReceipt, roomSigningSecret } from "./round-entries";
 import { findRoundMisses } from "./round-misses";
 import { seatToken } from "./seat-tokens";
 import { socketRole } from "./socket-role";
@@ -53,27 +56,25 @@ type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { ro
  */
 const STORAGE_KEY = "rounds-room";
 /** Messages per socket per window: 3 a second, bursts included. Pings come every 15 s; this caps a flood of joins or bad messages. */
-export const SOCKET_LIMIT = 30;
+const SOCKET_LIMIT = 30;
 export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
 
-const WRITES_PAUSED: Refusal = { code: "TRY_AGAIN", message: BACK_SOON };
-const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
+const WRITES_PAUSED: Refusal = { code: ErrorCode.TRY_AGAIN, message: BACK_SOON };
 const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
 const REPORTS_IN_REVEAL = "Entries are reported from the round's reveal.";
 const REPORT_NOT_VALID = "That entry can't be reported here.";
 const REPORT_NOT_QUEUED = "Couldn't send that report. Try again.";
-const TOO_FAST = "Slow down.";
 
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 type ReportMessage = Extract<ClientMessage, { type: "report" }>;
+/** An entry as the room received it: from which seat, and when. */
+type ReceivedEntry = EntryMessage & { playerId: string; receivedAt: number };
 /** Why the room turned a message away, as the sender is told. */
 type Refusal = { code: ErrorCode; message: string };
 type ReportRefusal = { code: ReportRefusalCode; message: string };
-/** Signs an entry's receipt, for the report it may take from the reveal. */
-type SignEntryReceipt = (receipt: EntryReceipt) => Promise<string>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -167,7 +168,7 @@ export class Room extends Server<Env> {
 
   private admit(conn: Connection<ConnState>, ctx: ConnectionContext) {
     if (!this.state.created) {
-      this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
+      this.sendTo(conn, { type: "error", code: ErrorCode.ROOM_NOT_FOUND, message: "That room doesn't exist." });
       conn.close(RoomCloseCode.NOT_FOUND, "room not found");
       return;
     }
@@ -184,12 +185,12 @@ export class Room extends Server<Env> {
     const now = Date.now();
     if (this.isOverSocketLimit(conn, now)) return;
     const msg = parseClientMessage(raw);
-    if (!msg) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Invalid message." });
+    if (!msg) return this.sendTo(conn, { type: "error", code: ErrorCode.BAD_MESSAGE, message: "Invalid message." });
     if (msg.type === "ping") return this.sendTo(conn, { type: "pong", t: msg.t, serverNow: now });
     if (msg.type === "join") return this.join(conn, msg);
 
     const st = conn.state;
-    if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: "UNKNOWN_PLAYER", message: "Join the room first." });
+    if (!st || st.role !== "player") return this.sendTo(conn, { type: "error", code: ErrorCode.UNKNOWN_PLAYER, message: "Join the room first." });
     if (msg.type === "start") return this.startGame(conn, st.playerId);
     if (msg.type === "entry") return this.enter(conn, st.playerId, msg, now);
     if (msg.type === "report") return this.report(conn, st.playerId, msg, now);
@@ -200,7 +201,7 @@ export class Room extends Server<Env> {
   private isOverSocketLimit(conn: Connection<ConnState>, now: number): boolean {
     const sent = this.socketMessages.count(conn.id, now);
     if (sent <= SOCKET_LIMIT) return false;
-    if (sent === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: "RATE_LIMITED", message: TOO_FAST });
+    if (sent === SOCKET_LIMIT + 1) this.sendTo(conn, { type: "error", code: ErrorCode.RATE_LIMITED, message: TOO_FAST });
     return true;
   }
 
@@ -208,9 +209,9 @@ export class Room extends Server<Env> {
   private async startGame(conn: Connection<ConnState>, playerId: string) {
     const paused = this.writesPausedRefusal();
     if (paused) return this.sendTo(conn, { type: "error", ...paused });
-    if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
+    if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: ROOMS_UNAVAILABLE });
     const initials = await this.drawGameInitials();
-    if (!initials) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: NO_INITIALS });
+    if (!initials) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: NO_INITIALS_YET });
     await this.apply({ type: "start", playerId, initials }, conn);
   }
 
@@ -233,11 +234,10 @@ export class Room extends Server<Env> {
     const refusal = this.writesPausedRefusal() ?? this.entryBudgetRefusal(playerId, receivedAt);
     if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
     const secret = roomSigningSecret(this.env);
-    if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
+    if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ROOMS_UNAVAILABLE });
     const place = this.placeTakingEntriesAt(receivedAt);
     if (place === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
-    const signEntryReceipt = (receipt: EntryReceipt) => signReceipt(secret, receipt);
-    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, place, receivedAt, signEntryReceipt));
+    await this.entryChecks.track(this.checkAndRecord(conn, { ...entry, playerId, receivedAt }, place, secret));
   }
 
   /** In maintenance a game or an entry would write to the review queue: refused, as Solo's are. */
@@ -247,7 +247,7 @@ export class Room extends Server<Env> {
 
   /** Why an entry is over its player's or the room's budget (reports count too); null when it is within both. */
   private entryBudgetRefusal(playerId: string, now: number): Refusal | null {
-    return this.entryBudgets.isOver(playerId, now) ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
+    return this.entryBudgets.isOver(playerId, now) ? { code: ErrorCode.RATE_LIMITED, message: TOO_FAST } : null;
   }
 
   /**
@@ -267,22 +267,21 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * A name found is recorded by the engine, which says what became of it. A correction or an entry that didn't count
-   * goes only to the typist and the room keeps nothing of it: saving it would show everyone that someone missed.
+   * Answered as in every mode (answerEntry). A name found is recorded by the engine, which says what became of it. A
+   * correction or an entry that didn't count goes only to the typist and the room keeps nothing of it: saving it would
+   * show everyone that someone missed.
    */
-  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, place: EntryPlace, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
-    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, receivedAt);
-    if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ENTRY_NOT_CHECKED });
-    if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
-    if (check.result === "not_counted") {
-      const receipt = await signEntryReceipt({ ...place, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
-      return this.replyToEntry(conn, entry.entryId, { result: "not_counted", receipt });
-    }
-    const found = { nameId: check.nameId, name: check.name };
+  private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
+    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, entry.receivedAt);
+    if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ENTRY_NOT_CHECKED });
+    const result = await answerEntry(secret, { ...place, text: entry.text }, check, (found) => this.recordFind(entry, found));
+    this.replyToEntry(conn, entry.entryId, result);
+  }
+
+  /** The engine's record of a name found by `entry`: what became of it. */
+  private async recordFind({ playerId, receivedAt }: ReceivedEntry, found: IndexedName): Promise<FindOutcome> {
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
-    const outcome = events.find((event) => event.type === "find-result")!.outcome;
-    const signCounted = () => signEntryReceipt({ ...place, text: found.name, kind: EntryReportKind.SHOULD_NOT_COUNT });
-    this.replyToEntry(conn, entry.entryId, await findReplyOf(outcome, found, signCounted));
+    return events.find((event) => event.type === "find-result")!.outcome;
   }
 
   private replyToEntry(conn: Connection<ConnState>, entryId: number, result: EntryResult) {
@@ -325,7 +324,7 @@ export class Room extends Server<Env> {
     const existing = this.seatOf(token);
     const current = conn.state?.role === "player" ? conn.state.playerId : null;
     // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
-    if (current && current !== existing) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: "Already joined as another player." });
+    if (current && current !== existing) return this.sendTo(conn, { type: "error", code: ErrorCode.BAD_MESSAGE, message: "Already joined as another player." });
     const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
     const { error } = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
     if (error?.code === "GAME_IN_PROGRESS") return this.waitForNextGame(conn);

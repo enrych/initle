@@ -6,7 +6,7 @@ import { HttpError } from "../platform/errors";
 
 /** The game an entry was made in, as its receipt names it: made only by soloGame, roomRound and dailyGame. */
 const ReceiptGame = z.string().min(1).brand<"ReceiptGame">();
-export type ReceiptGame = z.infer<typeof ReceiptGame>;
+type ReceiptGame = z.infer<typeof ReceiptGame>;
 
 /** Where an entry was made: its game, and the initials it was entered under (a room's next game plays its round indexes again). */
 export type EntryPlace = { game: ReceiptGame; initials: string };

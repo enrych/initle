@@ -25,7 +25,7 @@ export function spellingsOf(name: string): NameSpelling[] {
 }
 
 /** Past this many hyphenated words, a name is read only all joined and all split: each one doubles the readings. */
-export const MAX_HYPHENATED_WORDS_READ_EACH_WAY = 3;
+const MAX_HYPHENATED_WORDS_READ_EACH_WAY = 3;
 
 /** The name's words, once per way of reading its hyphenated words (split or joined); none when it's left out. */
 function variantsOf(name: string): string[][] {

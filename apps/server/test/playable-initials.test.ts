@@ -110,9 +110,22 @@ describe("the playable initials", () => {
     await setSettings(1_000_000, 15);
     const famousOnly = await rebuildPlayableInitialsIfAsked(db, NOW + 2 * HOUR_MS);
     expect(famousOnly).toBeLessThan(atStart!);
-    await setSettings(1_000_000, 100);
-    expect(await rebuildPlayableInitialsIfAsked(db, NOW + 3 * HOUR_MS)).toBe(0);
-    expect(await playable()).toEqual([]);
+    expect(await playable()).toHaveLength(famousOnly!);
+  });
+
+  it("are kept, and asked for again at the next run, when a rebuild finds none, as before or during an import", async () => {
+    const before = await rebuildPlayableInitialsIfAsked(db, NOW);
+    await db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL").run();
+    await db.prepare("DELETE FROM names").run();
+    try {
+      expect(await rebuildPlayableInitialsIfAsked(db, NOW + HOUR_MS)).toBe(0);
+      expect(await playable()).toHaveLength(before!);
+      expect((await settings())!.rebuilt_at).toBeNull();
+    } finally {
+      await loadNamesSeed();
+    }
+    expect(await rebuildPlayableInitialsIfAsked(db, NOW + 2 * HOUR_MS)).toBe(before);
+    expect((await settings())!.rebuilt_at).toBe(NOW + 2 * HOUR_MS);
   });
 
   it("are rebuilt only when asked: never as time passes, and when an import clears playable_rebuilt_at", async () => {

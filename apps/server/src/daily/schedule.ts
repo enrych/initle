@@ -19,7 +19,7 @@ export const NO_REPEAT_DAYS = 365;
  * A date's Daily. `not-ready`: it has none and none can be picked, as no initials are playable yet; the Daily's page
  * says so instead of failing.
  */
-export type DailyPick = { result: "picked"; initials: string } | { result: "not-ready" };
+type DailyPick = { result: "picked"; initials: string } | { result: "not-ready" };
 
 /**
  * The hourly job's step: give yesterday's (UTC) date, today's and the next AHEAD_DAYS their Daily, where they have

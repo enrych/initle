@@ -31,7 +31,7 @@ export function Board({ initials, size = "md", className }: { initials: string; 
           initial={{ rotateY: 90, scale: 0.8 }}
           animate={{ rotateY: 0, scale: 1, rotate: i % 2 ? 3 : -3 }}
           transition={{ type: "spring", stiffness: 420, damping: 18, delay: i * 0.03 }}
-          className="flex shrink-0 items-center justify-center border-[3px] border-outline bg-crack font-display leading-none text-white uppercase shadow-[0_4px_0_var(--color-outline),inset_0_-4px_0_rgb(0_0_0/0.18)] select-none"
+          className="flex shrink-0 items-center justify-center border-[3px] border-outline bg-play font-display leading-none text-white uppercase shadow-[0_4px_0_var(--color-outline),inset_0_-4px_0_rgb(0_0_0/0.18)] select-none"
           style={tile}
           aria-hidden
         >

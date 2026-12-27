@@ -116,7 +116,7 @@ function FriendChoice({ friend: f, on, full, now, onToggle }: { friend: FriendRo
         aria-label={f.name}
         disabled={off}
         onClick={onToggle}
-        className={cn("flex w-full items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2 text-left transition", on ? "bg-set text-outline" : "bg-surface-2", off && "opacity-40")}
+        className={cn("flex w-full items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2 text-left transition", on ? "bg-primary text-outline" : "bg-surface-2", off && "opacity-40")}
       >
         <Avatar avatar={f.avatar} className="size-8 text-2xl" />
         <span className="min-w-0 flex-1">

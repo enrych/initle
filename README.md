@@ -100,7 +100,7 @@ Which initials are served is derived, not edited: `playable_initials` holds the 
 
 No cron runs locally. `pnpm dev` and the e2e setup build the playable initials from the names seed with `apps/server/scripts/rebuild-playable-initials.ts` (the Worker's own rebuild, on the local D1); the Worker runs with `--test-scheduled`, so `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the hourly job once, which picks the Dailies.
 
-The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: production runs that game until 2.0 is released, and they are dropped one release later ([#156](https://github.com/enrych/initle/issues/156)). No code on this branch reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
+The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: they stay for one release after 2.0, so a rollback to the game before it still runs, and are dropped in the next ([#156](https://github.com/enrych/initle/issues/156)). No code reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 
 ### Browsing the database
 

@@ -24,7 +24,7 @@ const STREAK_COLUMNS = {
   time_zone: playersAsP.time_zone,
 };
 
-export type ShownRow = AvatarSource & { friend_code: string; name: string };
+type ShownRow = AvatarSource & { friend_code: string; name: string };
 export type StreakRow = ShownRow & { cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
 export type BoardGameRow = ShownRow & { names_found: number };
 

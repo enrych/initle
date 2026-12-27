@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@800&display=block" rel="stylesheet" />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 34px;
+        font-family: "Nunito", sans-serif;
+        background-color: var(--color-bg);
+        background-image:
+          radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.07) 1.5px, transparent 0),
+          radial-gradient(700px 500px at 0% 0%, rgb(63 140 255 / 0.35), transparent 60%),
+          radial-gradient(650px 500px at 100% 10%, rgb(255 79 160 / 0.3), transparent 60%),
+          radial-gradient(800px 500px at 50% 115%, rgb(255 197 49 / 0.22), transparent 60%);
+        background-size: 22px 22px, auto, auto, auto;
+      }
+      .logo {
+        display: flex;
+        gap: 22px;
+      }
+      .tile {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 112px;
+        height: 136px;
+        border: 6px solid var(--color-outline);
+        border-radius: 18px;
+        box-shadow: 0 10px 0 var(--color-outline), inset 0 -8px 0 rgb(0 0 0 / 0.18), inset 0 5px 0 rgb(255 255 255 / 0.3);
+        font-family: "Lilita One", sans-serif;
+        font-size: 84px;
+        line-height: 1;
+        color: #fff;
+      }
+      .play {
+        background: var(--color-play);
+      }
+      .accent {
+        background: var(--color-accent);
+      }
+      .primary {
+        background: var(--color-primary);
+        color: var(--color-outline);
+      }
+      h1 {
+        font-family: "Lilita One", sans-serif;
+        font-weight: 400;
+        font-size: 56px;
+        line-height: 1.05;
+        color: var(--color-cream);
+        text-align: center;
+        text-shadow: 0 5px 0 var(--color-outline);
+      }
+      p {
+        font-size: 31px;
+        color: var(--color-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="logo" aria-label="Initle">
+      <span class="tile play" style="rotate: -8deg">I</span>
+      <span class="tile play" style="rotate: 5deg">N</span>
+      <span class="tile accent" style="rotate: -4deg">I</span>
+      <span class="tile accent" style="rotate: 7deg">T</span>
+      <span class="tile primary" style="rotate: -6deg">L</span>
+      <span class="tile primary" style="rotate: 4deg">E</span>
+    </div>
+    <h1>Name as many proper names as you can<br />for the initials</h1>
+    <p>Solo, daily, or with your friends</p>
+  </body>
+</html>
