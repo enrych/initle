@@ -1,6 +1,6 @@
 // A game in the Room Durable Object (#193): the host's start draws the initials, entries are checked against the names
 // index and recorded by the engine, and the alarm at a round's deadline is the only thing that ends it.
-import { type ClientMessage, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
+import { type ClientMessage, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, ReportRefusalCode, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -74,6 +74,19 @@ async function join(room: RoomInternals, id: string, token = newToken(), name = 
 
 let entryIds = 0;
 const enter = (room: RoomInternals, from: Socket, text: string) => send(room, from, { type: "entry", entryId: ++entryIds, text });
+
+let reportIds = 0;
+/** Reports the entry `receipt` names from `from`'s reveal: the room's reply to it. */
+async function report(room: RoomInternals, from: Socket, receipt: string) {
+  const requestId = ++reportIds;
+  await send(room, from, { type: "report", requestId, receipt });
+  const replies = from.sent.filter((message) => (message.type === "report-accepted" || message.type === "report-refused") && message.requestId === requestId);
+  expect(replies).toHaveLength(1);
+  const { requestId: _, ...reply } = replies[0] as Extract<ServerMessage, { type: "report-accepted" | "report-refused" }>;
+  return reply;
+}
+const ACCEPTED = { type: "report-accepted" };
+const refused = (code: ReportRefusalCode) => expect.objectContaining({ type: "report-refused", code, message: expect.any(String) });
 
 /** A D1 whose every call first waits for `before`: an index lookup as slow, or as broken, as a test needs. */
 function delayedDb(real: D1Database, before: () => Promise<void>): D1Database {
@@ -406,8 +419,8 @@ describe("a reveal", () => {
     await inRoom(async (room, seats) => {
       await revealed(room, seats);
       const [found, notCounted] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
-      await send(room, seats.ben, { type: "report", receipt: notCounted! });
-      await send(room, seats.cy, { type: "report", receipt: found! });
+      expect(await report(room, seats.ben, notCounted!)).toEqual(ACCEPTED);
+      expect(await report(room, seats.cy, found!)).toEqual(ACCEPTED);
       expect(await reviews()).toEqual([
         { kind: "should_count", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 },
         { kind: "should_not_count", initials: roundInitials(room), text: nameFor(room, 0).toLowerCase(), count: 1 },
@@ -431,8 +444,7 @@ describe("a reveal", () => {
     });
     await inRoom(async (room, seats) => {
       await revealed(room, seats);
-      await send(room, seats.ben, { type: "report", receipt: receiptsByInitials[roundInitials(room)!]! });
-      expect(seats.ben.ofType("error").map((error) => error.message)).toEqual(["That entry can't be reported here."]);
+      expect(await report(room, seats.ben, receiptsByInitials[roundInitials(room)!]!)).toEqual(refused(ReportRefusalCode.INVALID_RECEIPT));
       expect(await reviews()).toEqual([]);
     });
   });
@@ -442,12 +454,37 @@ describe("a reveal", () => {
       await revealed(room, seats);
       const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
       const otherInitials = await signJson(SECRET, { initials: "ZZ", text: "Zq Xvkjqwzp", kind: "should_count" }, "entry-receipt");
-      for (const receipt of [otherInitials, `${found}x`]) await send(room, seats.ben, { type: "report", receipt });
-      expect(seats.ben.ofType("error").map((error) => error.message)).toEqual(["That entry can't be reported here.", "That entry can't be reported here."]);
+      for (const receipt of [otherInitials, `${found}x`]) expect(await report(room, seats.ben, receipt)).toEqual(refused(ReportRefusalCode.INVALID_RECEIPT));
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
-      await send(room, seats.ben, { type: "report", receipt: found! });
-      expect(seats.ben.ofType("error").at(-1)).toMatchObject({ code: "BAD_PHASE" });
+      expect(await report(room, seats.ben, found!)).toEqual(refused(ReportRefusalCode.OUT_OF_WINDOW));
+      expect(await reviews()).toEqual([]);
+    });
+  });
+
+  it("refuses a player's reports past their entry budget, as it does their entries", async () => {
+    await inRoom(async (room, seats) => {
+      await revealed(room, seats);
+      const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      const revealAt = Date.now();
+      // Spread out so the socket's own limit (3 a second) never applies.
+      for (let sent = 0; sent < PLAYER_ENTRY_LIMIT; sent++) {
+        vi.setSystemTime(revealAt + sent * 400);
+        expect(await report(room, seats.ben, found!)).toEqual(ACCEPTED);
+      }
+      expect(await report(room, seats.ben, found!)).toEqual(refused(ReportRefusalCode.RATE_LIMITED));
+    });
+  });
+
+  it("tells the player to try again, queueing nothing, when the report can't be queued or receipts can't be read", async () => {
+    await inRoom(async (room, seats) => {
+      await revealed(room, seats);
+      const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      const working = room.env;
+      room.env = { ...working, DB: delayedDb(db, () => Promise.reject(new Error("D1 is down"))) };
+      expect(await report(room, seats.ben, found!)).toEqual(refused(ReportRefusalCode.TRY_AGAIN));
+      room.env = { ...working, PROGRESS_SECRET: undefined } as Env;
+      expect(await report(room, seats.ben, found!)).toEqual(refused(ReportRefusalCode.TRY_AGAIN));
       expect(await reviews()).toEqual([]);
     });
   });
@@ -525,8 +562,7 @@ describe("maintenance", () => {
       await db.prepare("DELETE FROM entry_reviews").run();
 
       paused();
-      await send(room, ben, { type: "report", receipt: receipt! });
-      expect(ben.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: BACK_SOON });
+      expect(await report(room, ben, receipt!)).toEqual({ type: "report-refused", code: ReportRefusalCode.MAINTENANCE, message: BACK_SOON });
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       const { db: counted, trips } = countingDb(db);

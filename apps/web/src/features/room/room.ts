@@ -3,7 +3,7 @@ import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
 import { playerReady } from "../../shared/player/player";
-import { createEntryRequests } from "./entry-requests";
+import { createEntryRequests, createReportRequests } from "./room-requests";
 import { clockOffset } from "../../shared/time/time";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
@@ -17,6 +17,8 @@ export type RoomApi = {
   send: (msg: ClientMessage) => boolean;
   /** Sends an entry for the round being played; resolves with what became of it. */
   checkEntry: (text: string) => Promise<EntryResult>;
+  /** Reports the entry `receipt` names from the reveal; resolves once the room has queued it. */
+  reportEntry: (receipt: string) => Promise<void>;
   onEvent: (fn: (e: KickedEvent) => void) => () => void;
   onError: (fn: (e: RoomError) => void) => () => void;
 };
@@ -41,6 +43,7 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
   const socketRef = useRef<PartySocket | null>(null);
   const eventListeners = useRef(new Set<(e: KickedEvent) => void>());
   const [entryRequests] = useState(createEntryRequests);
+  const [reportRequests] = useState(createReportRequests);
   const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
@@ -77,6 +80,7 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
           join();
         }
       } else if (msg.type === "entry-result" || msg.type === "entry-refused") entryRequests.settle(msg);
+      else if (msg.type === "report-accepted" || msg.type === "report-refused") reportRequests.settle(msg);
       else if (msg.type === "pong") setOffset(clockOffset(msg.t, msg.serverNow));
       else if (msg.type === "event") eventListeners.current.forEach((fn) => fn(msg.event));
       else if (msg.type === "error") {
@@ -88,6 +92,7 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
 
     ws.addEventListener("close", (e: CloseEvent) => {
       entryRequests.failAll();
+      reportRequests.failAll();
       if (stopped) return;
       const final = FINAL_CLOSE_STATUS[e.code];
       if (final) stop(final);
@@ -100,10 +105,11 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
       ws.close();
       socketRef.current = null;
     };
-  }, [code, role, entryRequests]);
+  }, [code, role, entryRequests, reportRequests]);
 
   const send = useCallback((msg: ClientMessage) => sendIfOpen(socketRef.current, msg), []);
   const checkEntry = useCallback((text: string) => entryRequests.check(text, (msg) => sendIfOpen(socketRef.current, msg)), [entryRequests]);
+  const reportEntry = useCallback((receipt: string) => reportRequests.report(receipt, (msg) => sendIfOpen(socketRef.current, msg)), [reportRequests]);
   const onEvent = useCallback((fn: (e: KickedEvent) => void) => {
     eventListeners.current.add(fn);
     return () => void eventListeners.current.delete(fn);
@@ -113,7 +119,10 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
     return () => void errorListeners.current.delete(fn);
   }, []);
 
-  return useMemo(() => ({ view, status, offset, send, checkEntry, onEvent, onError }), [view, status, offset, send, checkEntry, onEvent, onError]);
+  return useMemo(
+    () => ({ view, status, offset, send, checkEntry, reportEntry, onEvent, onError }),
+    [view, status, offset, send, checkEntry, reportEntry, onEvent, onError],
+  );
 }
 
 function joinMessage(): ClientMessage {
