@@ -113,14 +113,24 @@ test("room lookups per IP: one budget for the status check, invites and both kin
   const ip = newClientIp();
   const { code } = okBody(await apiClient(baseURL!, { token: newToken() }).post("/api/rooms"), "create a room");
   const walker = apiClient(baseURL!, { ip });
-  await expectFirst429After(BUDGETS.IP_LIMITER, 200, "room status checks", async () => (await walker.get("/api/rooms/ZZZZ")).status);
+  const checkStatus = async () => (await walker.get("/api/rooms/ZZZZ")).status;
+  await expectFirst429After(BUDGETS.IP_LIMITER, 200, "room status checks", checkStatus);
+  // The limiter counts in fixed minutes: before each ask, the budget is spent again in case a new minute has begun.
+  const spendBudget = async () => {
+    for (let i = 0; i <= BUDGETS.IP_LIMITER && (await checkStatus()) !== 429; i++);
+  };
   // Refused before any room is reached, however the IP asks and whether or not the code is a room's.
   for (const asked of [code, "ZZZZ"]) {
+    await spendBudget();
     const refused = await walker.get(`/api/rooms/${asked}`);
     expect([refused.status, refused.body], `status of ${asked}`).toEqual([429, TOO_FAST_BODY]);
+    await spendBudget();
     const invite = await apiClient(baseURL!, { token: newToken(), ip }).post(`/api/rooms/${asked}/invites`, { friends: [] });
     expect([invite.status, invite.body], `invites to ${asked}`).toEqual([429, TOO_FAST_BODY]);
-    for (const role of Object.values(SocketRole)) expect(await socketConnectStatus(baseURL!, asked, role, ip), `${role} socket to ${asked}`).toBe(429);
+    for (const role of Object.values(SocketRole)) {
+      await spendBudget();
+      expect(await socketConnectStatus(baseURL!, asked, role, ip), `${role} socket to ${asked}`).toBe(429);
+    }
   }
 
   const elsewhere = newClientIp();
