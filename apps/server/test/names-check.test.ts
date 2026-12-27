@@ -441,6 +441,25 @@ describe("famous names you missed", () => {
     expect(await famousMissed(db, "QZ", [])).toHaveLength(QZ_NAMES.length + 1);
   });
 
+  // In the seed, two things are called Tomb Raider (Wikidata 1757876, the better known, and 317620).
+  const tombRaiders = async () => (await famousMissed(db, "TR", [])).filter((n) => n.name === "Tomb Raider");
+
+  it("leave out every name spelt like a found one, not only the one it was credited to", async () => {
+    const credited = await idOf("Tomb Raider", 355611);
+    expect((await famousMissed(db, "TR", [credited])).map((n) => n.name)).not.toContain("Tomb Raider");
+    expect((await famousMissed(db, "TR", [await idOf("Tomb Raider", 279099)])).map((n) => n.name)).not.toContain("Tomb Raider");
+  });
+
+  it("leave out a name that shares only an alternate spelling with a found one", async () => {
+    await addNamesUnderQz();
+    const found = await add("Quentin Zabar", WELL_KNOWN + 50, ["Quila Zant"]);
+    expect((await famousMissed(db, "QZ", [found])).map((n) => n.name)).toEqual(QZ_NAMES.slice(1));
+  });
+
+  it("list names written alike once, as the most famous of them", async () => {
+    expect(await tombRaiders()).toEqual([{ nameId: await idOf("Tomb Raider", 355611), name: "Tomb Raider" }]);
+  });
+
   it("leave out a name the owner denied, unless another of its spellings counts", async () => {
     await addNamesUnderQz();
     const denied = await add("Quartz Zone", WELL_KNOWN + 2000);

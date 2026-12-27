@@ -7,8 +7,9 @@ import { NAMES_INDEX } from "./index-queries";
 export const FAMOUS_MISSED_MAX = 10;
 
 /**
- * The well-known names that fit `initials` and aren't among `foundNameIds`, most famous first, at most
- * FAMOUS_MISSED_MAX. Only well-known ones (the owner's bar): a name few have heard of is no miss to point out.
+ * The well-known names that fit `initials` and aren't spelt like any of `foundNameIds`, most famous first, at most
+ * FAMOUS_MISSED_MAX, names written alike once. Only well-known ones (the owner's bar): a name few have heard of is no
+ * miss to point out.
  */
 export async function famousMissed(db: D1Database, initials: string, foundNameIds: readonly NameId[]): Promise<IndexedName[]> {
   return NAMES_INDEX.mostFamousWellKnown(database(db), initials, foundNameIds, FAMOUS_MISSED_MAX);
