@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { BACK_SOON } from "../src/platform/maintenance";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
 import { addName, countingDb, db, newToken } from "./helpers";
@@ -476,6 +477,39 @@ describe("the game's seats", () => {
       await send(room, ana, { type: "end" });
       expect(room.state.phase).toBe("final");
       expect(ana.ofType("view").at(-1)!.view.standings).toHaveLength(3);
+    });
+  });
+});
+
+describe("maintenance", () => {
+  it("refuses a start, an entry and a report while writes are paused, checking and queueing nothing", async () => {
+    await inRoom(async (room, { ana, ben }) => {
+      const paused = () => (room.env = { ...room.env, MAINTENANCE: "writes" } as Env);
+      const resumed = () => (room.env = { ...room.env, MAINTENANCE: undefined } as Env);
+      paused();
+      await send(room, ana, { type: "start" });
+      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: BACK_SOON });
+      expect(room.state.phase).toBe("lobby");
+
+      resumed();
+      await startGame(room, ana);
+      await enter(room, ben, "Zq Xvkjqwzp");
+      const [receipt] = ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      await db.prepare("DELETE FROM entry_reviews").run();
+
+      paused();
+      await send(room, ben, { type: "report", receipt: receipt! });
+      expect(ben.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: BACK_SOON });
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      const { db: counted, trips } = countingDb(db);
+      room.env = { ...room.env, DB: counted };
+      await send(room, ben, { type: "entry", entryId: 77, text: "Zq Xvkjqwzp" });
+      expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 77, code: "TRY_AGAIN", message: BACK_SOON });
+      expect(trips.n).toBe(0);
+      expect(await reviews()).toEqual([]);
     });
   });
 });

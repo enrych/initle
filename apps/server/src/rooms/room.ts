@@ -26,6 +26,7 @@ import { type EntryReceipt, signReceipt } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
+import { BACK_SOON, writesPaused } from "../platform/maintenance";
 import { timeScale } from "../platform/time-scale";
 import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
@@ -54,6 +55,7 @@ export const SOCKET_WINDOW_MS = 10_000;
 /** Length of a seat id offered to the reducer. */
 const SEAT_ID_LENGTH = 12;
 
+const WRITES_PAUSED: Refusal = { code: "TRY_AGAIN", message: BACK_SOON };
 const NO_INITIALS = "Initle has no initials to play yet. Try again in a little while.";
 const ROOMS_UNAVAILABLE = "Rooms are unavailable right now. Try again soon.";
 const CHECK_FAILED = "Couldn't check that. Try again.";
@@ -64,6 +66,8 @@ const TOO_FAST = "Slow down.";
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 type ReportMessage = Extract<ClientMessage, { type: "report" }>;
+/** Why the room turned a message away, as the sender is told. */
+type Refusal = { code: ErrorCode; message: string };
 /** Signs an entry's receipt, for the report it may take from the reveal. */
 type SignEntryReceipt = (receipt: EntryReceipt) => Promise<string>;
 
@@ -198,6 +202,8 @@ export class Room extends Server<Env> {
 
   /** The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. */
   private async startGame(conn: Connection<ConnState>, playerId: string) {
+    const paused = this.writesPausedRefusal();
+    if (paused) return this.sendTo(conn, { type: "error", ...paused });
     if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const initials = await this.drawGameInitials();
     if (!initials) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: NO_INITIALS });
@@ -220,7 +226,7 @@ export class Room extends Server<Env> {
    * the names index and recorded. The check is tracked, so the round's end waits for it.
    */
   private async enter(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, receivedAt: number) {
-    const refusal = this.entryBudgetRefusal(playerId, receivedAt);
+    const refusal = this.writesPausedRefusal() ?? this.entryBudgetRefusal(playerId, receivedAt);
     if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
     const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
@@ -230,8 +236,13 @@ export class Room extends Server<Env> {
     await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt, signEntryReceipt));
   }
 
+  /** In maintenance a game, an entry or a report would write to the review queue: refused, as Solo's are. */
+  private writesPausedRefusal(): Refusal | null {
+    return writesPaused(this.env) ? WRITES_PAUSED : null;
+  }
+
   /** Why an entry or report is over its player's or the room's budget; null when it is within both. */
-  private entryBudgetRefusal(playerId: string, now: number): { code: ErrorCode; message: string } | null {
+  private entryBudgetRefusal(playerId: string, now: number): Refusal | null {
     return this.entryBudgets.isOver(playerId, now) ? { code: "RATE_LIMITED", message: TOO_FAST } : null;
   }
 
@@ -269,7 +280,7 @@ export class Room extends Server<Env> {
 
   /** A report from the reveal goes to the review queue: the entry its receipt names, signed under the revealed round's initials. */
   private async report(conn: Connection<ConnState>, playerId: string, report: ReportMessage, now: number) {
-    const refusal = this.entryBudgetRefusal(playerId, now);
+    const refusal = this.writesPausedRefusal() ?? this.entryBudgetRefusal(playerId, now);
     if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
     const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
