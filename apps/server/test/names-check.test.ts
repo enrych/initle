@@ -1,10 +1,10 @@
 // Answer checking (#190), through the names feature's public functions, on the dev seed of real names plus the made-up
 // names each test adds.
-import { ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
+import { DAY_MS, ENTRY_MAX_LENGTH, soundKey } from "@initle/core";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-check";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
-import { recordReport } from "../src/names/review-queue";
+import { REVIEW_ONE_OFF_DAYS, REVIEW_PRUNED_PER_RUN, pruneReviewQueue, recordReport } from "../src/names/review-queue";
 import { addName, countingDb, db, loadNamesSeed } from "./helpers";
 
 const NOT_COUNTED: EntryCheck = { result: "not_counted" };
@@ -456,5 +456,55 @@ describe("famous names you missed", () => {
     const { db: counted, trips } = countingDb(db);
     expect(await famousMissed(counted, "QZ", [])).toEqual([]);
     expect(trips.n).toBe(1);
+  });
+});
+
+describe("pruning the review queue", () => {
+  const NOW = AT + 400 * DAY_MS;
+  const OLD = NOW - REVIEW_ONE_OFF_DAYS * DAY_MS - 1;
+  const KEPT = NOW - REVIEW_ONE_OFF_DAYS * DAY_MS;
+  const queued = () => reviews().then((rows) => rows.map((r) => `${r.kind} ${r.text} ${r.count}`));
+
+  it("removes entries typed once and not since the retention period, and keeps the rest", async () => {
+    await check(db, "TS", "Typed Once Long Ago", OLD);
+    await check(db, "TS", "Tailor Swift", OLD);
+    await check(db, "TS", "Typed Once Lately", KEPT);
+    await check(db, "TS", "Typed Twice Long Ago", OLD - DAY_MS);
+    await check(db, "TS", "Typed Twice Long Ago", OLD);
+    expect(await pruneReviewQueue(db, NOW)).toBe(2);
+    expect(await queued()).toEqual(["not_counted typed once lately 1", "not_counted typed twice long ago 2"]);
+  });
+
+  it("keeps every report, however old and however few: only a ruling settles one", async () => {
+    await recordReport(db, "should_count", { initials: "TS", text: "Tina Sparkle" }, OLD);
+    await recordReport(db, "should_not_count", { initials: "TS", text: "Taylor Swift" }, OLD);
+    expect(await pruneReviewQueue(db, NOW)).toBe(0);
+    expect(await queued()).toEqual(["should_count tina sparkle 1", "should_not_count taylor swift 1"]);
+  });
+
+  it("removes a bounded number a run, the oldest first, and the rest in later runs", async () => {
+    const entries = Array.from({ length: REVIEW_PRUNED_PER_RUN + 5 }, (_, k) => ({ kind: "not_counted", initials: "TS", text: `typed once ${k}`, at: OLD - k }));
+    await db
+      .prepare("INSERT INTO entry_reviews (kind, initials, text, count, first_at, last_at) SELECT value ->> 'kind', value ->> 'initials', value ->> 'text', 1, value ->> 'at', value ->> 'at' FROM json_each(?)")
+      .bind(JSON.stringify(entries))
+      .run();
+    const { db: counted, trips } = countingDb(db);
+    expect(await pruneReviewQueue(counted, NOW)).toBe(REVIEW_PRUNED_PER_RUN);
+    expect(trips).toMatchObject({ n: 1, statements: 1 });
+    expect(await queued()).toEqual([0, 1, 2, 3, 4].map((k) => `not_counted typed once ${k} 1`));
+    expect(await pruneReviewQueue(db, NOW)).toBe(5);
+    expect(await pruneReviewQueue(db, NOW)).toBe(0);
+  });
+
+  it("finds what to remove by its own index, without reading the entries it keeps", async () => {
+    const kept = Array.from({ length: 2000 }, (_, k) => ({ initials: "TS", text: `typed lately ${k}` }));
+    await db
+      .prepare("INSERT INTO entry_reviews (kind, initials, text, count, first_at, last_at) SELECT 'not_counted', value ->> 'initials', value ->> 'text', 1 + key % 2, ?2, ?2 FROM json_each(?1)")
+      .bind(JSON.stringify(kept), KEPT)
+      .run();
+    await check(db, "TS", "Typed Once Long Ago", OLD);
+    const { db: counted, trips } = countingDb(db);
+    expect(await pruneReviewQueue(counted, NOW)).toBe(1);
+    expect(trips.rowsRead).toBeLessThanOrEqual(10);
   });
 });
