@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
 import { PlayScreen } from "../../shared/play/PlayScreen";
-import { type PlayEntry, foundNames, notCountedTexts, usePlaySession } from "../../shared/play/play-session";
+import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
 import { clockOffset, useDeadlinePassed } from "../../shared/time/time";
@@ -88,7 +88,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
 
 /** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
 function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeUp: (entries: PlayEntry[]) => void }) {
-  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundNames(entries)) }));
+  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
   useEffect(() => {
@@ -101,7 +101,7 @@ function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeU
 
 /** After the game: the count, the player's entries with their reports, and the famous names they missed. */
 function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: PlayEntry[]; onPlayAgain: () => void }) {
-  const found = foundNames(entries);
+  const found = foundEntries(entries);
   const missed = useMissedNames(game, found);
   useEffect(() => sfx.reveal(), []);
   return (
@@ -115,7 +115,7 @@ function SoloReveal({ game, entries, onPlayAgain }: { game: SoloGame; entries: P
       <Button size="lg" className="w-full" onClick={onPlayAgain}>
         Play again
       </Button>
-      <RevealLists found={found} notCounted={notCountedTexts(entries)} missed={missed ?? []} onReport={(report) => reportSoloEntry({ token: game.token, ...report })} />
+      <RevealLists found={found} notCounted={notCountedEntries(entries)} missed={missed ?? []} onReport={(receipt) => reportSoloEntry({ token: game.token, receipt })} />
       {missed === null && (
         <div className="flex justify-center">
           <Spinner />

@@ -1,7 +1,7 @@
 // A player's side of one timed game: what is in the input, the correction on offer, and what became of every entry
 // sent. It knows nothing of the game's transport: the mode playing it (Solo, the Daily, a room) says how an entry is
 // checked.
-import type { EntryResult, IndexedName } from "@initle/core/client";
+import type { EntryResult } from "@initle/core/client";
 import { useRef, useState } from "react";
 import { type ExternalStore, createExternalStore, useExternalStore } from "../storage/external-store";
 
@@ -72,14 +72,17 @@ export function usePlaySession(checkEntry: CheckEntry): PlayState & Pick<PlaySes
   return { ...useExternalStore(session.state), type: session.type, submit: session.submit };
 }
 
+export type FoundEntry = Extract<PlayEntry, { result: "accepted" }>;
+export type NotCountedEntry = Extract<PlayEntry, { result: "not_counted" }>;
+
 /** The names found, newest first: the game's score is how many. */
-export function foundNames(entries: readonly PlayEntry[]): IndexedName[] {
-  return entries.flatMap((entry) => (entry.result === "accepted" ? [{ nameId: entry.nameId, name: entry.name }] : []));
+export function foundEntries(entries: readonly PlayEntry[]): FoundEntry[] {
+  return entries.filter((entry) => entry.result === "accepted");
 }
 
 /** What the player typed that didn't count, newest first. */
-export function notCountedTexts(entries: readonly PlayEntry[]): string[] {
-  return entries.flatMap((entry) => (entry.result === "not_counted" ? [entry.text] : []));
+export function notCountedEntries(entries: readonly PlayEntry[]): NotCountedEntry[] {
+  return entries.filter((entry) => entry.result === "not_counted");
 }
 
 /** What Enter sends now: nothing while an entry is being checked, or when the input is blank. */

@@ -1,18 +1,17 @@
-import { EntryReportKind, type EntryReport, type IndexedName } from "@initle/core/client";
+import type { IndexedName } from "@initle/core/client";
 import { type ReactNode, useState } from "react";
 import { cn } from "../ui/cn";
 import { errorMessage } from "../ui/errorMessage";
 import { toast } from "../ui/Toasts";
+import type { FoundEntry, NotCountedEntry } from "./play-session";
 
 type Props = {
-  /** The names the player found. */
-  found: IndexedName[];
-  /** What the player typed that didn't count, as typed. */
-  notCounted: string[];
+  found: FoundEntry[];
+  notCounted: NotCountedEntry[];
   /** The best-known names the player didn't find. */
   missed: IndexedName[];
-  /** Sends one report to the game's review queue; rejects when it couldn't be sent. */
-  onReport: (report: EntryReport) => Promise<void>;
+  /** Sends the report an entry's receipt names to the game's review queue; rejects when it couldn't be sent. */
+  onReport: (receipt: string) => Promise<void>;
 };
 
 /**
@@ -24,17 +23,17 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
     <div className="space-y-4">
       <RevealList title="Your names">
         {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
-        {found.map((name) => (
-          <RevealRow key={name.nameId} text={name.name}>
-            <ReportButton label="Shouldn't count" onReport={() => onReport({ kind: EntryReportKind.SHOULD_NOT_COUNT, text: name.name })} />
+        {found.map((entry) => (
+          <RevealRow key={entry.nameId} text={entry.name}>
+            <ReportButton label="Shouldn't count" onReport={() => onReport(entry.receipt)} />
           </RevealRow>
         ))}
       </RevealList>
       {notCounted.length > 0 && (
         <RevealList title="Didn't count">
-          {notCounted.map((text) => (
-            <RevealRow key={text} text={text} className="text-muted">
-              <ReportButton label="Should count" onReport={() => onReport({ kind: EntryReportKind.SHOULD_COUNT, text })} />
+          {notCounted.map((entry) => (
+            <RevealRow key={entry.receipt} text={entry.text} className="text-muted">
+              <ReportButton label="Should count" onReport={() => onReport(entry.receipt)} />
             </RevealRow>
           ))}
         </RevealList>

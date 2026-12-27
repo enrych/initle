@@ -7,7 +7,7 @@ import { cn } from "../ui/cn";
 import { plural } from "../ui/plural";
 import { TimerRing } from "../ui/TimerRing";
 import { Button, Card, Spinner } from "../ui/ui";
-import { type Correction, type PlayEntry, type PlayState, foundNames } from "./play-session";
+import { type Correction, type PlayEntry, type PlayState, foundEntries } from "./play-session";
 
 type Props = {
   initials: string;
@@ -30,7 +30,7 @@ const MARKS: Record<Exclude<PlayEntry["result"], "accepted">, string> = { not_co
  * covers it.
  */
 export function PlayScreen({ initials, deadline, clockOffset, durationMs, play, onType, onSubmit }: Props) {
-  const found = foundNames(play.entries).length;
+  const found = foundEntries(play.entries).length;
   useFoundSound(found);
   return (
     <div className="flex flex-1 flex-col gap-3">

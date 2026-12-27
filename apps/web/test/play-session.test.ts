@@ -1,9 +1,12 @@
 import type { EntryResult } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
-import { type PlaySession, createPlaySession, foundNames, notCountedTexts } from "../src/shared/play/play-session";
+import { type PlaySession, createPlaySession, foundEntries, notCountedEntries } from "../src/shared/play/play-session";
 
 const PATTINSON = { nameId: 1, name: "Robert Pattinson" };
 const PLANT = { nameId: 2, name: "Robert Plant" };
+const ACCEPTED_PATTINSON = { result: "accepted", ...PATTINSON, receipt: "pattinson-receipt" } as const;
+const ACCEPTED_PLANT = { result: "accepted", ...PLANT, receipt: "plant-receipt" } as const;
+const NOT_COUNTED = { result: "not_counted", receipt: "not-counted-receipt" } as const;
 
 /** A game's transport stand-in: answers each entry from `results` (by the text sent), and records what it was sent. */
 function playWith(results: Record<string, EntryResult>) {
@@ -31,7 +34,7 @@ async function enter(session: PlaySession, text: string) {
 
 describe("an entry that is a name", () => {
   it("joins the found names, newest first, and leaves the input empty", async () => {
-    const { session, sent } = playWith({ "Robert Plant": { result: "accepted", ...PLANT }, "robert pattinson": { result: "accepted", ...PATTINSON } });
+    const { session, sent } = playWith({ "Robert Plant": ACCEPTED_PLANT, "robert pattinson": ACCEPTED_PATTINSON });
     await enter(session, "  Robert Plant ");
     await enter(session, "robert pattinson");
     expect(sent).toEqual(["Robert Plant", "robert pattinson"]);
@@ -40,8 +43,8 @@ describe("an entry that is a name", () => {
       isChecking: false,
       correction: null,
       entries: [
-        { text: "robert pattinson", result: "accepted", ...PATTINSON },
-        { text: "Robert Plant", result: "accepted", ...PLANT },
+        { text: "robert pattinson", ...ACCEPTED_PATTINSON },
+        { text: "Robert Plant", ...ACCEPTED_PLANT },
       ],
     });
   });
@@ -50,53 +53,53 @@ describe("an entry that is a name", () => {
     const seen: unknown[] = [];
     const session = createPlaySession(async (_text, entries) => {
       seen.push(entries);
-      return { result: "accepted", ...PLANT };
+      return ACCEPTED_PLANT;
     });
     await enter(session, "Robert Plant");
     await enter(session, "Robert Plant");
-    expect(seen).toEqual([[], [{ text: "Robert Plant", result: "accepted", ...PLANT }]]);
+    expect(seen).toEqual([[], [{ text: "Robert Plant", ...ACCEPTED_PLANT }]]);
   });
 
   it("is marked already found the second time, and stays found once", async () => {
-    const { session } = playWith({ "Robert Plant": { result: "accepted", ...PLANT }, "robert plant": { result: "already_found", ...PLANT } });
+    const { session } = playWith({ "Robert Plant": ACCEPTED_PLANT, "robert plant": { result: "already_found", ...PLANT } });
     await enter(session, "Robert Plant");
     await enter(session, "robert plant");
     const { entries, text } = session.state.get();
     expect(entries).toEqual([
       { text: "robert plant", result: "already_found", ...PLANT },
-      { text: "Robert Plant", result: "accepted", ...PLANT },
+      { text: "Robert Plant", ...ACCEPTED_PLANT },
     ]);
-    expect(foundNames(entries)).toEqual([PLANT]);
-    expect(notCountedTexts(entries)).toEqual([]);
+    expect(foundEntries(entries)).toEqual([{ text: "Robert Plant", ...ACCEPTED_PLANT }]);
+    expect(notCountedEntries(entries)).toEqual([]);
     expect(text).toBe("");
   });
 });
 
 describe("an entry that isn't a name", () => {
   it("is kept as typed with a not-counted mark, and typing goes on from an empty input", async () => {
-    const { session } = playWith({ "red panda": { result: "not_counted" }, "Robert Plant": { result: "accepted", ...PLANT } });
+    const { session } = playWith({ "red panda": NOT_COUNTED, "Robert Plant": ACCEPTED_PLANT });
     await enter(session, "red panda");
     await enter(session, "Robert Plant");
     const { entries, text, correction } = session.state.get();
     expect(entries).toEqual([
-      { text: "Robert Plant", result: "accepted", ...PLANT },
-      { text: "red panda", result: "not_counted" },
+      { text: "Robert Plant", ...ACCEPTED_PLANT },
+      { text: "red panda", ...NOT_COUNTED },
     ]);
-    expect(notCountedTexts(entries)).toEqual(["red panda"]);
-    expect(foundNames(entries)).toEqual([PLANT]);
+    expect(notCountedEntries(entries)).toEqual([{ text: "red panda", ...NOT_COUNTED }]);
+    expect(foundEntries(entries)).toEqual([{ text: "Robert Plant", ...ACCEPTED_PLANT }]);
     expect({ text, correction }).toEqual({ text: "", correction: null });
   });
 
   it("is marked once however often it is typed", async () => {
-    const { session } = playWith({ "red panda": { result: "not_counted" } });
+    const { session } = playWith({ "red panda": NOT_COUNTED });
     await enter(session, "red panda");
     await enter(session, "red panda");
-    expect(session.state.get()).toMatchObject({ text: "", entries: [{ text: "red panda", result: "not_counted" }] });
+    expect(session.state.get()).toMatchObject({ text: "", entries: [{ text: "red panda", ...NOT_COUNTED }] });
   });
 });
 
 describe("a correction", () => {
-  const misspelt = () => playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Pattinson": { result: "accepted", ...PATTINSON } });
+  const misspelt = () => playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Pattinson": ACCEPTED_PATTINSON });
 
   it("is offered above the input, which keeps what was typed, and adds no entry", async () => {
     const { session } = misspelt();
@@ -111,17 +114,17 @@ describe("a correction", () => {
     expect(session.state.get()).toMatchObject({ text: "Robert Pattinson", isChecking: true, correction: null });
     await accepted;
     expect(sent).toEqual(["Robert Patinson", "Robert Pattinson"]);
-    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ text: "Robert Pattinson", result: "accepted", ...PATTINSON }] });
+    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ text: "Robert Pattinson", ...ACCEPTED_PATTINSON }] });
   });
 
   it("is dismissed by typing anything else, and Enter then submits what is typed", async () => {
-    const { session, sent } = playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Plant": { result: "accepted", ...PLANT } });
+    const { session, sent } = playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Plant": ACCEPTED_PLANT });
     await enter(session, "Robert Patinson");
     session.type("Robert Plant");
     expect(session.state.get().correction).toBeNull();
     await session.submit();
     expect(sent).toEqual(["Robert Patinson", "Robert Plant"]);
-    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", result: "accepted", ...PLANT }]);
+    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", ...ACCEPTED_PLANT }]);
   });
 
   it("isn't offered once the player has typed something else while it was being checked", async () => {
@@ -142,9 +145,9 @@ describe("while an entry is being checked", () => {
     const checked = session.submit();
     await session.submit();
     expect(answers).toHaveLength(1);
-    answers[0]!({ result: "accepted", ...PLANT });
+    answers[0]!(ACCEPTED_PLANT);
     await checked;
-    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", result: "accepted", ...PLANT }]);
+    expect(session.state.get().entries).toEqual([{ text: "Robert Plant", ...ACCEPTED_PLANT }]);
   });
 
   it("what is typed meanwhile stays for the next Enter", async () => {
@@ -152,7 +155,7 @@ describe("while an entry is being checked", () => {
     session.type("Robert Plant");
     const checked = session.submit();
     session.type("Robert PlantRi");
-    answers[0]!({ result: "accepted", ...PLANT });
+    answers[0]!(ACCEPTED_PLANT);
     await checked;
     expect(session.state.get()).toMatchObject({ text: "Robert PlantRi", isChecking: false });
   });
