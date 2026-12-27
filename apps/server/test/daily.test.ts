@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkTokenHash } from "../src/auth/sign-in";
 import { forgetBoards } from "../src/daily/boards";
+import { startDailyGame } from "../src/daily/daily";
 import { DAILY_GAMES } from "../src/daily/games-repo";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
@@ -128,6 +129,21 @@ describe("starting", () => {
         body: { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: [] }, serverNow: START },
       });
     }
+  });
+
+  it("starts the clock once the Daily is read, as Solo's starts once its initials are drawn: the server's reads aren't the player's time", async () => {
+    const { player } = await makePlayer();
+    const readingTakes2s = {
+      prepare: (query: string) => db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        const results = await db.batch(statements);
+        vi.setSystemTime(Date.now() + 2 * SECOND);
+        return results;
+      },
+    } as unknown as D1Database;
+    const todays = { player, zones: { time_zone: null, pending_time_zone: null, pending_time_zone_asked_on: null }, today: TODAY };
+    const today = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays, START);
+    expect(today).toMatchObject({ status: "playing", game: { startedAt: START + 2 * SECOND, endsAt: endsAt(START + 2 * SECOND) } });
   });
 
   it("is one attempt: started again, or after a reload, it resumes the same game without restarting the clock", async () => {

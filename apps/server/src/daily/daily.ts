@@ -56,8 +56,9 @@ export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: nu
 }
 
 /**
- * Starts the Daily of the player's today at `receivedAt`, or answers the game already started (the clock is never
- * restarted) or ended. The zone that decided the date is stored with the start (UTC for a player who
+ * Starts the Daily of the player's today, asked for at `receivedAt`, or answers the game already started (the clock is
+ * never restarted) or ended. The clock starts once the Daily is read, as Solo's does once its initials are drawn: the
+ * server's own reads aren't taken from the player's time. The zone that decided the date is stored with the start (UTC for a player who
  * never named one), and the game starts only if it is the player's zone then: a request in another zone at once
  * changes neither. Yesterday's game, if the player left it before it ended, ends first: having played it keeps
  * the streak. Without the secret to sign its receipts, no game starts.
@@ -71,8 +72,9 @@ export async function startDailyGame(env: DailyEnv, todays: DailyPlayer, receive
   if (!daily) return { status: "not_ready", day: key.day };
   if (leftYesterday.length > 0) await orm.batch(endGameStatements(orm, yesterday, receivedAt));
   const zones = zonesPinned(todays.zones);
-  const [, , [row]] = await orm.batch([saveZones(orm, key.playerId, todays.player, zones), DAILY_GAMES.start(orm, key, zones.time_zone, receivedAt), DAILY_GAMES.withDaily(orm, key)]);
-  return describeToday(env, secret, todays, row, receivedAt);
+  const startedAt = Date.now();
+  const [, , [row]] = await orm.batch([saveZones(orm, key.playerId, todays.player, zones), DAILY_GAMES.start(orm, key, zones.time_zone, startedAt), DAILY_GAMES.withDaily(orm, key)]);
+  return describeToday(env, secret, todays, row, startedAt);
 }
 
 /** What became of one entry to the player's game of `request.day`, received at `receivedAt`: it counts only while the game's clock runs. */

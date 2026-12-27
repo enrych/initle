@@ -18,7 +18,7 @@ type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, receivedAt: number): Promise<SoloGame> {
   const secret = requireSoloSecret(env);
   const initials = await drawGameInitials(env.DB, receivedAt);
-  // The clock starts once the initials are drawn: the draw's own time isn't taken from the player's.
+  // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
   const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, durationMs) };
   const token = await signGame(secret, game);
