@@ -78,6 +78,21 @@ describe("answers stay hidden until the round ends", () => {
       expect(json).not.toContain("tok-");
     }
   });
+
+  it("the stage screen's view carries no friend code and no invite: anyone who has the room's code can open it", () => {
+    const sim = new RoundsSim();
+    sim.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A" });
+    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: emojiAvatar("🦊"), account: { accountId: "acct-A", friendId: "FRIENDA" } });
+    sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [{ id: "inv1", accountId: "acct-B", friendId: "FRIENDB", name: "Invited Bo", avatar: emojiAvatar("🐼") }] });
+
+    const stage = sim.view(null);
+    expect(stage.players).toMatchObject([{ id: "p1", name: "Ada", friendId: null }]);
+    expect(stage.invites).toEqual([]);
+    expect(JSON.stringify(stage)).not.toMatch(/FRIEND|Invited Bo/);
+    // A seated player's invite picker leaves out who is here or invited already: their view has both.
+    expect(sim.view("p1").players.map((player) => player.friendId)).toEqual(["FRIENDA"]);
+    expect(sim.view("p1").invites.map((invite) => invite.friendId)).toEqual(["FRIENDB"]);
+  });
 });
 
 describe("the reveal shows everything, to everyone", () => {

@@ -2,6 +2,7 @@ import { FRIEND_CODE_RE, type Me, dateDay } from "@initle/core";
 import { Hono } from "hono";
 import { track, whoOf } from "../analytics/analytics";
 import { respondToError } from "../platform/errors";
+import { limitIp } from "../platform/rate-limits";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import { avatarOf } from "./avatar";
@@ -49,7 +50,7 @@ export const players = new Hono<PlayerEnv>()
     rememberOpened(c.env, ctxOf(c), c.req.raw, me);
     return json(meResponse(me, playerToday(c.req.raw, me)));
   })
-  .get("/api/players/:code{[A-Z0-9]{6,7}}", async (c) => {
+  .get("/api/players/:code{[A-Z0-9]{6,7}}", limitIp("player-lookup"), async (c) => {
     const code = c.req.param("code");
     const profile = FRIEND_CODE_RE.test(code) ? await publicProfile(c.env.DB, code) : null;
     return profile ? json(profile) : error(404, "No player with that code.");

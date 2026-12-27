@@ -1,9 +1,10 @@
-import { AVATARS, sha256Hex } from "@initle/core";
+import { AVATARS, CONFIG, type ServerMessage, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { getServerByName } from "partyserver";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { allowed, BUDGETS, type LimiterBinding, LIMITS } from "../src/platform/rate-limits";
+import { allowed, BUDGETS, type IpAction, type LimiterBinding, LIMITS, TOO_FAST } from "../src/platform/rate-limits";
 import { count, makePlayer, newToken } from "./helpers";
 
 let n = 0;
@@ -30,12 +31,14 @@ async function spend(binding: LimiterBinding, key: string, max: number) {
   return ok;
 }
 
+const IP_ACTIONS: string[] = ["account", "feedback-ip", "player-socket", "stage-socket", "player-lookup"] satisfies IpAction[];
+
 // retry: the limiter counts in fixed windows, so a test that crosses into the next one sees a fresh budget (fresh keys per try).
 describe("the limits table", { retry: 1 }, () => {
-  it("names a real binding for every action, and IP keys only for new accounts and feedback", () => {
+  it("names a real binding for every action, and IP keys only for new accounts, feedback, room sockets and player lookups", () => {
     for (const [action, l] of Object.entries(LIMITS)) {
       expect(env[l.binding], action).toBeDefined();
-      expect(l.key === "ip", action).toBe(action === "account" || action === "feedback-ip");
+      expect(l.key === "ip", action).toBe(IP_ACTIONS.includes(action));
     }
   });
 
@@ -128,5 +131,99 @@ describe("the limit middleware", { retry: 1 }, () => {
     // An existing player on that IP plays on, on their own budget.
     const p = await makePlayer("Cat");
     expect((await call("/api/friends", { token: p.token, ip, body: { code: "x" } })).status).toBe(400);
+  });
+});
+
+// A room's code and a friend code are all it takes to read a room or a player, so a script could walk either space (#207).
+describe("the per-IP limits on what needs no account", { retry: 1 }, () => {
+  type Role = "player" | "stage";
+  /** A stuck socket's connects in its first minute: one, then partysocket's retries 3 s apart growing 1.3x to 10 s. */
+  const CONNECTS_A_MINUTE_WHEN_STUCK = 9;
+  const TOO_FAST_RESPONSE = { status: 429, body: { error: TOO_FAST } };
+
+  let rooms = 0;
+  /** A new room, as POST /api/rooms makes one. */
+  async function newRoom(): Promise<string> {
+    const code = `BCD${"BCDFGHJKLMNPQRSTVWXZ"[rooms++]}`;
+    expect(await (await getServerByName(env.Room, code)).create(code)).toBe(true);
+    return code;
+  }
+
+  /** A socket's connect to room `code` as Cloudflare passes it on: the upgrade's response. */
+  async function connect(code: string, ip: string, role: Role) {
+    const ctx = createExecutionContext();
+    const url = `https://initle.test/parties/room/${code}${role === "stage" ? "?role=stage" : ""}`;
+    const res = await worker.fetch(new Request(url, { headers: { upgrade: "websocket", "cf-connecting-ip": ip } }), env, ctx);
+    await waitOnExecutionContext(ctx);
+    return res;
+  }
+
+  /** Connects, reads what the Room sends first (the stage screen's view; nothing for a player before joining), and hangs up. */
+  async function connectAndClose(code: string, ip: string, role: Role): Promise<{ status: number; first: ServerMessage | null }> {
+    const res = await connect(code, ip, role);
+    const socket = res.webSocket;
+    if (!socket) return { status: res.status, first: null };
+    const first = new Promise<ServerMessage | null>((resolve) => {
+      socket.addEventListener("message", (e) => resolve(JSON.parse(e.data as string)));
+      if (role === "player") resolve(null);
+    });
+    socket.accept();
+    const message = await first;
+    socket.close();
+    return { status: res.status, first: message };
+  }
+
+  const refusal = async (res: Response) => ({ status: res.status, body: await res.json() });
+
+  it("a TV's stage screen connects, and again every time its connection drops", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    for (let attempt = 0; attempt < CONNECTS_A_MINUTE_WHEN_STUCK; attempt++) {
+      const { status, first } = await connectAndClose(code, ip, "stage");
+      expect(status, `connect ${attempt + 1}`).toBe(101);
+      expect(first).toMatchObject({ type: "view", view: { code, me: null, phase: "lobby" } });
+    }
+  });
+
+  it("a full room's phones and a TV on one home IP all connect, even with every one of them stuck reconnecting", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < CONNECTS_A_MINUTE_WHEN_STUCK; attempt++) {
+      for (let phone = 0; phone < CONFIG.MAX_PLAYERS; phone++) statuses.push((await connectAndClose(code, ip, "player")).status);
+      statuses.push((await connectAndClose(code, ip, "stage")).status);
+    }
+    expect(new Set(statuses)).toEqual(new Set([101]));
+    expect(statuses).toHaveLength((CONFIG.MAX_PLAYERS + 1) * CONNECTS_A_MINUTE_WHEN_STUCK);
+  });
+
+  it("refuses an IP's stage connects past the stage budget, with the usual 429; its players and other IPs still connect", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    for (let i = 0; i < BUDGETS.STAGE_LIMITER.limit; i++) expect((await connectAndClose(code, ip, "stage")).status, `stage connect ${i + 1}`).toBe(101);
+
+    expect(await refusal(await connect(code, ip, "stage"))).toEqual(TOO_FAST_RESPONSE);
+    // Walking the codes is refused before any room is reached, whether or not the code is a room's.
+    expect(await refusal(await connect("ZZZZ", ip, "stage"))).toEqual(TOO_FAST_RESPONSE);
+    expect((await connectAndClose(code, ip, "player")).status).toBe(101);
+    expect((await connectAndClose(code, freshIp(), "stage")).status).toBe(101);
+  });
+
+  it("refuses an IP's player connects past the NAT-sized budget; its stage screen still connects", async () => {
+    const [code, ip] = [await newRoom(), freshIp()];
+    for (let i = 0; i < BUDGETS.IP_LIMITER.limit; i++) expect(await allowed(env, "player-socket", { ip }), `player connect ${i + 1}`).toBe(true);
+
+    expect(await refusal(await connect(code, ip, "player"))).toEqual(TOO_FAST_RESPONSE);
+    expect((await connectAndClose(code, ip, "stage")).status).toBe(101);
+  });
+
+  it("refuses an IP's player lookups past the NAT-sized budget, found or not; other IPs still look players up", async () => {
+    const ip = freshIp();
+    const { player } = await makePlayer("Ada");
+    const lookUp = (code: string, from: string) => call(`/api/players/${code}`, { method: "GET", ip: from });
+    expect((await lookUp(player.friend_code, ip)).status).toBe(200);
+    expect((await lookUp("ZZZZZZ", ip)).status).toBe(404);
+    for (let i = 2; i < BUDGETS.IP_LIMITER.limit; i++) await allowed(env, "player-lookup", { ip });
+
+    expect(await refusal(await lookUp(player.friend_code, ip))).toEqual(TOO_FAST_RESPONSE);
+    expect(await refusal(await lookUp("ZZZZZZ", ip))).toEqual(TOO_FAST_RESPONSE);
+    expect((await lookUp(player.friend_code, freshIp())).status).toBe(200);
   });
 });

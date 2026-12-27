@@ -37,7 +37,7 @@ export type RoundsView = {
 };
 
 export function toRoundsView(room: RoundsRoom, me: string | null, now: number): RoundsView {
-  const players = buildViewSeats(room).map((seat) => ({ ...seat, foundCount: findsOf(room, seat.id).length }));
+  const players = buildViewSeats(room, me).map((seat) => ({ ...seat, foundCount: findsOf(room, seat.id).length }));
   const invites = buildViewInvites(room, me, now);
   const round = room.phase === "round" || room.phase === "reveal" ? buildViewRound(room, me) : null;
   const reveal = room.phase === "reveal" ? buildViewReveal(room.round) : null;

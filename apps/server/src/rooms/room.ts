@@ -23,6 +23,7 @@ import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { seatToken } from "./seat-tokens";
+import { socketRole } from "./socket-role";
 
 type ConnState = { role: "player"; playerId: string } | { role: "stage" } | { role: "pending" };
 
@@ -95,13 +96,12 @@ export class Room extends Server<Env> {
   private rates = new Map<string, { start: number; n: number }>();
 
   onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
-    const role = new URL(ctx.request.url).searchParams.get("role");
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
       conn.close(RoomCloseCode.NOT_FOUND, "room not found");
       return;
     }
-    if (role === "stage") {
+    if (socketRole(ctx.request) === "stage") {
       conn.setState({ role: "stage" });
       this.sendTo(conn, { type: "view", view: toRoundsView(this.state, null, Date.now()) });
     } else {
