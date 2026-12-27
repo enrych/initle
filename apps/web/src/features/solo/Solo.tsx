@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
+import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
@@ -96,7 +97,8 @@ function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeU
   }, [hasEnded]);
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
-  return <PlayScreen initials={game.initials} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} play={play} onType={play.type} onSubmit={submit} />;
+  const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
 }
 
 /** After the game: the count, the player's entries with their reports, and the famous names they missed. */

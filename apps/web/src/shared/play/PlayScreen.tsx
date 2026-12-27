@@ -1,22 +1,16 @@
 import { motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
 import { Board } from "../game/Board";
 import { spacedInitials } from "../game/initials";
 import { cn } from "../ui/cn";
-import { plural } from "../ui/plural";
-import { TimerRing } from "../ui/TimerRing";
 import { Button, Card, Spinner } from "../ui/ui";
 import { type Correction, type PlayEntry, type PlayState, foundEntries } from "./play-session";
 
 type Props = {
   initials: string;
-  /** When the game's time runs out, on the server's clock. */
-  deadline: number;
-  /** How far the server's clock is ahead of this device's. */
-  clockOffset: number;
-  /** The game's full length, in ms. */
-  durationMs: number;
+  /** What the game shows above its tiles: a count and clock in Solo and the Daily (CountAndClock), each player's count in a room. */
+  header: ReactNode;
   play: PlayState;
   onType: (text: string) => void;
   onSubmit: () => void;
@@ -29,18 +23,12 @@ const MARKS: Record<Exclude<PlayEntry["result"], "accepted">, string> = { not_co
  * the player's entries below, newest first. The input comes right under the tiles, so a phone's keyboard never
  * covers it.
  */
-export function PlayScreen({ initials, deadline, clockOffset, durationMs, play, onType, onSubmit }: Props) {
-  const found = foundEntries(play.entries).length;
-  useFoundSound(found);
+export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) {
+  useFoundSound(foundEntries(play.entries).length);
   return (
     <div className="flex flex-1 flex-col gap-3">
       <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" aria-live="polite">
-            {found} {plural(found, "name")}
-          </span>
-          <TimerRing deadline={deadline} offset={clockOffset} total={durationMs} />
-        </div>
+        {header}
         <Board initials={initials} />
       </Card>
       <CorrectionLine correction={play.correction} />
