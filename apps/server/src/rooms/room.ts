@@ -51,7 +51,39 @@ export class Room extends Server<Env> {
   // Set by onStart, which partyserver runs before any message, alarm or RPC reaches this room.
   private state!: RoundsRoom;
 
-  async onStart() {
+  onStart() {
+    return this.runHandler("Room start failed", () => this.loadState());
+  }
+
+  onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
+    return this.runHandler("Room connect failed", async () => this.admit(conn, ctx));
+  }
+
+  onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
+    return this.runHandler("Room message failed", () => this.readMessage(conn, raw));
+  }
+
+  onClose(conn: Connection<ConnState>) {
+    return this.runHandler("Room close failed", () => this.releaseConnection(conn));
+  }
+
+  onAlarm() {
+    return this.runHandler("Room alarm failed", () => this.runTimers());
+  }
+
+  // partyserver and the runtime print what a handler throws as it is: a failed query's message holds its parameters.
+  // The failure goes through the log owner, and what is rethrown (so partyserver and the runtime still see a failure,
+  // and an alarm is retried) carries only the label.
+  private async runHandler(label: string, handler: () => Promise<void>): Promise<void> {
+    try {
+      await handler();
+    } catch (e) {
+      logFailure(label, e);
+      throw new Error(label);
+    }
+  }
+
+  private async loadState() {
     const saved = await this.ctx.storage.get<{ room: RoundsRoom }>(STORAGE_KEY);
     this.state = saved?.room ?? initialRoundsRoom(this.name);
   }
@@ -95,7 +127,7 @@ export class Room extends Server<Env> {
   /** Each socket's message count in its current window (SOCKET_LIMIT). In memory: hibernation only follows quiet. */
   private rates = new Map<string, { start: number; n: number }>();
 
-  onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
+  private admit(conn: Connection<ConnState>, ctx: ConnectionContext) {
     if (!this.state.created) {
       this.sendTo(conn, { type: "error", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
       conn.close(RoomCloseCode.NOT_FOUND, "room not found");
@@ -109,7 +141,7 @@ export class Room extends Server<Env> {
     }
   }
 
-  async onMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
+  private async readMessage(conn: Connection<ConnState>, raw: string | ArrayBuffer | ArrayBufferView) {
     if (typeof raw !== "string") return;
     const now = Date.now();
     if (this.isOverSocketLimit(conn, now)) return;
@@ -171,7 +203,7 @@ export class Room extends Server<Env> {
     }
   }
 
-  async onClose(conn: Connection<ConnState>) {
+  private async releaseConnection(conn: Connection<ConnState>) {
     this.rates.delete(conn.id);
     const st = conn.state;
     if (!st || st.role !== "player") return;
@@ -181,7 +213,7 @@ export class Room extends Server<Env> {
     if (!stillHere) await this.apply({ type: "leave", playerId: st.playerId });
   }
 
-  async onAlarm() {
+  private async runTimers() {
     const now = Date.now();
     const anyone = [...this.getConnections()].length > 0;
     if (this.state.deadline !== null && now >= this.state.deadline) {
