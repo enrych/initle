@@ -28,6 +28,11 @@ describe("the network a per-IP limit counts an address as", () => {
     expect(resolveClientNetwork("203.0.113.8")).toBe("203.0.113.8");
   });
 
+  it("is an IPv4-mapped IPv6 address's IPv4, however it is written, so mapped clients never share one key", () => {
+    for (const mapped of ["::ffff:203.0.113.7", "::FFFF:cb00:7107", "0:0:0:0:0:ffff:203.0.113.7"]) expect(resolveClientNetwork(mapped), mapped).toBe("203.0.113.7");
+    expect(resolveClientNetwork("::ffff:203.0.113.8")).toBe("203.0.113.8");
+  });
+
   it("is the value itself when it is no address: wrangler dev's \"local\", or a header nobody valid sent", () => {
     for (const notAnAddress of ["local", "2001:db8::1::2", "2001:db8:12:3400:1:2:3:4:5", "::1]/x[", "g::1"]) expect(resolveClientNetwork(notAnAddress)).toBe(notAnAddress);
   });

@@ -79,7 +79,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     expect(ok).toBe(BUDGETS.IP_LIMITER.limit);
   });
 
-  it("counts an IPv6 /64 as one IP: a script changing its address inside its own /64 gets one budget (#212)", async () => {
+  it("counts an IPv6 /64 as one IP: a script changing its address inside its own /64 gets one budget", async () => {
     const subnet = `2001:db8:${(++n).toString(16)}:1`;
     const addressIn = (network: string, host: number) => `${network}::${host.toString(16)}`;
     let made = 0;
