@@ -3,7 +3,7 @@
 // column has one name in SQL and in code. Not here: STRICT and the triggers (Drizzle has no words for them); they
 // live in the migrations only.
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
 
@@ -426,5 +426,44 @@ export const dailies = sqliteTable(
     check("dailies_daily_date", sql.raw(`daily_date GLOB ${DATE_GLOB} AND date(daily_date) = daily_date`)),
     check("dailies_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     index("dailies_initials").on(t.initials, t.daily_date),
+  ],
+);
+
+/** WITHOUT ROWID in its migration (0034), which Drizzle can't declare. names_found is null until the game ends. */
+export const dailyGames = sqliteTable(
+  "daily_games",
+  {
+    player_id: integer()
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    daily_date: text()
+      .notNull()
+      .references(() => dailies.daily_date, { onDelete: "restrict" }),
+    started_at: integer().notNull(),
+    ended_at: integer(),
+    names_found: integer(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.player_id, t.daily_date] }),
+    check("daily_games_names_found", sql`names_found >= 0`),
+    check("daily_games_ended", sql`(ended_at IS NULL) = (names_found IS NULL)`),
+    index("daily_games_board").on(t.daily_date, sql`names_found DESC`, t.started_at).where(sql`names_found IS NOT NULL`),
+  ],
+);
+
+/** WITHOUT ROWID in its migration (0034), which Drizzle can't declare. */
+export const dailyFinds = sqliteTable(
+  "daily_finds",
+  {
+    player_id: integer().notNull(),
+    daily_date: text().notNull(),
+    name_id: integer()
+      .notNull()
+      .references(() => names.id, { onDelete: "restrict" }),
+    found_at: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.player_id, t.daily_date, t.name_id] }),
+    foreignKey({ columns: [t.player_id, t.daily_date], foreignColumns: [dailyGames.player_id, dailyGames.daily_date] }).onDelete("cascade"),
   ],
 );

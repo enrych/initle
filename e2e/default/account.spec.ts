@@ -108,7 +108,8 @@ test("a signed-in player's avatar is their Google photo, to a friend and in a ro
   await openAsGuest(friend, baseURL!);
   await friend.getByLabel("Friend code").fill(adaCode);
   await friend.getByRole("button", { name: "Add", exact: true }).click();
-  const adaOnFriendsList = friend.getByRole("listitem").filter({ hasText: name });
+  // The friends list's row: Today with friends lists her too.
+  const adaOnFriendsList = friend.getByRole("listitem").filter({ has: friend.getByRole("button", { name: `Remove ${name}` }) });
   await expect(adaOnFriendsList).toContainText(avatar.emoji);
 
   await signInWithGoogle(ada);

@@ -9,7 +9,7 @@ export * from "./api";
 export * from "./avatar";
 export { ENTRY_MAX_LENGTH } from "./names/entry-length";
 export { matchKey } from "./names/spellings";
-export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
+export { DAILY_EPOCH, DAILY_LENGTH_MS, dayDate, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export * from "./room/types";
 export type { IndexedName, NameId, ScoredName } from "./rounds/room";
 export { ROUND_REVEAL_MS } from "./rounds/round";

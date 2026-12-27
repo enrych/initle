@@ -35,11 +35,25 @@ async function migrated(table: string) {
     columns: columns.map((c) => ({ name: c.name, type: c.type.toLowerCase(), notNull: c.notnull === 1, default: c.dflt_value })),
     primaryKey: columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name),
     uniques: uniques.map((u) => u.join(",")).sort(),
-    foreignKeys: foreignKeys.map((f) => `${f.from} -> ${f.table}.${f.to} on update ${f.on_update.toLowerCase()} on delete ${f.on_delete.toLowerCase()}`).sort(),
+    foreignKeys: foreignKeysOf(foreignKeys),
     indexes: created.map((i) => normalize(i.sql)).sort(),
     checks: normalize(ddl!.sql).split("check(").length - 1,
     ddl: normalize(ddl!.sql),
   };
+}
+
+/** One line per foreign key: pragma_foreign_key_list has a row per column, so a key on two columns is two rows of one id. */
+function foreignKeysOf(rows: ForeignKeyInfo[]): string[] {
+  const columnsByKey = new Map<number, ForeignKeyInfo[]>();
+  for (const row of rows) columnsByKey.set(row.id, [...(columnsByKey.get(row.id) ?? []), row]);
+  return [...columnsByKey.values()]
+    .map((columns) => {
+      const first = columns[0]!;
+      const from = columns.map((c) => c.from).join(",");
+      const to = columns.map((c) => c.to).join(",");
+      return `${from} -> ${first.table}.${to} on update ${first.on_update.toLowerCase()} on delete ${first.on_delete.toLowerCase()}`;
+    })
+    .sort();
 }
 
 /** The same, from the schema. */

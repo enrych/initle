@@ -26,7 +26,7 @@ Every game shows a set of initials, like **B B**. Name as many proper names as y
 This branch (`135-feat-initle-2`) is Initle 2.0 being built ([#135](https://github.com/enrych/initle/issues/135)). The game before it (Crack it, Fake it, Race, hints and packs) is removed; the new modes arrive one by one:
 
 - **Rooms**: 2 to 10 players join with a 4-letter code or a link. The host picks 3 to 10 rounds of 60, 90 or 120 s; each round deals random playable initials, everyone types names at once, and nobody sees another's names until the round ends. Each name scores 1, plus 1 for every player in the round who missed it. A reveal after each round shows who found what, then a leaderboard; a stage screen (TV) shows the game, never the names during a round. A newcomer waits for the next game; a player who drops keeps their seat. The rules are in `packages/core/src/rounds`; the Room Durable Object (`apps/server/src/rooms/room.ts`) checks each entry against the names index and ends a round only at its alarm.
-- **Daily** (`/daily`): a placeholder until [#192](https://github.com/enrych/initle/issues/192). Streaks, their reminders and the streak board are kept.
+- **Daily** (`/daily`): the same initials for everyone each day, one go of 90 seconds, then the reveal (your names, what didn't count, famous ones you missed) and the share text ("Initle #N · R P · 14 names", N counting from 1 November 2026). The server keeps each player's game (`daily_games`, `daily_finds`), so a reload or another device picks it up; ending it counts the day for the streak, whatever was found. Friends and the global board show the day's counts.
 - **Solo** (`/solo`): practice on random initials for 60, 90 or 120 seconds, then the reveal: your names, what didn't count, and famous ones you missed. No streak and nothing kept: the game is a token the server signs (`PROGRESS_SECRET`) and the browser holds.
 - **Stage screen** (`/stage/CODE`): a big read-only screen for a TV or laptop while phones act as controllers.
 
@@ -56,7 +56,7 @@ pnpm dev     # applies migrations and the names seed to the local D1, then runs 
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
 
-Features stay off without their secrets: Solo and Google sign-in need `PROGRESS_SECRET` (any long random string, locally a `PROGRESS_SECRET=...` line in `apps/server/.dev.vars`: it signs a Solo game and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
+Features stay off without their secrets: Solo, the Daily and Google sign-in need `PROGRESS_SECRET` (any long random string, locally a `PROGRESS_SECRET=...` line in `apps/server/.dev.vars`: it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
 
 ### Tests
 

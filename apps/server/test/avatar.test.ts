@@ -233,9 +233,10 @@ describe("reading avatars", () => {
 
     expect(await tripsOf(() => findPlayer(counted, ada.token))).toBe(1);
     expect(await tripsOf(() => publicProfile(counted, ada.code))).toBe(1);
-    expect(await tripsOf(() => friendsBoard(counted, boPlayer))).toBe(1);
+    expect(await tripsOf(() => friendsBoard(counted, boPlayer, dayNumber(Date.now())))).toBe(1);
     forgetBoards();
-    expect(await tripsOf(() => globalBoard(counted, boPlayer))).toBe(1);
+    // The viewer's own place on the Daily's board is a fresh read of its own: a viewer without one reads only the boards.
+    expect(await tripsOf(() => globalBoard(counted, null, dayNumber(Date.now())))).toBe(1);
     expect(await tripsOf(() => inviteTargets(noPush, boPlayer, [ada.code]))).toBe(1);
     expect(await tripsOf(() => listInvites(noPush, boPlayer))).toBe(1);
   });

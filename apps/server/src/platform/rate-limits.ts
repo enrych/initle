@@ -35,17 +35,20 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
 
 /**
  * Every limited action, its key and its binding. `account` is a new player row; the others are named for the routes
- * that use them: solo-game (start, reveal), solo-entry, solo-report, invite-answer, room (create), invite (a room's
- * invites, or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me),
- * push (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per
- * account and per IP), room-lookup (GET /api/rooms/:code, POST /api/rooms/:code/invites, and a room socket's
- * connect), player-lookup (GET /api/players/:code).
+ * that use them: solo-game (start, reveal), solo-entry, solo-report, daily-game (start, end), daily-entry,
+ * daily-report, invite-answer, room (create), invite (a room's invites, or a room made with invites), friend (add,
+ * remove), profile (POST /api/me), delete-account (DELETE /api/me), push (subscribe, unsubscribe), auth (Google start,
+ * sign out), feedback and feedback-ip (POST /api/feedback, per account and per IP), room-lookup (GET /api/rooms/:code,
+ * POST /api/rooms/:code/invites, and a room socket's connect), player-lookup (GET /api/players/:code).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
   "solo-game": { key: "account", binding: "PLAY_LIMITER" },
   "solo-entry": { key: "account", binding: "PLAY_LIMITER" },
   "solo-report": { key: "account", binding: "PLAY_LIMITER" },
+  "daily-game": { key: "account", binding: "PLAY_LIMITER" },
+  "daily-entry": { key: "account", binding: "PLAY_LIMITER" },
+  "daily-report": { key: "account", binding: "PLAY_LIMITER" },
   "invite-answer": { key: "account", binding: "PLAY_LIMITER" },
   room: { key: "account", binding: "WRITE_LIMITER" },
   invite: { key: "account", binding: "WRITE_LIMITER" },

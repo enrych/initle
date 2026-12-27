@@ -4,7 +4,7 @@ import { ENTRY_REPORT_KINDS, type EntryReportKind, readSignedJson, signJson } fr
 import { z } from "zod";
 import { HttpError } from "../platform/errors";
 
-/** The game an entry was made in, as its receipt names it: made only by soloGame and roomRound. */
+/** The game an entry was made in, as its receipt names it: made only by soloGame, roomRound and dailyGame. */
 const ReceiptGame = z.string().min(1).brand<"ReceiptGame">();
 export type ReceiptGame = z.infer<typeof ReceiptGame>;
 
@@ -30,6 +30,9 @@ export const soloGame = (gameId: string): ReceiptGame => ReceiptGame.parse(`solo
 
 /** A round of a room's game, by the room's code and the round's index. */
 export const roomRound = (roomCode: string, roundIndex: number): ReceiptGame => ReceiptGame.parse(`room:${roomCode}:${roundIndex}`);
+
+/** A player's Daily, by its day number: one per player and day, so a receipt never passes in another player's reveal. */
+export const dailyGame = (day: number, playerId: number): ReceiptGame => ReceiptGame.parse(`daily:${day}:${playerId}`);
 
 export const signReceipt = (secret: string, receipt: EntryReceipt): Promise<string> => signJson(secret, receipt, RECEIPT_PURPOSE);
 

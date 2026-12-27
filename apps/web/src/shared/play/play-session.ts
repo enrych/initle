@@ -48,8 +48,9 @@ export type PlaySession = {
 
 const EMPTY_PLAY: PlayState = { text: "", isChecking: false, correction: null, entries: [], latestAnswer: null };
 
-export function createPlaySession(checkEntry: CheckEntry): PlaySession {
-  const state = createExternalStore(EMPTY_PLAY);
+/** `entries`: what a game picked up again (after a reload) was entered so far, newest first. */
+export function createPlaySession(checkEntry: CheckEntry, entries: PlayEntry[] = []): PlaySession {
+  const state = createExternalStore({ ...EMPTY_PLAY, entries });
   const change = (next: (current: PlayState) => PlayState) => state.set(next(state.get()));
 
   return {
@@ -69,11 +70,11 @@ export function createPlaySession(checkEntry: CheckEntry): PlaySession {
   };
 }
 
-/** A game's play session for the life of the component, re-rendering on every change. */
-export function usePlaySession(checkEntry: CheckEntry): PlayState & Pick<PlaySession, "type" | "submit"> {
+/** A game's play session for the life of the component, re-rendering on every change; `entries` as createPlaySession. */
+export function usePlaySession(checkEntry: CheckEntry, entries: PlayEntry[] = []): PlayState & Pick<PlaySession, "type" | "submit"> {
   const latestCheckEntry = useRef(checkEntry);
   latestCheckEntry.current = checkEntry;
-  const [session] = useState(() => createPlaySession((text, entries) => latestCheckEntry.current(text, entries)));
+  const [session] = useState(() => createPlaySession((text, sent) => latestCheckEntry.current(text, sent), entries));
   return { ...useExternalStore(session.state), type: session.type, submit: session.submit };
 }
 

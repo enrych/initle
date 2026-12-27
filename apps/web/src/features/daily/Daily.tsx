@@ -1,6 +1,180 @@
-import { ComingSoon } from "../../shared/ui/ComingSoon";
+import { type DailyGame, type DailyToday, DAILY_LENGTH_MS, ENTRY_NOT_CHECKED, SECOND_MS, dayDate, streakAtRiskText } from "@initle/core/client";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { CountAndClock } from "../../shared/play/CountAndClock";
+import { PlayScreen } from "../../shared/play/PlayScreen";
+import { type PlayEntry, foundEntries, usePlaySession } from "../../shared/play/play-session";
+import { ROUTES } from "../../shared/routing/routes";
+import { leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
+import { errorMessage } from "../../shared/ui/errorMessage";
+import { toast } from "../../shared/ui/Toasts";
+import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
+import { AccountButton } from "../account/Account";
+import { checkDailyEntry, finishDailyGame, loadDailyToday, startDailyGame } from "./daily-api";
+import { keepDailyEntries, resumeDailyEntries } from "./daily-entries";
+import { DailyResultView, NextDaily, celebrateStreak } from "./DailyResult";
+import { useStreakStatus } from "./streak";
 
-// TODO(#192): the Daily's game.
+/** Today's Daily as the server last answered it, and how far the server's clock is ahead of this one. */
+type Loaded = { today: DailyToday; clockOffset: number };
+
+const DAILY_SECONDS = DAILY_LENGTH_MS / SECOND_MS;
+
+/** The Daily: today's initials, the same for everyone; one go against the clock, then the result to share. */
 export function DailyPage() {
-  return <ComingSoon title="The Daily">One set of initials a day, the same for everyone. Coming soon.</ComingSoon>;
+  const daily = useDaily();
+  const day = daily.loaded ? dayOf(daily.loaded.today) : null;
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
+      <DailyHeader day={day} />
+      {daily.error && <LoadFailed message={daily.error} onRetry={daily.retry} />}
+      {!daily.error && !daily.loaded && (
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner className="h-8 w-8" />
+        </div>
+      )}
+      {daily.loaded && <DailyStage loaded={daily.loaded} onStart={daily.start} onTimeUp={daily.finish} />}
+    </main>
+  );
+}
+
+function dayOf(today: DailyToday): number {
+  if (today.status === "playing") return today.game.day;
+  if (today.status === "ended") return today.result.day;
+  return today.day;
+}
+
+/**
+ * Loads today's Daily, then moves it on: Start (or resume), and the end once the time is up. A failed load or end
+ * shows Try again; a failed start says so and leaves Start.
+ */
+function useDaily() {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const retryLast = useRef(() => {});
+
+  const load = async (ask: () => Promise<DailyToday>) => {
+    const today = await ask();
+    setLoaded({ today, clockOffset: today.status === "playing" ? leastClockOffset(today.serverNow) : 0 });
+  };
+  const attempt = (run: () => Promise<void>) => {
+    retryLast.current = () => attempt(run);
+    setError(null);
+    run().catch((e: unknown) => setError(errorMessage(e, "Couldn't reach the Daily. Try again.")));
+  };
+  useEffect(() => attempt(() => load(loadDailyToday)), []);
+
+  return {
+    loaded,
+    error,
+    retry: () => retryLast.current(),
+    start: () => load(startDailyGame).catch((e: unknown) => toast(errorMessage(e, "Couldn't start the Daily. Try again."), "bad")),
+    finish: (day: number) =>
+      attempt(async () => {
+        const result = await finishDailyGame(day);
+        setLoaded({ today: { status: "ended", result }, clockOffset: 0 });
+        celebrateStreak(result.streak);
+      }),
+  };
+}
+
+function DailyStage({ loaded, onStart, onTimeUp }: { loaded: Loaded; onStart: () => Promise<void>; onTimeUp: (day: number) => void }) {
+  const { today } = loaded;
+  if (today.status === "not_ready") return <NotReady />;
+  if (today.status === "not_started") return <DailyIntro onStart={onStart} />;
+  if (today.status === "playing") return <DailyGameScreen game={today.game} clockOffset={loaded.clockOffset} onTimeUp={() => onTimeUp(today.game.day)} />;
+  return <DailyResultView result={today.result} />;
+}
+
+function DailyHeader({ day }: { day: number | null }) {
+  const streak = useStreakStatus();
+  return (
+    <header className="flex items-center justify-between">
+      <Link to={ROUTES.home} aria-label="Home">
+        <Logo size="sm" still />
+      </Link>
+      <div className="flex items-center gap-2">
+        {streak.streak > 0 && (
+          <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline" title="Daily streak">
+            🔥 {streak.streak}
+          </span>
+        )}
+        <span className="whitespace-nowrap font-display text-2xl text-shadow-hard">{day === null ? "Daily" : `Daily #${day}`}</span>
+        <AccountButton compact className="ml-1" screen={day === null ? undefined : { dailyDate: dayDate(day) }} />
+      </div>
+    </header>
+  );
+}
+
+function NotReady() {
+  return (
+    <Card className="space-y-2 text-center">
+      <h1 className="font-display text-2xl">The Daily</h1>
+      <p className="font-bold text-muted">Today's initials aren't ready yet. Check back in a little while.</p>
+      <Link to={ROUTES.solo} className="inline-block font-bold underline">
+        Practise with Solo meanwhile
+      </Link>
+    </Card>
+  );
+}
+
+/** Before the game: what it is, the streak at stake, and Start. The initials stay hidden until the clock starts. */
+function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
+  const [isStarting, setIsStarting] = useState(false);
+  const streak = useStreakStatus();
+  const start = async () => {
+    setIsStarting(true);
+    await onStart();
+    setIsStarting(false);
+  };
+  return (
+    <>
+      <div className="text-center">
+        <h1 className="text-4xl text-shadow-hard">The Daily</h1>
+        <p className="mt-1 font-bold text-muted">The same initials for everyone today. One go: name as many proper names as you can in {DAILY_SECONDS} seconds.</p>
+      </div>
+      <Button size="lg" variant="crack" className="w-full" onClick={() => void start()} disabled={isStarting}>
+        {isStarting ? <Spinner /> : "Start"}
+      </Button>
+      {streak.atRisk && <p className="text-center text-sm font-bold">🔥 {streakAtRiskText(streak.streak)}</p>}
+      <NextDaily />
+    </>
+  );
+}
+
+/**
+ * The game while its clock runs, picked up where it stands after a reload. This device keeps its entries as they
+ * change; the game ends when the time is up and the last entry sent has its result.
+ */
+function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clockOffset: number; onTimeUp: () => void }) {
+  const [resumed] = useState(() => resumeDailyEntries(game.day, game.found));
+  const play = usePlaySession((text) => checkDailyEntry({ day: game.day, text }), resumed);
+  const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
+  const hasEnded = isTimeUp && !play.isChecking;
+  useKeptEntries(game.day, play.entries);
+  useEffect(() => {
+    if (hasEnded) onTimeUp();
+  }, [hasEnded]);
+
+  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
+  const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
+}
+
+function useKeptEntries(day: number, entries: PlayEntry[]) {
+  const kept = useRef(entries);
+  useEffect(() => {
+    if (entries === kept.current) return;
+    kept.current = entries;
+    keepDailyEntries(day, entries);
+  }, [day, entries]);
+}
+
+function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+      <p className="font-bold">{message}</p>
+      <Button onClick={onRetry}>Try again</Button>
+    </div>
+  );
 }
