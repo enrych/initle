@@ -115,7 +115,9 @@ place, work, brand or product, organisation, team, event or character, with its 
 Wikidata's English aliases as more spellings, and its page views over a year as its fame. It has its own module,
 `src/names/`, and its own command:
 `pnpm --filter @initle/import run names <step>`, from the repo root (pnpm runs it in `tools/import`, so a batch is
-named from there: `batches/names-<dump>`).
+named from there: `batches/names-<dump>`). The command gives Node a 12 GB heap (`--max-old-space-size=12000`): the
+build holds every name and its spellings at once, and dies at Node's default 4 GB. Run it through the command, not
+`tsx` alone, and on a Mac with 16 GB or more.
 
 **When:** once a year, from the December dump of English Wikipedia (page views of the twelve months before it).
 
