@@ -4,7 +4,7 @@
 // Answers come from its export action: millions of rows in seconds, where the same query sent as an ordinary SPARQL
 // request streams at a few thousand rows a second and runs out of budget.
 import { createReadStream, createWriteStream } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { open, rename, stat, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
@@ -19,6 +19,9 @@ const DEFAULT_RETRY_S = 60;
 const BUDGET_REFILL_WAIT_S = 300;
 const RAN_OUT_OF_BUDGET = "Operation timed out";
 const NEWLINE = 0x0a;
+// QLever appends this, after the rows already sent, when an export fails partway.
+const EXPORT_ERROR = "An error has occurred while exporting the query result";
+const EXPORT_TAIL_BYTES = 4096;
 
 const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wdt: <http://www.wikidata.org/prop/direct/>
@@ -39,22 +42,36 @@ async function queryTsv(sparql: string): Promise<string[][]> {
 
 /**
  * The answer to `SELECT <select> WHERE { <where> }`, as tab-separated values with a header row, written to a file: for
- * answers of millions of rows. An export can end early without an error, so its rows are counted against a COUNT of
- * the same query before the file is kept.
+ * answers of millions of rows. An export that runs out of query time ends early with QLever's error appended to the
+ * rows, and a lost connection leaves a partial line; either is fetched again. Its rows are also counted against a COUNT
+ * of the same query: QLever's two can differ by a row on a complete export, so a difference is reported, not refused.
  */
 export async function exportTsv({ select, where }: { select: string; where: string }, file: string): Promise<void> {
   const part = `${file}.part`;
   for (let attempt = 1; ; attempt++) {
     await downloadAnswer(`SELECT ${select} WHERE { ${where} }`, part);
-    const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
-    const rows = (await lineCount(part)) - 1;
-    if (rows === Number(expected)) return rename(part, file);
-    if (attempt === ATTEMPTS) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
-    await waitForBudget(`its answer for ${file} ended early (${rows} of ${expected} rows)`);
+    if (await isComplete(part)) break;
+    if (attempt === ATTEMPTS) throw new Error(`QLever's answer for ${file} kept ending early. Run again.`);
+    await waitForBudget(`its answer for ${file} ended early`);
   }
+  const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
+  const rows = (await lineCount(part)) - 1;
+  if (rows !== Number(expected)) console.error(`  QLever: ${file} has ${rows} rows, its COUNT says ${expected}`);
+  await rename(part, file);
 }
 
-/** Writes the answer to `part`; a connection lost partway leaves it short, which the row count then finds. */
+/** Does the export end with a whole line, and without QLever's error? */
+async function isComplete(part: string): Promise<boolean> {
+  const { size } = await stat(part);
+  if (size === 0) return false;
+  const handle = await open(part);
+  const tail = Buffer.alloc(Math.min(size, EXPORT_TAIL_BYTES));
+  await handle.read(tail, 0, tail.length, size - tail.length);
+  await handle.close();
+  return tail.at(-1) === NEWLINE && !tail.toString("utf8").includes(EXPORT_ERROR);
+}
+
+/** Writes the answer to `part`; a connection lost partway leaves it short, which isComplete then finds. */
 async function downloadAnswer(sparql: string, part: string): Promise<void> {
   await writeFile(part, "");
   try {
