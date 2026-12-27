@@ -1,12 +1,9 @@
 // The dev and test seed of the names index: the best-known names of each allowed class, picked from a build, so the
 // seed has exactly the index's rules, classes and fame. Written as SQL that the local and e2e D1 load; never applied
 // to production, which the full import fills.
-import { createReadStream } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { createGunzip } from "node:zlib";
-import { type BuiltName, NAMES_FILE } from "./build";
+import { type BuiltName, readBuiltNames } from "./build";
 import { ALLOWED_CLASSES } from "./classes";
 import { namesSql } from "./names-sql";
 
@@ -15,8 +12,7 @@ const PER_CLASS = 200;
 
 export async function seedStep(batchDir: string): Promise<void> {
   const best = ALLOWED_CLASSES.map(() => [] as BuiltName[]);
-  for await (const line of createInterface({ input: createReadStream(join(batchDir, NAMES_FILE)).pipe(createGunzip()), crlfDelay: Infinity })) {
-    const name = JSON.parse(line) as BuiltName;
+  for await (const name of readBuiltNames(batchDir)) {
     for (const index of name.classes) keepBest(best[index]!, name);
   }
   const picked = [...new Map(best.flat().map((name) => [name.wikidataId, name])).values()].sort((a, b) => a.wikidataId - b.wikidataId);

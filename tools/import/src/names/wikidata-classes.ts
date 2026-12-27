@@ -25,8 +25,10 @@ export async function fetchClasses(dir: string): Promise<void> {
     select: "?item ?label",
     where: `${ENGLISH_ARTICLE} ?article schema:name ?title . FILTER(STRENDS(?title, ")")) ?item rdfs:label ?label . FILTER(LANG(?label) = "en")`,
   });
-  // QLever's @en@ form reads only the English labels, where a FILTER on LANG reads every language's and runs out of budget.
-  for (const [file, predicate] of WIKIDATA_ALIAS_SOURCES) await fetchOnce(join(dir, file), { select: "?item ?alias", where: `${ENGLISH_ARTICLE} ?item @en@${predicate} ?alias` });
+  // QLever's @en@ form reads only the English aliases, where a FILTER on LANG reads every language's.
+  for (const range of ITEM_RANGES) {
+    await fetchOnce(aliasesFile(dir, range), { select: "?item ?alias", where: `${ENGLISH_ARTICLE} ?item @en@skos:altLabel ?alias . FILTER(${range.filter})` });
+  }
 }
 
 /** The items that are classes (they have a P279, "subclass of"): kinds of thing, such as dog or sunflower. */
@@ -36,11 +38,11 @@ export async function readKinds(dir: string): Promise<Set<number>> {
   return kinds;
 }
 
-/** Wikidata's English label and aliases of these items: curated names, beside Wikipedia's redirects. */
+/** Wikidata's English aliases of these items ("also known as"): curated names, beside Wikipedia's redirects. */
 export async function readWikidataAliases(dir: string, items: ReadonlySet<number>): Promise<Map<number, string[]>> {
   const aliases = new Map<number, string[]>();
-  for (const [file] of WIKIDATA_ALIAS_SOURCES) {
-    for await (const [itemIri, alias] of tsvRows(join(dir, file))) {
+  for (const range of ITEM_RANGES) {
+    for await (const [itemIri, alias] of tsvRows(aliasesFile(dir, range))) {
       const item = itemNumberOfIri(itemIri!);
       if (!items.has(item)) continue;
       const list = aliases.get(item);
@@ -94,11 +96,17 @@ async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, 
 const INSTANCES_FILE = "instances.tsv";
 const KINDS_FILE = "kinds.tsv";
 const LABELS_FILE = "bracket-labels.tsv";
-/** Wikidata's English label and its aliases ("also known as"), each fetched as its own answer. */
-const WIKIDATA_ALIAS_SOURCES = [
-  ["labels.tsv", "rdfs:label"],
-  ["aliases.tsv", "skos:altLabel"],
-] as const;
+// An answer of millions of rows is fetched in ranges of items, so each stays well inside QLever's time per query and
+// its budget, and a range cut short is fetched again alone. QLever orders items by IRI as text (Q1 < Q15 < Q2), and
+// ":" comes after "9", so the ranges cover every item.
+const ENTITY = "http://www.wikidata.org/entity/";
+const ITEM_RANGE_STARTS = ["1", "15", "2", "25", "3", "35", "4", "45", "5", "55", "6", "65", "7", "75", "8", "85", "9", "95", ":"];
+type ItemRange = { number: number; filter: string };
+const ITEM_RANGES: ItemRange[] = ITEM_RANGE_STARTS.slice(0, -1).map((start, i) => ({
+  number: i + 1,
+  filter: `?item >= <${ENTITY}Q${start}> && ?item < <${ENTITY}Q${ITEM_RANGE_STARTS[i + 1]}>`,
+}));
+const aliasesFile = (dir: string, range: ItemRange) => join(dir, `aliases-${String(range.number).padStart(2, "0")}.tsv`);
 /** Named for the classes asked about, so editing classes.ts fetches their subclasses again. */
 export const subclassesFile = (dir: string) => join(dir, `subclasses-${classesHash()}.tsv`);
 const classesHash = () =>

@@ -111,8 +111,9 @@ Packs (which source and titles, default threshold (the bar), hint wording) are t
 ## Names index
 
 The names index (`names`, `name_spellings`) is every English Wikipedia article whose Wikidata item is a specific person,
-place, work, brand or product, organisation, team, event or character, with its alias redirects as more spellings and
-Wikidata's English label and aliases as more spellings, and its page views over a year as its fame. It has its own module, `src/names/`, and its own command:
+place, work, brand or product, organisation, team, event or character, with its alias redirects and
+Wikidata's English aliases as more spellings, and its page views over a year as its fame. It has its own module,
+`src/names/`, and its own command:
 `pnpm --filter @initle/import run names <step>`, from the repo root (pnpm runs it in `tools/import`, so a batch is
 named from there: `batches/names-<dump>`).
 
@@ -123,7 +124,7 @@ named from there: `batches/names-<dump>`).
 | 1. fetch | `names fetch --dump 20261201` | Downloads the dump's `page`, `page_props`, `redirect`, `linktarget` and `categorylinks` tables (7 GB), asks Wikidata (through QLever) which items are instances of which classes, and downloads a year of page views (12 files of about 4.5 GB), each cut to English Wikipedia's views per page and then deleted. Everything goes to `tools/import/.cache`, one directory per source; a step run again fetches only what's missing. |
 | 2. build | `names build` | Writes `tools/import/batches/names-<dump>/`: `names-001.sql`, `names-002.sql`, … (100,000 names each), `names.jsonl.gz` (every name, for the seed) and `review.md` (counts per class, the best known of each, 200 names at random, today's puzzles the index covers). Reads today's puzzles from production D1 (SELECT only), or with `--local` from the dev database. |
 | 3. seed | `names seed batches/names-<dump>` | Writes `apps/server/seeds/names.sql`, the dev and e2e seed: the 200 best-known names of each class. Commit it. |
-| 4. publish | `names publish batches/names-<dump> --remote` | Writes `remove.sql` (names production has that the batch hasn't), then applies every file in order after you type the confirmation. |
+| 4. publish | `names publish batches/names-<dump> [--remote]` | Without `--remote`, a dry run: the counts, a few names, and the most D1 rows the publish writes. With it, applies every file in order after you type the confirmation, recording each in `applied-remote.txt`; run again after a failure and it carries on from the first file not applied. |
 
 - **Which names**: `src/names/classes.ts` lists the allowed classes (an item counts if it is an instance of one, or of any
   subclass) and the denied ones. An item that is itself a class (it has a "subclass of") is a kind, never a name.
@@ -142,11 +143,20 @@ named from there: `batches/names-<dump>`).
   stopped.
 - **Idempotent**: each SQL file upserts its names by Wikidata item and replaces their spellings, so a file applied twice,
   or a publish stopped partway and run again, leaves the same rows. A name's `id` stays the same across yearly imports.
+  A name production has that the batch hasn't loses its spellings (`unlist.sql`), so no lookup finds it, but its row
+  stays: finds and rulings refer to names, and a name is never deleted or renumbered.
 
 ### Owner steps (production)
 
+Production D1 must be on Workers Paid: the first publish writes tens of millions of rows (the dry run says how many),
+past the free plan's 100,000 a day.
+
 1. `names fetch --dump <the latest December dump>`, then `names build`. Read `review.md`; tune `classes.ts` and build again if needed.
-2. Take a restore point and note the bookmark: `pnpm --filter server exec wrangler d1 time-travel info DB`.
-3. `names publish batches/names-<dump> --remote` and type the confirmation.
-4. If something is wrong, restore: `pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`.
-5. `names seed batches/names-<dump>` and commit the new seed.
+2. `names publish batches/names-<dump>` (dry run): check the counts.
+3. Take a restore point and note the bookmark: `pnpm --filter server exec wrangler d1 time-travel info DB`.
+4. `names publish batches/names-<dump> --remote` and type the confirmation. If it stops, run it again.
+5. Verify the counts match the dry run's:
+   `pnpm --filter server exec wrangler d1 execute DB --remote --command "SELECT (SELECT COUNT(*) FROM names) AS names, (SELECT COUNT(*) FROM name_spellings) AS spellings"`
+   (names may be more than the batch's: names no longer in it keep their row; spellings are exactly the batch's).
+6. If something is wrong, restore: `pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`.
+7. `names seed batches/names-<dump>` and commit the new seed.

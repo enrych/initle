@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { displayNameOf, indexName } from "../src/names/indexed-name";
 import { namesSql } from "../src/names/names-sql";
+import { unlistSql } from "../src/names/publish";
 
 describe("names SQL", () => {
   it("keeps every statement under D1's 100 KB, each name's spellings in one statement", () => {
@@ -47,6 +48,25 @@ describe("names SQL", () => {
   });
 });
 
+describe("publishing a new year's index", () => {
+  it("keeps every name's id, and a name the batch no longer has keeps its row and its finds but loses its spellings", () => {
+    const db = migrated();
+    db.exec("CREATE TABLE finds (name_id INTEGER NOT NULL REFERENCES names (id) ON DELETE RESTRICT)");
+    apply(db, namesSql([nameOf(42, "Douglas Adams", ["DNA"]), nameOf(3107, "Arthur Dent", [])]));
+    const idsBefore = nameIds(db);
+    db.exec(`INSERT INTO finds (name_id) VALUES (${idsBefore.get(3107)})`);
+
+    apply(db, [...namesSql([{ ...nameOf(42, "Douglas Adams", ["DNA"]), fame: 9 }, nameOf(5, "Zaphod Beeblebrox", [])]), unlistSql([3107])]);
+
+    const idsAfter = nameIds(db);
+    expect(idsAfter.get(42)).toBe(idsBefore.get(42));
+    expect(idsAfter.get(3107)).toBe(idsBefore.get(3107));
+    expect(idsAfter.has(5)).toBe(true);
+    expect(db.prepare("SELECT name_id FROM finds").all()).toEqual([{ name_id: idsBefore.get(3107) }]);
+    expect(spellingRows(db).map((row) => `${row.initials}:${row.match_key}`)).toEqual(["D:dna", "DA:douglasadams", "ZB:zaphodbeeblebrox"]);
+  });
+});
+
 const D1_STATEMENT_BYTES = 100_000;
 const MIGRATIONS = ["0028_names_index.sql", "0029_name_spellings_fame.sql"].map((file) => join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations", file));
 
@@ -62,6 +82,9 @@ function migrated(): DatabaseSync {
 }
 
 const apply = (db: DatabaseSync, statements: readonly string[]) => statements.forEach((statement) => db.exec(statement));
+
+const nameIds = (db: DatabaseSync) =>
+  new Map((db.prepare("SELECT wikidata_id, id FROM names").all() as { wikidata_id: number; id: number }[]).map((row) => [row.wikidata_id, row.id]));
 
 const spellingRows = (db: DatabaseSync) =>
   db.prepare("SELECT id, initials, match_key FROM name_spellings ORDER BY initials, match_key").all() as { id: number; initials: string; match_key: string }[];

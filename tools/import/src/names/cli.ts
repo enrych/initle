@@ -12,7 +12,7 @@ const USAGE = `Usage: pnpm --filter @initle/import run names <step>
   fetch   --dump YYYYMMDD                 English Wikipedia's dump of that date, Wikidata's classes, a year of page views
   build   [--out DIR] [--local] [--well-known-fame N]   the batch: SQL files, names.jsonl.gz, review.md (reads today's puzzles from D1)
   seed    <batch dir>                     the dev and test seed (apps/server/seeds/names.sql), from a build
-  publish <batch dir> [--remote | --local]`;
+  publish <batch dir> [--remote | --local]   writes the batch to D1 (a dry run without either)`;
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,

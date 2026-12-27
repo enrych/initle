@@ -1,10 +1,11 @@
 // Build: the names index from what fetch cached, as a batch directory: SQL files of at most NAMES_PER_FILE names
 // (publish applies them in order), every name as one JSON line (the seed is picked from them), and review.md.
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { createGzip } from "node:zlib";
+import { createInterface } from "node:readline";
+import { createGunzip, createGzip } from "node:zlib";
 import { announceReads, type Database, type PuzzleInD1, readPuzzles } from "../d1";
 import { applyCommonWordRule, kindFameOf, type OrdinaryWords, readDictionary } from "./common-words";
 import { isAliasRedirect } from "./alias-redirects";
@@ -19,7 +20,7 @@ import { type Article, readArticles } from "./wikipedia-dump";
 
 // About 30 MB of SQL a file: wrangler uploads each to D1's import, which takes up to 5 GB.
 const NAMES_PER_FILE = 100_000;
-export const NAMES_FILE = "names.jsonl.gz";
+const NAMES_FILE = "names.jsonl.gz";
 
 /** A name with the allowed classes its item is an instance of (indexes in ALLOWED_CLASSES). */
 export type BuiltName = IndexedName & { classes: number[] };
@@ -39,6 +40,11 @@ export async function buildStep({ out, db, wellKnownFame }: { out?: string; db: 
   const rules = await readRules(run, nameArticles, articles.filter((article) => kinds.has(article.item)), fame, wellKnownFame);
   const { built, report } = buildNames(nameArticles, nameItems, fame, rules);
   await writeBatch(dir, built, reviewMarkdown({ ...reportOf(run, nameArticles, built, puzzles), ...report }));
+}
+
+/** Every name of a batch, as build wrote it. */
+export async function* readBuiltNames(dir: string): AsyncGenerator<BuiltName> {
+  for await (const line of createInterface({ input: createReadStream(join(dir, NAMES_FILE)).pipe(createGunzip()), crlfDelay: Infinity })) yield JSON.parse(line) as BuiltName;
 }
 
 /** What decides a name's display and spellings beyond its article. */

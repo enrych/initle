@@ -1,64 +1,113 @@
-// Publish: a names batch applied to D1, its SQL files in order, after a typed confirmation. Every file is idempotent,
-// so a run stopped partway (a lost connection, a daily limit) is started again from the first file. Names D1 has that
-// the batch hasn't (an article deleted, a class no longer allowed) are deleted last.
-import { createReadStream } from "node:fs";
-import { readdir, writeFile } from "node:fs/promises";
+// Publish: a names batch written to D1, its SQL files in order, after a typed confirmation. Each file upserts its
+// names by Wikidata item (a name keeps its id across imports) and replaces their spellings, so every file can be
+// applied again; the files applied are recorded in the batch, and a run stopped partway (a lost connection, a daily
+// limit) carries on from the first file not applied. Without a target it is a dry run: the plan only.
+import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { createInterface as createPrompt } from "node:readline/promises";
-import { createGunzip } from "node:zlib";
-import { asc, gt, names, QueryBuilder, sql } from "@initle/db";
+import { asc, getTableConfig, gt, names, nameSpellings, QueryBuilder, sql } from "@initle/db";
 import { applySql, type Database, readRows } from "../d1";
 import { columnName, statement, tableName } from "../sql-literals";
-import { type BuiltName, NAMES_FILE } from "./build";
+import { type BuiltName, readBuiltNames } from "./build";
 
 // Under D1's 50 MB result: ids only.
 const IDS_PER_READ = 500_000;
-const IDS_PER_DELETE = 5_000;
-const REMOVE_FILE = "remove.sql";
+const IDS_PER_STATEMENT = 5_000;
+const UNLIST_FILE = "unlist.sql";
+const NAMES_SHOWN = 3;
+
+type PublishPlan = { files: string[]; names: number; spellings: number; unlisted: number; shown: BuiltName[] };
 
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
-  const files = (await readdir(dir)).filter((file) => /^names-\d+\.sql$/.test(file)).sort();
-  const stale = await staleNames(dir, db);
-  await writeFile(join(dir, REMOVE_FILE), removeSql(stale));
-  console.log(`${files.length} files to apply, then ${REMOVE_FILE}: ${stale.length} names D1 has that this batch hasn't.`);
+  const unlisted = await unlistedNames(dir, db);
+  await writeFile(join(dir, UNLIST_FILE), unlistSql(unlisted));
+  const plan = await planOf(dir, unlisted.length);
+  printPlan(plan);
   if (!target) {
-    console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the files yourself, in order.");
+    console.log("Dry run: nothing applied. To publish: run again with --remote (asks to confirm).");
     return;
   }
-  if (!(await confirmed(`publish ${files.length}`, `Apply ${files.length} files and ${REMOVE_FILE} to the ${target.toUpperCase()} database?`))) {
+  const applied = await appliedFiles(dir, target);
+  const toApply = plan.files.filter((file) => !applied.has(file));
+  if (!toApply.length) {
+    console.log(`Every file is already applied to ${target.toUpperCase()} (${progressFile(target)}); delete it to publish again.`);
+    return;
+  }
+  if (!(await confirmed(`publish ${toApply.length}`, `Apply ${toApply.length} of ${plan.files.length} files to the ${target.toUpperCase()} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }
-  for (const file of [...files, REMOVE_FILE]) {
+  for (const file of toApply) {
     applySql(join(dir, file), target);
+    await appendFile(join(dir, progressFile(target)), `${file}\n`);
     console.log(`Applied ${file}.`);
   }
 }
 
+/**
+ * The SQL that takes names the batch no longer has (an article deleted, a class no longer allowed) out of the index:
+ * their spellings are deleted, so no lookup finds them, but the name rows stay, because a find or a ruling may refer
+ * to one (those references are ON DELETE RESTRICT) and a name's id never changes.
+ */
+export function unlistSql(wikidataIds: readonly number[]): string {
+  const statements = [];
+  for (let i = 0; i < wikidataIds.length; i += IDS_PER_STATEMENT) {
+    const ids = sql.raw(wikidataIds.slice(i, i + IDS_PER_STATEMENT).join(", "));
+    const unlistedNames = sql`SELECT ${columnName(names.id)} FROM ${tableName(names)} WHERE ${columnName(names.wikidata_id)} IN (${ids})`;
+    statements.push(statement(sql`DELETE FROM ${tableName(nameSpellings)} WHERE ${columnName(nameSpellings.name_id)} IN (${unlistedNames})`));
+  }
+  return statements.join("\n") + "\n";
+}
+
 /** The Wikidata items D1 has a name for that the batch hasn't. */
-async function staleNames(dir: string, db: Database): Promise<number[]> {
+async function unlistedNames(dir: string, db: Database): Promise<number[]> {
   const batch = new Set<number>();
-  for await (const line of createInterface({ input: createReadStream(join(dir, NAMES_FILE)).pipe(createGunzip()), crlfDelay: Infinity }))
-    batch.add((JSON.parse(line) as BuiltName).wikidataId);
-  const stale: number[] = [];
+  for await (const name of readBuiltNames(dir)) batch.add(name.wikidataId);
+  const unlisted: number[] = [];
   for (let after = 0; ; ) {
     const rows = await readRows<{ id: number; wikidata_id: number }>(
       new QueryBuilder().select({ id: names.id, wikidata_id: names.wikidata_id }).from(names).where(gt(names.id, after)).orderBy(asc(names.id)).limit(IDS_PER_READ),
       db,
     );
-    for (const row of rows) if (!batch.has(row.wikidata_id)) stale.push(row.wikidata_id);
-    if (rows.length < IDS_PER_READ) return stale;
+    for (const row of rows) if (!batch.has(row.wikidata_id)) unlisted.push(row.wikidata_id);
+    if (rows.length < IDS_PER_READ) return unlisted;
     after = rows.at(-1)!.id;
   }
 }
 
-function removeSql(stale: readonly number[]): string {
-  const statements = [];
-  for (let i = 0; i < stale.length; i += IDS_PER_DELETE)
-    statements.push(statement(sql`DELETE FROM ${tableName(names)} WHERE ${columnName(names.wikidata_id)} IN (${sql.raw(stale.slice(i, i + IDS_PER_DELETE).join(", "))})`));
-  return ["-- Names no longer in the index; their spellings go with them (ON DELETE CASCADE).", ...statements].join("\n") + "\n";
+async function planOf(dir: string, unlisted: number): Promise<PublishPlan> {
+  const files = (await readdir(dir)).filter((file) => /^names-\d+\.sql$/.test(file)).sort();
+  const plan: PublishPlan = { files: [...files, UNLIST_FILE], names: 0, spellings: 0, unlisted, shown: [] };
+  for await (const name of readBuiltNames(dir)) {
+    plan.names++;
+    plan.spellings += name.spellings.length;
+    if (plan.shown.length < NAMES_SHOWN) plan.shown.push(name);
+  }
+  return plan;
 }
+
+function printPlan(plan: PublishPlan): void {
+  console.log(`${plan.files.length} files: ${plan.names} names and ${plan.spellings} spellings upserted; ${plan.unlisted} names D1 has that the batch hasn't lose their spellings.`);
+  console.log(`D1 rows written, at most: ${rowsWrittenAtMost(plan)} (each row counts once per index it's in).`);
+  for (const name of plan.shown) console.log(`  Q${name.wikidataId} ${name.name} (fame ${name.fame}): ${name.spellings.map((s) => `${s.initials}:${s.matchKey}`).join(", ")}`);
+}
+
+/** D1 counts a row written once for the table and once for each index; an unchanged spelling is still rewritten. */
+function rowsWrittenAtMost(plan: PublishPlan): number {
+  const writesPerRow = (table: typeof names | typeof nameSpellings) => 1 + getTableConfig(table).indexes.length;
+  return plan.names * writesPerRow(names) + plan.spellings * writesPerRow(nameSpellings);
+}
+
+async function appliedFiles(dir: string, target: Database): Promise<Set<string>> {
+  try {
+    return new Set((await readFile(join(dir, progressFile(target)), "utf8")).split("\n").filter(Boolean));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+    throw error;
+  }
+}
+
+const progressFile = (target: Database) => `applied-${target}.txt`;
 
 async function confirmed(word: string, question: string): Promise<boolean> {
   const prompt = createPrompt({ input: process.stdin, output: process.stdout });

@@ -16,7 +16,7 @@ const TIMEOUT_MS = 30 * 60_000;
 const TOO_MANY_REQUESTS = 429;
 const ATTEMPTS = 10;
 const DEFAULT_RETRY_S = 60;
-const BUDGET_WINDOW_S = 3600;
+const BUDGET_REFILL_WAIT_S = 300;
 const RAN_OUT_OF_BUDGET = "Operation timed out";
 const NEWLINE = 0x0a;
 
@@ -51,7 +51,7 @@ export async function exportTsv({ select, where }: { select: string; where: stri
     const rows = (await lineCount(part)) - 1;
     if (rows === Number(expected)) return rename(part, file);
     if (attempt === ATTEMPTS) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
-    await waitForFullBudget(`its answer for ${file} ended early (${rows} of ${expected} rows)`);
+    await waitForBudget(`its answer for ${file} ended early (${rows} of ${expected} rows)`);
   }
 }
 
@@ -65,7 +65,7 @@ async function exportAnswer(sparql: string): Promise<Response> {
   let response = await get(sparql);
   for (let attempt = 1; response.status === TOO_MANY_REQUESTS && attempt < ATTEMPTS; attempt++) {
     const refusal = await response.text();
-    if (refusal.includes(RAN_OUT_OF_BUDGET)) await waitForFullBudget("the query ran out of budget");
+    if (refusal.includes(RAN_OUT_OF_BUDGET)) await waitForBudget("the query ran out of budget");
     else {
       const waitS = retryAfterS(refusal);
       console.error(`  QLever: over its query-time budget; retrying in ${waitS} s`);
@@ -77,11 +77,11 @@ async function exportAnswer(sparql: string): Promise<Response> {
   return response;
 }
 
-// A query started with a little budget left runs out partway (a refusal, or an export cut short) and spends that
-// little again on every retry, so a large query waits for the whole hour's budget to come back.
-async function waitForFullBudget(why: string): Promise<void> {
-  console.error(`  QLever: ${why}; waiting ${BUDGET_WINDOW_S} s for a full query-time budget`);
-  await pause(BUDGET_WINDOW_S * 1000);
+// A query started with a little budget left runs out partway (a refusal, or an export cut short); retried at once it
+// would spend that little again, so it waits for enough budget to come back (600 s an hour: 50 s in 300 s).
+async function waitForBudget(why: string): Promise<void> {
+  console.error(`  QLever: ${why}; waiting ${BUDGET_REFILL_WAIT_S} s for its query-time budget`);
+  await pause(BUDGET_REFILL_WAIT_S * 1000);
 }
 
 const get = (sparql: string) =>
