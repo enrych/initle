@@ -115,7 +115,7 @@ function byName(spellings: readonly SpellingOfName[]): Map<number, Set<string>> 
 }
 
 /** Each article's fame, its most viewed redirect, and its alias redirects best known first. */
-type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]>; redirectViews: Map<number, Map<string, number>> };
+type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]>; redirectViews: Map<number, ReadonlyMap<string, number>> };
 
 /** Each article's views over the year, its redirects' views included (a view of a redirect is a view of it). */
 async function readViews(run: NamesRun, articles: readonly Article[]): Promise<ArticleViews> {
@@ -134,15 +134,22 @@ async function readViews(run: NamesRun, articles: readonly Article[]): Promise<A
   return views;
 }
 
-/** Each redirect's views by its match key, the most viewed where two share one. */
-function viewsByMatchKey(redirects: readonly { redirect: Redirect; views: number }[]): Map<string, number> {
+/**
+ * Each viewed redirect's views by its match key, the most viewed where two share one. A redirect without views is left
+ * out, as a spelling reads a missing key as 0, and an article with none shares one empty map: five million articles'
+ * maps otherwise outgrow the build's heap.
+ */
+function viewsByMatchKey(redirects: readonly { redirect: Redirect; views: number }[]): ReadonlyMap<string, number> {
   const byKey = new Map<string, number>();
   for (const { redirect, views } of redirects) {
+    if (views === 0) break;
     const key = matchKey(displayNameOf(redirect.title, null));
     if (!byKey.has(key)) byKey.set(key, views);
   }
-  return byKey;
+  return byKey.size ? byKey : NO_REDIRECT_VIEWS;
 }
+
+const NO_REDIRECT_VIEWS: ReadonlyMap<string, number> = new Map();
 
 /** Redirects with their views, most viewed first; equal views keep the dump's order, so every build agrees. */
 function byViews(redirects: readonly Redirect[], viewsOf: (redirect: Redirect) => number): { redirect: Redirect; views: number }[] {
