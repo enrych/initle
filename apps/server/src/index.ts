@@ -92,7 +92,7 @@ export default {
 
   // The hourly Cron Trigger (wrangler.jsonc).
   async scheduled(controller, env) {
-    // Writes paused (the database is being copied): skip. 2 dates are kept picked ahead, so the next run catches up;
+    // Writes paused (the database is being copied): skip. Dates are kept picked ahead, so the next run catches up;
     // the reminders of this hour's zones aren't sent.
     if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies, pruning the review queue or queueing streak reminders this run");
     await runHourlyJobs(env, controller.scheduledTime);
