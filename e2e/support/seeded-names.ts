@@ -22,3 +22,16 @@ export async function readPlayableNames(): Promise<SeededName[]> {
 export function namesTypedAsShown(names: SeededName[], initials: string): SeededName[] {
   return names.filter((name) => name.initials === initials && spellingsOf(name.name).some((spelling) => spelling.initials === initials));
 }
+
+/** A spelling under playable initials in the dev seed, with the name it spells. */
+export type SeededSpelling = { initials: string; match_key: string; name_id: number; name: string; spelling_fame: number; name_fame: number; is_well_known: number };
+
+/** Every spelling under the playable initials in the dev seed, with its fame and whether it is well known. */
+export async function readPlayableSpellings(): Promise<SeededSpelling[]> {
+  const rows = await querySeededDatabase(
+    "SELECT s.initials, s.match_key, s.name_id, n.name, s.fame AS spelling_fame, n.fame AS name_fame, " +
+      "s.fame >= (SELECT well_known_fame FROM name_settings) AS is_well_known " +
+      "FROM name_spellings s JOIN names n ON n.id = s.name_id WHERE s.initials IN (SELECT initials FROM playable_initials)",
+  );
+  return rows as SeededSpelling[];
+}
