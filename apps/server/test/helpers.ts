@@ -1,5 +1,5 @@
-import { dayDate, sha256Hex } from "@initle/core";
-import { SQLiteSyncDialect, type SQL } from "@initle/db";
+import { dayDate, sha256Hex, spellingsOf } from "@initle/core";
+import { SQLiteSyncDialect, type SQL, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
@@ -14,6 +14,26 @@ export const orm = database(db);
 const dialect = new SQLiteSyncDialect();
 /** A Drizzle query's SQL text, as D1 is sent it. */
 export const sqlOf = (query: { getSQL(): SQL }) => dialect.sqlToQuery(query.getSQL()).sql;
+
+/** The rows D1 reads to run a Drizzle read query: its cost, the same on any machine (wall-clock time is not). */
+export async function rowsRead(query: { getSQL(): SQL }): Promise<number> {
+  const { sql, params } = dialect.sqlToQuery(query.getSQL());
+  return (await db.prepare(sql).bind(...params).all()).meta.rows_read;
+}
+
+/** Load the dev seed of the names index (seeds/names.sql), as `pnpm dev` and the e2e Workers do. */
+export async function loadNamesSeed(): Promise<void> {
+  const seed = (env as unknown as { TEST_NAMES_SEED: string }).TEST_NAMES_SEED;
+  for (const statement of seed.split("\n").filter((line) => line.trim() && !line.startsWith("--"))) await db.prepare(statement).run();
+}
+
+/** Add a name to the index as the import would: its own spellings and those of its alternate names, each with its fame. Returns its id. */
+export async function addName(wikidataId: number, name: string, fame: number, alternateNames: readonly string[] = []): Promise<number> {
+  const [row] = await orm.insert(names).values({ wikidata_id: wikidataId, name, fame }).returning({ id: names.id });
+  const spellings = [name, ...alternateNames].flatMap(spellingsOf).map((s) => ({ initials: s.initials, match_key: s.matchKey, sound_key: s.soundKey, name_id: row!.id, fame }));
+  await orm.insert(nameSpellings).values(spellings).onConflictDoNothing();
+  return row!.id;
+}
 
 let n = 0;
 /** A fresh random device token (32 hex chars). */
@@ -47,24 +67,37 @@ export async function explain(sql: string, on: D1Database = db): Promise<string[
 export const count = async (table: string, where = "1=1", ...binds: unknown[]) =>
   (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).bind(...binds).first<{ n: number }>())!.n;
 
-/** D1 trips: every statement run on its own, and every batch, counts one. */
+/**
+ * What `real` is asked while a test runs: D1 trips (every statement run on its own, and every batch, is one), the
+ * statements in them, and the rows D1 read and wrote for them.
+ */
 export function countingDb(real: D1Database) {
-  const trips = { n: 0 };
+  const trips = { n: 0, statements: 0, rowsRead: 0, rowsWritten: 0 };
+  const count = <R extends { meta: { rows_read: number; rows_written: number } }>(results: R[]): R[] => {
+    trips.n++;
+    trips.statements += results.length;
+    for (const result of results) {
+      trips.rowsRead += result.meta.rows_read;
+      trips.rowsWritten += result.meta.rows_written;
+    }
+    return results;
+  };
   const realOf = new WeakMap<object, D1PreparedStatement>();
   const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
     const w = {
       bind: (...a: unknown[]) => wrap(s.bind(...a)),
-      first: (...a: [string?]) => (trips.n++, s.first(...(a as []))),
-      all: () => (trips.n++, s.all()),
-      run: () => (trips.n++, s.run()),
-      raw: (...a: unknown[]) => (trips.n++, (s.raw as (...x: unknown[]) => unknown)(...a)),
+      first: (...a: [string?]) => (trips.n++, trips.statements++, s.first(...(a as []))),
+      all: async () => count([await s.all()])[0],
+      run: async () => count([await s.run()])[0],
+      // raw() reports no rows read, so the statement runs as a batch of one, whose rows come in column order too.
+      raw: async () => count(await real.batch<Record<string, unknown>>([s]))[0]!.results.map((row) => Object.values(row)),
     } as unknown as D1PreparedStatement;
     realOf.set(w, s);
     return w;
   };
   const db = {
     prepare: (q: string) => wrap(real.prepare(q)),
-    batch: (stmts: D1PreparedStatement[]) => (trips.n++, real.batch(stmts.map((s) => realOf.get(s) ?? s))),
+    batch: async (stmts: D1PreparedStatement[]) => count(await real.batch(stmts.map((s) => realOf.get(s) ?? s))),
     withSession: () => db,
     getBookmark: () => null,
   } as unknown as D1Database;

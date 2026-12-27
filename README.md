@@ -86,6 +86,14 @@ Queries are written with Drizzle ORM on the TypeScript schema in `packages/db/sr
 
 The names index (`names`, `name_spellings`) is filled in production by the yearly import (`tools/import`). Local dev and the e2e Workers load a small seed of real names instead, `apps/server/seeds/names.sql` (a few thousand best-known names, written by `pnpm --filter @initle/import run names seed`); it is never applied to production.
 
+Answers are checked by `apps/server/src/names/`, the only reader of the index. `checkEntry` accepts a name typed right, however obscure; a correction is offered only for a near-certain misspelling of a well-known name. Three tables are the owner's, edited in the D1 console, and the import never writes them:
+
+- `name_settings` is one row. `well_known_fame` is the fame (English Wikipedia views a year) from which a name is well known: `UPDATE name_settings SET well_known_fame = 200000`. Only well-known names are offered as corrections or listed as famous names missed.
+- `name_rulings` overrides the index for one spelling under one set of initials. Allow a spelling the index lacks, as a name it has: `INSERT INTO name_rulings (initials, match_key, ruling, name_id) VALUES ('TS', 'tswift', 'allow', <names.id>)`. Deny one it has: `INSERT INTO name_rulings (initials, match_key, ruling) VALUES ('GR', 'goldenretriever', 'deny')`. `match_key` is the text in lowercase letters only. A name the index lacks altogether needs its `names` row first (its Wikidata item's number, display name and fame).
+- `entry_reviews` is the queue that feeds the rulings: entries that were corrected or not counted, and the reveal's reports, counted per kind, initials and text, with no player. The commonest first: `SELECT * FROM entry_reviews WHERE kind = 'not_counted' ORDER BY count DESC LIMIT 100`. An entry with a ruling is no longer queued; delete its old rows when you rule.
+
+The import writes `name_spellings.fame`, a copy of the name's fame that the server's indexes read; nothing else keeps the two equal.
+
 The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: production runs that game until 2.0 is released, and they are dropped one release later ([#156](https://github.com/enrych/initle/issues/156)). No code on this branch reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 
 ### Browsing the database

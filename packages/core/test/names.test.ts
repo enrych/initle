@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
+import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
 
 describe("initialsReadings: the character rules", () => {
   it("counts every word", () => {
@@ -170,5 +170,17 @@ describe("spellingsOf: the name_spellings rows of one name", () => {
     expect(typed("tom and jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TJ")).toBe(false);
+  });
+});
+
+describe("EntryText: what an entry may be", () => {
+  it("is trimmed text of 1 to ENTRY_MAX_LENGTH characters", () => {
+    expect(EntryText.parse("  Taylor Swift ")).toBe("Taylor Swift");
+    expect(EntryText.safeParse("t".repeat(ENTRY_MAX_LENGTH)).success).toBe(true);
+    expect(EntryText.safeParse(` ${"t".repeat(ENTRY_MAX_LENGTH)} `).success).toBe(true);
+  });
+
+  it("refuses blank text, text that is too long, and anything but text", () => {
+    for (const refused of ["", "   ", "t".repeat(ENTRY_MAX_LENGTH + 1), 7, null, undefined]) expect(EntryText.safeParse(refused).success, String(refused)).toBe(false);
   });
 });

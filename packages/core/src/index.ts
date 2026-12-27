@@ -13,6 +13,7 @@ export * from "./clock";
 export * from "./api";
 export * from "./avatar";
 export * from "./room/types";
+export { ENTRY_MAX_LENGTH, EntryText } from "./names/entry";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";
 export { reduceRounds } from "./rounds/reducer";

@@ -1,5 +1,6 @@
 // The SQL that writes names to D1: idempotent, so a file applied twice, or a run stopped partway and started
-// again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); its spellings are replaced.
+// again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); its spellings are replaced,
+// each with the name's fame (the copy the server's index on (initials, fame) reads).
 // wrangler applies files and can't bind parameters, so values are written as SQL literals (Drizzle's).
 import { chunk, type NameSpelling } from "@initle/core";
 import { getTableName, names, nameSpellings, type SQL, type SQLiteColumn, SQLiteSyncDialect, sql } from "@initle/db";
@@ -54,8 +55,9 @@ function deleteSpellings(group: readonly IndexedName[]): string {
 
 function insertSpellings(spellings: readonly SpellingRow[]): string {
   const rows = spellings.map((s) => sql`(${s.initials}, ${s.matchKey}, ${s.wikidataId}, ${s.soundKey})`);
+  // fame is the name's, copied from the row just upserted: name_spellings.fame must always equal names.fame.
   return statement(
-    sql`INSERT INTO ${SPELLINGS} (${column(nameSpellings.initials)}, ${column(nameSpellings.match_key)}, ${column(nameSpellings.name_id)}, ${column(nameSpellings.sound_key)}) SELECT v.column1, v.column2, n.${column(names.id)}, v.column4 FROM (VALUES ${sql.join(rows, sql`, `)}) v JOIN ${NAMES} n ON n.${column(names.wikidata_id)} = v.column3`,
+    sql`INSERT INTO ${SPELLINGS} (${column(nameSpellings.initials)}, ${column(nameSpellings.match_key)}, ${column(nameSpellings.name_id)}, ${column(nameSpellings.sound_key)}, ${column(nameSpellings.fame)}) SELECT v.column1, v.column2, n.${column(names.id)}, v.column4, n.${column(names.fame)} FROM (VALUES ${sql.join(rows, sql`, `)}) v JOIN ${NAMES} n ON n.${column(names.wikidata_id)} = v.column3`,
   );
 }
 
