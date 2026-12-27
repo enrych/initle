@@ -131,7 +131,7 @@ describe("the alias rules", () => {
     const spotify = await indexed(source(689141, "Spotify", 900_000, ["Spotify AB", "Spotify Technology S.A."]));
     expect(spotify.kept?.spellings.map((s) => s.matchKey)).toEqual(["spotify"]);
     expect(spotify.verdicts.legalForms).toEqual(["spotifyab", "spotifytechnologysa"]);
-    for (const alias of ["Siemens AG", "Siemens GmbH", "Acme, Inc.", "Acme Ltd", "Acme LLC", "Acme PLC", "Acme Co.", "Acme Corp"])
+    for (const alias of ["Siemens AG", "Siemens Aktiengesellschaft", "Siemens GmbH", "Acme, Inc.", "Acme Incorporated", "Acme Ltd", "Acme Limited", "Acme LLC", "Acme PLC", "Acme Co.", "Acme Corp", "Acme Corporation"])
       expect((await indexed(source(81230, "Siemens", 300_000, [alias]))).verdicts.legalForms, alias).toHaveLength(1);
     expect(await keysOf(source(312, "Apple Inc.", 2_212_014, ["Apple (company)"]))).toEqual(["appleinc", "apple"]);
     expect(await keysOf(source(4, "Boston Celtics", 900_000, ["Celtics"]))).toEqual(["bostonceltics", "celtics"]);

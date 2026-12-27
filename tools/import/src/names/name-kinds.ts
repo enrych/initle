@@ -10,8 +10,9 @@ export const OTHER_KIND: NameKind = "other";
 export type KindClasses = { kind: NameKind; classes: readonly string[] };
 
 /**
- * The most specific first: a name is of the first kind it fits. A band is an organisation before it is a company, a
- * country a place before it is any place, a film a creative work before anything else.
+ * The most specific first: a name is of the first kind it fits. Wikidata files software and websites under written
+ * works and cities under corporations, so Spotify is software before a book and Yonkers a city before a company; a
+ * band is a band before a company, a country a country before a place.
  */
 export const KIND_CLASSES: readonly KindClasses[] = [
   { kind: "person", classes: ["Q5"] },
@@ -21,16 +22,16 @@ export const KIND_CLASSES: readonly KindClasses[] = [
   { kind: "song", classes: ["Q7366", "Q134556"] },
   { kind: "album", classes: ["Q482994"] },
   { kind: "video game", classes: ["Q7889"] },
+  { kind: "website", classes: ["Q35127"] },
+  { kind: "software", classes: ["Q7397"] },
   { kind: "book", classes: ["Q7725634", "Q571", "Q47461344"] },
   { kind: "band", classes: ["Q215380"] },
   { kind: "team", classes: ["Q12973014", "Q847017"] },
-  { kind: "website", classes: ["Q35127"] },
-  { kind: "software", classes: ["Q7397"] },
+  { kind: "country", classes: ["Q6256", "Q3624078"] },
+  { kind: "city", classes: ["Q515", "Q486972"] },
   { kind: "company", classes: ["Q4830453", "Q783794"] },
   { kind: "brand", classes: ["Q431289"] },
   { kind: "product", classes: ["Q10929058"] },
-  { kind: "country", classes: ["Q6256", "Q3624078"] },
-  { kind: "city", classes: ["Q515", "Q486972"] },
   { kind: "building", classes: ["Q41176", "Q811979"] },
   { kind: "ship", classes: ["Q11446"] },
   { kind: "award", classes: ["Q618779"] },

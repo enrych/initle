@@ -20,6 +20,9 @@ describe("a name's kind", () => {
     expect(kindOf(fitsOf("Q56061", "Q6256"))).toBe("country");
     expect(kindOf(fitsOf("Q56061", "Q515"))).toBe("city");
     expect(kindOf(fitsOf("Q1656682", "Q11424"))).toBe("film");
+    expect(kindOf(fitsOf("Q47461344", "Q7397"))).toBe("software");
+    expect(kindOf(fitsOf("Q47461344", "Q35127"))).toBe("website");
+    expect(kindOf(fitsOf("Q4830453", "Q486972"))).toBe("city");
   });
 
   it("is other when it fits none", () => {
