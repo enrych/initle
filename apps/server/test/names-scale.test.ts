@@ -249,9 +249,9 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     const drawMs = await averageMs(200, () => drawInitials(db, 10, DRAWN_AT));
 
     console.info(JSON.stringify({ spellings, playable, playableInitialsRowsRead: allLettersRead, slowestLetterMs: Math.round(slowestLetterMs), rebuildMs: Math.round(rebuildMs), countPlan, plans, cost, avgMs: { draw: drawMs } }, null, 2));
-    // The settings row, and which of four dates have no Daily.
-    expect(cost.hourlyJobIdle).toMatchObject({ n: 2, statements: 2 });
-    expect(cost.hourlyJobIdle.rowsRead).toBeLessThanOrEqual(1 + 4 + READS_PER_ROW * 4);
+    // The settings row; then the playable count, and which of the 32 dates in reach (yesterday to 30 days ahead) have no Daily.
+    expect(cost.hourlyJobIdle).toMatchObject({ n: 2, statements: 3 });
+    expect(cost.hourlyJobIdle.rowsRead).toBeLessThanOrEqual(1 + READS_PER_ROW + 32 + READS_PER_ROW * 32);
     // The count and the Dailies left out (two dates, each with its playable row), then the numbers given, read as a
     // list and each one's row, and the Dailies left out again.
     expect(cost.drawOfTen).toMatchObject({ n: 2, statements: 3 });

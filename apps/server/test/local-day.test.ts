@@ -1,5 +1,5 @@
 // #91 (#82 D16): a player's day is their local date; streaks are alive or lapsed on each player's own date.
-import { dateDay, dayNumber, localDay, TOKEN_HEADER, ZONE_HEADER } from "@initle/core";
+import { DAY_MS, dateDay, dayNumber, HOUR_MS, localDay, type Me, MINUTE_MS, TOKEN_HEADER, ZONE_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
@@ -17,7 +17,7 @@ async function openApp(token: string, zone?: string) {
   if (zone) headers[ZONE_HEADER] = zone;
   const res = await players.request("/api/me", { headers }, env, ctx);
   await Promise.allSettled(pending);
-  return (await res.json()) as { streak: number; lastPlayedDay: number | null };
+  return (await res.json()) as Me;
 }
 const zonesOf = async (id: number) => db.prepare("SELECT time_zone, pending_time_zone FROM players WHERE id = ?").bind(id).first();
 const zoneOf = async (id: number) => (await db.prepare("SELECT time_zone FROM players WHERE id = ?").bind(id).first<{ time_zone: string | null }>())!.time_zone;
@@ -66,6 +66,31 @@ describe("the player's today", () => {
   it("is null for the last day played until a Daily is played", async () => {
     const { token } = await makePlayer();
     expect(await openApp(token)).toMatchObject({ streak: 0, lastPlayedDay: null });
+  });
+});
+
+describe("the player's date the app is sent (#238)", () => {
+  it("is the server's today for the player and the time left in it, and moves on at their midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2027-08-10T23:30:00Z"));
+    const { player, token } = await makePlayer();
+    await setStreak(player.id, 4, 4, dateDay("2027-08-10"));
+    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-10"), msLeftToday: 30 * MINUTE_MS, streak: 4, lastPlayedDay: dateDay("2027-08-10") });
+    vi.setSystemTime(Date.parse("2027-08-11T00:00:00Z"));
+    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: DAY_MS, streak: 4, lastPlayedDay: dateDay("2027-08-10") });
+  });
+
+  it("stays on the stored zone's date while another zone is pending, then on the new zone's", async () => {
+    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
+    const { token } = await makePlayer();
+    await openApp(token, "Pacific/Kiritimati");
+    // Etc/GMT+12 is pending: the player's date is still the 11th in Kiritimati, which ends at 10:00 UTC on the 11th.
+    expect(await openApp(token, "Etc/GMT+12")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: 22 * HOUR_MS });
+    // 13:00 UTC on the 12th: past the 11th in both zones, so Etc/GMT+12 decides: 01:00 on the 12th, 23 h left.
+    vi.setSystemTime(Date.parse("2027-08-12T13:00:00Z"));
+    expect(await openApp(token, "Etc/GMT+12")).toMatchObject({ today: dateDay("2027-08-12"), msLeftToday: 23 * HOUR_MS });
   });
 });
 

@@ -10,7 +10,7 @@ import { TEST_NOW } from "../support/workers";
 
 const streakBadge = (page: Page) => page.getByText(/^🔥 \d+$/);
 
-/** Home on a new device holding `player`: Home reads the streak on the device's own date, the Workers' (TEST_NOW). */
+/** Home on a new device holding `player`: Home shows the streak on the server's date for the player (TEST_NOW). */
 async function openHomeAs(newContext: NewContext, baseURL: string, player: SeededPlayer) {
   const page = await (await newDeviceOf(newContext, player.token)).newPage();
   await page.goto(`${baseURL}/`);
