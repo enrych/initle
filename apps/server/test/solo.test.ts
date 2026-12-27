@@ -116,6 +116,19 @@ describe("starting a game", () => {
     expect(started).toEqual({ status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } });
   });
 
+  it("never gets a Daily's initials, today's or one scheduled, so its reveal can't show a Daily's names early", async () => {
+    onTestFinished(async () => void (await db.prepare("DELETE FROM dailies").run()));
+    const noInitials = { status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } };
+    for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
+      await db.prepare("DELETE FROM dailies").run();
+      await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dailyDate, INITIALS).run();
+      expect(await post("/api/solo/games", { durationMs: MINUTE }), dailyDate).toEqual(noInitials);
+    }
+    await db.prepare("DELETE FROM dailies").run();
+    await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES ('2026-12-25', ?)").bind(INITIALS).run();
+    expect((await startGame()).initials).toBe(INITIALS);
+  });
+
   it("runs faster on a test Worker, by its time scale", async () => {
     const game = await startGame(MINUTE, { env: { ...soloEnv, TEST_TIME_SCALE: "5" } });
     expect(game.endsAt).toBe(START + 12_000);
