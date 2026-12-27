@@ -2,7 +2,7 @@
 // accounts and for what needs no account (a room socket's connect, a player lookup). Requests carry an explicit client
 // IP, as Cloudflare's edge sets it; fresh ones per test, so other tests can't have spent their budgets.
 import { CONFIG } from "@initle/core";
-import { AVATAR, apiClient, createPlayer, newClientIp, newToken, okBody, type ApiClient } from "../support/api";
+import { AVATAR, apiClient, createPlayer, newClientIp, newIpv6Network, newToken, okBody, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
 import { joinRoom, openRoom, openStage, stageConnectStatus } from "../support/room-bot";
@@ -41,6 +41,30 @@ async function expectFirst429After(budget: number, okStatus: number, what: strin
 test("new accounts per IP: capped, then guests without a player", async ({ baseURL }) => {
   const ip = newClientIp();
   const newDevice = () => apiClient(baseURL!, { token: newToken(), ip });
+  const capped = await expectNewAccountsCapped(newDevice);
+
+  expect((await capped.get("/api/me")).body).toBeNull();
+  expect(okBody(await capped.get("/api/leaderboard"), "leaderboard").streaks).toEqual(expect.any(Array));
+  expect((await newDevice().post("/api/me", { name: "Spam", avatar: AVATAR })).status).toBe(429);
+  const elsewhere = apiClient(baseURL!, { token: newToken(), ip: newClientIp() });
+  expect(okBody(await elsewhere.get("/api/me"), "a player from another IP")).not.toBeNull();
+});
+
+test("new accounts per IPv6 /64: a script changing its address inside its own /64 is capped as one IP", async ({ baseURL }) => {
+  const network = newIpv6Network();
+  let host = 0;
+  const newDeviceOnNextAddress = () => apiClient(baseURL!, { token: newToken(), ip: `${network}::${(++host).toString(16)}` });
+  await expectNewAccountsCapped(newDeviceOnNextAddress);
+
+  const nextCustomer = apiClient(baseURL!, { token: newToken(), ip: `${newIpv6Network()}::1` });
+  expect(okBody(await nextCustomer.get("/api/me"), "a player from another /64")).not.toBeNull();
+});
+
+/**
+ * New devices ask for a player until one is refused, which is returned: at least the budget were made (a run
+ * crossing into the next minute gets one more window), never past two windows.
+ */
+async function expectNewAccountsCapped(newDevice: () => ApiClient): Promise<ApiClient> {
   let made = 0;
   let capped: ApiClient | null = null;
   while (!capped && made <= 2 * BUDGETS.IP_LIMITER) {
@@ -48,17 +72,11 @@ test("new accounts per IP: capped, then guests without a player", async ({ baseU
     if (okBody(await device.get("/api/me"), "GET /api/me for a new token")) made++;
     else capped = device;
   }
-  // At least the cap (a run crossing into the next minute gets one more window), never past two windows.
   expect(capped, `made ${made} players without a cap`).not.toBeNull();
   expect(made).toBeGreaterThanOrEqual(BUDGETS.IP_LIMITER);
   expect(made).toBeLessThanOrEqual(2 * BUDGETS.IP_LIMITER);
-
-  expect((await capped!.get("/api/me")).body).toBeNull();
-  expect(okBody(await capped!.get("/api/leaderboard"), "leaderboard").streaks).toEqual(expect.any(Array));
-  expect((await newDevice().post("/api/me", { name: "Spam", avatar: AVATAR })).status).toBe(429);
-  const elsewhere = apiClient(baseURL!, { token: newToken(), ip: newClientIp() });
-  expect(okBody(await elsewhere.get("/api/me"), "a player from another IP")).not.toBeNull();
-});
+  return capped!;
+}
 
 test("room sockets: a per-connection message limit, one error, the rest dropped", async ({ baseURL }) => {
   const { code } = okBody(await apiClient(baseURL!, { token: newToken() }).post("/api/rooms"), "create a room");
