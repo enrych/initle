@@ -26,7 +26,7 @@ test("Send feedback from the account sheet: stored with the Daily's context, and
   await expect(page.getByText("Thanks! We read every message.")).toBeVisible();
   await expect(sheet).toBeHidden();
 
-  const rows = await queryDatabase("default", `SELECT kind, contact, page, room_code, daily_date, os, browser, length(app_version) > 0 AS has_version FROM feedback WHERE message = '${message}'`);
+  const rows = await queryDatabase("default", "SELECT kind, contact, page, room_code, daily_date, os, browser, length(app_version) > 0 AS has_version FROM feedback WHERE message = ?", [message]);
   expect(rows).toEqual([
     { kind: "bug", contact: "tester@example.com", page: "/daily", room_code: null, daily_date: TEST_NOW.slice(0, 10), os: "iOS", browser: "Safari", has_version: 1 },
   ]);
