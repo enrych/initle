@@ -1,12 +1,12 @@
 import { CONFIG } from "@initle/core/client";
 import { useState } from "react";
-import { inviteToRoom } from "../invites/invites";
+import { inviteToRoom } from "../invites";
 import { useRoom } from "./room";
 import { inviteUrl, shareOrCopy } from "../../shared/share/share";
 import { cachedMe } from "../../shared/player/player";
-import { FriendPicker } from "../friends/FriendPicker";
+import { FriendPicker } from "../friends";
 import { liveInvites } from "./liveInvites";
-import { NotifyPrompt } from "../notifications/NotifyPrompt";
+import { NotifyPrompt } from "../notifications";
 import { toast } from "../../shared/ui/Toasts";
 import { RoomAvatar } from "./Players";
 import { plural } from "../../shared/ui/plural";

@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { declineInvite } from "./invites";
-import { onInviteMessage, usePushState, type RoomPushMessage } from "../notifications/push";
+import { UnblockSteps, onInviteMessage, turnOnPush, usePushState, type RoomPushMessage } from "../notifications";
 import { sfx } from "../../shared/effects/sound";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
-import { turnOnPush } from "../notifications/NotifyPrompt";
 import { roomPath } from "../../shared/routing/routes";
-import { UnblockSteps } from "../notifications/UnblockSteps";
 import { Button, Modal, Spinner } from "../../shared/ui/ui";
 
 /**

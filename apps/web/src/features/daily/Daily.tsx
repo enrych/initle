@@ -9,7 +9,7 @@ import { leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
-import { AccountButton } from "../account/Account";
+import { AccountButton } from "../account";
 import { checkDailyEntry, finishDailyGame, loadDailyToday, startDailyGame } from "./daily-api";
 import { keepDailyEntries, resumeDailyEntries } from "./daily-entries";
 import { DailyResultView, NextDaily, celebrateStreak } from "./DailyResult";

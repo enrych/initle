@@ -2,16 +2,14 @@ import { type AccountStatus, type Avatar as PlayerAvatar, emojiAvatar } from "@i
 import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "./auth";
 import { getIdentity } from "../../shared/player/identity";
-import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../notifications/push";
+import { UnblockSteps, disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../notifications";
 import { cachedMe, savePlayerSettings, useCachedMe } from "../../shared/player/player";
 import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal, Spinner, Toggle } from "../../shared/ui/ui";
-import { UnblockSteps } from "../notifications/UnblockSteps";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
-import type { ScreenContext } from "../feedback/feedback";
+import { FeedbackSheet, type ScreenContext } from "../feedback";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
