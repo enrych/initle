@@ -51,7 +51,8 @@ export async function buildStep({ out, db }: { out?: string; db: Database }): Pr
   const { built, report } = buildNames(nameArticles, nameItems, views, rules);
   const owned = withoutOthersTitles(built, new Set(nameArticles.filter((a) => isPrimaryTitle(a.title, rules.labels.get(a.item) ?? null)).map((a) => a.item)));
   const byProperName = owned.names.filter((name) => byProperNameClass.has(name.wikidataId));
-  const extras = { ...report, takenByTitles: owned.taken, byProperName };
+  const spellingRules = { ...report.spellingRules, namesLeftOut: report.spellingRules.namesLeftOut + owned.namesLeftOut };
+  const extras = { ...report, spellingRules, takenByTitles: owned.taken, byProperName };
   await writeBatch(dir, owned.names, reviewMarkdown({ ...reportOf(run, nameArticles, owned.names, puzzles), ...extras }));
 }
 

@@ -4,8 +4,11 @@
 import { type IndexedName, spellingId } from "./indexed-name";
 import { shortNameOf } from "./short-names";
 
-/** The names without the aliases that are another name's primary title, and those aliases: "southamerica (South Park)". */
-export function withoutOthersTitles<Name extends IndexedName>(names: readonly Name[], primaryTitled: ReadonlySet<number>): { names: Name[]; taken: string[] } {
+/**
+ * The names without the aliases that are another name's primary title, and those aliases: "southamerica (South
+ * Park)". A name left with no spelling isn't written, and is counted in `namesLeftOut`.
+ */
+export function withoutOthersTitles<Name extends IndexedName>(names: readonly Name[], primaryTitled: ReadonlySet<number>): { names: Name[]; taken: string[]; namesLeftOut: number } {
   const titles = new Set(names.filter((name) => primaryTitled.has(name.wikidataId)).flatMap((name) => name.spellings.filter((s) => s.spelling === name.name).map(spellingId)));
   const taken: string[] = [];
   const kept = names.map((name) => {
@@ -15,7 +18,8 @@ export function withoutOthersTitles<Name extends IndexedName>(names: readonly Na
     taken.push(...name.spellings.filter((spelling) => !spellings.includes(spelling)).map((spelling) => `${spelling.matchKey} (${name.name})`));
     return { ...name, spellings };
   });
-  return { names: kept, taken };
+  const written = kept.filter((name) => name.spellings.length > 0);
+  return { names: written, taken, namesLeftOut: kept.length - written.length };
 }
 
 /** Whether a spelling's text is one of the name's aliases, not its title or short name. */

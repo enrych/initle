@@ -38,4 +38,13 @@ describe("a name's primary title", () => {
     expect(keysOf(names[1]!)).toEqual(["paristexas", "paris"]);
     expect(taken).toEqual([]);
   });
+
+  it("leaves out a name left with no spelling: a 1932 film Paradise whose only spelling is another name's title", () => {
+    const film = nameOf(3895027, "Paradise", 414, ["Big Fun"]);
+    const filmWithAliasOnly = { ...film, spellings: film.spellings.filter((s) => s.spelling !== film.name) };
+    const bigFun = nameOf(7134212, "Big Fun", 6_072);
+    const { names, namesLeftOut } = withoutOthersTitles([filmWithAliasOnly, bigFun], new Set([7134212]));
+    expect(names.map((n) => n.wikidataId)).toEqual([7134212]);
+    expect(namesLeftOut).toBe(1);
+  });
 });
