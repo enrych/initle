@@ -1,7 +1,7 @@
 // Build: the names index from what fetch cached, as a batch directory: SQL files of at most NAMES_PER_FILE names
 // (publish applies them in order), every name as one JSON line (the seed is picked from them), and review.md.
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
@@ -122,7 +122,9 @@ function reportOf(run: NamesRun, articles: readonly Article[], built: readonly B
   };
 }
 
+/** A batch is written whole: an earlier build's files (one more SQL file, publish's record of applied files) go first. */
 async function writeBatch(dir: string, built: readonly BuiltName[], review: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   const files = [];
   for (let i = 0; i < built.length; i += NAMES_PER_FILE) {
