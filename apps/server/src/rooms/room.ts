@@ -14,6 +14,7 @@ import {
   toRoundsView,
   type ClientMessage,
   type InviteTarget,
+  type OpenRound,
   type RoomStatus,
   type RoundsAction,
   type KickedEvent,
@@ -23,7 +24,7 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { type EntryReceipt, signReceipt } from "../names/entry-receipt";
+import { type EntryPlace, type EntryReceipt, roomRound, signReceipt } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
@@ -230,10 +231,10 @@ export class Room extends Server<Env> {
     if (refusal) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, ...refusal });
     const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
-    const initials = this.initialsTakingEntriesAt(receivedAt);
-    if (initials === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
+    const place = this.placeTakingEntriesAt(receivedAt);
+    if (place === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
     const signEntryReceipt = (receipt: EntryReceipt) => signReceipt(secret, receipt);
-    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, initials, receivedAt, signEntryReceipt));
+    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, place, receivedAt, signEntryReceipt));
   }
 
   /** In maintenance a game, an entry or a report would write to the review queue: refused, as Solo's are. */
@@ -247,32 +248,37 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * The initials of the round taking entries at `receivedAt`; null when none is: between rounds, while paused, and
+   * Where the round taking entries at `receivedAt` is played; null when none is: between rounds, while paused, and
    * from the deadline on. An entry refused here is never checked, so a pause that lands after the deadline (before
    * the round's end) can't let a late one count.
    */
-  private initialsTakingEntriesAt(receivedAt: number): string | null {
+  private placeTakingEntriesAt(receivedAt: number): EntryPlace | null {
     const room = this.state;
     if (room.phase !== "round" || room.deadline === null || receivedAt >= room.deadline) return null;
-    return room.round.initials;
+    return this.placeOfRound(room.round);
+  }
+
+  /** Where entries in this room's round are made: what their receipts are bound to. */
+  private placeOfRound(round: Pick<OpenRound, "index" | "initials">): EntryPlace {
+    return { game: roomRound(this.state.code, round.index), initials: round.initials };
   }
 
   /**
    * A name found is recorded by the engine, which says what became of it. A correction or an entry that didn't count
    * goes only to the typist and the room keeps nothing of it: saving it would show everyone that someone missed.
    */
-  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
-    const check = await checkEntryInTime(this.env.DB, initials, entry.text, receivedAt);
+  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, place: EntryPlace, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
+    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, receivedAt);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ENTRY_NOT_CHECKED });
     if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
     if (check.result === "not_counted") {
-      const receipt = await signEntryReceipt({ initials, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
+      const receipt = await signEntryReceipt({ ...place, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
       return this.replyToEntry(conn, entry.entryId, { result: "not_counted", receipt });
     }
     const found = { nameId: check.nameId, name: check.name };
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
     const outcome = events.find((event) => event.type === "find-result")!.outcome;
-    const signCounted = () => signEntryReceipt({ initials, text: found.name, kind: EntryReportKind.SHOULD_NOT_COUNT });
+    const signCounted = () => signEntryReceipt({ ...place, text: found.name, kind: EntryReportKind.SHOULD_NOT_COUNT });
     this.replyToEntry(conn, entry.entryId, await findReplyOf(outcome, found, signCounted));
   }
 
@@ -280,14 +286,14 @@ export class Room extends Server<Env> {
     this.sendTo(conn, { type: "entry-result", entryId, result });
   }
 
-  /** A report from the reveal goes to the review queue: the entry its receipt names, signed under the revealed round's initials. */
+  /** A report from the reveal goes to the review queue: the entry its receipt names, signed in the revealed round. */
   private async report(conn: Connection<ConnState>, playerId: string, report: ReportMessage, now: number) {
     const refusal = this.writesPausedRefusal() ?? this.entryBudgetRefusal(playerId, now);
     if (refusal) return this.sendTo(conn, { type: "error", ...refusal });
     const secret = roomSigningSecret(this.env);
     if (secret === null) return this.sendTo(conn, { type: "error", code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     if (this.state.phase !== "reveal") return this.sendTo(conn, { type: "error", code: "BAD_PHASE", message: REPORTS_IN_REVEAL });
-    const receipt = await readEntryReceipt(secret, report.receipt, this.state.round.initials);
+    const receipt = await readEntryReceipt(secret, report.receipt, this.placeOfRound(this.state.round));
     if (!receipt) return this.sendTo(conn, { type: "error", code: "BAD_MESSAGE", message: REPORT_NOT_VALID });
     try {
       await recordReport(this.env.DB, receipt.kind, { initials: receipt.initials, text: receipt.text }, now);
@@ -372,7 +378,7 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * Entries are refused from the deadline on (initialsTakingEntriesAt), so once the checks under way are done, no
+   * Entries are refused from the deadline on (placeTakingEntriesAt), so once the checks under way are done, no
    * find can be on its way: the round is scored with the misses. The engine refuses the end if the round was paused
    * or ended meanwhile; a paused round ends here again once resumed.
    */

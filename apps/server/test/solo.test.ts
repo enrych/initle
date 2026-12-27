@@ -259,6 +259,16 @@ describe("a report", () => {
     expect(await reportsOf()).toEqual([{ kind: "should_count", initials: INITIALS, text: "red panda", count: 1 }]);
   });
 
+  it("is taken only in the game its receipt came from, not in another under the same initials", async () => {
+    const first = await startGame();
+    const receipt = await receiptFor(first, "Red Panda");
+    const second = await startGame();
+    vi.setSystemTime(second.endsAt);
+    expect(await report(second, receipt)).toEqual({ status: 400, body: { error: "That entry can't be reported." } });
+    expect(await report(first, receipt)).toEqual({ status: 200, body: { ok: true } });
+    expect(await reportsOf()).toEqual([{ kind: "should_count", initials: INITIALS, text: "red panda", count: 1 }]);
+  });
+
   it("carries a receipt the server gave for an entry under the game's initials, unchanged", async () => {
     const game = await startGame();
     const receipt = await receiptFor(game, "Red Panda");
