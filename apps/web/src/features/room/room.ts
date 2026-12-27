@@ -1,4 +1,4 @@
-import { type ClientMessage, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
+import { type ClientMessage, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsEvent, type RoundsView, type ServerMessage, SOCKET_ROLE_PARAM, SocketRole } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
@@ -27,8 +27,8 @@ function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-/** Connect to a room as a player (role "player") or as the read-only stage screen. */
-export function useRoomConnection(code: string, role: "player" | "stage"): RoomApi {
+/** Connect to a room as a player or as the read-only stage screen. */
+export function useRoomConnection(code: string, role: SocketRole): RoomApi {
   const [view, setView] = useState<RoundsView | null>(null);
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [offset, setOffset] = useState(0);
@@ -37,7 +37,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
   const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
-    const ws = new PartySocket({ host: window.location.host, party: "room", room: code, query: role === "stage" ? { role: "stage" } : {} });
+    const ws = new PartySocket({ host: window.location.host, party: "room", room: code, query: role === SocketRole.STAGE ? { [SOCKET_ROLE_PARAM]: role } : {} });
     socketRef.current = ws;
     let stopped = false;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
@@ -51,7 +51,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
 
     ws.addEventListener("open", () => {
       setStatus("open");
-      if (role === "player") void playerReady().then(() => sendIfOpen(ws, joinMessage()));
+      if (role === SocketRole.PLAYER) void playerReady().then(() => sendIfOpen(ws, joinMessage()));
       ping();
       clearInterval(pingTimer);
       pingTimer = setInterval(ping, PING_INTERVAL_MS);
