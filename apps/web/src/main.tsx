@@ -7,9 +7,11 @@ import { forgetPlayerSavedBeforePhotos, startPlayer } from "./shared/player/play
 import { initPush } from "./features/notifications/push";
 import { registerApp } from "./shared/pwa/pwa";
 import { forgetDeviceStreakCopy } from "./features/daily/streak";
+import { forgetOldSoloRun } from "./features/solo/old-solo-run";
 
 registerApp();
 forgetDeviceStreakCopy();
+forgetOldSoloRun();
 forgetPlayerSavedBeforePhotos();
 startPlayer();
 initPush();

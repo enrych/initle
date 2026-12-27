@@ -1,0 +1,97 @@
+import type { IndexedName } from "@initle/core/client";
+import { type ReactNode, useState } from "react";
+import { cn } from "../ui/cn";
+import { errorMessage } from "../ui/errorMessage";
+import { toast } from "../ui/Toasts";
+import type { FoundEntry, NotCountedEntry } from "./play-session";
+
+type Props = {
+  found: FoundEntry[];
+  notCounted: NotCountedEntry[];
+  /** The best-known names the player didn't find. */
+  missed: IndexedName[];
+  /** Sends the report an entry's receipt names to the game's review queue; rejects when it couldn't be sent. */
+  onReport: (receipt: string) => Promise<void>;
+};
+
+/**
+ * A finished game's lists: the player's names, their entries that didn't count, and the famous names they missed.
+ * Reports are made here and nowhere else: "Shouldn't count" on a name, "Should count" on an entry.
+ */
+export function RevealLists({ found, notCounted, missed, onReport }: Props) {
+  return (
+    <div className="space-y-4">
+      <RevealList title="Your names">
+        {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
+        {found.map((entry) => (
+          <RevealRow key={entry.nameId} text={entry.name}>
+            <ReportButton label="Shouldn't count" text={entry.name} onReport={() => onReport(entry.receipt)} />
+          </RevealRow>
+        ))}
+      </RevealList>
+      {notCounted.length > 0 && (
+        <RevealList title="Didn't count">
+          {notCounted.map((entry) => (
+            <RevealRow key={entry.receipt} text={entry.text} className="text-muted">
+              <ReportButton label="Should count" text={entry.text} onReport={() => onReport(entry.receipt)} />
+            </RevealRow>
+          ))}
+        </RevealList>
+      )}
+      {missed.length > 0 && (
+        <RevealList title="Famous ones you missed">
+          {missed.map((name) => (
+            <RevealRow key={name.nameId} text={name.name} />
+          ))}
+        </RevealList>
+      )}
+    </div>
+  );
+}
+
+function RevealList({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-1">
+      <h2 className="font-display text-xl">{title}</h2>
+      <ul className="space-y-1">{children}</ul>
+    </section>
+  );
+}
+
+function RevealRow({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
+  return (
+    <li className="flex min-h-10 items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
+      <span className={cn("truncate font-bold", className)}>{text}</span>
+      {children}
+    </li>
+  );
+}
+
+type ReportStatus = "open" | "sending" | "reported";
+
+/** `text`: the entry it reports, named in its label so a screen reader tells one row's button from the next. */
+function ReportButton({ label, text, onReport }: { label: string; text: string; onReport: () => Promise<void> }) {
+  const [status, setStatus] = useState<ReportStatus>("open");
+  const report = async () => {
+    setStatus("sending");
+    try {
+      await onReport();
+      setStatus("reported");
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't send that report. Try again."), "bad");
+      setStatus("open");
+    }
+  };
+  const shownLabel = status === "reported" ? "Reported" : label;
+  return (
+    <button
+      type="button"
+      onClick={() => void report()}
+      disabled={status !== "open"}
+      aria-label={`${shownLabel}: ${text}`}
+      className="shrink-0 text-xs font-extrabold text-muted underline-offset-4 enabled:underline enabled:hover:text-ink"
+    >
+      {shownLabel}
+    </button>
+  );
+}

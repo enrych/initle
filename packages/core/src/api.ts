@@ -3,6 +3,8 @@
 // app and the API), so a change here changes both in one release.
 import type { Avatar } from "./avatar";
 import type { RoomPhase } from "./room/types";
+import type { IndexedName, NameId } from "./rounds/room";
+import type { RoundLengthMs } from "./rounds/settings";
 
 /** The device's secret token: who the player is. */
 export const TOKEN_HEADER = "x-initle-token";
@@ -89,3 +91,50 @@ export type FeedbackRequest = {
   dailyDate?: string;
   website?: string;
 };
+
+/**
+ * What became of an entry, the text a player typed for a game's initials, in the words the server's check uses:
+ * - `accepted`: a name that fits, credited to the player now.
+ * - `already_found`: a name that fits and the player already has; a thing counts once.
+ * - `corrected`: a near-certain misspelling of `name`. Nothing is credited: sending `name` as an entry accepts it.
+ * - `not_counted`: no name that fits.
+ * - `too_late`: it arrived after the game's time ran out.
+ *
+ * `receipt`: the entry as the server signed it, opaque to the browser. A report on the entry from the reveal carries
+ * it, so only what was entered in the game, under its initials, can be reported.
+ */
+export type EntryResult =
+  | ({ result: "accepted"; receipt: string } & IndexedName)
+  | ({ result: "already_found" } & IndexedName)
+  | { result: "corrected"; name: string }
+  | { result: "not_counted"; receipt: string }
+  | { result: "too_late" };
+
+/** POST /api/solo/games: a game of the length the player picked. */
+export type SoloStartRequest = { durationMs: RoundLengthMs };
+
+/**
+ * A Solo game, as POST /api/solo/games answers. `token`: the game as the server signed it, sent back with every
+ * request about the game. `startedAt` and `endsAt` are on the server's clock; entries count until `endsAt`.
+ */
+export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
+
+/** POST /api/solo/entries, answered with an EntryResult. `foundNameIds`: the names the player has found in this game. */
+export type SoloEntryRequest = { token: string; text: string; foundNameIds: NameId[] };
+
+/** POST /api/solo/reveal, once the game's time has run out. `foundNameIds`: as for an entry. */
+export type SoloRevealRequest = { token: string; foundNameIds: NameId[] };
+
+/** `missed`: the well-known names for the game's initials that the player didn't find, most famous first. */
+export type SoloReveal = { missed: IndexedName[] };
+
+/**
+ * What a player may say of an entry once their game is over: one they typed should have counted, or a name they were
+ * credited shouldn't. An entry's receipt says which it is.
+ */
+export const EntryReportKind = { SHOULD_COUNT: "should_count", SHOULD_NOT_COUNT: "should_not_count" } as const;
+export type EntryReportKind = (typeof EntryReportKind)[keyof typeof EntryReportKind];
+export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
+
+/** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
+export type SoloReportRequest = { token: string; receipt: string };

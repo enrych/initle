@@ -1,8 +1,9 @@
-import { type ClientMessage, parseJson, RoomCloseCode, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
+import { type ClientMessage, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
 import { playerReady } from "../../shared/player/player";
+import { clockOffset } from "../../shared/time/time";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
 type RoomError = { code: string; message: string };
@@ -101,12 +102,6 @@ function joinMessage(): ClientMessage {
   return { type: "join", token: identity.token, name: identity.name || UNNAMED_PLAYER, avatar: identity.avatar };
 }
 
-/** How far the server's clock is ahead of this one, from a ping sent at `sentAt` (half the round trip each way). */
-function clockOffset(sentAt: number, serverNow: number): number {
-  const now = Date.now();
-  return serverNow + (now - sentAt) / 2 - now;
-}
-
 export const RoomContext = createContext<RoomApi | null>(null);
 
 export function useRoom(): RoomApi & { view: RoundsView } {
@@ -122,3 +117,6 @@ export function roomRoles(view: RoundsView) {
   const canPause = isHost && inGame && (view.deadline !== null || !!view.paused);
   return { isHost, inGame, canPause };
 }
+
+/** The full length of the phase the room's clock is timing: a round runs the length the host picked, its reveal a fixed time. */
+export const timedPhaseMs = (view: RoundsView): number => (view.phase === "round" ? view.settings.roundMs : ROUND_REVEAL_MS);

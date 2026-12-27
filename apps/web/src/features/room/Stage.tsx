@@ -3,13 +3,13 @@ import { motion } from "motion/react";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router";
 import { StageScreen } from "../../shared/ui/screenSize";
+import { TimerRing } from "../../shared/ui/TimerRing";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
 import { inviteUrl } from "../../shared/share/share";
 import { RoomAvatar } from "./Players";
 import { QR } from "./QR";
-import { RoomContext, useRoomConnection } from "./room";
+import { RoomContext, timedPhaseMs, useRoomConnection } from "./room";
 import { PausedOverlay } from "./screens/PausedOverlay";
-import { TimerRing, timedPhaseMs } from "./Timer";
 
 /** Read-only big-screen view for a TV or laptop. Phones are the controllers. */
 export function StagePage() {

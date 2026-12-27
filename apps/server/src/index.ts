@@ -20,6 +20,7 @@ import { push } from "./push/routes";
 import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders/reminders";
 import { rooms } from "./rooms/routes";
 import { CONNECT_LIMITS, socketRole } from "./rooms/socket-role";
+import { solo } from "./solo/routes";
 
 export { Room } from "./rooms/room";
 
@@ -30,6 +31,7 @@ const api = new Hono<{ Bindings: Env }>()
   .use(d1Session(AUTH_PRIMARY_ONLY))
   .route("/", rooms)
   .route("/", daily)
+  .route("/", solo)
   .route("/", players)
   .route("/", auth)
   .route("/", push)
