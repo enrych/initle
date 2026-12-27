@@ -223,12 +223,15 @@ describe("an entry", () => {
     });
   });
 
-  it("that is no name is not counted: kept for the typist's reveal and queued for review", async () => {
-    await inRoom(async (room, { ana, ben }) => {
+  it("that is no name is not counted: queued for review, told to the typist alone, and the room neither saves nor shows it", async () => {
+    await inRoom(async (room, { ana, ben, cy }) => {
       await startGame(room, ana);
+      const before = room.state;
+      const sentToOthers = [ana.sent.length, cy.sent.length];
       await enter(room, ben, "Zq Xvkjqwzp");
       expect(ben.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
-      expect(room.state.phase === "round" && room.state.round.notCounted).toEqual({ [ben.seatId()]: ["Zq Xvkjqwzp"] });
+      expect(room.state).toBe(before);
+      expect([ana.sent.length, cy.sent.length]).toEqual(sentToOthers);
       expect(await reviews()).toEqual([{ kind: "not_counted", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 }]);
     });
   });

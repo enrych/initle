@@ -257,13 +257,15 @@ export class Room extends Server<Env> {
     return room.round.initials;
   }
 
-  /** The check's answer is recorded by the engine, which says what became of a find; a correction goes only to the typist. */
+  /**
+   * A name found is recorded by the engine, which says what became of it. A correction or an entry that didn't count
+   * goes only to the typist and the room keeps nothing of it: saving it would show everyone that someone missed.
+   */
   private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, initials: string, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
     const check = await checkEntryInTime(this.env.DB, initials, entry.text, receivedAt);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: CHECK_FAILED });
     if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
     if (check.result === "not_counted") {
-      await this.apply({ type: "not-counted", playerId, text: entry.text, receivedAt });
       const receipt = await signEntryReceipt({ initials, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
       return this.replyToEntry(conn, entry.entryId, { result: "not_counted", receipt });
     }

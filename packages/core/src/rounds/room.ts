@@ -22,11 +22,6 @@ export type OpenRound = {
   playerIds: string[];
   /** What each player has found, in the order they found it. Only players of this round, and only those with a find. */
   finds: Record<string, IndexedName[]>;
-  /**
-   * What each player typed that didn't count, as typed, for their own "Should count" reports in the reveal. Only
-   * players of this round, and only those with such an entry.
-   */
-  notCounted: Record<string, string[]>;
 };
 
 /** A round once its clock has run out and it is scored. */
@@ -57,8 +52,6 @@ export type RoundsAction =
    * entry, stamped before that lookup.
    */
   | ({ type: "find"; playerId: string; receivedAt: number } & IndexedName)
-  /** Server-only: an entry the names index didn't accept, as typed. `receivedAt`: as for `find`. */
-  | { type: "not-counted"; playerId: string; text: string; receivedAt: number }
   /** Server-only: sent once the round's clock has run out. `misses`: well-known names nobody found. */
   | { type: "round-end"; misses: IndexedName[] };
 
