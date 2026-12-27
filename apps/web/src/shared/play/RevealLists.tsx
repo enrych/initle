@@ -25,7 +25,7 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
         {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
         {found.map((entry) => (
           <RevealRow key={entry.nameId} text={entry.name}>
-            <ReportButton label="Shouldn't count" onReport={() => onReport(entry.receipt)} />
+            <ReportButton label="Shouldn't count" text={entry.name} onReport={() => onReport(entry.receipt)} />
           </RevealRow>
         ))}
       </RevealList>
@@ -33,7 +33,7 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
         <RevealList title="Didn't count">
           {notCounted.map((entry) => (
             <RevealRow key={entry.receipt} text={entry.text} className="text-muted">
-              <ReportButton label="Should count" onReport={() => onReport(entry.receipt)} />
+              <ReportButton label="Should count" text={entry.text} onReport={() => onReport(entry.receipt)} />
             </RevealRow>
           ))}
         </RevealList>
@@ -69,7 +69,8 @@ function RevealRow({ text, className, children }: { text: string; className?: st
 
 type ReportStatus = "open" | "sending" | "reported";
 
-function ReportButton({ label, onReport }: { label: string; onReport: () => Promise<void> }) {
+/** `text`: the entry it reports, named in its label so a screen reader tells one row's button from the next. */
+function ReportButton({ label, text, onReport }: { label: string; text: string; onReport: () => Promise<void> }) {
   const [status, setStatus] = useState<ReportStatus>("open");
   const report = async () => {
     setStatus("sending");
@@ -81,9 +82,16 @@ function ReportButton({ label, onReport }: { label: string; onReport: () => Prom
       setStatus("open");
     }
   };
+  const shownLabel = status === "reported" ? "Reported" : label;
   return (
-    <button type="button" onClick={() => void report()} disabled={status !== "open"} className="shrink-0 text-xs font-extrabold text-muted underline-offset-4 enabled:underline enabled:hover:text-ink">
-      {status === "reported" ? "Reported" : label}
+    <button
+      type="button"
+      onClick={() => void report()}
+      disabled={status !== "open"}
+      aria-label={`${shownLabel}: ${text}`}
+      className="shrink-0 text-xs font-extrabold text-muted underline-offset-4 enabled:underline enabled:hover:text-ink"
+    >
+      {shownLabel}
     </button>
   );
 }

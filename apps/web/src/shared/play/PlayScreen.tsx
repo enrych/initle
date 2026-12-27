@@ -1,3 +1,4 @@
+import type { EntryResult } from "@initle/core/client";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
@@ -5,7 +6,7 @@ import { Board } from "../game/Board";
 import { spacedInitials } from "../game/initials";
 import { cn } from "../ui/cn";
 import { Button, Card, Spinner } from "../ui/ui";
-import { type Correction, type PlayEntry, type PlayState, foundEntries } from "./play-session";
+import { type Correction, type PlayEntry, type PlayState, type SentEntryAnswer, foundEntries } from "./play-session";
 
 type Props = {
   initials: string;
@@ -16,7 +17,13 @@ type Props = {
   onSubmit: () => void;
 };
 
-const MARKS: Record<Exclude<PlayEntry["result"], "accepted">, string> = { not_counted: "not counted", already_found: "already found" };
+/** What became of an entry, in the screen's words: an entry's mark, and what a screen reader is told of the latest. */
+const ANSWER_LABELS: Record<Exclude<EntryResult["result"], "corrected">, string> = {
+  accepted: "found",
+  already_found: "already found",
+  not_counted: "not counted",
+  too_late: "too late, the time is up",
+};
 
 /**
  * A timed game while it is played: the initials, the clock, one input with the correction on offer above it, and
@@ -31,6 +38,7 @@ export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) 
         {header}
         <Board initials={initials} />
       </Card>
+      <AnswerAnnouncement latestAnswer={play.latestAnswer} />
       <CorrectionLine correction={play.correction} />
       <EntryForm initials={initials} play={play} onType={onType} onSubmit={onSubmit} />
       <EntryList entries={play.entries} />
@@ -46,10 +54,25 @@ function useFoundSound(found: number) {
   }, [found]);
 }
 
+/** The one live region: a screen reader hears what became of each entry, as the others see it in the list or the correction line. */
+function AnswerAnnouncement({ latestAnswer }: { latestAnswer: SentEntryAnswer | null }) {
+  return (
+    <p role="status" className="sr-only">
+      {latestAnswer && describeAnswer(latestAnswer)}
+    </p>
+  );
+}
+
+function describeAnswer({ sent, answer }: SentEntryAnswer): string {
+  if (answer.result === "corrected") return `${sent}: did you mean ${answer.name}? Enter to accept`;
+  const shown = answer.result === "accepted" || answer.result === "already_found" ? answer.name : sent;
+  return `${shown}: ${ANSWER_LABELS[answer.result]}`;
+}
+
 /** "Robert Patinson → Robert Pattinson?", shown only after Enter. Its line is kept when empty, so the input never jumps. */
 function CorrectionLine({ correction }: { correction: Correction | null }) {
   return (
-    <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold" aria-live="polite">
+    <p className="flex min-h-6 items-center justify-center text-center text-sm font-bold">
       {correction && (
         <motion.span key={correction.name} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
           <s className="text-muted">{correction.typed}</s> <span className="text-muted">→</span> <b className="text-set">{correction.name}?</b>{" "}
@@ -116,7 +139,7 @@ function EntryRow({ entry }: { entry: PlayEntry }) {
           ✓
         </span>
       ) : (
-        <span className="shrink-0 text-xs font-bold text-muted">{MARKS[entry.result]}</span>
+        <span className="shrink-0 text-xs font-bold text-muted">{ANSWER_LABELS[entry.result]}</span>
       )}
     </motion.li>
   );

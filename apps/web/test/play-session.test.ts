@@ -46,7 +46,15 @@ describe("an entry that is a name", () => {
         { text: "robert pattinson", ...ACCEPTED_PATTINSON },
         { text: "Robert Plant", ...ACCEPTED_PLANT },
       ],
+      latestAnswer: { sent: "robert pattinson", answer: ACCEPTED_PATTINSON },
     });
+  });
+
+  it("stays the latest answer, to be announced, while the next entry is typed", async () => {
+    const { session } = playWith({ "Robert Plant": ACCEPTED_PLANT });
+    await enter(session, "Robert Plant");
+    session.type("Ricky");
+    expect(session.state.get().latestAnswer).toEqual({ sent: "Robert Plant", answer: ACCEPTED_PLANT });
   });
 
   it("is checked along with the entries so far, for a game whose server keeps none", async () => {
@@ -104,7 +112,7 @@ describe("a correction", () => {
   it("is offered above the input, which keeps what was typed, and adds no entry", async () => {
     const { session } = misspelt();
     await enter(session, "Robert Patinson");
-    expect(session.state.get()).toEqual({ text: "Robert Patinson", isChecking: false, correction: { typed: "Robert Patinson", name: "Robert Pattinson" }, entries: [] });
+    expect(session.state.get()).toEqual({ text: "Robert Patinson", isChecking: false, correction: { typed: "Robert Patinson", name: "Robert Pattinson" }, entries: [], latestAnswer: { sent: "Robert Patinson", answer: { result: "corrected", name: "Robert Pattinson" } } });
   });
 
   it("is accepted by Enter again: the corrected name goes into the input and is submitted", async () => {
@@ -114,7 +122,7 @@ describe("a correction", () => {
     expect(session.state.get()).toMatchObject({ text: "Robert Pattinson", isChecking: true, correction: null });
     await accepted;
     expect(sent).toEqual(["Robert Patinson", "Robert Pattinson"]);
-    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ text: "Robert Pattinson", ...ACCEPTED_PATTINSON }] });
+    expect(session.state.get()).toEqual({ text: "", isChecking: false, correction: null, entries: [{ text: "Robert Pattinson", ...ACCEPTED_PATTINSON }], latestAnswer: { sent: "Robert Pattinson", answer: ACCEPTED_PATTINSON } });
   });
 
   it("is dismissed by typing anything else, and Enter then submits what is typed", async () => {
@@ -134,7 +142,7 @@ describe("a correction", () => {
     session.type("Ricky");
     answers[0]!({ result: "corrected", name: "Robert Pattinson" });
     await checked;
-    expect(session.state.get()).toEqual({ text: "Ricky", isChecking: false, correction: null, entries: [] });
+    expect(session.state.get()).toEqual({ text: "Ricky", isChecking: false, correction: null, entries: [], latestAnswer: null });
   });
 });
 
@@ -172,14 +180,14 @@ describe("an entry that can't be taken", () => {
   it("is dropped when it came too late, with the input left as it is", async () => {
     const { session } = playWith({ "Robert Plant": { result: "too_late" } });
     await enter(session, "Robert Plant");
-    expect(session.state.get()).toEqual({ text: "Robert Plant", isChecking: false, correction: null, entries: [] });
+    expect(session.state.get()).toEqual({ text: "Robert Plant", isChecking: false, correction: null, entries: [], latestAnswer: { sent: "Robert Plant", answer: { result: "too_late" } } });
   });
 
   it("stays in the input when the check fails, to send again, and the failure reaches the caller", async () => {
     const { session, sent } = playWith({});
     session.type("Robert Plant");
     await expect(session.submit()).rejects.toThrow('no answer set for "Robert Plant"');
-    expect(session.state.get()).toEqual({ text: "Robert Plant", isChecking: false, correction: null, entries: [] });
+    expect(session.state.get()).toEqual({ text: "Robert Plant", isChecking: false, correction: null, entries: [], latestAnswer: null });
     expect(sent).toEqual(["Robert Plant"]);
   });
 });

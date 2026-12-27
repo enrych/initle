@@ -14,6 +14,9 @@ export type PlayEntry = { text: string } & ListedResult;
 /** A misspelling the server would correct: what was typed, and the name it would count as. */
 export type Correction = { typed: string; name: string };
 
+/** An entry and the server's answer to it, as the player was shown it. */
+export type SentEntryAnswer = { sent: string; answer: EntryResult };
+
 export type PlayState = {
   /** What the input holds. */
   text: string;
@@ -22,6 +25,8 @@ export type PlayState = {
   correction: Correction | null;
   /** Newest first. */
   entries: PlayEntry[];
+  /** The last answer shown, kept while the next entry is typed: what a screen reader is told. */
+  latestAnswer: SentEntryAnswer | null;
 };
 
 /**
@@ -41,7 +46,7 @@ export type PlaySession = {
   submit(): Promise<void>;
 };
 
-const EMPTY_PLAY: PlayState = { text: "", isChecking: false, correction: null, entries: [] };
+const EMPTY_PLAY: PlayState = { text: "", isChecking: false, correction: null, entries: [], latestAnswer: null };
 
 export function createPlaySession(checkEntry: CheckEntry): PlaySession {
   const state = createExternalStore(EMPTY_PLAY);
@@ -94,11 +99,12 @@ function findEntryToSend(state: PlayState): string | null {
 
 function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayState {
   const isInputUntouched = state.text === sent;
-  if (answer.result === "too_late") return state;
-  if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
+  const latestAnswer = { sent, answer };
+  if (answer.result === "too_late") return { ...state, latestAnswer };
+  if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name }, latestAnswer } : state;
   // Only what was sent is cleared: anything typed while it was being checked stays for the next Enter.
   const text = isInputUntouched ? "" : state.text;
-  return { ...state, text, entries: addEntry(state.entries, { text: sent, ...answer }) };
+  return { ...state, text, entries: addEntry(state.entries, { text: sent, ...answer }), latestAnswer };
 }
 
 /** Newest first. A text that didn't count is marked once, however often it is typed. */
