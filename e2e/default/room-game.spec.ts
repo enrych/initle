@@ -1,6 +1,6 @@
 // A game in a room (#193): a host in the browser and two bots play two rounds on initials from the dev seed, scored
 // 1 + the players who missed a name, while a TV shows the stage screen; then the host ends the game. The test Workers'
-// timers run TIME_SCALE times faster: a 60 s round lasts 12, a reveal 6. The rules at the edges (the deadline, a
+// timers run TIME_SCALE times faster: a 120 s round lasts 24, a reveal 6, so the host pauses a reveal to read it. The rules at the edges (the deadline, a
 // pause, a newcomer, limits) are tested on the server (apps/server/test/room-game.test.ts).
 import type { EntryResult, RoundsView } from "@initle/core";
 import type { Page } from "@playwright/test";
@@ -63,8 +63,8 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   await expect(tv.getByText("Cy", { exact: true })).toBeVisible();
 
   await page.getByRole("radiogroup", { name: "Rounds" }).getByRole("radio", { name: "3" }).click();
-  await page.getByRole("radiogroup", { name: "Seconds per round" }).getByRole("radio", { name: "60" }).click();
-  await ben.waitForView((view) => view.settings.roundCount === 3 && view.settings.roundMs === 60_000, "the host's settings");
+  await page.getByRole("radiogroup", { name: "Seconds per round" }).getByRole("radio", { name: "120" }).click();
+  await ben.waitForView((view) => view.settings.roundCount === 3 && view.settings.roundMs === 120_000, "the host's settings");
   await page.getByRole("button", { name: "Start" }).click();
 
   // Round 1: Ana and Ben both find one name (2 points each), Ben alone another (3), Cy nothing.
@@ -82,13 +82,17 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   expect(inputBox.y + inputBox.height).toBeLessThan(PHONE.viewport!.height / 2);
   await shot(page, "room-round", 300);
 
-  const firstReveal = await ben.waitForView((view) => view.phase === "reveal", "round 1's reveal", PHASE_TIMEOUT_MS);
+  const namesFound = page.getByRole("region", { name: "Names found" });
+  await expect(namesFound, "round 1's reveal").toBeVisible({ timeout: PHASE_TIMEOUT_MS });
+  await page.getByRole("button", { name: "Pause game" }).click();
+  const firstReveal = await ben.waitForView((view) => view.phase === "reveal" && view.paused !== null, "round 1's reveal, paused");
   expect(firstReveal.reveal!.names.map(({ name, points }) => [name, points]).sort()).toEqual([[bensOwn, 3], [shared, 2]].sort());
   expect(scores(firstReveal)).toEqual({ Ana: 2, Ben: 5, Cy: 0 });
-  const namesFound = page.getByRole("region", { name: "Names found" });
   await expect(namesFound.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([`${shared}Shouldn't count`]);
   await expect(tv.getByRole("region", { name: "Names found" }).getByText(bensOwn), "the TV reveals the names").toBeVisible();
   await shot(page, "room-reveal");
+  await page.getByRole("button", { name: "▶ Resume" }).click();
 
   // Round 2: Ana alone finds a name: 3 points.
   const second = roundOf(await ben.waitForView((view) => view.phase === "round" && view.round!.index === 1, "round 2", PHASE_TIMEOUT_MS));
