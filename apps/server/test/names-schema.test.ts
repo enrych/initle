@@ -67,7 +67,7 @@ describe("the names index", () => {
   });
 
   it("keeps each spelling as written and the name's details for the reveal, all optional", async () => {
-    const details = { description: "Bishop and theologian (354–430)", kind: "person", year: 354, country: "DZ" };
+    const details = { description: "Bishop and theologian (354–430)", kind: "person" as const, year: 354, country: "DZ" };
     const [row] = await orm.insert(names).values({ wikidata_id: 8023, name: "Augustine of Hippo", fame: 9, ...details }).returning({ id: names.id });
     await orm.insert(nameSpellings).values([
       { initials: "SA", match_key: "saintaugustine", sound_key: "SNTKSTN", name_id: row!.id, spelling: "Saint Augustine" },

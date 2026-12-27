@@ -159,14 +159,19 @@ named from there: `batches/names-<dump>`).
 
 ### Owner steps (the full index in the dev database)
 
-The seed has only the best-known names (about 3,400); to play with all of them, load the whole batch into the dev D1
-(`apps/server/.wrangler`, about 1.5 GB, about 6 minutes) from the checkout you play in:
+The seed has only the best-known names (about 3,400); to play with all of them, load the whole batch into a dev D1
+(about 1.5 GB; about 20 minutes here). `--persist-to` points at another checkout's dev database, so the checkout you
+play in needn't have this tool:
 
-1. `pnpm --filter server dev` once, so the dev database has its tables (it applies the migrations and the seed); stop it.
-2. `names publish batches/names-<dump> --local` and type the confirmation.
-3. `pnpm --filter server dev` again: the seed it reloads is a subset of the batch, so nothing changes.
+1. Stop `pnpm dev` in the checkout you play in.
+2. In that checkout, bring its dev database up to date: `pnpm --filter server exec wrangler d1 migrations apply DB --local`.
+3. From a checkout with this tool:
+   `pnpm --filter @initle/import run names publish <batch dir> --local --persist-to <that checkout>/apps/server/.wrangler/state`,
+   then type the confirmation. If it stops, run it again: it carries on.
+4. `pnpm dev` again. It loads the seed only when the dev database has no more names than the seed
+   (`apps/server/scripts/seed-names.mjs`), so a restart keeps the full index.
 
-To load it again (a new build, or a fresh dev database), delete `batches/names-<dump>/applied-local.txt` first.
+To load it again (a new build, or a fresh dev database), delete the batch's `applied-local*.txt` first.
 
 ### Owner steps (production)
 

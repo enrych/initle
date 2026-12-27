@@ -20,6 +20,7 @@ vi.mock("../src/d1", async (original) => {
 });
 
 const { publishStep, PART_SIZE } = await import("../src/publish");
+const { DEV_DATABASE } = await import("../src/d1");
 
 const puzzle = (n: number): Puzzle => ({
   pack: "movies",
@@ -46,7 +47,7 @@ function batchOf(puzzles: Puzzle[]): Batch {
 async function publish(batch: Batch): Promise<{ dir: string; files: string[] }> {
   const dir = mkdtempSync(join(tmpdir(), "initle-publish-"));
   await writeBatch(dir, batch);
-  await publishStep(dir, { db: "local", target: null });
+  await publishStep(dir, { db: DEV_DATABASE, target: null });
   return { dir, files: readdirSync(dir).filter((f) => f.startsWith("publish")).sort() };
 }
 

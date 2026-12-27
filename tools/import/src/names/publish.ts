@@ -2,11 +2,12 @@
 // names by Wikidata item (a name keeps its id across imports) and replaces their spellings, so every file can be
 // applied again; the files applied are recorded in the batch, and a run stopped partway (a lost connection, a daily
 // limit) carries on from the first file not applied. Without a target it is a dry run: the plan only.
-import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface as createPrompt } from "node:readline/promises";
 import { asc, getTableConfig, gt, names, nameSpellings, QueryBuilder, sql } from "@initle/db";
-import { applySql, type Database, readRows } from "../d1";
+import { createHash } from "node:crypto";
+import { applySql, type Database, nameOf, readRows } from "../d1";
 import { columnName, statement, tableName } from "../sql-literals";
 import { type BuiltName, readBuiltNames } from "./build";
 
@@ -20,7 +21,9 @@ type PublishPlan = { files: string[]; names: number; spellings: number; unlisted
 
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
   const unlisted = await unlistedNames(dir, db);
-  await writeFile(join(dir, UNLIST_FILE), unlistSql(unlisted));
+  await rm(join(dir, UNLIST_FILE), { force: true });
+  // wrangler refuses a file with no statements, so there is no unlist file when nothing is unlisted.
+  if (unlisted.length) await writeFile(join(dir, UNLIST_FILE), unlistSql(unlisted));
   const plan = await planOf(dir, unlisted.length);
   printPlan(plan);
   if (!target) {
@@ -30,10 +33,10 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
   const applied = await appliedFiles(dir, target);
   const toApply = plan.files.filter((file) => !applied.has(file));
   if (!toApply.length) {
-    console.log(`Every file is already applied to ${target.toUpperCase()} (${progressFile(target)}); delete it to publish again.`);
+    console.log(`Every file is already applied to ${nameOf(target)} (${progressFile(target)}); delete it to publish again.`);
     return;
   }
-  if (!(await confirmed(`publish ${toApply.length}`, `Apply ${toApply.length} of ${plan.files.length} files to the ${target.toUpperCase()} database?`))) {
+  if (!(await confirmed(`publish ${toApply.length}`, `Apply ${toApply.length} of ${plan.files.length} files to the ${nameOf(target)} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }
@@ -77,7 +80,7 @@ async function unlistedNames(dir: string, db: Database): Promise<number[]> {
 
 async function planOf(dir: string, unlisted: number): Promise<PublishPlan> {
   const files = (await readdir(dir)).filter((file) => /^names-\d+\.sql$/.test(file)).sort();
-  const plan: PublishPlan = { files: [...files, UNLIST_FILE], names: 0, spellings: 0, unlisted, shown: [] };
+  const plan: PublishPlan = { files: unlisted ? [...files, UNLIST_FILE] : files, names: 0, spellings: 0, unlisted, shown: [] };
   for await (const name of readBuiltNames(dir)) {
     plan.names++;
     plan.spellings += name.spellings.length;
@@ -107,7 +110,11 @@ async function appliedFiles(dir: string, target: Database): Promise<Set<string>>
   }
 }
 
-const progressFile = (target: Database) => `applied-${target}.txt`;
+/** The record of files applied, one per database: applied-remote.txt, applied-local.txt, applied-local-<state dir hash>.txt. */
+function progressFile(target: Database): string {
+  if (target.where === "remote" || !target.persistTo) return `applied-${target.where}.txt`;
+  return `applied-local-${createHash("sha256").update(target.persistTo).digest("hex").slice(0, 8)}.txt`;
+}
 
 async function confirmed(word: string, question: string): Promise<boolean> {
   const prompt = createPrompt({ input: process.stdin, output: process.stdout });

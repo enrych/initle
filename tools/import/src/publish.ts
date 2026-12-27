@@ -15,7 +15,7 @@ import { type SQL, puzzles, sql } from "@initle/db";
 import type { Puzzle, Refresh } from "./batch";
 import { readBatch } from "./batch-files";
 import { columnName, statement, tableName } from "./sql-literals";
-import { applySql, readBars, type Database } from "./d1";
+import { applySql, type Database, nameOf, readBars } from "./d1";
 import { findPuzzleProblems } from "./puzzle";
 import { describeFound, recheck } from "./review";
 import { keysOf, titleKey, titleNumber } from "./title";
@@ -38,7 +38,7 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
     console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the files yourself, in order.");
     return;
   }
-  if (!(await confirmed(`publish ${toInsert.length}`, `Apply ${toInsert.length} puzzles to the ${target.toUpperCase()} database?`))) {
+  if (!(await confirmed(`publish ${toInsert.length}`, `Apply ${toInsert.length} puzzles to the ${nameOf(target)} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }

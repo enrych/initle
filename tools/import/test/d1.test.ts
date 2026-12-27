@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const wrangler = vi.hoisted(() => ({ execFileSync: vi.fn() }));
 vi.mock("node:child_process", () => wrangler);
 
-const { readPuzzles, toPuzzlesInD1 } = await import("../src/d1");
+const { DEV_DATABASE, readPuzzles, toPuzzlesInD1 } = await import("../src/d1");
 
 const row = { pack_id: "movies", id: "movies-1", answer: "Forrest Gump", hint: "1994 film by Robert Zemeckis", aliases: '["Gump"]', source: null, imdb_id: "tt0109830" };
 
@@ -37,7 +37,7 @@ describe("reading D1", () => {
         throw new Error("network");
       })
       .mockReturnValueOnce(JSON.stringify([{ results: [row] }]));
-    const puzzles = readPuzzles("local");
+    const puzzles = readPuzzles(DEV_DATABASE);
     await vi.runAllTimersAsync();
     expect(await puzzles).toHaveLength(1);
     expect(wrangler.execFileSync).toHaveBeenCalledTimes(3);

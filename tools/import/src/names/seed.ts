@@ -32,6 +32,8 @@ function seedSql(names: readonly BuiltName[]): string {
   const header = [
     "-- The names index's dev and test seed, written by `pnpm --filter @initle/import run names seed <batch>`: the 200",
     "-- best-known names of each allowed class, from a full build. Loaded into the local and e2e D1 only.",
+    // apps/server/scripts/seed-names.mjs reads this line: a dev database with more names holds a full index.
+    `-- Names: ${names.length}`,
   ];
   return [...header, ...namesSql(names)].join("\n") + "\n";
 }
