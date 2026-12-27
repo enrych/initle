@@ -96,22 +96,29 @@ export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Pr
   return { items, byProperNameClass };
 }
 
-/** Each allowed class's subclasses (with the allowed classes they belong to), every denied class's, and every proper-name class's. */
+/**
+ * Each allowed class's subclasses (with the allowed classes they belong to), every denied class's, and the classes
+ * whose instances are names even when kinds or denied: a proper-name class's subclasses, but those of a denied class
+ * below a proper-name class (an Olympic sporting event is a recurring sporting event, and still denied). A denied
+ * class above one (language, above programming language) doesn't take them back.
+ */
 async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, number[]>; denied: Set<number>; properNames: Set<number> }> {
   const allowedIndex = new Map(ALLOWED_CLASSES.map((c, i) => [classNumber(c), i]));
   const deniedRoots = new Set(DENIED_CLASSES.map(classNumber));
   const properNameRoots = new Set(PROPER_NAME_CLASSES.map(classNumber));
   const allowedRoots = new Map<number, number[]>();
-  const denied = new Set<number>();
+  const deniedBelow = new Map<number, number[]>();
   const properNames = new Set<number>();
   for await (const [rootIri, classIri] of tsvRows(subclassesFile(dir))) {
     const root = itemNumberOfIri(rootIri!);
     const subclass = itemNumberOfIri(classIri!);
-    if (deniedRoots.has(root)) denied.add(subclass);
+    if (deniedRoots.has(root)) deniedBelow.set(root, [...(deniedBelow.get(root) ?? []), subclass]);
     if (properNameRoots.has(root)) properNames.add(subclass);
     const index = allowedIndex.get(root);
     if (index !== undefined) allowedRoots.set(subclass, [...(allowedRoots.get(subclass) ?? []), index]);
   }
+  const denied = new Set([...deniedBelow.values()].flat());
+  for (const [root, subclasses] of deniedBelow) if (properNames.has(root)) for (const subclass of subclasses) properNames.delete(subclass);
   return { allowedRoots, denied, properNames };
 }
 

@@ -24,6 +24,8 @@ const WORLD_WAR = 900_006;
 const PROGRAMMING_LANGUAGE = classNumber("Q9143");
 const LANGUAGE = classNumber(DENIED_CLASSES.find((c) => c.label === "language")!.id);
 const HOLIDAY = classNumber("Q1445650");
+const RECURRING_SPORTING_EVENT = classNumber("Q18608583");
+const OLYMPIC_SPORTING_EVENT = classNumber(DENIED_CLASSES.find((c) => c.label === "Olympic sporting event")!.id);
 
 const ITEMS = {
   recordLabel: 1, // an instance of business, and a subclass of it: a kind
@@ -37,6 +39,7 @@ const ITEMS = {
   worldWarII: 9, // an instance of world war (a war), and a subclass of war: a kind, but of a proper-name class
   python: 10, // an instance of programming language, which is a language (denied)
   publicHoliday: 11, // a subclass of holiday, and an instance of nothing: a kind
+  athleticsAt2008Olympics: 12, // an Olympic sporting event (denied), which is a recurring sporting event
 };
 
 const instances: [number, number][] = [
@@ -51,6 +54,7 @@ const instances: [number, number][] = [
   [ITEMS.listOfNovels, LIST_ARTICLE],
   [ITEMS.worldWarII, WORLD_WAR],
   [ITEMS.python, PROGRAMMING_LANGUAGE],
+  [ITEMS.athleticsAt2008Olympics, OLYMPIC_SPORTING_EVENT],
 ];
 const classesThemselves = [ITEMS.recordLabel, ITEMS.enterpriseResourcePlanning, ITEMS.kobeBeef, ITEMS.jatakaTales, ITEMS.worldWarII, ITEMS.publicHoliday];
 const subclasses: [number, number][] = [
@@ -65,6 +69,9 @@ const subclasses: [number, number][] = [
   [PROGRAMMING_LANGUAGE, PROGRAMMING_LANGUAGE],
   [LANGUAGE, PROGRAMMING_LANGUAGE],
   [HOLIDAY, HOLIDAY],
+  [RECURRING_SPORTING_EVENT, RECURRING_SPORTING_EVENT],
+  [RECURRING_SPORTING_EVENT, OLYMPIC_SPORTING_EVENT],
+  [OLYMPIC_SPORTING_EVENT, OLYMPIC_SPORTING_EVENT],
 ];
 
 async function nameItemsOfAnswers() {
@@ -91,6 +98,7 @@ describe("which Wikidata items are names", () => {
     expect([...byProperNameClass].sort((a, b) => a - b)).toEqual([ITEMS.worldWarII, ITEMS.python]);
     expect(items.get(ITEMS.worldWarII)).toEqual([allowed("Q198")]);
     expect(items.has(ITEMS.publicHoliday)).toBe(false);
+    expect(items.has(ITEMS.athleticsAt2008Olympics)).toBe(false);
   });
 
   it("names the allowed classes each one is an instance of", async () => {
