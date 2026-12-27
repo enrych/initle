@@ -1,5 +1,5 @@
-import { matchKey } from "@initle/core";
-import { and, eq, names, nameSpellings } from "@initle/db";
+import { kindIdOf, matchKey, NAME_KINDS } from "@initle/core";
+import { and, eq, kinds, names, nameSpellings } from "@initle/db";
 import { describe, expect, it } from "vitest";
 import { addName, db, explain, orm } from "./helpers";
 
@@ -48,10 +48,10 @@ describe("the names index", () => {
     await expect(db.prepare("UPDATE names SET description = ' ' WHERE id = ?").bind(id).run()).rejects.toThrow(/CHECK/);
   });
 
-  it("keeps a name's kind from the import's list, and its country as two capitals", async () => {
+  it("keeps a name's kind from the kinds table, and its country as two capitals", async () => {
     const id = await addName(33, "Inception", 1, [], { kind: "film", year: 2010, country: "US" });
     const set = (column: string, value: unknown) => db.prepare(`UPDATE names SET ${column} = ? WHERE id = ?`).bind(value, id).run();
-    await expect(set("kind", "movie")).rejects.toThrow(/CHECK/);
+    await expect(set("kind_id", 99)).rejects.toThrow(/FOREIGN KEY/);
     await expect(set("country", "USA")).rejects.toThrow(/CHECK/);
     await expect(set("country", "us")).rejects.toThrow(/CHECK/);
     await set("year", -354);
@@ -78,5 +78,16 @@ describe("the names index", () => {
     await expect(insert(43, null)).rejects.toThrow(/NOT NULL/);
     await orm.delete(names).where(eq(names.id, id));
     expect(await orm.select().from(nameSpellings).where(eq(nameSpellings.name_id, id))).toEqual([]);
+  });
+});
+
+describe("kinds", () => {
+  it("are core's NAME_KINDS, with the same ids", async () => {
+    expect(await orm.select({ id: kinds.id, name: kinds.name }).from(kinds).orderBy(kinds.id)).toEqual(NAME_KINDS.map((kind) => ({ id: kind.id, name: kind.name })));
+  });
+
+  it("can't lose a kind a name has", async () => {
+    await addName(8030, "Plato", 1, [], { kind: "person" });
+    await expect(db.prepare("DELETE FROM kinds WHERE id = ?").bind(kindIdOf("person")).run()).rejects.toThrow(/FOREIGN KEY/);
   });
 });

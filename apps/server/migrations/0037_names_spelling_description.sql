@@ -7,7 +7,11 @@
 -- the import found nothing: a spelling is then shown as its name, and a name's details leave that line out.
 ALTER TABLE name_spellings ADD COLUMN spelling TEXT CHECK (spelling IS NULL OR trim(spelling) <> '');
 ALTER TABLE names ADD COLUMN description TEXT CHECK (description IS NULL OR trim(description) <> '');
-ALTER TABLE names ADD COLUMN kind TEXT CHECK (kind IS NULL OR kind IN ('person', 'character', 'film', 'tv series', 'song', 'album', 'book', 'video game', 'band', 'company', 'brand', 'product', 'software', 'website', 'city', 'country', 'place', 'building', 'event', 'team', 'ship', 'award', 'other'));
+-- What kind of thing a name is, one row each, with the ids @initle/core's NAME_KINDS has (a test holds them equal):
+-- a new kind is one INSERT in a new migration, and a line in core.
+CREATE TABLE kinds (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK (trim(name) <> '')) STRICT;
+INSERT INTO kinds (id, name) VALUES (1, 'person'), (2, 'character'), (3, 'film'), (4, 'tv series'), (5, 'song'), (6, 'album'), (7, 'video game'), (8, 'website'), (9, 'software'), (10, 'book'), (11, 'band'), (12, 'team'), (13, 'country'), (14, 'city'), (15, 'company'), (16, 'brand'), (17, 'product'), (18, 'building'), (19, 'ship'), (20, 'award'), (21, 'event'), (22, 'place'), (23, 'other');
+ALTER TABLE names ADD COLUMN kind_id INTEGER REFERENCES kinds(id) ON DELETE RESTRICT;
 -- The year it is of (born, released, founded), negative before the common era.
 ALTER TABLE names ADD COLUMN year INTEGER;
 -- ISO 3166-1 alpha-2.
