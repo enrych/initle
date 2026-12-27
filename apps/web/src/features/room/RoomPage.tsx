@@ -7,7 +7,7 @@ import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker
 import { roomPath } from "../../shared/routing/routes";
 import { api } from "../../shared/api/api";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
-import { acceptInvite } from "../invites/invites";
+import { acceptInvite } from "../invites";
 import { RoomContext, useRoomConnection } from "./room";
 import { RoomShell } from "./RoomShell";
 

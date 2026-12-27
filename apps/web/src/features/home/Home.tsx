@@ -2,8 +2,8 @@ import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetTe
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { AccountLine } from "../account/Account";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import { AccountLine } from "../account";
+import { FeedbackSheet } from "../feedback";
 import { Avatar } from "../../shared/ui/Avatar";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
@@ -12,14 +12,14 @@ import { HowToPlay } from "../../shared/game/HowToPlay";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Logo, Modal, Spinner } from "../../shared/ui/ui";
 import { api } from "../../shared/api/api";
-import { declineInvite, myInvites, timeLeft } from "../invites/invites";
-import { onInviteMessage } from "../notifications/push";
+import { declineInvite, myInvites, timeLeft } from "../invites";
+import { onInviteMessage } from "../notifications";
 import { cachedMe, ensureProfile } from "../../shared/player/player";
 import { useInstall } from "../../shared/pwa/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
-import { useStreakStatus } from "../daily/streak";
+import { useStreakStatus } from "../daily";
 import { useMidnight } from "../../shared/time/time";
-import { findRecentRoom } from "../room/lastRoom";
+import { findRecentRoom } from "../room";
 
 const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
 

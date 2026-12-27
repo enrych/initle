@@ -8,7 +8,7 @@ import { getIdentity } from "../../shared/player/identity";
 import { roomRoles, useRoom } from "./room";
 import { sound } from "../../shared/effects/sound";
 import { forgetLastRoom } from "./lastRoom";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import { FeedbackSheet } from "../feedback";
 
 type RoomMenuProps = { open: boolean; onClose: () => void; onHowTo: () => void; onHostPicker: () => void };
 

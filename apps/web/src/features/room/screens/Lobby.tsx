@@ -10,7 +10,7 @@ import { QR } from "../QR";
 import { Button, Card, Segmented } from "../../../shared/ui/ui";
 import { ROUND_LENGTH_BY_SECONDS } from "../../../shared/game/round-lengths";
 import { cn } from "../../../shared/ui/cn";
-import { timeLeft } from "../../invites/invites";
+import { timeLeft } from "../../invites";
 import { useRoom } from "../room";
 import { inviteUrl } from "../../../shared/share/share";
 import { sfx } from "../../../shared/effects/sound";
