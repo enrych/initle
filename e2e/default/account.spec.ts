@@ -15,7 +15,7 @@ import { googleProfileOf } from "../support/stubs/google";
 
 const GUEST_LINE = "Guest · sign in to play on any device";
 
-const RESET_LINE = /^New puzzle at midnight · in (\d+ h )?\d+ m$|under a minute$/;
+const RESET_LINE = /^New initials at midnight · in (\d+ h )?\d+ m$|under a minute$/;
 
 // One Google stand-in port for the Worker: the sign-in tests take turns on it.
 test.describe.configure({ mode: "default" });

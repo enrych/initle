@@ -72,7 +72,13 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Name as many proper names as you can that fit them");
   await expect(dialog.getByRole("img", { name: "B B" })).toBeVisible();
-  await expect(dialog).toContainText("a name scores 1 point, plus 1 for every player in the round who missed it");
+  await expect(dialog).toContainText("Proper names only");
+  await expect(dialog).toContainText("If you can say “a ___” or “my ___” about it");
+  const examples = dialog.getByRole("list", { name: "Examples" });
+  await expect(examples).toContainText("Red Panda ✗");
+  await expect(examples).toContainText("Rocky II ✓");
+  await expect(dialog).toContainText("Playing keeps your streak, even if you find none");
+  await expect(dialog).toContainText("A name scores 1 point, plus 1 for every player in the round who missed it");
 });
 
 test("no storage key is written that nothing reads", async ({ baseURL, newContext }) => {
