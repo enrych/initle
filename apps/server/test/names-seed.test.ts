@@ -17,13 +17,15 @@ describe("the names seed", () => {
   // The import leaves out a one-word spelling that is an ordinary word better known than the name (the moon Titan's
   // "titan"), so only the longer ones are sure to be there; every name keeps at least one.
   it("has every name's own spellings of more than one word, as the rules make them, and at least one spelling", async () => {
+    // A spelling of its initials alone ("S.H.I.E.L.D." spelt "shield") is never written: typing a round's initials mustn't score.
+    const isInitialsAlone = (s: { initials: string; matchKey: string }) => s.matchKey === s.initials.toLowerCase();
     const seeded = await orm.select({ id: names.id, name: names.name }).from(names);
     const rows = await orm.select({ name_id: nameSpellings.name_id, initials: nameSpellings.initials, match_key: nameSpellings.match_key }).from(nameSpellings);
     const spellingsByName = new Set(rows.map((row) => `${row.name_id}:${row.initials}:${row.match_key}`));
     expect(seeded.length).toBeGreaterThan(1000);
     const missing = seeded.flatMap((n) =>
       spellingsOf(n.name)
-        .filter((s) => s.initials.length > 1 && !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`))
+        .filter((s) => s.initials.length > 1 && !isInitialsAlone(s) && !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`))
         .map((s) => `${n.name} ${s.initials}:${s.matchKey}`),
     );
     expect(missing).toEqual([]);
