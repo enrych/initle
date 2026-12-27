@@ -5,7 +5,7 @@ import type { EntryResult } from "../api";
 import { CONFIG, isAvatar } from "../config";
 import { parseJson } from "../json";
 import { EntryReceiptText, EntryText } from "../names/entry";
-import type { ErrorCode, KickedEvent } from "../room/types";
+import { ErrorCode, type KickedEvent } from "../room/types";
 import { ROUND_COUNT, ROUND_LENGTHS_MS, type RoundsSettings } from "./settings";
 import type { RoundsView } from "./view";
 
@@ -60,10 +60,10 @@ export const ReportRefusalCode = {
   /** Reports are taken only during the round's reveal. */
   OUT_OF_WINDOW: "OUT_OF_WINDOW",
   /** Over the player's or the room's budget of entries and reports. */
-  RATE_LIMITED: "RATE_LIMITED",
+  RATE_LIMITED: ErrorCode.RATE_LIMITED,
   MAINTENANCE: "MAINTENANCE",
   /** The room couldn't read or queue it just now: sending it again may work. */
-  TRY_AGAIN: "TRY_AGAIN",
+  TRY_AGAIN: ErrorCode.TRY_AGAIN,
 } as const;
 export type ReportRefusalCode = (typeof ReportRefusalCode)[keyof typeof ReportRefusalCode];
 

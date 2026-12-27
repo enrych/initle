@@ -10,6 +10,9 @@ import { PLAYABLE } from "./playable-initials-repo";
  */
 export type InitialsDraw = { result: "drawn"; initials: string[] } | { result: "not-ready" };
 
+/** What a player is told when a draw is `not-ready`. */
+export const NO_INITIALS_YET = "Initle has no initials to play yet. Try again in a little while.";
+
 /**
  * A rebuild, or a Daily picked, between a draw's two reads changes what may be drawn at most a few times a day: one
  * more draw settles it.

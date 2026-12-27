@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { addName, db, makePlayer } from "./helpers";
 
@@ -113,12 +114,12 @@ describe("starting a game", () => {
     await db.prepare("DELETE FROM playable_initials").run();
     onTestFinished(buildPlayableInitials);
     const started = await post("/api/solo/games", { durationMs: MINUTE });
-    expect(started).toEqual({ status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } });
+    expect(started).toEqual({ status: 503, body: { error: NO_INITIALS_YET } });
   });
 
   it("never gets a Daily's initials, today's or one scheduled, so its reveal can't show a Daily's names early", async () => {
     onTestFinished(async () => void (await db.prepare("DELETE FROM dailies").run()));
-    const noInitials = { status: 503, body: { error: "Initle has no initials to play yet. Try again in a little while." } };
+    const noInitials = { status: 503, body: { error: NO_INITIALS_YET } };
     for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
       await db.prepare("DELETE FROM dailies").run();
       await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dailyDate, INITIALS).run();

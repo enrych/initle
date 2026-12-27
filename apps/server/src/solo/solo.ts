@@ -6,7 +6,7 @@ import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
-import { drawInitials } from "../names/initials-draw";
+import { NO_INITIALS_YET, drawInitials } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -58,6 +58,6 @@ const placeOf = (game: StartedGame): EntryPlace => ({ game: soloGame(game.id), i
 /** One set of playable initials, or a 503 while there are none to play (the names aren't imported, or their playable initials aren't built). */
 async function drawGameInitials(db: D1Database, now: number): Promise<string> {
   const draw = await drawInitials(db, 1, now);
-  if (draw.result === "not-ready") throw new HttpError(503, "Initle has no initials to play yet. Try again in a little while.");
+  if (draw.result === "not-ready") throw new HttpError(503, NO_INITIALS_YET);
   return draw.initials[0]!;
 }

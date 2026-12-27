@@ -6,7 +6,9 @@ import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
+import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BACK_SOON } from "../src/platform/maintenance";
+import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
 import { addName, countingDb, db, newToken } from "./helpers";
@@ -204,7 +206,7 @@ describe("starting a game", () => {
     await inRoom(async (room, { ana }) => {
       await send(room, ana, { type: "settings", roundCount: 4 });
       await send(room, ana, { type: "start" });
-      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: "Initle has no initials to play yet. Try again in a little while." });
+      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: NO_INITIALS_YET });
       expect(room.state.phase).toBe("lobby");
     });
   });
@@ -600,7 +602,7 @@ describe("entry limits", () => {
         await enter(room, ben, "1");
       }
       await send(room, ben, { type: "entry", entryId: 999, text: "Anything" });
-      expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: "Slow down." });
+      expect(ben.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: TOO_FAST });
       await enter(room, cy, "1");
       expect(cy.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
       vi.setSystemTime(START + ENTRY_WINDOW_MS);
@@ -620,7 +622,7 @@ describe("entry limits", () => {
         await enter(room, seats[sent % seats.length]!, "1");
       }
       await send(room, ana, { type: "entry", entryId: 999, text: "Anything" });
-      expect(ana.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: "Slow down." });
+      expect(ana.sent.at(-1)).toEqual({ type: "entry-refused", entryId: 999, code: "RATE_LIMITED", message: TOO_FAST });
     });
   });
 });
