@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { respondToError } from "../platform/errors";
 import { parseBody, readJson } from "../platform/request";
-import { ctxOf, json } from "../platform/responses";
+import { json } from "../platform/responses";
 import { type PlayerEnv, limit } from "../players/resolve-player";
 import { SOLO_ENTRY_INVALID, SOLO_REQUEST_INVALID, SOLO_START_INVALID, SoloEntryRequest, SoloReportRequest, SoloRevealRequest, SoloStartRequest } from "./requests";
 import { checkSoloEntry, reportSoloEntry, revealSoloGame, startSoloGame } from "./solo";
@@ -28,7 +28,7 @@ export const solo = new Hono<SoloRoutesEnv>()
   })
   .post("/api/solo/entries", limit("solo-entry"), async (c) => {
     const request = parseBody(SoloEntryRequest, await readJson(c.req.raw), SOLO_ENTRY_INVALID);
-    return json(await checkSoloEntry(c.env, ctxOf(c), request, c.var.receivedAt));
+    return json(await checkSoloEntry(c.env, request, c.var.receivedAt));
   })
   .post("/api/solo/reveal", limit("solo-game"), async (c) => {
     const request = parseBody(SoloRevealRequest, await readJson(c.req.raw), SOLO_REQUEST_INVALID);

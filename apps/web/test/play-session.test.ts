@@ -58,7 +58,7 @@ describe("an entry that is a name", () => {
   });
 
   it("is marked already found the second time, and stays found once", async () => {
-    const { session } = playWith({ "Robert Plant": { result: "accepted", ...PLANT }, "robert plant": { result: "already-found", ...PLANT } });
+    const { session } = playWith({ "Robert Plant": { result: "accepted", ...PLANT }, "robert plant": { result: "already_found", ...PLANT } });
     await enter(session, "Robert Plant");
     await enter(session, "robert plant");
     const { entries, text } = session.state.get();
@@ -74,7 +74,7 @@ describe("an entry that is a name", () => {
 
 describe("an entry that isn't a name", () => {
   it("is kept as typed with a not-counted mark, and typing goes on from an empty input", async () => {
-    const { session } = playWith({ "red panda": { result: "not-counted" }, "Robert Plant": { result: "accepted", ...PLANT } });
+    const { session } = playWith({ "red panda": { result: "not_counted" }, "Robert Plant": { result: "accepted", ...PLANT } });
     await enter(session, "red panda");
     await enter(session, "Robert Plant");
     const { entries, text, correction } = session.state.get();
@@ -88,7 +88,7 @@ describe("an entry that isn't a name", () => {
   });
 
   it("is marked once however often it is typed", async () => {
-    const { session } = playWith({ "red panda": { result: "not-counted" } });
+    const { session } = playWith({ "red panda": { result: "not_counted" } });
     await enter(session, "red panda");
     await enter(session, "red panda");
     expect(session.state.get()).toMatchObject({ text: "", entries: [{ kind: "not-counted", text: "red panda" }] });
@@ -96,7 +96,7 @@ describe("an entry that isn't a name", () => {
 });
 
 describe("a correction", () => {
-  const misspelt = () => playWith({ "Robert Patinson": { result: "correction", name: "Robert Pattinson" }, "Robert Pattinson": { result: "accepted", ...PATTINSON } });
+  const misspelt = () => playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Pattinson": { result: "accepted", ...PATTINSON } });
 
   it("is offered above the input, which keeps what was typed, and adds no entry", async () => {
     const { session } = misspelt();
@@ -115,7 +115,7 @@ describe("a correction", () => {
   });
 
   it("is dismissed by typing anything else, and Enter then submits what is typed", async () => {
-    const { session, sent } = playWith({ "Robert Patinson": { result: "correction", name: "Robert Pattinson" }, "Robert Plant": { result: "accepted", ...PLANT } });
+    const { session, sent } = playWith({ "Robert Patinson": { result: "corrected", name: "Robert Pattinson" }, "Robert Plant": { result: "accepted", ...PLANT } });
     await enter(session, "Robert Patinson");
     session.type("Robert Plant");
     expect(session.state.get().correction).toBeNull();
@@ -129,7 +129,7 @@ describe("a correction", () => {
     session.type("Robert Patinson");
     const checked = session.submit();
     session.type("Ricky");
-    answers[0]!({ result: "correction", name: "Robert Pattinson" });
+    answers[0]!({ result: "corrected", name: "Robert Pattinson" });
     await checked;
     expect(session.state.get()).toEqual({ text: "Ricky", isChecking: false, correction: null, entries: [] });
   });
@@ -167,7 +167,7 @@ describe("an entry that can't be taken", () => {
   });
 
   it("is dropped when it came too late, with the input left as it is", async () => {
-    const { session } = playWith({ "Robert Plant": { result: "too-late" } });
+    const { session } = playWith({ "Robert Plant": { result: "too_late" } });
     await enter(session, "Robert Plant");
     expect(session.state.get()).toEqual({ text: "Robert Plant", isChecking: false, correction: null, entries: [] });
   });

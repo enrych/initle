@@ -93,19 +93,19 @@ export type FeedbackRequest = {
 };
 
 /**
- * What became of an entry, the text a player typed for a game's initials:
+ * What became of an entry, the text a player typed for a game's initials, in the words the server's check uses:
  * - `accepted`: a name that fits, credited to the player now.
- * - `already-found`: a name that fits and the player already has; a thing counts once.
- * - `correction`: a near-certain misspelling of `name`. Nothing is credited: sending `name` as an entry accepts it.
- * - `not-counted`: no name that fits.
- * - `too-late`: it arrived after the game's time ran out.
+ * - `already_found`: a name that fits and the player already has; a thing counts once.
+ * - `corrected`: a near-certain misspelling of `name`. Nothing is credited: sending `name` as an entry accepts it.
+ * - `not_counted`: no name that fits.
+ * - `too_late`: it arrived after the game's time ran out.
  */
 export type EntryResult =
   | ({ result: "accepted" } & IndexedName)
-  | ({ result: "already-found" } & IndexedName)
-  | { result: "correction"; name: string }
-  | { result: "not-counted" }
-  | { result: "too-late" };
+  | ({ result: "already_found" } & IndexedName)
+  | { result: "corrected"; name: string }
+  | { result: "not_counted" }
+  | { result: "too_late" };
 
 /** POST /api/solo/games: a game of the length the player picked. */
 export type SoloStartRequest = { durationMs: RoundLengthMs };
@@ -122,7 +122,7 @@ export type SoloEntryRequest = { token: string; text: string; foundNameIds: Name
 /** POST /api/solo/reveal, once the game's time has run out. `foundNameIds`: as for an entry. */
 export type SoloRevealRequest = { token: string; foundNameIds: NameId[] };
 
-/** `missed`: the best-known names for the game's initials that the player didn't find. */
+/** `missed`: the well-known names for the game's initials that the player didn't find, most famous first. */
 export type SoloReveal = { missed: IndexedName[] };
 
 /** What a player may say of an entry once their game is over: one they typed should have counted, or a name they were credited shouldn't. */

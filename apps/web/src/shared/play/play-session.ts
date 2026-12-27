@@ -88,16 +88,16 @@ function findEntryToSend(state: PlayState): string | null {
 
 function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayState {
   const isInputUntouched = state.text === sent;
-  if (answer.result === "too-late") return state;
-  if (answer.result === "correction") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
+  if (answer.result === "too_late") return state;
+  if (answer.result === "corrected") return isInputUntouched ? { ...state, correction: { typed: sent, name: answer.name } } : state;
   // Only what was sent is cleared: anything typed while it was being checked stays for the next Enter.
   const text = isInputUntouched ? "" : state.text;
   return { ...state, text, entries: addEntry(state.entries, toPlayEntry(sent, answer)) };
 }
 
-function toPlayEntry(sent: string, answer: Exclude<EntryResult, { result: "correction" | "too-late" }>): PlayEntry {
+function toPlayEntry(sent: string, answer: Exclude<EntryResult, { result: "corrected" | "too_late" }>): PlayEntry {
   if (answer.result === "accepted") return { kind: "found", nameId: answer.nameId, name: answer.name };
-  if (answer.result === "already-found") return { kind: "already-found", name: answer.name };
+  if (answer.result === "already_found") return { kind: "already-found", name: answer.name };
   return { kind: "not-counted", text: sent };
 }
 

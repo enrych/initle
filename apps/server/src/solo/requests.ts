@@ -2,6 +2,7 @@
 import {
   ENTRY_MAX_LENGTH,
   ENTRY_REPORT_KINDS,
+  EntryText,
   ROUND_LENGTHS_MS,
   SECOND_MS,
   type SoloEntryRequest as SoloEntryBody,
@@ -17,7 +18,6 @@ const TOKEN_MAX_LENGTH = 512;
 const FOUND_NAMES_MAX = 300;
 
 const Token = z.string().min(1).max(TOKEN_MAX_LENGTH);
-const EntryText = z.string().trim().min(1).max(ENTRY_MAX_LENGTH);
 const FoundNameIds = z.array(z.number().int().positive()).max(FOUND_NAMES_MAX);
 
 export const SoloStartRequest = z.strictObject({ durationMs: z.literal(ROUND_LENGTHS_MS) }) satisfies z.ZodType<SoloStartBody>;

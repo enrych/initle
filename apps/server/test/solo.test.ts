@@ -66,7 +66,7 @@ function alterToken(token: string, change: Partial<SoloGame>): string {
 
 /** Makes INITIALS the only playable initials: the settings ask for as many well-known names as NAMES has, and a rebuild. */
 async function buildPlayableInitials() {
-  await db.prepare("UPDATE playable_settings SET well_known_fame = 1, min_well_known = ?, rebuilt_at = NULL").bind(NAMES.length).run();
+  await db.prepare("UPDATE name_settings SET well_known_fame = 1, min_well_known = ?, playable_rebuilt_at = NULL").bind(NAMES.length).run();
   await rebuildPlayableInitialsIfDue(db, START);
 }
 
@@ -128,20 +128,20 @@ describe("an entry", () => {
     const game = await startGame();
     const plant = nameIds["Robert Plant"]!;
     const again = await enter(game, "robert plant", [nameIds["Robert Pattinson"]!, plant]);
-    expect(again).toEqual({ status: 200, body: { result: "already-found", nameId: plant, name: "Robert Plant" } });
+    expect(again).toEqual({ status: 200, body: { result: "already_found", nameId: plant, name: "Robert Plant" } });
   });
 
   it("that is misspelt is offered its correction, credited only when the corrected name is sent, and queued as corrected", async () => {
     const game = await startGame();
-    expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "correction", name: "Robert Pattinson" } });
+    expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson" } });
     expect(await reviews()).toEqual([{ kind: "corrected", initials: INITIALS, text: "robert patinson", count: 1 }]);
   });
 
   it("that is no name for the initials is not counted, and queued once with a count", async () => {
     const game = await startGame();
-    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "not-counted" } });
-    expect(await enter(game, "red panda")).toEqual({ status: 200, body: { result: "not-counted" } });
+    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "not_counted" } });
+    expect(await enter(game, "red panda")).toEqual({ status: 200, body: { result: "not_counted" } });
     expect(await reviews()).toEqual([{ kind: "not_counted", initials: INITIALS, text: "red panda", count: 2 }]);
   });
 
@@ -150,8 +150,8 @@ describe("an entry", () => {
     vi.setSystemTime(game.endsAt - 1);
     expect((await enter(game, "Robert Plant")).body.result).toBe("accepted");
     vi.setSystemTime(game.endsAt);
-    expect(await enter(game, "Ricky Ponting")).toEqual({ status: 200, body: { result: "too-late" } });
-    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "too-late" } });
+    expect(await enter(game, "Ricky Ponting")).toEqual({ status: 200, body: { result: "too_late" } });
+    expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "too_late" } });
     expect(await reviews()).toEqual([]);
   });
 

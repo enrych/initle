@@ -9,7 +9,6 @@ export * from "./api";
 export * from "./avatar";
 export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export * from "./room/types";
-export { ENTRY_MAX_LENGTH } from "./names/spellings";
 export type { IndexedName, NameId, RoundsEvent, ScoredName } from "./rounds/room";
 export { ROUND_REVEAL_MS } from "./rounds/round";
 export * from "./rounds/settings";
