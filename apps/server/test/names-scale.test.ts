@@ -11,7 +11,7 @@ import { type Entry, SOUND_ALIKES_MAX, checkEntry } from "../src/names/entry-che
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { NAMES_INDEX } from "../src/names/index-queries";
 import { drawInitials } from "../src/names/initials-draw";
-import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { PLAYABLE } from "../src/names/playable-initials-repo";
 import { addName, countingDb, db, explain, loadNamesSeed, orm, rowsRead, sqlOf } from "./helpers";
 import { seedSyntheticNames } from "./synthetic-names";
@@ -195,7 +195,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     expect(countPlan).toMatch(/SEARCH name_spellings USING COVERING INDEX name_spellings_fame \(initials>\? AND initials<\?\)/);
 
     const rebuildStart = performance.now();
-    const playable = (await rebuildPlayableInitialsIfDue(db, Date.now()))!;
+    const playable = (await rebuildPlayableInitialsIfAsked(db, Date.now()))!;
     const rebuildMs = performance.now() - rebuildStart;
     expect(playable).toBeGreaterThan(100);
 
@@ -227,7 +227,7 @@ describe(`the names index at ${NAMES.toLocaleString("en")} names`, () => {
     const cost = {
       // An hour of the job when nothing is asked for and every date ahead is picked.
       hourlyJobIdle: await costOf(async (on) => {
-        await rebuildPlayableInitialsIfDue(on, Date.now());
+        await rebuildPlayableInitialsIfAsked(on, Date.now());
         await pickDailiesAhead(on, Date.parse("2030-01-01T12:00:00Z"));
       }),
       drawOfTen: await costOf((on) => drawInitials(on, 10)),

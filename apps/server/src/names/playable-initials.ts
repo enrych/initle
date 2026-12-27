@@ -12,7 +12,7 @@ const FIRST_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
  * database starts asked, the import asks when it finishes, and a changed setting asks by itself. Returns how many
  * are playable, or null when no rebuild was asked for.
  */
-export async function rebuildPlayableInitialsIfDue(db: D1Database, now: number): Promise<number | null> {
+export async function rebuildPlayableInitialsIfAsked(db: D1Database, now: number): Promise<number | null> {
   const settings = await readPlayableSettings(db);
   if (settings.playable_rebuilt_at !== null) return null;
   const playable = await countPlayableInitials(db, settings);

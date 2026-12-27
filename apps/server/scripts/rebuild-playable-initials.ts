@@ -3,7 +3,7 @@
 // left alone. Usage, from apps/server: tsx scripts/rebuild-playable-initials.ts [--persist-to <wrangler's state directory>]
 import { parseArgs } from "node:util";
 import { getPlatformProxy } from "wrangler";
-import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 
 /** Where wrangler keeps local state inside the directory its --persist-to names. */
 const STATE_VERSION_DIRECTORY = "v3";
@@ -14,7 +14,7 @@ const persist = values["persist-to"] ? { path: `${values["persist-to"]}/${STATE_
 // and only the database is used.
 const local = await getPlatformProxy<{ DB: D1Database }>({ configPath: "wrangler.jsonc", persist });
 try {
-  const playable = await rebuildPlayableInitialsIfDue(local.env.DB, Date.now());
+  const playable = await rebuildPlayableInitialsIfAsked(local.env.DB, Date.now());
   if (playable === 0) throw new Error("No initials are playable: is the names seed (seeds/names.sql) loaded?");
 } finally {
   await local.dispose();

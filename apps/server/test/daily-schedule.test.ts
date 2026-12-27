@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NO_REPEAT_DAYS, pickDailiesAhead, pickDaily } from "../src/daily/schedule";
 import worker from "../src/index";
-import { rebuildPlayableInitialsIfDue } from "../src/names/playable-initials";
+import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { countingDb, db, loadNamesSeed } from "./helpers";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
@@ -51,7 +51,7 @@ function shortestRepeat(picked: readonly Daily[]): number | null {
 
 beforeAll(async () => {
   await loadNamesSeed();
-  await rebuildPlayableInitialsIfDue(db, NOW);
+  await rebuildPlayableInitialsIfAsked(db, NOW);
 });
 
 // One database for the whole file: each test starts with the seed's playable initials and no Daily.
@@ -61,7 +61,7 @@ afterEach(async () => {
     db.prepare("DELETE FROM dailies"),
     db.prepare("INSERT OR REPLACE INTO name_settings (id, well_known_fame, min_well_known, playable_rebuilt_at) VALUES (1, 100000, 15, NULL)"),
   ]);
-  await rebuildPlayableInitialsIfDue(db, NOW);
+  await rebuildPlayableInitialsIfAsked(db, NOW);
 });
 
 describe("the Daily's schedule", () => {
@@ -160,7 +160,7 @@ describe("the Daily's schedule", () => {
 describe("the hourly job", () => {
   const runScheduled = (testEnv: Env) => worker.scheduled({ scheduledTime: NOW, cron: "0 * * * *", noRetry() {} }, testEnv);
 
-  it("rebuilds the playable initials when due, then picks the Dailies from them", async () => {
+  it("rebuilds the playable initials when asked, then picks the Dailies from them", async () => {
     await db.batch([db.prepare("DELETE FROM playable_initials"), db.prepare("UPDATE name_settings SET playable_rebuilt_at = NULL")]);
     await runScheduled({ ...env, MAINTENANCE: "" } as Env);
     expect(await playableCount()).toBeGreaterThan(0);
