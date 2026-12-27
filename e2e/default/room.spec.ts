@@ -88,3 +88,18 @@ test("a TV's stage screen shows the lobby, and reconnects on its own after its c
 
   for (const bot of [ana, ben]) bot.close();
 });
+
+test("a TV whose first connect fails says it is reconnecting, then shows the lobby", async ({ baseURL, newContext }) => {
+  const [ana] = await seatBots(baseURL!, ["Ana"]);
+  const tv = await (await newContext(TV)).newPage();
+  let connects = 0;
+  await tv.routeWebSocket(/\/parties\/room\//, (socket) => {
+    if (++connects === 1) return void socket.close();
+    socket.connectToServer();
+  });
+  await tv.goto(`${baseURL}/stage/${ana.view().code}`);
+  await expect(tv.getByText("Reconnecting…")).toBeVisible();
+  await expect(tv.getByText("Ana", { exact: true })).toBeVisible();
+  await expect(tv.getByText("Reconnecting…")).toBeHidden();
+  ana.close();
+});

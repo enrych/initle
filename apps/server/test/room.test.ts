@@ -41,7 +41,7 @@ describe("a saved room", () => {
     await runInDurableObject(roomStub(code), async (_room, state) => {
       await state.storage.put("rounds-room", { room: { ...initialRoundsRoom(code), created: true, settings: { roundCount: 7, roundMs: 60_000 } } });
     });
-    expect(await (await getServerByName(env.Room, code)).status()).toEqual({ exists: true, phase: "lobby", players: 0, full: false });
+    expect(await (await getServerByName(env.Room, code)).status()).toEqual({ exists: true, phase: "lobby", full: false });
     await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000 }));
   });
 

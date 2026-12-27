@@ -43,8 +43,7 @@
     { "name": "PLAY_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
     { "name": "WRITE_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } },
     { "name": "FEEDBACK_LIMITER", "namespace_id": "1006", "simple": { "limit": 5, "period": 60 } },
-    { "name": "FEEDBACK_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } },
-    { "name": "STAGE_LIMITER", "namespace_id": "1008", "simple": { "limit": 60, "period": 60 } }
+    { "name": "FEEDBACK_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
   // In-app feedback (src/feedback/), emailed to the owner through Cloudflare Email Sending. The recipient is the
   // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback is only
