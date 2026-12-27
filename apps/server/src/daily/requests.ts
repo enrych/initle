@@ -3,7 +3,6 @@ import {
   type DailyEntryRequest as DailyEntryBody,
   type DailyReportRequest as DailyReportBody,
   type DailyResultRequest as DailyResultBody,
-  ENTRY_MAX_LENGTH,
   EntryReceiptText,
   EntryText,
 } from "@initle/core";
@@ -18,5 +17,3 @@ export const DailyEntryRequest = z.strictObject({ day: Day, text: EntryText }) s
 export const DailyResultRequest = z.strictObject({ day: Day }) satisfies z.ZodType<DailyResultBody>;
 export const DailyReportRequest = z.strictObject({ day: Day, receipt: EntryReceiptText }) satisfies z.ZodType<DailyReportBody>;
 
-export const DAILY_ENTRY_INVALID = { other: "Bad request.", fields: { text: `Type a name of up to ${ENTRY_MAX_LENGTH} characters.` } };
-export const DAILY_REQUEST_INVALID = { other: "Bad request." };
