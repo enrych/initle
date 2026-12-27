@@ -324,14 +324,30 @@ export const nameSpellings = sqliteTable(
     check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
     check("name_spellings_fame", sql`fame >= 0`),
-    index("name_spellings_sound").on(t.initials, t.sound_key),
+    index("name_spellings_sound").on(t.initials, t.sound_key, sql`fame DESC`, t.match_key),
     index("name_spellings_name_id").on(t.name_id),
     index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),
   ],
 );
 
+export const nameSettings = sqliteTable(
+  "name_settings",
+  {
+    id: integer().primaryKey(),
+    well_known_fame: integer().notNull(),
+    min_well_known: integer().notNull().default(15),
+    playable_rebuilt_at: integer(),
+  },
+  () => [
+    check("name_settings_id", sql`id = 1`),
+    check("name_settings_well_known_fame", sql`well_known_fame >= 0`),
+    check("name_settings_min_well_known", sql`min_well_known >= 1`),
+  ],
+);
+
 /** What the owner ruled of a spelling: it counts though the index lacks it, or doesn't though the index has it. */
-export const NAME_RULINGS = ["allow", "deny"] as const;
+export const NAME_RULING = { ALLOW: "allow", DENY: "deny" } as const;
+export const NAME_RULINGS = [NAME_RULING.ALLOW, NAME_RULING.DENY] as const;
 
 export const nameRulings = sqliteTable(
   "name_rulings",
@@ -373,21 +389,6 @@ export const entryReviews = sqliteTable(
     check("entry_reviews_count", sql`count >= 1`),
     check("entry_reviews_corrected_names", sql`(kind = 'corrected') = (corrected_name_id IS NOT NULL)`),
     index("entry_reviews_corrected_name_id").on(t.corrected_name_id).where(sql`corrected_name_id IS NOT NULL`),
-  ],
-);
-
-export const playableSettings = sqliteTable(
-  "playable_settings",
-  {
-    id: integer().primaryKey(),
-    well_known_fame: integer().notNull(),
-    min_well_known: integer().notNull(),
-    rebuilt_at: integer(),
-  },
-  () => [
-    check("playable_settings_id", sql`id = 1`),
-    check("playable_settings_well_known_fame", sql`well_known_fame >= 0`),
-    check("playable_settings_min_well_known", sql`min_well_known >= 1`),
   ],
 );
 

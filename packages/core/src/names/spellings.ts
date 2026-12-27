@@ -3,12 +3,6 @@
 import { soundKey } from "./sound-key";
 import { splitWords, type Word } from "./words";
 
-/**
- * The most characters a player's entry may have, for the inputs, routes and sockets that take one: no name typed in a
- * round is longer, and the server's work on an entry grows with its length.
- */
-export const ENTRY_MAX_LENGTH = 80;
-
 /** One accepted way to type a name: its initials ("SM") and its match key ("spiderman"). */
 export type NameSpelling = { initials: string; matchKey: string; soundKey: string };
 
