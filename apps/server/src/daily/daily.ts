@@ -12,11 +12,10 @@ import {
   EntryReportKind,
   type EntryResult,
   type FoundName,
-  type IndexedName,
   phaseClock,
 } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
-import { answerEntry } from "../names/entry-answer";
+import { type CreditFind, TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, dailyGame, signReceipt } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
@@ -46,7 +45,8 @@ type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: 
 /** The row DAILY_GAMES.withDaily reads, when the date has a Daily. */
 type DailyWithGameRow = { initials: string; started_at: number | null; ended_at: number | null };
 
-const TOO_LATE: EntryResult = { result: "too_late" };
+/** A name the game found, as DAILY_GAMES.finds reads it. */
+type GameFind = { nameId: number; name: string; text: string | null };
 
 /** The Daily of the player's today, as it stands for them at `now`; nothing is started or changed. */
 export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: number): Promise<DailyToday> {
@@ -83,7 +83,7 @@ export async function checkDailyEntry(env: DailyEnv, player: Player, request: Da
   if (!isTakingEntries(game, receivedAt)) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, receivedAt);
-  return answerEntry(secret, entry, check, async (nameId) => (await DAILY_GAMES.addFind(orm, game.key, nameId, receivedAt)).length > 0);
+  return answerEntry(secret, entry, check, creditFindTo(orm, game.key, request.text, receivedAt));
 }
 
 /**
@@ -159,6 +159,11 @@ function startedGameOf(env: DailyEnv, key: GameKey, row: DailyWithGameRow): Star
   return { key, initials: row.initials, startedAt: row.started_at, endsAt, endedAt: row.ended_at };
 }
 
+/** Credits a name found by `text` at `at` to the game: it counts once, and not once the game has ended. */
+function creditFindTo(orm: Database, key: GameKey, text: string, at: number): CreditFind {
+  return async ({ nameId }) => ((await DAILY_GAMES.addFind(orm, key, { nameId, text }, at)).length > 0 ? "counted" : "already-found");
+}
+
 /** An ended game takes no entries, even inside its time: its count is settled. */
 const isTakingEntries = (game: StartedGame, receivedAt: number) => game.endedAt === null && receivedAt < game.endsAt;
 
@@ -172,17 +177,22 @@ function endGameStatements(orm: Database, key: GameKey, now: number) {
   return [DAILY_GAMES.end(orm, key, now), streakAfterPlaying(orm, key.playerId, key.day, now)] as const;
 }
 
-async function buildPlayingGame(secret: string, game: StartedGame, finds: IndexedName[]): Promise<DailyGame> {
+async function buildPlayingGame(secret: string, game: StartedGame, finds: GameFind[]): Promise<DailyGame> {
   return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, placeOf(game), finds) };
 }
 
-async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: IndexedName[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
+async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: GameFind[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
   const missed = await famousMissed(db, game.initials, finds.map((find) => find.nameId));
   return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, placeOf(game), finds), missed, ...streak };
 }
 
-/** Each name found with the receipt that reports it as one that shouldn't count. */
-async function withReceipts(secret: string, place: EntryPlace, finds: IndexedName[]): Promise<FoundName[]> {
+/**
+ * Each name found with the receipt that reports it as one that shouldn't count: the one its live answer carried, for
+ * the text the player typed (answerEntry).
+ */
+async function withReceipts(secret: string, place: EntryPlace, finds: GameFind[]): Promise<FoundName[]> {
   const kind = EntryReportKind.SHOULD_NOT_COUNT;
-  return Promise.all(finds.map(async (find) => ({ ...find, receipt: await signReceipt(secret, { ...place, text: find.name, kind }) })));
+  return Promise.all(
+    finds.map(async ({ nameId, name, text }) => ({ nameId, name, receipt: await signReceipt(secret, { ...place, text: text ?? name, kind }) })),
+  );
 }

@@ -1,7 +1,7 @@
 // Solo practice: random initials, a clock the player picked, and nothing kept. The game itself is a signed token the
 // browser holds (game-token.ts), so every use case here starts by reading it back.
 import { type EntryResult, type RoundLengthMs, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, phaseClock } from "@initle/core";
-import { answerEntry } from "../names/entry-answer";
+import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
@@ -13,8 +13,6 @@ import { timeScale } from "../platform/time-scale";
 import { type StartedGame, readGame, signGame } from "./game-token";
 
 type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
-
-const TOO_LATE: EntryResult = { result: "too_late" };
 
 /** A new game of `durationMs`, asked for at `receivedAt`, on initials drawn at random from the playable ones. */
 export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, receivedAt: number): Promise<SoloGame> {
@@ -35,7 +33,7 @@ export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, re
   const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, receivedAt);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
-  return answerEntry(secret, entry, check, async (nameId) => !request.foundNameIds.includes(nameId));
+  return answerEntry(secret, entry, check, async ({ nameId }) => (request.foundNameIds.includes(nameId) ? "already-found" : "counted"));
 }
 
 /** The famous names the player missed, once the game is over: never earlier, when they could still be typed. */

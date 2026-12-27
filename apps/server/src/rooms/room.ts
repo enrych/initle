@@ -1,7 +1,6 @@
 import {
   CONFIG,
   ENTRY_NOT_CHECKED,
-  EntryReportKind,
   type EntryResult,
   type ErrorCode,
   emojiAvatar,
@@ -14,6 +13,8 @@ import {
   SocketRole,
   toRoundsView,
   type ClientMessage,
+  type FindOutcome,
+  type IndexedName,
   type InviteTarget,
   type OpenRound,
   type RoomStatus,
@@ -25,7 +26,8 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
-import { type EntryPlace, type EntryReceipt, roomRound, signReceipt } from "../names/entry-receipt";
+import { TOO_LATE, answerEntry } from "../names/entry-answer";
+import { type EntryPlace, roomRound } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
@@ -36,7 +38,7 @@ import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { InFlightWork } from "./in-flight";
 import { MessageWindows } from "./message-windows";
-import { EntryBudgets, TOO_LATE, checkEntryInTime, findReplyOf, readEntryReceipt, roomSigningSecret } from "./round-entries";
+import { EntryBudgets, checkEntryInTime, readEntryReceipt, roomSigningSecret } from "./round-entries";
 import { findRoundMisses } from "./round-misses";
 import { seatToken } from "./seat-tokens";
 import { socketRole } from "./socket-role";
@@ -69,11 +71,11 @@ const TOO_FAST = "Slow down.";
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 type ReportMessage = Extract<ClientMessage, { type: "report" }>;
+/** An entry as the room received it: from which seat, and when. */
+type ReceivedEntry = EntryMessage & { playerId: string; receivedAt: number };
 /** Why the room turned a message away, as the sender is told. */
 type Refusal = { code: ErrorCode; message: string };
 type ReportRefusal = { code: ReportRefusalCode; message: string };
-/** Signs an entry's receipt, for the report it may take from the reveal. */
-type SignEntryReceipt = (receipt: EntryReceipt) => Promise<string>;
 
 /**
  * One Durable Object per room code. Holds the authoritative game state, runs the pure reducer from
@@ -236,8 +238,7 @@ export class Room extends Server<Env> {
     if (secret === null) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ROOMS_UNAVAILABLE });
     const place = this.placeTakingEntriesAt(receivedAt);
     if (place === null) return this.replyToEntry(conn, entry.entryId, TOO_LATE);
-    const signEntryReceipt = (receipt: EntryReceipt) => signReceipt(secret, receipt);
-    await this.entryChecks.track(this.checkAndRecord(conn, playerId, entry, place, receivedAt, signEntryReceipt));
+    await this.entryChecks.track(this.checkAndRecord(conn, { ...entry, playerId, receivedAt }, place, secret));
   }
 
   /** In maintenance a game or an entry would write to the review queue: refused, as Solo's are. */
@@ -267,22 +268,21 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * A name found is recorded by the engine, which says what became of it. A correction or an entry that didn't count
-   * goes only to the typist and the room keeps nothing of it: saving it would show everyone that someone missed.
+   * Answered as in every mode (answerEntry). A name found is recorded by the engine, which says what became of it. A
+   * correction or an entry that didn't count goes only to the typist and the room keeps nothing of it: saving it would
+   * show everyone that someone missed.
    */
-  private async checkAndRecord(conn: Connection<ConnState>, playerId: string, entry: EntryMessage, place: EntryPlace, receivedAt: number, signEntryReceipt: SignEntryReceipt) {
-    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, receivedAt);
+  private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
+    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, entry.receivedAt);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: "TRY_AGAIN", message: ENTRY_NOT_CHECKED });
-    if (check.result === "corrected") return this.replyToEntry(conn, entry.entryId, { result: "corrected", name: check.name });
-    if (check.result === "not_counted") {
-      const receipt = await signEntryReceipt({ ...place, text: entry.text, kind: EntryReportKind.SHOULD_COUNT });
-      return this.replyToEntry(conn, entry.entryId, { result: "not_counted", receipt });
-    }
-    const found = { nameId: check.nameId, name: check.name };
+    const result = await answerEntry(secret, { ...place, text: entry.text }, check, (found) => this.recordFind(entry, found));
+    this.replyToEntry(conn, entry.entryId, result);
+  }
+
+  /** The engine's record of a name found by `entry`: what became of it. */
+  private async recordFind({ playerId, receivedAt }: ReceivedEntry, found: IndexedName): Promise<FindOutcome> {
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
-    const outcome = events.find((event) => event.type === "find-result")!.outcome;
-    const signCounted = () => signEntryReceipt({ ...place, text: found.name, kind: EntryReportKind.SHOULD_NOT_COUNT });
-    this.replyToEntry(conn, entry.entryId, await findReplyOf(outcome, found, signCounted));
+    return events.find((event) => event.type === "find-result")!.outcome;
   }
 
   private replyToEntry(conn: Connection<ConnState>, entryId: number, result: EntryResult) {

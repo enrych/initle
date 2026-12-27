@@ -428,6 +428,20 @@ describe("a reveal", () => {
     });
   });
 
+  it("reports a name found by the text its typist typed, not the name it counted as", async () => {
+    await inRoom(async (room, seats) => {
+      await startGame(room, seats.ana);
+      const typed = `${nameFor(room, 0)}!`;
+      await enter(room, seats.ben, typed);
+      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[nameFor(room, 0)], name: nameFor(room, 0) }]);
+      const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      expect(await report(room, seats.ben, found!)).toEqual(ACCEPTED);
+      expect(await reviews()).toEqual([{ kind: "should_not_count", initials: roundInitials(room), text: typed.toLowerCase(), count: 1 }]);
+    });
+  });
+
   it("refuses a receipt from another room's round, though under the same initials", async () => {
     const receiptsByInitials: Record<string, string> = {};
     await inRoom(async (room, { ana, ben }) => {

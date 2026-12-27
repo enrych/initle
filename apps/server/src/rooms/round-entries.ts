@@ -1,7 +1,5 @@
 // What a room does with a player's entry besides recording it: its budget, its check against the names index (within a
-// time limit), and the receipt a report from the reveal is sent with. Replies are in the words Solo and the Daily use
-// (core EntryResult).
-import type { EntryResult, FindOutcome, IndexedName } from "@initle/core";
+// time limit), and the receipt a report from the reveal is sent with.
 import { type EntryCheck, checkEntry } from "../names/entry-check";
 import { type EntryPlace, type EntryReceipt, readReceipt } from "../names/entry-receipt";
 import { HttpError } from "../platform/errors";
@@ -20,8 +18,6 @@ export const ROOM_ENTRY_LIMIT = 300;
 export const ENTRY_WINDOW_MS = 60_000;
 /** How long an entry's check may take before its typist is told to send it again. A round's end waits this long at most. */
 export const ENTRY_CHECK_TIMEOUT_MS = 3_000;
-
-export const TOO_LATE: EntryResult = { result: "too_late" };
 
 /** The one key the room's own entry count is kept under. */
 const WHOLE_ROOM = "room";
@@ -47,16 +43,6 @@ export async function checkEntryInTime(db: D1Database, initials: string, text: s
     logFailure("Checking a room entry failed", e);
     return null;
   }
-}
-
-/**
- * A name the index accepted, as the room recorded it: the engine's outcome, never worked out again here. Only a name
- * credited now carries a receipt (`signCounted`), so it can be reported once.
- */
-export async function findReplyOf(outcome: FindOutcome, found: IndexedName, signCounted: () => Promise<string>): Promise<EntryResult> {
-  if (outcome === "counted") return { result: "accepted", receipt: await signCounted(), ...found };
-  if (outcome === "already-found") return { result: "already_found", ...found };
-  return TOO_LATE;
 }
 
 /**

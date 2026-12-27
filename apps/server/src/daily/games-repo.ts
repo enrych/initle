@@ -6,6 +6,9 @@ import type { Database } from "@initle/db/d1";
 /** A player's game of one Daily, by the Daily's number. */
 export type GameKey = { playerId: number; day: number };
 
+/** A name found, and the text the player typed for it. */
+type TypedFind = { nameId: number; text: string };
+
 const isGame = (t: typeof dailyGames | typeof dailyFinds, { playerId, day }: GameKey) => and(eq(t.player_id, playerId), eq(t.daily_date, dayDate(day)));
 
 export const DAILY_GAMES = {
@@ -52,17 +55,23 @@ export const DAILY_GAMES = {
       .set({ ended_at: at, names_found: sql`(${orm.select({ found: sql<number>`COUNT(*)` }).from(dailyFinds).where(isGame(dailyFinds, key))})` })
       .where(and(isGame(dailyGames, key), isNull(dailyGames.ended_at))),
   /**
-   * Credits the game with a name found at `at`, in one statement only while the game has not ended: an end in between
+   * Credits the game with a name found at `at`, as the player typed it, in one statement only while the game has not ended: an end in between
    * the check and this leaves names_found and the finds in step. A list of the one row added, empty when the game
    * already has the name or has ended. The time isn't checked here: started_at never changes, so the caller's check
    * of `at` against the clock can't go stale.
    */
-  addFind: (orm: Database, key: GameKey, nameId: number, at: number) =>
+  addFind: (orm: Database, key: GameKey, find: TypedFind, at: number) =>
     orm
       .insert(dailyFinds)
       .select(
         new QueryBuilder()
-          .select({ player_id: dailyGames.player_id, daily_date: dailyGames.daily_date, name_id: sql`${nameId}`.as("name_id"), found_at: sql`${at}`.as("found_at") })
+          .select({
+            player_id: dailyGames.player_id,
+            daily_date: dailyGames.daily_date,
+            name_id: sql`${find.nameId}`.as("name_id"),
+            found_at: sql`${at}`.as("found_at"),
+            text: sql`${find.text}`.as("text"),
+          })
           .from(dailyGames)
           .where(and(isGame(dailyGames, key), isNull(dailyGames.ended_at))),
       )
@@ -76,10 +85,10 @@ export const DAILY_GAMES = {
       .where(and(isNull(dailyGames.ended_at), lt(dailyGames.started_at, startedBefore)))
       .orderBy(dailyGames.started_at)
       .limit(limit),
-  /** The names the game found, oldest first. */
+  /** The names the game found, oldest first, each with the text it was found by (null on finds made before 0036). */
   finds: (orm: Database, key: GameKey) =>
     orm
-      .select({ nameId: names.id, name: names.name })
+      .select({ nameId: names.id, name: names.name, text: dailyFinds.text })
       .from(dailyFinds)
       .innerJoin(names, eq(names.id, dailyFinds.name_id))
       .where(isGame(dailyFinds, key))
