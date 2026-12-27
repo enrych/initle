@@ -23,9 +23,15 @@ export function namesTypedAsShown(names: SeededName[], initials: string): Seeded
   return names.filter((name) => name.initials === initials && spellingsOf(name.name).some((spelling) => spelling.initials === initials));
 }
 
-/** A name to type for `initials` (one that fits them as it is shown), and the best-known other name for them. */
+/** The server corrects no name shorter than this (apps/server/src/names/misspelling.ts): one slip off is as often another name. */
+const CORRECTED_MIN_LETTERS = 5;
+
+/**
+ * A name to type for `initials` (one that fits them as it is shown, long enough to be corrected when misspelt), and
+ * the best-known other name for them.
+ */
 export function pickNames(names: SeededName[], initials: string) {
-  const toFind = namesTypedAsShown(names, initials)[0]!;
+  const toFind = namesTypedAsShown(names, initials).find((name) => name.name.replace(/\P{L}/gu, "").length >= CORRECTED_MIN_LETTERS)!;
   const bestKnownOther = names.find((name) => name.initials === initials && name.name_id !== toFind.name_id)!;
   return { toFind: toFind.name, bestKnownOther: bestKnownOther.name };
 }
@@ -33,5 +39,11 @@ export function pickNames(names: SeededName[], initials: string) {
 /** Letters no name is spelt with. */
 export const NOT_A_NAME = "Zq Xvkjqwzp";
 
-/** `name` one letter too long, a slip the server corrects: its last letter doubled, as a doubled "." or "!" would be ignored. */
-export const misspell = (name: string): string => name.replace(/(\p{L})(?!.*\p{L})/u, "$1$1");
+/**
+ * `name` with two neighbouring letters swapped near its middle, a slip the server corrects. Not a letter added at the
+ * end: that is one slip from the name's plural or adjective too ("Australiaa"), a tie the server never corrects.
+ */
+export function misspell(name: string): string {
+  const at = name.split("").findIndex((letter, i) => i >= name.length / 2 && /\p{L}/u.test(letter) && /\p{L}/u.test(name[i + 1] ?? "") && letter !== name[i + 1]);
+  return name.slice(0, at) + name[at + 1] + name[at] + name.slice(at + 2);
+}
