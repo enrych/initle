@@ -1,7 +1,7 @@
 // Build: the names index from what fetch cached, as a batch directory: SQL files of at most NAMES_PER_FILE names
 // (publish applies them in order), every name as one JSON line (the seed is picked from them), and review.md.
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
@@ -27,6 +27,9 @@ import { type Article, readArticles, readTitlePages, type Redirect, type TitlePa
 // About 30 MB of SQL a file: wrangler uploads each to D1's import, which takes up to 5 GB.
 const NAMES_PER_FILE = 100_000;
 const NAMES_FILE = "names.jsonl.gz";
+const SQL_FILE = /^names-\d+\.sql$/;
+// Publish's records of the files applied to each database (publish.ts).
+const APPLIED_FILE = /^applied-.*\.txt$/;
 
 /** A name with the allowed classes its item is an instance of (indexes in ALLOWED_CLASSES). */
 export type BuiltName = IndexedName & { classes: number[] };
@@ -197,21 +200,38 @@ function reportOf(run: NamesRun, articles: readonly Article[], built: readonly B
   };
 }
 
+/**
+ * The SQL files written again from a build's names.jsonl.gz, after a change to how names are written (a schema
+ * change): the batch's names unchanged, without the hour of a build. Publish's record of applied files goes too.
+ */
+export async function sqlStep(dir: string): Promise<void> {
+  const built: BuiltName[] = [];
+  for await (const name of readBuiltNames(dir)) built.push(name);
+  for (const file of await readdir(dir)) if (SQL_FILE.test(file) || APPLIED_FILE.test(file)) await rm(join(dir, file));
+  const files = await writeSqlFiles(dir, built);
+  console.log(`Wrote ${dir}: ${built.length} names in ${files} SQL files.`);
+}
+
 /** A batch is written whole: an earlier build's files (one more SQL file, publish's record of applied files) go first. */
 async function writeBatch(dir: string, built: readonly BuiltName[], review: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const files = [];
-  for (let i = 0; i < built.length; i += NAMES_PER_FILE) {
-    const file = join(dir, `names-${String(files.length + 1).padStart(3, "0")}.sql`);
-    await writeFile(file, namesSql(built.slice(i, i + NAMES_PER_FILE)).join("\n") + "\n");
-    files.push(file);
-  }
+  const files = await writeSqlFiles(dir, built);
   await pipeline(
     built.map((name) => `${JSON.stringify(name)}\n`),
     createGzip(),
     createWriteStream(join(dir, NAMES_FILE)),
   );
   await writeFile(join(dir, "review.md"), review);
-  console.log(`Wrote ${dir}: ${built.length} names in ${files.length} SQL files, and review.md.`);
+  console.log(`Wrote ${dir}: ${built.length} names in ${files} SQL files, and review.md.`);
+}
+
+/** The names as SQL files of NAMES_PER_FILE names, applied in order; how many files. */
+async function writeSqlFiles(dir: string, built: readonly BuiltName[]): Promise<number> {
+  let files = 0;
+  for (let i = 0; i < built.length; i += NAMES_PER_FILE) {
+    files++;
+    await writeFile(join(dir, `names-${String(files).padStart(3, "0")}.sql`), namesSql(built.slice(i, i + NAMES_PER_FILE)).join("\n") + "\n");
+  }
+  return files;
 }

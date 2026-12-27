@@ -1,9 +1,8 @@
 // What kind of thing a name is, as the reveal shows it ("film", "person"): one of a small fixed set, from the
 // Wikidata classes its item is an instance of. Data, not code: tune here and run fetch and build again.
-import type { NAME_KINDS } from "@initle/db";
+import type { NameKind } from "@initle/core";
 
-/** A kind a name is shown as: one of the names table's (NAME_KINDS), "other" when it fits none of the table below. */
-export type NameKind = (typeof NAME_KINDS)[number];
+export type { NameKind };
 export const OTHER_KIND: NameKind = "other";
 
 /** A kind and the Wikidata classes whose instances (of the class or any subclass) are of it. */

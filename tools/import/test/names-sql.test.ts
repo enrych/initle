@@ -58,13 +58,13 @@ describe("what the reveal shows", () => {
     const db = migrated();
     const details: NameDetails = { description: "Bishop and theologian (354–430)", kind: "person", year: 354, country: "DZ" };
     apply(db, namesSql([{ ...nameOf(8018, "Augustine of Hippo", ["Saint Augustine"]), details }]));
-    expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual(details);
+    expect(db.prepare("SELECT description, kinds.name AS kind, year, country FROM names JOIN kinds ON kinds.id = names.kind_id").get()).toEqual(details);
     expect(db.prepare("SELECT match_key, spelling FROM name_spellings ORDER BY match_key").all()).toEqual([
       { match_key: "augustineofhippo", spelling: "Augustine of Hippo" },
       { match_key: "saintaugustine", spelling: "Saint Augustine" },
     ]);
     apply(db, namesSql([nameOf(8018, "Augustine of Hippo", ["Saint augustine"])]));
-    expect(db.prepare("SELECT description, kind, year, country FROM names").get()).toEqual({ ...NO_DETAILS });
+    expect(db.prepare("SELECT description, kinds.name AS kind, year, country FROM names JOIN kinds ON kinds.id = names.kind_id").get()).toEqual({ ...NO_DETAILS });
     expect(db.prepare("SELECT spelling FROM name_spellings WHERE match_key = 'saintaugustine'").get()).toEqual({ spelling: "Saint augustine" });
   });
 });

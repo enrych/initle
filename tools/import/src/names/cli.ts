@@ -2,7 +2,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Database, PRODUCTION } from "../d1";
-import { buildStep } from "./build";
+import { buildStep, sqlStep } from "./build";
 import { fetchStep } from "./fetch";
 import { publishStep } from "./publish";
 import { seedStep } from "./seed";
@@ -10,6 +10,7 @@ import { seedStep } from "./seed";
 const USAGE = `Usage: pnpm --filter @initle/import run names <step>
   fetch   --dump YYYYMMDD                 English Wikipedia's dump of that date, Wikidata's classes, a year of page views
   build   [--out DIR] [--local]           the batch: SQL files, names.jsonl.gz, review.md (reads today's puzzles from D1)
+  sql     <batch dir>                     the SQL files again from a build's names.jsonl.gz, after a schema change
   seed    <batch dir>                     the dev and test seed (apps/server/seeds/names.sql), from a build
   publish <batch dir> [--remote | --local [--persist-to DIR]]   writes the batch to D1 (a dry run without either);
           --persist-to names another checkout's dev database (its apps/server/.wrangler/state)`;
@@ -28,6 +29,8 @@ async function main(): Promise<void> {
       return fetchStep({ dumpDate: dumpDate(), today: new Date().toISOString().slice(0, 10) });
     case "build":
       return buildStep({ out: flags.out, db });
+    case "sql":
+      return sqlStep(batchDir());
     case "seed":
       return seedStep(batchDir());
     case "publish":

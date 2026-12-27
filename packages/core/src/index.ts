@@ -24,3 +24,4 @@ export { phaseDurationMs, type RoundTiming } from "./room-state/phases";
 export * from "./api";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { soundKey } from "./names/sound-key";
+export { kindIdOf, NAME_KINDS, type NameKind } from "./names/kinds";

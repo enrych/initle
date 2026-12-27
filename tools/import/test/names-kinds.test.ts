@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NAME_KINDS } from "@initle/db";
+import { NAME_KINDS } from "@initle/core";
 import { KIND_CLASSES, kindOf, OTHER_KIND } from "../src/names/name-kinds";
 
 // Each class's kinds as readFacts finds them: the indexes in KIND_CLASSES of the kinds whose classes it falls under.
@@ -32,6 +32,6 @@ describe("a name's kind", () => {
   it("names every kind but other in the table, once", () => {
     const kinds = KIND_CLASSES.map((k) => k.kind);
     expect(new Set(kinds).size).toBe(kinds.length);
-    expect(new Set([...kinds, OTHER_KIND])).toEqual(new Set(NAME_KINDS));
+    expect(new Set([...kinds, OTHER_KIND])).toEqual(new Set(NAME_KINDS.map((kind) => kind.name)));
   });
 });
