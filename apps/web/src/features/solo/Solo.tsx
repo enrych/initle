@@ -1,6 +1,6 @@
 import { DEFAULT_ROUNDS_SETTINGS, ROUND_LENGTHS_MS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
@@ -92,8 +92,10 @@ function SoloGameScreen({ game, clockOffset, onTimeUp }: RunningGame & { onTimeU
   const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
+  const entries = useRef(play.entries);
+  entries.current = play.entries;
   useEffect(() => {
-    if (hasEnded) onTimeUp(play.entries);
+    if (hasEnded) onTimeUp(entries.current);
   }, [hasEnded]);
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
