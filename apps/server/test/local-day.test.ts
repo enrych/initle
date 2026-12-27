@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 describe("the player's today", () => {
-  it("is their local date: the zone the page sends, else the one stored, else UTC", async () => {
+  it("is their local date: the zone stored, changed by the zone the page sends at most once a day, else UTC", async () => {
     // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
@@ -40,7 +40,12 @@ describe("the player's today", () => {
     expect(await zoneOf(player.id)).toBe("Pacific/Kiritimati");
     // No zone sent: the stored one.
     expect((await openApp(token)).streak).toBe(0);
-    expect((await openApp(token, "Etc/GMT+12")).streak).toBe(4);
+    // Another zone the same day: refused, so no date can be lived twice (or skipped back to) by switching.
+    expect((await openApp(token, "Etc/GMT+12")).streak).toBe(0);
+    expect(await zoneOf(player.id)).toBe("Pacific/Kiritimati");
+    // A day after the last change, the next one is taken.
+    vi.setSystemTime(Date.parse("2027-08-11T12:00:00Z"));
+    await openApp(token, "Etc/GMT+12");
     expect(await zoneOf(player.id)).toBe("Etc/GMT+12");
     expect(Math.abs(localDay("Pacific/Kiritimati", Date.now()) - dayNumber(Date.now()))).toBeLessThanOrEqual(1);
   });

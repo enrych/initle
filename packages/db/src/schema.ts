@@ -91,6 +91,7 @@ export const players = sqliteTable(
     last_solved_date: text(),
     last_played_date: text(),
     show_photo: integer().notNull().default(1),
+    time_zone_changed_at: integer(),
   },
   (t) => [
     check("players_account_id", sql`length(account_id) = 36`),

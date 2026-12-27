@@ -1,6 +1,6 @@
 // Players' games of the Daily and the names found in them (daily_games, daily_finds).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, names, sql } from "@initle/db";
+import { QueryBuilder, and, dailies, dailyFinds, dailyGames, eq, isNull, names, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A player's game of one Daily, by the Daily's number. */
@@ -25,8 +25,26 @@ export const DAILY_GAMES = {
       .select({ started_at: dailyGames.started_at })
       .from(dailyGames)
       .where(and(isGame(dailyGames, key), isNull(dailyGames.ended_at))),
-  /** Starts the game at `at`, unless it was started before: one attempt, and a start again never restarts the clock. */
-  start: (orm: Database, key: GameKey, at: number) => orm.insert(dailyGames).values({ player_id: key.playerId, daily_date: dayDate(key.day), started_at: at }).onConflictDoNothing(),
+  /**
+   * Starts the game at `at`, unless it was started before (one attempt, and a start again never restarts the clock),
+   * and only while `zone` is the player's stored one: the zone that decided the key's date.
+   */
+  start: (orm: Database, key: GameKey, zone: string | null, at: number) =>
+    orm
+      .insert(dailyGames)
+      .select(
+        new QueryBuilder()
+          .select({
+            player_id: players.id,
+            daily_date: sql`${dayDate(key.day)}`.as("daily_date"),
+            started_at: sql`${at}`.as("started_at"),
+            ended_at: sql`NULL`.as("ended_at"),
+            names_found: sql`NULL`.as("names_found"),
+          })
+          .from(players)
+          .where(and(eq(players.id, key.playerId), sql`${players.time_zone} IS ${zone}`)),
+      )
+      .onConflictDoNothing(),
   /** Ends the game at `at` with the count of its finds, unless it has ended: a game ends once. */
   end: (orm: Database, key: GameKey, at: number) =>
     orm

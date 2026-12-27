@@ -297,6 +297,26 @@ describe("dates", () => {
     expect((await today({ ...as, zone: "Pacific/Honolulu" })).body).toEqual({ status: "not_started", day: TODAY });
   });
 
+  it("follow the player's stored zone: a zone sent after a game can't open yesterday's or tomorrow's Daily that day", async () => {
+    const { player, as } = await newPlayer();
+    await started({ ...as, zone: "UTC" });
+    vi.setSystemTime(endsAt(START));
+    await finished({ ...as, zone: "UTC" });
+    // 10:01 UTC on the 10th is 22:01 on the 9th in Etc/GMT+12, 00:01 on the 11th in Etc/GMT-14.
+    for (const zone of ["Etc/GMT+12", "Etc/GMT-14"]) {
+      expect((await today({ ...as, zone })).body).toMatchObject({ status: "ended", result: { day: TODAY } });
+      expect((await start({ ...as, zone })).body).toMatchObject({ status: "ended", result: { day: TODAY } });
+    }
+    expect(await count("daily_games", "player_id = ?", player.id)).toBe(1);
+  });
+
+  it("change with the zone at most once a day: a player who moved a day back can't then move a day ahead", async () => {
+    const { player, as } = await newPlayer();
+    expect((await started({ ...as, zone: "Etc/GMT+12" })).game.day).toBe(TODAY - 1);
+    expect((await start({ ...as, zone: "Etc/GMT-14" })).body).toMatchObject({ status: "playing", game: { day: TODAY - 1 } });
+    expect(await count("daily_games", "player_id = ?", player.id)).toBe(1);
+  });
+
   it("a game left before its end is ended by the next day's start, and its date counts for the streak", async () => {
     const { player, as } = await newPlayer();
     vi.setSystemTime(START - 24 * HOUR_MS);
