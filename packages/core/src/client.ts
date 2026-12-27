@@ -7,6 +7,7 @@ export * from "./config";
 export { suggestName } from "./account";
 export * from "./api";
 export * from "./avatar";
+export { matchKey } from "./names/spellings";
 export { DAILY_EPOCH, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export * from "./room/types";
 export type { IndexedName, NameId, RoundsEvent, ScoredName } from "./rounds/room";

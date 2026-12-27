@@ -1,7 +1,7 @@
 // A player's side of one timed game: what is in the input, the correction on offer, and what became of every entry
 // sent. It knows nothing of the game's transport: the mode playing it (Solo, the Daily, a room) says how an entry is
 // checked.
-import type { EntryResult } from "@initle/core/client";
+import { type EntryResult, matchKey } from "@initle/core/client";
 import { useRef, useState } from "react";
 import { type ExternalStore, createExternalStore, useExternalStore } from "../storage/external-store";
 
@@ -107,8 +107,11 @@ function applyAnswer(state: PlayState, sent: string, answer: EntryResult): PlayS
   return { ...state, text, entries: addEntry(state.entries, { text: sent, ...answer }), latestAnswer };
 }
 
-/** Newest first. A text that didn't count is marked once, however often it is typed. */
+/** Newest first. A mark, on an entry that added nothing, is kept once per match key: typed again, it moves to the top. */
 function addEntry(entries: PlayEntry[], entry: PlayEntry): PlayEntry[] {
-  const isMarkedAlready = entry.result === "not_counted" && entries.some((marked) => marked.result === "not_counted" && marked.text === entry.text);
-  return isMarkedAlready ? entries : [entry, ...entries];
+  if (!isMark(entry)) return [entry, ...entries];
+  const key = matchKey(entry.text);
+  return [entry, ...entries.filter((listed) => !isMark(listed) || matchKey(listed.text) !== key)];
 }
+
+const isMark = (entry: PlayEntry) => entry.result !== "accepted";

@@ -81,6 +81,20 @@ describe("an entry that is a name", () => {
     expect(notCountedEntries(entries)).toEqual([]);
     expect(text).toBe("");
   });
+
+  it("is marked already found once however often it is typed again, the mark on top", async () => {
+    const alreadyFound = { result: "already_found", ...PLANT } as const;
+    const { session } = playWith({ "Robert Plant": ACCEPTED_PLANT, "robert plant": alreadyFound, "ROBERT  PLANT": alreadyFound, "red panda": NOT_COUNTED });
+    await enter(session, "Robert Plant");
+    await enter(session, "robert plant");
+    await enter(session, "red panda");
+    await enter(session, "ROBERT  PLANT");
+    expect(session.state.get().entries).toEqual([
+      { text: "ROBERT  PLANT", ...alreadyFound },
+      { text: "red panda", ...NOT_COUNTED },
+      { text: "Robert Plant", ...ACCEPTED_PLANT },
+    ]);
+  });
 });
 
 describe("an entry that isn't a name", () => {
@@ -98,11 +112,19 @@ describe("an entry that isn't a name", () => {
     expect({ text, correction }).toEqual({ text: "", correction: null });
   });
 
-  it("is marked once however often it is typed", async () => {
-    const { session } = playWith({ "red panda": NOT_COUNTED });
+  it("is marked once however it is typed, its mark moved to the top as typed last", async () => {
+    const otherReceipt = { result: "not_counted", receipt: "other-receipt" } as const;
+    const { session } = playWith({ "red panda": NOT_COUNTED, "Robert Plant": ACCEPTED_PLANT, "Red  Panda": otherReceipt });
     await enter(session, "red panda");
-    await enter(session, "red panda");
-    expect(session.state.get()).toMatchObject({ text: "", entries: [{ text: "red panda", ...NOT_COUNTED }] });
+    await enter(session, "Robert Plant");
+    await enter(session, "Red  Panda");
+    expect(session.state.get()).toMatchObject({
+      text: "",
+      entries: [
+        { text: "Red  Panda", ...otherReceipt },
+        { text: "Robert Plant", ...ACCEPTED_PLANT },
+      ],
+    });
   });
 });
 
