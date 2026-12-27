@@ -1,4 +1,4 @@
-import { type ClientMessage, type EntryResult, type KickedEvent, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsView, type ServerMessage } from "@initle/core/client";
+import { type ClientMessage, type EntryResult, type KickedEvent, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsView, type ServerMessage, SOCKET_ROLE_PARAM, SocketRole } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
@@ -33,8 +33,8 @@ function sendIfOpen(ws: PartySocket | null, msg: ClientMessage): boolean {
   return true;
 }
 
-/** Connect to a room as a player (role "player") or as the read-only stage screen. */
-export function useRoomConnection(code: string, role: "player" | "stage"): RoomApi {
+/** Connect to a room as a player or as the read-only stage screen. */
+export function useRoomConnection(code: string, role: SocketRole): RoomApi {
   const [view, setView] = useState<RoundsView | null>(null);
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [offset, setOffset] = useState(0);
@@ -44,7 +44,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
   const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
-    const ws = new PartySocket({ host: window.location.host, party: "room", room: code, query: role === "stage" ? { role: "stage" } : {} });
+    const ws = new PartySocket({ host: window.location.host, party: "room", room: code, query: role === SocketRole.STAGE ? { [SOCKET_ROLE_PARAM]: role } : {} });
     socketRef.current = ws;
     let stopped = false;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
@@ -59,7 +59,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     const join = () => void playerReady().then(() => sendIfOpen(ws, joinMessage()));
     ws.addEventListener("open", () => {
       setStatus("open");
-      if (role === "player") join();
+      if (role === SocketRole.PLAYER) join();
       ping();
       clearInterval(pingTimer);
       pingTimer = setInterval(ping, PING_INTERVAL_MS);
@@ -71,7 +71,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
       if (msg.type === "view") {
         setView(msg.view);
         // Turned away while a game was on: the room shows it as it does the stage screen, and takes the seat once it is over.
-        if (role === "player" && msg.view.me === null && msg.view.phase === "lobby") join();
+        if (role === SocketRole.PLAYER && msg.view.me === null && msg.view.phase === "lobby") join();
       } else if (msg.type === "entry-result" || msg.type === "entry-refused") entryRequests.settle(msg);
       else if (msg.type === "pong") setOffset(clockOffset(msg.t, msg.serverNow));
       else if (msg.type === "event") eventListeners.current.forEach((fn) => fn(msg.event));

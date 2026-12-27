@@ -1,5 +1,5 @@
 // A room seat over a plain WebSocket: a bot that joins a room and reads the views the Room sends it.
-import type { ClientMessage, RoundsEvent, RoundsView, ServerMessage } from "@initle/core";
+import { SOCKET_ROLE_PARAM, SocketRole, type ClientMessage, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core";
 import { expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
@@ -33,7 +33,7 @@ export type RoomBot = {
 const ROOM_PATH = "/parties/room/";
 const roomUrl = (baseURL: string, code: string) => `${baseURL.replace(/^http/, "ws")}${ROOM_PATH}${code}`;
 /** The query a stage screen (TV) connects with: it sees every view, as no seat. */
-const STAGE_QUERY = "?role=stage";
+const STAGE_QUERY = `?${SOCKET_ROLE_PARAM}=${SocketRole.STAGE}`;
 
 /** Opens a socket to room `code` without joining: a player who hasn't taken a seat yet. */
 export const openRoom = (baseURL: string, code: string, name: string, clientIp?: string) => openSocket(roomUrl(baseURL, code), name, clientIp);
@@ -42,13 +42,13 @@ export const openRoom = (baseURL: string, code: string, name: string, clientIp?:
 export const openStage = (baseURL: string, code: string, clientIp?: string) => openSocket(roomUrl(baseURL, code) + STAGE_QUERY, "stage", clientIp);
 
 /**
- * A stage screen's connect to room `code` from `clientIp`, hung up at once: the status the Worker answers the
+ * A socket's connect to room `code` from `clientIp` in `role`, hung up at once: the status the Worker answers the
  * upgrade with (101 when the socket opens). A WebSocket only says that it failed, never the status it was refused with.
  */
-export function stageConnectStatus(baseURL: string, code: string, clientIp: string): Promise<number> {
+export function socketConnectStatus(baseURL: string, code: string, role: SocketRole, clientIp: string): Promise<number> {
   const headers = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": randomBytes(16).toString("base64"), [CLIENT_IP_HEADER]: clientIp };
   return new Promise((resolve, reject) => {
-    const connect = request(`${baseURL}${ROOM_PATH}${code}${STAGE_QUERY}`, { headers });
+    const connect = request(`${baseURL}${ROOM_PATH}${code}${role === SocketRole.STAGE ? STAGE_QUERY : ""}`, { headers });
     connect.on("upgrade", (res, socket) => {
       socket.destroy();
       resolve(res.statusCode!);
