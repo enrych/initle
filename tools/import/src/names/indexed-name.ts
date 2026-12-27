@@ -8,8 +8,8 @@ import { shortNameOf } from "./short-names";
 
 /**
  * A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows, and its fame: the
- * name's for its title, short name and initials ("SRK"), else its redirect's own views (0 for an alias with none), so
- * an obscure alias counts when typed but never ranks as famous.
+ * name's for its title and short name, else its redirect's own views (0 for an alias with none), initials ("SRK")
+ * included, so an alias counts when typed but never ranks as famous.
  */
 export type IndexedSpelling = NameSpelling & { spelling: string; fame: number };
 
@@ -146,8 +146,7 @@ function addAliases(titled: readonly IndexedSpelling[], source: NameSource, rule
       continue;
     }
     const namesTheArticle = shown !== alias.replace(/_/g, " ").trim();
-    const fame = initialsKeys.has(matchKey(shown)) ? source.fame : (source.redirectViews.get(matchKey(shown)) ?? 0);
-    for (const spelling of writtenSpellingsOf(shown, fame)) {
+    for (const spelling of writtenSpellingsOf(shown, source.redirectViews.get(matchKey(shown)) ?? 0)) {
       if (spellings.has(spellingId(spelling))) continue;
       const isTitle = titleKeys.has(spelling.matchKey);
       const isTicker = !isTitle && tickers?.has(spelling.matchKey) === true;

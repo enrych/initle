@@ -313,11 +313,16 @@ describe("a person's alias written surname first", () => {
 });
 
 describe("a spelling's fame", () => {
-  it("is the name's for its title, short name and initials alias", async () => {
-    const khan = await indexed(source(9535, "Shah Rukh Khan", 2_055_912, ["SRK"]));
-    expect(khan.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["shahrukhkhan", 2_055_912], ["srk", 2_055_912]]);
+  it("is the name's for its title and short name", async () => {
     const tesla = await indexed(place(478214, "Tesla, Inc.", 1_315_584, "company"));
     expect(tesla.kept?.spellings.map((s) => s.fame)).toEqual([1_315_584, 1_315_584]);
+  });
+
+  it("is an initials alias's own redirect views, else 0: SRK counts, but PL doesn't rank with Premier League", async () => {
+    const khan = await indexed({ ...source(9535, "Shah Rukh Khan", 2_055_912, ["SRK"]), redirectViews: new Map([["srk", 30_000]]) });
+    expect(khan.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["shahrukhkhan", 2_055_912], ["srk", 30_000]]);
+    const league = await indexed(source(9448, "Premier League", 4_000_000, ["PL"]));
+    expect(league.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["premierleague", 4_000_000], ["pl", 0]]);
   });
 
   it("is an alias's own redirect views, else 0, so Rasputin's title outranks his aliases and Bangalore still names Bengaluru", async () => {
