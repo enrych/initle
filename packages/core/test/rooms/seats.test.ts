@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG, emojiAvatar, type Avatar, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby, playing } from "../rounds/harness";
+import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
 
 const acct = (x: string) => ({ accountId: `acct-${x}`, friendId: `F${x}` });
 

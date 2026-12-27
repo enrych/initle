@@ -2,9 +2,9 @@
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
 import type { Avatar } from "./avatar";
-import type { RoomPhase } from "./room/types";
-import type { IndexedName, NameId } from "./rounds/room";
-import type { RoundLengthMs } from "./rounds/settings";
+import type { RoomPhase } from "./rooms/types";
+import type { IndexedName, NameId } from "./rooms/rounds-room";
+import type { RoundLengthMs } from "./rooms/settings";
 
 /** The device's secret token: who the player is. */
 export const TOKEN_HEADER = "x-initle-token";

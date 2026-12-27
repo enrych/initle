@@ -1,7 +1,7 @@
-import { changed, notHost, rejected, unchanged } from "../room/action-handler";
-import { resumeTimer } from "../room/pause";
-import { banSeat, isHost, seatJoiner } from "../room/seats";
-import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoomIn } from "./room";
+import { changed, notHost, rejected, unchanged } from "./action-handler";
+import { resumeTimer } from "./pause";
+import { banSeat, isHost, seatJoiner } from "./seats";
+import type { OpenRound, RevealedRound, RoundsHandler, RoundsRoomIn } from "./rounds-room";
 
 /**
  * A player takes a seat in the lobby, or takes back their own at any time. A game is played by the seats it started

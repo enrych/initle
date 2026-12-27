@@ -1,4 +1,4 @@
-import type { IndexedName, NameId, OpenRound, ScoredName } from "./room";
+import type { IndexedName, NameId, OpenRound, ScoredName } from "./rounds-room";
 
 /**
  * Every name found in the round, with what it scored for each player who found it: 1, plus 1 for every player in the
