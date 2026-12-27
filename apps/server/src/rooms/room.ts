@@ -6,6 +6,7 @@ import {
   parseClientMessage,
   reduceRounds,
   RoomCloseCode,
+  SocketRole,
   toRoundsView,
   type ClientMessage,
   type InviteTarget,
@@ -134,7 +135,7 @@ export class Room extends Server<Env> {
       conn.close(RoomCloseCode.NOT_FOUND, "room not found");
       return;
     }
-    if (socketRole(ctx.request) === "stage") {
+    if (socketRole(ctx.request) === SocketRole.STAGE) {
       conn.setState({ role: "stage" });
       this.sendTo(conn, { type: "view", view: toRoundsView(this.state, null, Date.now()) });
     } else {

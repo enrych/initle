@@ -45,7 +45,7 @@ export const rooms = new Hono<PlayerEnv>()
     await recordInvites(c.env, ctxOf(c), owner.me, code, owner.targets);
     return json({ code, invited: owner.targets.map((t) => t.friendId) });
   })
-  .get("/api/rooms/:code{[A-Z]+}", limitIp("room-status"), async (c) => {
+  .get("/api/rooms/:code{[A-Z]+}", limitIp("room-lookup"), async (c) => {
     const code = c.req.param("code");
     if (!ROOM_CODE_RE.test(code)) return json({ exists: false });
     return json(await (await getServerByName(c.env.Room, code)).status());

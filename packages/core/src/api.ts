@@ -30,6 +30,14 @@ export type ApiErrorBody = { error: string; code?: ApiErrorCode };
 export const RoomCloseCode = { REPLACED: 4001, KICKED: 4003, NOT_FOUND: 4004 } as const;
 export type RoomCloseCode = (typeof RoomCloseCode)[keyof typeof RoomCloseCode];
 
+/**
+ * The role a room socket connects in, named in its URL's query (`?role=stage`): the stage screen (a TV or laptop) is
+ * shown the room and holds no seat; any other socket is a player's, which takes a seat by joining.
+ */
+export const SocketRole = { PLAYER: "player", STAGE: "stage" } as const;
+export type SocketRole = (typeof SocketRole)[keyof typeof SocketRole];
+export const SOCKET_ROLE_PARAM = "role";
+
 /** A Web Push payload, as the service worker (apps/web/public/sw.js) reads it. */
 export type PushMessage =
   | { kind: "invite" | "joined"; room: string; inviteId: string; title: string; body: string }

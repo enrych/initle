@@ -1,3 +1,4 @@
+import { SocketRole } from "@initle/core/client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "../../shared/ui/Toasts";
@@ -83,7 +84,7 @@ function RoomMissing({ code, invited }: { code: string; invited?: boolean }) {
 }
 
 function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: string | null; onBadName: () => void }) {
-  const conn = useRoomConnection(code, "player");
+  const conn = useRoomConnection(code, SocketRole.PLAYER);
   const navigate = useNavigate();
   const [fatal, setFatal] = useState<{ emoji: string; title: string } | null>(null);
   const joined = !!conn.view?.me;

@@ -17,7 +17,7 @@ import { writesPaused } from "./maintenance";
 import { requestIp } from "./request";
 import { error } from "./responses";
 
-export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER" | "FEEDBACK_LIMITER" | "FEEDBACK_IP_LIMITER" | "STAGE_LIMITER";
+export type LimiterBinding = "IP_LIMITER" | "PLAY_LIMITER" | "WRITE_LIMITER" | "FEEDBACK_LIMITER" | "FEEDBACK_IP_LIMITER";
 
 /** What each binding allows per key (mirrors wrangler.jsonc; test/limits.test.ts checks they agree). */
 export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
@@ -31,10 +31,6 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
   FEEDBACK_LIMITER: { limit: 5, period: 60 },
   // Per IP: feedback is rare, so a NAT's whole crowd sends far fewer than this in a minute.
   FEEDBACK_IP_LIMITER: { limit: 30, period: 60 },
-  // Per IP: a stage screen (a TV) connects once, and again after a drop: at most 9 times a minute while it can't get
-  // through (partysocket's backoff). So this is six TVs behind one address, all stuck reconnecting. Low because the
-  // stage screen needs no seat and no token: at 60 a minute, walking the 160,000 room codes takes an IP 44 hours.
-  STAGE_LIMITER: { limit: 60, period: 60 },
 };
 
 /**
@@ -42,8 +38,8 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
  * that use them: solo-game (start, reveal), solo-entry, solo-report, invite-answer, room (create), invite (a room's
  * invites, or a room made with invites), friend (add, remove), profile (POST /api/me), delete-account (DELETE /api/me),
  * push (subscribe, unsubscribe), auth (Google start, sign out), feedback and feedback-ip (POST /api/feedback, per
- * account and per IP), player-socket and stage-socket (a room socket's connect, by its role), room-status
- * (GET /api/rooms/:code), player-lookup (GET /api/players/:code).
+ * account and per IP), room-lookup (GET /api/rooms/:code, and a room socket's connect), player-lookup
+ * (GET /api/players/:code).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
@@ -60,11 +56,12 @@ export const LIMITS = {
   auth: { key: "account", binding: "WRITE_LIMITER" },
   feedback: { key: "account", binding: "FEEDBACK_LIMITER" },
   "feedback-ip": { key: "ip", binding: "FEEDBACK_IP_LIMITER" },
-  // A full room is 10 phones on one home IP: all of them stuck reconnecting (9 times a minute each) is 90 connects.
-  "player-socket": { key: "ip", binding: "IP_LIMITER" },
-  "stage-socket": { key: "ip", binding: "STAGE_LIMITER" },
-  // A phone asks at most 3 times getting into a room (Home, the join form, the room page): 30 for a full room.
-  "room-status": { key: "ip", binding: "IP_LIMITER" },
+  // Every way of asking whether a code is a room shares this one budget: the status check, and a socket's connect
+  // in either role (a room answers it; a code that is no room's closes it). A phone checks the status at most 3
+  // times getting into a room and connects at most 9 times a minute while it can't get through (partysocket's
+  // backoff), so a full room's 10 phones and its TV on one home IP, all stuck, ask 129 times a minute. At 300 a
+  // minute, trying all 160,000 room codes takes an IP 8.9 hours.
+  "room-lookup": { key: "ip", binding: "IP_LIMITER" },
   "player-lookup": { key: "ip", binding: "IP_LIMITER" },
 } as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;
 
@@ -98,10 +95,16 @@ function bindingFor(action: Action, byIp: boolean): LimiterBinding {
   return byIp && limit.key === "account" ? "IP_LIMITER" : limit.binding;
 }
 
+/** Counts `req` against its IP's budget for `action`: the 429 to answer it with when over budget, else nothing. */
+export async function limitRequestByIp(env: Env, action: IpAction, req: Request): Promise<Response | undefined> {
+  return (await allowed(env, action, { ip: requestIp(req) })) ? undefined : error(429, TOO_FAST);
+}
+
 /** Limits `action` per the request's IP. Over budget: 429. */
 export const limitIp = (action: IpAction) =>
   createMiddleware<{ Bindings: Env }>(async (c, next) => {
-    if (!(await allowed(c.env, action, { ip: requestIp(c.req.raw) }))) return error(429, TOO_FAST);
+    const refusal = await limitRequestByIp(c.env, action, c.req.raw);
+    if (refusal) return refusal;
     await next();
   });
 

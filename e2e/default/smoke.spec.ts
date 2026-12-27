@@ -14,6 +14,8 @@ test("room codes: a new room exists, unknown and malformed codes don't", async (
   expect(code).toMatch(ROOM_CODE_RE);
   expect(okBody(await api.get(`/api/rooms/${code}`), "the new room")).toEqual({ exists: true, phase: "lobby", full: false });
   for (const unknown of ["BBBB", "BBBBB", "BBBBBB"]) expect((await api.get(`/api/rooms/${unknown}`)).body.exists, unknown).toBe(false);
+  // A room is reached over its socket only: its path answers nothing to plain HTTP, for a room's code or any other.
+  for (const path of [code, "BBBB"]) expect((await api.get(`/parties/room/${path}`)).status, path).toBe(404);
 });
 
 test("seats: the Room learns a seat's friend code from the token, never from the message", async ({ baseURL }) => {

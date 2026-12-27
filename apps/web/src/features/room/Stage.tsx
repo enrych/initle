@@ -1,4 +1,4 @@
-import { CONFIG, type RoundsView } from "@initle/core/client";
+import { CONFIG, type RoundsView, SocketRole } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router";
@@ -14,7 +14,7 @@ import { PausedOverlay } from "./screens/PausedOverlay";
 /** Read-only big-screen view for a TV or laptop. Phones are the controllers. */
 export function StagePage() {
   const code = (useParams().code ?? "").toUpperCase();
-  const conn = useRoomConnection(code, "stage");
+  const conn = useRoomConnection(code, SocketRole.STAGE);
   const view = conn.view;
 
   useEffect(() => {
@@ -32,8 +32,9 @@ export function StagePage() {
     );
   if (!view)
     return (
-      <main className="flex min-h-dvh items-center justify-center">
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-6">
         <Spinner className="h-10 w-10" />
+        {conn.status === "reconnecting" && <Reconnecting />}
       </main>
     );
 
@@ -62,7 +63,7 @@ export function StagePage() {
           {/* TODO(#193): the round, its reveal and the leaderboard on the big screen. */}
           {view.phase === "lobby" ? <StageLobby view={view} url={url} host={host} /> : <p className="text-3xl text-muted">The game's screens are coming soon.</p>}
         </main>
-        {conn.status !== "open" && <p className="text-center text-xl text-set">Reconnecting…</p>}
+        {conn.status !== "open" && <Reconnecting />}
         {view.paused && (
           <RoomContext.Provider value={conn}>
             <PausedOverlay />
@@ -71,6 +72,10 @@ export function StagePage() {
       </div>
     </StageScreen>
   );
+}
+
+function Reconnecting() {
+  return <p className="text-center text-xl text-set">Reconnecting…</p>;
 }
 
 function StageLobby({ view, url, host }: { view: RoundsView; url: string; host: string }) {

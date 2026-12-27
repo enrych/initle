@@ -1,11 +1,11 @@
 // Rate limits (apps/server/src/platform/rate-limits.ts): per account, never shared by players on one IP; per IP only for new
-// accounts and for what needs no account (a room socket's connect, a player lookup). Requests carry an explicit client
+// accounts and for what needs no account (looking up a room or a player). Requests carry an explicit client
 // IP, as Cloudflare's edge sets it; fresh ones per test, so other tests can't have spent their budgets.
-import { CONFIG } from "@initle/core";
+import { CONFIG, SocketRole } from "@initle/core";
 import { AVATAR, apiClient, createPlayer, newClientIp, newIpv6Network, newToken, okBody, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
-import { joinRoom, openRoom, openStage, stageConnectStatus } from "../support/room-bot";
+import { joinRoom, openRoom, openStage, socketConnectStatus } from "../support/room-bot";
 
 const BUDGETS = readBudgets();
 /** The Room's own limit on each socket: messages per 10 s. */
@@ -107,26 +107,23 @@ test("a home's party on one IP: a full room of phones and the TV all connect, an
   for (const socket of [...phones.slice(1), tvAgain]) socket.close();
 });
 
-test("stage screens per IP: capped, so room codes can't be walked; the IP's phones and other IPs' TVs still connect", async ({ baseURL }) => {
+test("room lookups per IP: one budget for the status check and both kinds of socket, so room codes can't be walked", async ({ baseURL }) => {
   const ip = newClientIp();
   const { code } = okBody(await apiClient(baseURL!, { token: newToken() }).post("/api/rooms"), "create a room");
-  await expectFirst429After(BUDGETS.STAGE_LIMITER, 101, "stage connects", () => stageConnectStatus(baseURL!, code, ip));
-  // Refused before any room is reached: a code that is no room's answers the same.
-  expect(await stageConnectStatus(baseURL!, "ZZZZ", ip)).toBe(429);
-
-  const phone = await joinRoom(baseURL!, code, { name: "Phone", token: newToken(), clientIp: ip });
-  const otherTv = await openStage(baseURL!, code, newClientIp());
-  await otherTv.waitForView((view) => view.players.length === 1, "another IP's TV shows the room");
-  for (const socket of [phone, otherTv]) socket.close();
-});
-
-test("room status per IP: capped, so live rooms can't be found by walking the codes; other IPs still check a room", async ({ baseURL }) => {
-  const { code } = okBody(await apiClient(baseURL!, { token: newToken() }).post("/api/rooms"), "create a room");
-  const walker = apiClient(baseURL!, { ip: newClientIp() });
+  const walker = apiClient(baseURL!, { ip });
   await expectFirst429After(BUDGETS.IP_LIMITER, 200, "room status checks", async () => (await walker.get("/api/rooms/ZZZZ")).status);
-  const refused = await walker.get(`/api/rooms/${code}`);
-  expect([refused.status, refused.body]).toEqual([429, { error: "Too many requests. Take a breath and try again in a minute." }]);
-  expect(okBody(await apiClient(baseURL!, { ip: newClientIp() }).get(`/api/rooms/${code}`), "another IP's check")).toEqual({ exists: true, phase: "lobby", full: false });
+  // Refused before any room is reached, however the IP asks and whether or not the code is a room's.
+  for (const asked of [code, "ZZZZ"]) {
+    const refused = await walker.get(`/api/rooms/${asked}`);
+    expect([refused.status, refused.body], `status of ${asked}`).toEqual([429, { error: "Too many requests. Take a breath and try again in a minute." }]);
+    for (const role of Object.values(SocketRole)) expect(await socketConnectStatus(baseURL!, asked, role, ip), `${role} socket to ${asked}`).toBe(429);
+  }
+
+  const elsewhere = newClientIp();
+  expect(okBody(await apiClient(baseURL!, { ip: elsewhere }).get(`/api/rooms/${code}`), "another IP's check")).toEqual({ exists: true, phase: "lobby", full: false });
+  const otherTv = await openStage(baseURL!, code, elsewhere);
+  await otherTv.waitForView((view) => view.code === code, "another IP's TV shows the room");
+  otherTv.close();
 });
 
 test("player lookups per IP: capped, so friend codes can't be walked; other IPs still look players up", async ({ baseURL }) => {
