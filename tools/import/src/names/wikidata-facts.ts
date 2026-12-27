@@ -92,6 +92,10 @@ function countryOf(values: ReadonlyMap<string, string[]> | undefined): string | 
 }
 
 export const factsFile = (dir: string, property: string) => join(dir, `facts-${property}.tsv`);
-/** Named for the kinds' classes, so editing name-kinds.ts fetches their subclasses again. */
-export const kindSubclassesFile = (dir: string) =>
-  join(dir, `kind-subclasses-${createHash("sha256").update(JSON.stringify(KIND_CLASSES.map((k) => k.classes))).digest("hex").slice(0, 12)}.tsv`);
+/** Named for the kinds' classes, so adding or removing one fetches their subclasses again; reordering them doesn't. */
+export const kindSubclassesFile = (dir: string) => join(dir, `kind-subclasses-${kindClassesHash()}.tsv`);
+const kindClassesHash = () =>
+  createHash("sha256")
+    .update(JSON.stringify(KIND_CLASSES.flatMap((k) => k.classes).sort()))
+    .digest("hex")
+    .slice(0, 12);
