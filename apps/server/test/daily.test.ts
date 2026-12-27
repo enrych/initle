@@ -2,11 +2,13 @@
 // the server keeps (entries count by when it received them), each name once, and an end that counts the date for the
 // streak once, whatever was found.
 import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, sha256Hex, signJson } from "@initle/core";
+import { database } from "@initle/db/d1";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkTokenHash } from "../src/auth/sign-in";
 import { forgetBoards } from "../src/daily/boards";
+import { DAILY_GAMES } from "../src/daily/games-repo";
 import worker from "../src/index";
 import { addName, count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
 
@@ -231,6 +233,18 @@ describe("the end", () => {
     expect(await finished(as)).toMatchObject({ found: [], streak: 7, best: 9 });
     expect(await playerRow(player.id)).toEqual({ cur_streak: 7, best_streak: 9, last_played_date: dayDate(TODAY) });
     expect(await gameRow(player.id)).toMatchObject({ names_found: 0 });
+  });
+
+  it("races no entry: a find credited after the game ended (an entry checked as it ended) is not kept, so the count stays true", async () => {
+    const { player, as } = await newPlayer();
+    await started(as);
+    await enter(as, "Big Ben");
+    vi.setSystemTime(START + 10 * SECOND);
+    await finished(as);
+    const key = { playerId: player.id, day: TODAY };
+    expect(await DAILY_GAMES.addFind(database(db), key, nameIds["Bad Bunny"]!, START + 5 * SECOND)).toEqual([]);
+    expect(await gameRow(player.id)).toMatchObject({ names_found: 1 });
+    expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
   });
 
   it("happens once: ended again, the game and the streak stay as they were, and the result is the same", async () => {
