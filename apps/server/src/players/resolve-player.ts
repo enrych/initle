@@ -2,6 +2,7 @@
 import { sha256Hex } from "@initle/core";
 import { createMiddleware } from "hono/factory";
 import { HttpError } from "../platform/errors";
+import { logFailure } from "../platform/log";
 import { type AccountAction, type MayCreate, NO_CREATE, TOO_FAST, allowed, newAccountGate } from "../platform/rate-limits";
 import { requestIp } from "../platform/request";
 import { error } from "../platform/responses";
@@ -97,7 +98,7 @@ async function lookUpAccount(c: { env: Env; req: { raw: Request }; set: (key: "p
     if (found.player) c.set("player", found.player);
     return found.accountId;
   } catch (e) {
-    console.error("accountFor", e);
+    logFailure("accountFor", e);
     return null;
   }
 }

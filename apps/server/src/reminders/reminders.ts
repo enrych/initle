@@ -21,6 +21,7 @@ import { alias, and, asc, desc, eq, gte, inArray, players, pushSubscriptions, sq
 import { type Database, database } from "@initle/db/d1";
 import { type Subscription, sendTo } from "../push/push";
 import { calendarNow } from "../platform/calendar";
+import { logFailure } from "../platform/log";
 import { allZones } from "../platform/time-zones";
 
 /** The local hour reminders go out in. The job runs at :00 UTC, so a zone is due once a day, 3–4 h before midnight. */
@@ -166,7 +167,7 @@ export async function deliverReminders(env: Env, batch: MessageBatch<ReminderMes
       await handleReminder(env, m.body, send);
       m.ack();
     } catch (e) {
-      console.error(`Streak reminders (${m.body.type}) failed:`, e);
+      logFailure(`Streak reminders (${m.body.type}) failed`, e);
       m.retry();
     }
   }

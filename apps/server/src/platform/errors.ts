@@ -1,6 +1,6 @@
 import type { ApiErrorBody, ApiErrorCode } from "@initle/core";
 import type { Context } from "hono";
-import { errorText } from "./log";
+import { logFailure } from "./log";
 import { error, json } from "./responses";
 
 /** A failure the caller should see: its status, message and code (when a client reacts to it) become the response. */
@@ -17,8 +17,7 @@ export class HttpError extends Error {
 /** The one error handler of every route: an HttpError as its response, anything else a logged 500. */
 export function respondToError(e: Error, c: Pick<Context, "req">): Response {
   if (e instanceof HttpError) return json(errorBody(e), e.status);
-  // Every 500 logs its cause: the stack (and the error's own cause), not just "[Error: ...]".
-  console.error(`500 ${c.req.method} ${c.req.path}:`, errorText(e));
+  logFailure(`500 ${c.req.method} ${c.req.path}`, e);
   return error(500, "Something went wrong.");
 }
 

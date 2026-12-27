@@ -28,6 +28,7 @@
 import { PLATFORM_HEADER, Platform } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
 import type { Player } from "../players/player";
+import { logFailure } from "../platform/log";
 import { type Browser, type DeviceType, type Os, readDevice } from "../platform/user-agent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
@@ -86,7 +87,7 @@ export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | 
       $device_type: who.deviceType,
     });
   } catch (e) {
-    console.error("posthog capture failed", e);
+    logFailure("posthog capture failed", e);
   }
 }
 
@@ -101,6 +102,6 @@ export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
   try {
     await capture(env, "$create_alias", { distinct_id: merge.into, alias: merge.from });
   } catch (e) {
-    console.error("posthog alias failed", e);
+    logFailure("posthog alias failed", e);
   }
 }

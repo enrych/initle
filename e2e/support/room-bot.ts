@@ -1,15 +1,17 @@
 // A room seat over a plain WebSocket: a bot that joins a room and reads the views the Room sends it.
 import type { ClientMessage, RoundsEvent, RoundsView, ServerMessage } from "@initle/core";
 import { expect } from "@playwright/test";
+import { randomBytes } from "node:crypto";
+import { request } from "node:http";
 import { apiClient, AVATAR, CLIENT_IP_HEADER, newClientIp, newToken, okBody } from "./api";
 
 type ServerError = Extract<ServerMessage, { type: "error" }>;
 
-/** Node's WebSocket as a client of its own: every socket has its own client IP. */
+/** Node's WebSocket as a client of its own: every socket has its own client IP, unless it is given one to share. */
 export class ClientSocket extends WebSocket {
-  constructor(url: string) {
+  constructor(url: string, clientIp = newClientIp()) {
     // Node's (undici's) WebSocket takes headers in its second argument, which the DOM type doesn't declare.
-    super(url, { headers: { [CLIENT_IP_HEADER]: newClientIp() } } as unknown as string[]);
+    super(url, { headers: { [CLIENT_IP_HEADER]: clientIp } } as unknown as string[]);
   }
 }
 
@@ -28,18 +30,40 @@ export type RoomBot = {
   close: () => void;
 };
 
-const roomUrl = (baseURL: string, code: string) => `${baseURL.replace(/^http/, "ws")}/parties/room/${code}`;
+const ROOM_PATH = "/parties/room/";
+const roomUrl = (baseURL: string, code: string) => `${baseURL.replace(/^http/, "ws")}${ROOM_PATH}${code}`;
 /** The query a stage screen (TV) connects with: it sees every view, as no seat. */
 const STAGE_QUERY = "?role=stage";
 
 /** Opens a socket to room `code` without joining: a player who hasn't taken a seat yet. */
-export const openRoom = (baseURL: string, code: string, name: string) => openSocket(roomUrl(baseURL, code), name);
+export const openRoom = (baseURL: string, code: string, name: string, clientIp?: string) => openSocket(roomUrl(baseURL, code), name, clientIp);
 
 /** The room's stage screen: no seat, every view and event the room shows everyone. */
-export const openStage = (baseURL: string, code: string) => openSocket(roomUrl(baseURL, code) + STAGE_QUERY, "stage");
+export const openStage = (baseURL: string, code: string, clientIp?: string) => openSocket(roomUrl(baseURL, code) + STAGE_QUERY, "stage", clientIp);
 
-async function openSocket(url: string, name: string): Promise<RoomBot> {
-  const socket = new ClientSocket(url);
+/**
+ * A stage screen's connect to room `code` from `clientIp`, hung up at once: the status the Worker answers the
+ * upgrade with (101 when the socket opens). A WebSocket only says that it failed, never the status it was refused with.
+ */
+export function stageConnectStatus(baseURL: string, code: string, clientIp: string): Promise<number> {
+  const headers = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": randomBytes(16).toString("base64"), [CLIENT_IP_HEADER]: clientIp };
+  return new Promise((resolve, reject) => {
+    const connect = request(`${baseURL}${ROOM_PATH}${code}${STAGE_QUERY}`, { headers });
+    connect.on("upgrade", (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode!);
+    });
+    connect.on("response", (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    });
+    connect.on("error", reject);
+    connect.end();
+  });
+}
+
+async function openSocket(url: string, name: string, clientIp?: string): Promise<RoomBot> {
+  const socket = new ClientSocket(url, clientIp);
   let latest: RoundsView | null = null;
   const bot: RoomBot = {
     name,
@@ -71,8 +95,8 @@ async function openSocket(url: string, name: string): Promise<RoomBot> {
 }
 
 /** A bot seated in room `code` as the holder of `token`: resolves once the Room has seated it. */
-export async function joinRoom(baseURL: string, code: string, { name, token, avatar = AVATAR }: { name: string; token: string; avatar?: string }) {
-  const bot = await openRoom(baseURL, code, name);
+export async function joinRoom(baseURL: string, code: string, { name, token, avatar = AVATAR, clientIp }: { name: string; token: string; avatar?: string; clientIp?: string }) {
+  const bot = await openRoom(baseURL, code, name, clientIp);
   bot.send({ type: "join", token, name, avatar });
   await bot.waitForView((view) => view.me, `join ${code}`);
   return bot;
