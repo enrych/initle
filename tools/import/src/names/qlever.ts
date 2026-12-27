@@ -4,7 +4,7 @@
 // Answers come from its export action: millions of rows in seconds, where the same query sent as an ordinary SPARQL
 // request streams at a few thousand rows a second and runs out of budget.
 import { createReadStream, createWriteStream } from "node:fs";
-import { rename } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
@@ -45,13 +45,24 @@ async function queryTsv(sparql: string): Promise<string[][]> {
 export async function exportTsv({ select, where }: { select: string; where: string }, file: string): Promise<void> {
   const part = `${file}.part`;
   for (let attempt = 1; ; attempt++) {
-    const response = await exportAnswer(`SELECT ${select} WHERE { ${where} }`);
-    await pipeline(Readable.fromWeb(response.body! as WebReadableStream), createWriteStream(part));
+    await downloadAnswer(`SELECT ${select} WHERE { ${where} }`, part);
     const [, [expected] = []] = await queryTsv(`SELECT (COUNT(*) AS ?rows) WHERE { SELECT ${select} WHERE { ${where} } }`);
     const rows = (await lineCount(part)) - 1;
     if (rows === Number(expected)) return rename(part, file);
     if (attempt === ATTEMPTS) throw new Error(`QLever's answer for ${file} ended early: ${rows} of ${expected} rows. Run again.`);
     await waitForBudget(`its answer for ${file} ended early (${rows} of ${expected} rows)`);
+  }
+}
+
+/** Writes the answer to `part`; a connection lost partway leaves it short, which the row count then finds. */
+async function downloadAnswer(sparql: string, part: string): Promise<void> {
+  await writeFile(part, "");
+  try {
+    const response = await exportAnswer(sparql);
+    await pipeline(Readable.fromWeb(response.body! as WebReadableStream), createWriteStream(part));
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    console.error(`  QLever: connection lost (${error.message})`);
   }
 }
 
