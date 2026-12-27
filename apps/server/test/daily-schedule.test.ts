@@ -125,7 +125,8 @@ describe("the Daily's schedule", () => {
   it(`doesn't repeat initials ${NO_REPEAT_DAYS} days later to the day, and may the day after`, async () => {
     await setPlayablePool(2);
     await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, 'AAA'), (?, 'AAB')").bind(dayDate(TODAY - NO_REPEAT_DAYS), dayDate(TODAY - NO_REPEAT_DAYS - 1)).run();
-    expect(await pickDaily(db, dayDate(TODAY))).toEqual({ result: "picked", initials: "AAB" });
+    // A random 0 takes the first unused by draw number: AAA, were it unused.
+    expect(await pickDaily(db, dayDate(TODAY), () => 0)).toEqual({ result: "picked", initials: "AAB" });
   });
 
   it("is not ready while no initials are playable: nothing is picked, an error is logged, and nothing fails", async () => {
