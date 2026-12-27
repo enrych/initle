@@ -3,12 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OTHER_KIND } from "../src/names/name-kinds";
-import { ITEM_PARTS } from "../src/names/wikidata-classes";
 import { factsFile, kindSubclassesFile, readFacts } from "../src/names/wikidata-facts";
 
 const item = (id: number) => `<http://www.wikidata.org/entity/Q${id}>`;
-const property = (id: string) => `<http://www.wikidata.org/prop/direct/${id}>`;
-const date = (text: string) => `"${text}T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>`;
+const date = (text: string) => `${text}T00:00:00Z`;
 const tsv = (header: string, rows: string[][]) => [header, ...rows.map((row) => row.join("\t"))].join("\n") + "\n";
 
 // QLever's answers as fetch caches them: Obama (a human, born 1961, a US citizen), Augustine (born 354, two
@@ -17,20 +15,27 @@ async function cached(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "names-facts-"));
   await writeFile(join(dir, "instances.tsv"), tsv("?item\t?class", [[item(76), item(5)], [item(44578), item(11424)], [item(8018), item(5)], [item(859), item(5)]]));
   await writeFile(kindSubclassesFile(dir), tsv("?root\t?class", [[item(5), item(5)], [item(11424), item(11424)]]));
-  const rows = [
-    [item(76), property("P569"), date("1961-08-04")],
-    [item(76), property("P27"), '"US"'],
-    [item(8018), property("P569"), date("0354-11-13")],
-    [item(8018), property("P27"), '"IT"'],
-    [item(8018), property("P27"), '"DZ"'],
-    [item(859), property("P569"), date("-0427-01-01")],
-    [item(44578), property("P577"), date("1998-01-01")],
-    [item(44578), property("P577"), date("1997-11-01")],
-    [item(44578), property("P571"), date("1995-01-01")],
-    [item(44578), property("P17"), '"GB"'],
-    [item(44578), property("P495"), '"US"'],
-  ];
-  for (const part of ITEM_PARTS) await writeFile(factsFile(dir, part), tsv("?item\t?property\t?value", part.number === 1 ? rows : []));
+  const rows: Record<string, string[][]> = {
+    P569: [
+      [item(76), date("1961-08-04")],
+      [item(8018), date("0354-11-13")],
+      [item(859), date("-0427-01-01")],
+    ],
+    P577: [
+      [item(44578), date("1998-01-01")],
+      [item(44578), date("1997-11-01")],
+    ],
+    P571: [[item(44578), date("1995-01-01")]],
+    P580: [[item(42), "<http://www.wikidata.org/.well-known/genid/dfd213bdb9d9747d6eaf79adf8193b30>"]],
+    P27: [
+      [item(76), '"US"'],
+      [item(8018), '"IT"'],
+      [item(8018), '"DZ"'],
+    ],
+    P17: [[item(44578), '"GB"']],
+    P495: [[item(44578), '"US"']],
+  };
+  for (const [property, propertyRows] of Object.entries(rows)) await writeFile(factsFile(dir, property), tsv("?item\t?value", propertyRows));
   return dir;
 }
 
