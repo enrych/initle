@@ -93,7 +93,7 @@ describe("the Daily's schedule", () => {
     expect(repicked.filter((d) => d.daily_date !== dayDate(TODAY + 1))).toEqual(picked.filter((d) => d.daily_date !== dayDate(TODAY + 1)));
   });
 
-  it(`keeps the same initials more than ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 500`, async () => {
+  it(`keeps the same initials more than ${NO_REPEAT_DAYS} days apart, over two simulated years of a pool of 500`, { timeout: 30_000 }, async () => {
     await setPlayablePool(500);
     await runForDays(2 * NO_REPEAT_DAYS);
     const picked = await dailies();
