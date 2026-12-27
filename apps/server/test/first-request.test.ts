@@ -55,4 +55,33 @@ describe("a new token's first requests", () => {
     expect(line).toMatch(/\n\s+at /); // the stack, not just the message
     expect(line).toContain("Caused by: Error: SQLITE_BUSY: database is locked");
   });
+
+  it("names a 500 by its route's pattern, so a friend code in the path never reaches the logs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = {
+      ...env,
+      DB: {
+        prepare: () => {
+          throw new Error("D1_ERROR: no such table");
+        },
+        withSession(): unknown {
+          return { prepare: (this as unknown as D1Database).prepare, getBookmark: () => null };
+        },
+      } as unknown as D1Database,
+    };
+    const res = await get("/api/players/QWERTY", newToken(), freshIp(), broken);
+    expect(res.status).toBe(500);
+    const lines = log.mock.calls.map((args) => args.map(String).join(" "));
+    expect(lines).toEqual([expect.stringMatching(/^500 GET \/api\/players\/:code\S*: /)]);
+    expect(lines.join("\n")).not.toContain("QWERTY");
+  });
+
+  it("names a 500 thrown before the route's handler by the pattern of the middleware that threw", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const noSession = { ...env, DB: { withSession: () => { throw new Error("D1_ERROR: no session"); } } as unknown as D1Database };
+    const res = await get("/api/players/QWERTY", newToken(), freshIp(), noSession);
+    expect(res.status).toBe(500);
+    const lines = log.mock.calls.map((args) => args.map(String).join(" "));
+    expect(lines).toEqual([expect.stringMatching(/^500 GET \/\*: /)]);
+  });
 });
