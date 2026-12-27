@@ -4,7 +4,7 @@
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/seeded-names";
+import { NOT_A_NAME, misspell, pickNames, readPlayableNames } from "../support/seeded-names";
 
 /** Longer than the sped-up game, with room for a busy machine. */
 const GAME_OVER_TIMEOUT_MS = 40_000;
@@ -24,7 +24,7 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   const announcement = page.getByRole("main").getByRole("status");
 
   // One letter too many: a slip the server corrects, and Enter again accepts.
-  const misspelt = toFind + toFind.at(-1);
+  const misspelt = misspell(toFind);
   await input.fill(misspelt);
   await input.press("Enter");
   await expect(page.getByText("Enter to accept", { exact: true })).toBeVisible();

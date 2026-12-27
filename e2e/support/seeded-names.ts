@@ -32,3 +32,6 @@ export function pickNames(names: SeededName[], initials: string) {
 
 /** Letters no name is spelt with. */
 export const NOT_A_NAME = "Zq Xvkjqwzp";
+
+/** `name` one letter too long, a slip the server corrects: its last letter doubled, as a doubled "." or "!" would be ignored. */
+export const misspell = (name: string): string => name.replace(/(\p{L})(?!.*\p{L})/u, "$1$1");

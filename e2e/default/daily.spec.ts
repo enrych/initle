@@ -7,7 +7,7 @@ import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/seeded-names";
+import { NOT_A_NAME, misspell, pickNames, readPlayableNames } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
 import { storedToken } from "../support/storage";
 import { TEST_NOW } from "../support/workers";
@@ -35,7 +35,7 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
 
   // One letter too many: a slip the server corrects, and Enter again accepts.
-  await input.fill(toFind + toFind.at(-1));
+  await input.fill(misspell(toFind));
   await input.press("Enter");
   await expect(page.getByText("Enter to accept", { exact: true })).toBeVisible();
   await input.press("Enter");
