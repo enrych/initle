@@ -24,6 +24,13 @@ export const store = {
       localStorage.removeItem(key);
     } catch {}
   },
+  /** Removes every key `isRemoved` picks. */
+  removeWhere(isRemoved: (key: string) => boolean) {
+    try {
+      const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+      for (const key of keys) if (key !== null && isRemoved(key)) localStorage.removeItem(key);
+    } catch {}
+  },
   /** Removes every key of this app (STORAGE_PREFIX). */
   removeAll() {
     try {
