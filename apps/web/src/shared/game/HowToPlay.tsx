@@ -56,7 +56,8 @@ export function HowToPlay() {
             <b>Not kinds of things.</b> If you can say “a ___” or “my ___” about it (a dog, a chair, butter chicken), it doesn't count. Brands and products do: Apple, iPhone.
           </li>
           <li>
-            <b>One everyday word</b> counts only if the thing it names is better known than the word: Titanic does, the film Up doesn't.
+            <b>A one-word name that's also an everyday word</b> counts only if the thing is better known than the word, like Apple (the company) or Titanic. Dog
+            doesn't: the animal is better known than the film.
           </li>
           <li>
             <b>Every word counts</b>, small ones too. Accents are plain letters (Pokémon is P), an acronym is one word (NASA is N), and symbols and punctuation are dropped
