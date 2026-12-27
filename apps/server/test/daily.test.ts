@@ -326,6 +326,18 @@ describe("a report", () => {
     vi.setSystemTime(endsAt(START) + HOUR_MS);
     expect(await report(as, receipt)).toEqual({ status: 409, body: { error: "Reports on that game are closed." } });
   });
+
+  it("is refused with a receipt from another player's Daily, though both played the same initials", async () => {
+    const ann = await newPlayer("Ann");
+    const bob = await newPlayer("Bob");
+    await started(ann.as);
+    await started(bob.as);
+    const annsReceipt = (await enter(ann.as, "Blue Banana")).body.receipt;
+    vi.setSystemTime(endsAt(START));
+    await finished(bob.as);
+    expect(await report(bob.as, annsReceipt)).toEqual({ status: 400, body: { error: "That entry can't be reported." } });
+    expect(await reportsOf()).toEqual([]);
+  });
 });
 
 describe("the boards", () => {

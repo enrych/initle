@@ -41,6 +41,15 @@ export function clockOffset(sentAt: number, serverNow: number): number {
 }
 
 /**
+ * How far the server's clock is at least ahead of this one, from an answer stamped `serverNow`: the server's time is
+ * taken as when the answer arrived, so a deadline passes here only once it has passed on the server (late by at most
+ * the answer's trip). For a game the server ends when asked: asked early, it would end before its clock ran out.
+ */
+export function clockOffsetNeverAhead(serverNow: number): number {
+  return serverNow - Date.now();
+}
+
+/**
  * Whether a server deadline has passed (by the same corrected clock), re-rendering once when it does. A hidden page's
  * timers can fire late or not at all, so it checks again whenever the page is shown.
  */

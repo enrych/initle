@@ -2,7 +2,7 @@
 // entry may be reported from the reveal.
 import { EntryReportKind, type EntryResult, type NameId } from "@initle/core";
 import type { Entry, EntryCheck } from "./entry-check";
-import { signReceipt } from "./entry-receipt";
+import { type EntryPlace, signReceipt } from "./entry-receipt";
 
 /** Credits a name found to the player's game; false when the game already has it. */
 export type CreditFind = (nameId: NameId) => Promise<boolean>;
@@ -12,7 +12,7 @@ export type CreditFind = (nameId: NameId) => Promise<boolean>;
  * goes out as the name alone. A name found may be reported as one that shouldn't count, an entry that didn't count
  * as one that should.
  */
-export async function answerEntry(secret: string, entry: Entry, check: EntryCheck, creditFind: CreditFind): Promise<EntryResult> {
+export async function answerEntry(secret: string, entry: Entry & EntryPlace, check: EntryCheck, creditFind: CreditFind): Promise<EntryResult> {
   const signFor = (kind: EntryReportKind) => signReceipt(secret, { ...entry, kind });
   if (check.result === "corrected") return { result: "corrected", name: check.name };
   if (check.result === "not_counted") return { result: "not_counted", receipt: await signFor(EntryReportKind.SHOULD_COUNT) };

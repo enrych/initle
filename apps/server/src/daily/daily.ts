@@ -17,7 +17,7 @@ import {
 import { type Database, database } from "@initle/db/d1";
 import { answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
-import { signReceipt } from "../names/entry-receipt";
+import { type EntryPlace, dailyGame, signReceipt } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
 import { HttpError } from "../platform/errors";
@@ -70,7 +70,7 @@ export async function checkDailyEntry(env: DailyEnv, player: Player, request: Da
   const orm = database(env.DB);
   const game = await requireGame(env, orm, { playerId: player.id, day: request.day });
   if (!isTakingEntries(game, receivedAt)) return TOO_LATE;
-  const entry = { initials: game.initials, text: request.text };
+  const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, receivedAt);
   return answerEntry(secret, entry, check, async (nameId) => (await DAILY_GAMES.addFind(orm, game.key, nameId, receivedAt)).length > 0);
 }
@@ -92,7 +92,7 @@ export async function finishDailyGame(env: DailyEnv, { player, today }: DailyPla
 export async function reportDailyEntry(env: DailyEnv, player: Player, request: DailyReportRequest, now: number): Promise<void> {
   const secret = requireDailySecret(env);
   const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
-  await reportEntry(env.DB, secret, { receipt: request.receipt, initials: game.initials, endsAt: closedAt(game) }, now);
+  await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: closedAt(game) }, now);
 }
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
@@ -129,6 +129,8 @@ function startedGameOf(env: DailyEnv, key: GameKey, row: GameRow): StartedGame |
 const isTakingEntries = (game: StartedGame, receivedAt: number) => game.endedAt === null && receivedAt < game.endsAt;
 
 /** When the game stopped taking entries: its clock ran out, or it was ended a moment before. */
+const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.day, game.key.playerId), initials: game.initials });
+
 const closedAt = (game: StartedGame) => Math.min(game.endsAt, game.endedAt ?? game.endsAt);
 
 /** Ending a game: once, and its date counted for the streak only by the batch that ends it (streakAfterPlaying). */
@@ -137,16 +139,16 @@ function endGameStatements(orm: Database, key: GameKey, now: number) {
 }
 
 async function buildPlayingGame(secret: string, game: StartedGame, finds: IndexedName[]): Promise<DailyGame> {
-  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game.initials, finds) };
+  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, placeOf(game), finds) };
 }
 
 async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: IndexedName[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
   const missed = await famousMissed(db, game.initials, finds.map((find) => find.nameId));
-  return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, game.initials, finds), missed, ...streak };
+  return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, placeOf(game), finds), missed, ...streak };
 }
 
 /** Each name found with the receipt that reports it as one that shouldn't count. */
-async function withReceipts(secret: string, initials: string, finds: IndexedName[]): Promise<FoundName[]> {
+async function withReceipts(secret: string, place: EntryPlace, finds: IndexedName[]): Promise<FoundName[]> {
   const kind = EntryReportKind.SHOULD_NOT_COUNT;
-  return Promise.all(finds.map(async (find) => ({ ...find, receipt: await signReceipt(secret, { initials, text: find.name, kind }) })));
+  return Promise.all(finds.map(async (find) => ({ ...find, receipt: await signReceipt(secret, { ...place, text: find.name, kind }) })));
 }

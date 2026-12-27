@@ -415,6 +415,28 @@ describe("a reveal", () => {
     });
   });
 
+  it("refuses a receipt from another room's round, though under the same initials", async () => {
+    const receiptsByInitials: Record<string, string> = {};
+    await inRoom(async (room, { ana, ben }) => {
+      await startGame(room, ana);
+      for (const _ of GAME_INITIALS) {
+        await enter(room, ben, "Zq Xvkjqwzp");
+        const reply = ben.replies().at(-1)!;
+        receiptsByInitials[roundInitials(room)!] = "receipt" in reply ? reply.receipt : "";
+        vi.setSystemTime(deadlineOf(room));
+        await room.onAlarm();
+        vi.setSystemTime(deadlineOf(room));
+        await room.onAlarm();
+      }
+    });
+    await inRoom(async (room, seats) => {
+      await revealed(room, seats);
+      await send(room, seats.ben, { type: "report", receipt: receiptsByInitials[roundInitials(room)!]! });
+      expect(seats.ben.ofType("error").map((error) => error.message)).toEqual(["That entry can't be reported here."]);
+      expect(await reviews()).toEqual([]);
+    });
+  });
+
   it("refuses a receipt that is forged, or from other initials, and any report outside a reveal", async () => {
     await inRoom(async (room, seats) => {
       await revealed(room, seats);

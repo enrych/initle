@@ -5,7 +5,7 @@ import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundEntries, usePlaySession } from "../../shared/play/play-session";
 import { ROUTES } from "../../shared/routing/routes";
-import { clockOffset, useDeadlinePassed } from "../../shared/time/time";
+import { clockOffsetNeverAhead, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
@@ -54,9 +54,8 @@ function useDaily() {
   const retryLast = useRef(() => {});
 
   const load = async (ask: () => Promise<DailyToday>) => {
-    const sentAt = Date.now();
     const today = await ask();
-    setLoaded({ today, clockOffset: today.status === "playing" ? clockOffset(sentAt, today.serverNow) : 0 });
+    setLoaded({ today, clockOffset: today.status === "playing" ? clockOffsetNeverAhead(today.serverNow) : 0 });
   };
   const attempt = (run: () => Promise<void>) => {
     retryLast.current = () => attempt(run);

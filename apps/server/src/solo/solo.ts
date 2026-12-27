@@ -3,6 +3,7 @@
 import { type EntryResult, type RoundLengthMs, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, phaseClock } from "@initle/core";
 import { answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
+import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
 import { drawInitials } from "../names/initials-draw";
@@ -21,9 +22,9 @@ export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, rec
   const initials = await drawGameInitials(env.DB, receivedAt);
   // The clock starts once the initials are drawn: the draw's own time isn't taken from the player's.
   const startedAt = Date.now();
-  const game: StartedGame = { initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, durationMs) };
+  const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, durationMs) };
   const token = await signGame(secret, game);
-  return { token, ...game };
+  return { token, initials, startedAt, endsAt: game.endsAt };
 }
 
 /** What became of one entry, received at `receivedAt`: it is checked (and queued for review) only while the game's clock runs. */
@@ -31,7 +32,7 @@ export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, re
   const secret = requireSoloSecret(env);
   const game = await readGame(secret, request.token);
   if (receivedAt >= game.endsAt) return TOO_LATE;
-  const entry = { initials: game.initials, text: request.text };
+  const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, receivedAt);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
   return answerEntry(secret, entry, check, async (nameId) => !request.foundNameIds.includes(nameId));
@@ -45,14 +46,16 @@ export async function revealSoloGame(env: SoloEnv, request: SoloRevealRequest, n
   return { missed };
 }
 
-/** A report from the reveal goes to the review queue: the entry its receipt names, under the game's own initials. */
+/** A report from the reveal goes to the review queue: the entry its receipt names, made in this game. */
 export async function reportSoloEntry(env: SoloEnv, request: SoloReportRequest, now: number): Promise<void> {
   const secret = requireSoloSecret(env);
   const game = await readGame(secret, request.token);
-  await reportEntry(env.DB, secret, { receipt: request.receipt, initials: game.initials, endsAt: game.endsAt }, now);
+  await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: game.endsAt }, now);
 }
 
 const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "Solo");
+
+const placeOf = (game: StartedGame): EntryPlace => ({ game: soloGame(game.id), initials: game.initials });
 
 /** One set of playable initials, or a 503 while there are none to play (the names aren't imported, or their playable initials aren't built). */
 async function drawGameInitials(db: D1Database, now: number): Promise<string> {
