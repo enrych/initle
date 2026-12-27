@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
 import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
-import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, SEEDED_STATE_DIR, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -63,7 +63,7 @@ const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 /**
  * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed, the playable
  * initials built from it and the Dailies around TEST_NOW picked from those (no cron runs here to do either), migrated
- * once and copied; and one more copy that no Worker opens, for the suites to read the seed from.
+ * once and copied.
  */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
@@ -71,7 +71,7 @@ async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
   await run("apps/server", ["exec", "tsx", "scripts/rebuild-playable-initials.ts", "--persist-to", localStateDirectory("default")]);
   await run("apps/server", ["exec", "tsx", "scripts/pick-dailies-ahead.ts", "--persist-to", localStateDirectory("default"), "--at", TEST_NOW]);
-  for (const copy of [SEEDED_STATE_DIR, ...WORKER_NAMES.filter((name) => name !== "default").map((name) => `${workerDir(name)}/state`)]) cpSync(`${workerDir("default")}/state`, copy, { recursive: true });
+  for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
 }

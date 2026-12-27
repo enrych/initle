@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clockOffset, clockOffsetNeverAhead } from "../src/shared/time/time";
+import { clockOffset, leastClockOffset } from "../src/shared/time/time";
 
 const SENT_AT = Date.parse("2026-12-27T10:00:00.000Z");
 
@@ -23,11 +23,10 @@ describe("clockOffset", () => {
   });
 });
 
-describe("clockOffsetNeverAhead", () => {
-  it("takes the server's time as when its answer arrived: short of the true offset by the answer's trip, never past it", () => {
-    const trueOffset = 5_000;
-    const stampedAt = SENT_AT + 200;
-    vi.setSystemTime(stampedAt + 300);
-    expect(clockOffsetNeverAhead(stampedAt + trueOffset)).toBe(trueOffset - 300);
+describe("leastClockOffset", () => {
+  it("takes the server's time as read when the answer arrived: the server can't be less ahead than that", () => {
+    vi.setSystemTime(SENT_AT + 400);
+    expect(leastClockOffset(SENT_AT + 5_200)).toBe(4_800);
+    expect(leastClockOffset(SENT_AT + 5_200)).toBeLessThan(clockOffset(SENT_AT, SENT_AT + 5_200));
   });
 });

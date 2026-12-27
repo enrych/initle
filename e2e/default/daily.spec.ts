@@ -7,7 +7,7 @@ import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, misspell, pickNames, readPlayableNames } from "../support/seeded-names";
+import { NOT_A_NAME, pickNames, readPlayableSpellings } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
 import { storedToken } from "../support/storage";
 import { TEST_NOW } from "../support/workers";
@@ -22,7 +22,7 @@ const shareText = (page: Page) => page.getByTestId("daily-share-text");
 const streakTile = (page: Page) => page.getByText("Streak", { exact: true }).locator("..");
 
 test("the Daily: one go on today's initials, the reveal, the share text, and the same result and streak on another device", async ({ baseURL, newContext, shot }) => {
-  const names = await readPlayableNames();
+  const spellings = await readPlayableSpellings();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/daily`);
   await expect(page.getByText(`Daily #${DAY}`)).toBeVisible();
@@ -30,12 +30,12 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
 
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
   const spaced = (await board.getAttribute("aria-label"))!;
-  const { toFind, bestKnownOther } = pickNames(names, spaced.replaceAll(" ", ""));
+  const { toFind, misspelt, bestKnownOther } = pickNames(spellings, spaced.replaceAll(" ", ""));
   const input = page.getByRole("textbox", { name: `A name that fits ${spaced}` });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
 
   // One letter too many: a slip the server corrects, and Enter again accepts.
-  await input.fill(misspell(toFind));
+  await input.fill(misspelt);
   await input.press("Enter");
   await expect(page.getByText("Enter to accept", { exact: true })).toBeVisible();
   await input.press("Enter");

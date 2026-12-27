@@ -41,11 +41,10 @@ export function clockOffset(sentAt: number, serverNow: number): number {
 }
 
 /**
- * How far the server's clock is at least ahead of this one, from an answer stamped `serverNow`: the server's time is
- * taken as when the answer arrived, so a deadline passes here only once it has passed on the server (late by at most
- * the answer's trip). For a game the server ends when asked: asked early, it would end before its clock ran out.
+ * The least the server's clock can be ahead of this one, from a response carrying the server's time `serverNow`: the
+ * server read its clock before the response arrived. A server deadline passed by this offset has passed on the server.
  */
-export function clockOffsetNeverAhead(serverNow: number): number {
+export function leastClockOffset(serverNow: number): number {
   return serverNow - Date.now();
 }
 
