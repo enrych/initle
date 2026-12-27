@@ -14,13 +14,21 @@ describe("the names seed", () => {
     for (const statement of statements) await db.prepare(statement).run();
   });
 
-  it("has every name's own spellings, as the rules make them", async () => {
+  // The import leaves out a one-word spelling that is an ordinary word better known than the name (the moon Titan's
+  // "titan"), so only the longer ones are sure to be there; every name keeps at least one.
+  it("has every name's own spellings of more than one word, as the rules make them, and at least one spelling", async () => {
     const seeded = await orm.select({ id: names.id, name: names.name }).from(names);
     const rows = await orm.select({ name_id: nameSpellings.name_id, initials: nameSpellings.initials, match_key: nameSpellings.match_key }).from(nameSpellings);
     const spellingsByName = new Set(rows.map((row) => `${row.name_id}:${row.initials}:${row.match_key}`));
     expect(seeded.length).toBeGreaterThan(1000);
-    const missing = seeded.flatMap((n) => spellingsOf(n.name).filter((s) => !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`)).map((s) => `${n.name} ${s.initials}:${s.matchKey}`));
+    const missing = seeded.flatMap((n) =>
+      spellingsOf(n.name)
+        .filter((s) => s.initials.length > 1 && !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`))
+        .map((s) => `${n.name} ${s.initials}:${s.matchKey}`),
+    );
     expect(missing).toEqual([]);
+    const namesWithSpellings = new Set(rows.map((row) => row.name_id));
+    expect(seeded.filter((n) => !namesWithSpellings.has(n.id)).map((n) => n.name)).toEqual([]);
   });
 
   it("has each spelling's fame as its name's", async () => {
