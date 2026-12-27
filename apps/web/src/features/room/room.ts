@@ -1,8 +1,9 @@
-import { type ClientMessage, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsEvent, type RoundsView, type ServerMessage } from "@initle/core/client";
+import { type ClientMessage, type EntryResult, type KickedEvent, parseJson, RoomCloseCode, ROUND_REVEAL_MS, type RoundsView, type ServerMessage } from "@initle/core/client";
 import PartySocket from "partysocket";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getIdentity } from "../../shared/player/identity";
 import { playerReady } from "../../shared/player/player";
+import { createEntryRequests } from "./entry-requests";
 
 export type ConnStatus = "connecting" | "open" | "reconnecting" | "not-found" | "kicked" | "replaced";
 type RoomError = { code: string; message: string };
@@ -11,8 +12,11 @@ export type RoomApi = {
   view: RoundsView | null;
   status: ConnStatus;
   offset: number;
-  send: (msg: ClientMessage) => void;
-  onEvent: (fn: (e: RoundsEvent) => void) => () => void;
+  /** False when the socket isn't open: nothing was sent. */
+  send: (msg: ClientMessage) => boolean;
+  /** Sends an entry for the round being played; resolves with what became of it. */
+  checkEntry: (text: string) => Promise<EntryResult>;
+  onEvent: (fn: (e: KickedEvent) => void) => () => void;
   onError: (fn: (e: RoomError) => void) => () => void;
 };
 
@@ -22,8 +26,10 @@ const UNNAMED_PLAYER = "Player";
 /** Close codes the room ends a socket with for good; the socket then stays closed. */
 const FINAL_CLOSE_STATUS: Record<number, ConnStatus> = { [RoomCloseCode.NOT_FOUND]: "not-found", [RoomCloseCode.KICKED]: "kicked", [RoomCloseCode.REPLACED]: "replaced" };
 
-function sendIfOpen(ws: PartySocket | null, msg: ClientMessage) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+function sendIfOpen(ws: PartySocket | null, msg: ClientMessage): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(msg));
+  return true;
 }
 
 /** Connect to a room as a player (role "player") or as the read-only stage screen. */
@@ -32,7 +38,8 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
   const [status, setStatus] = useState<ConnStatus>("connecting");
   const [offset, setOffset] = useState(0);
   const socketRef = useRef<PartySocket | null>(null);
-  const eventListeners = useRef(new Set<(e: RoundsEvent) => void>());
+  const eventListeners = useRef(new Set<(e: KickedEvent) => void>());
+  const [entryRequests] = useState(createEntryRequests);
   const errorListeners = useRef(new Set<(e: RoomError) => void>());
 
   useEffect(() => {
@@ -48,9 +55,10 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
       ws.close();
     };
 
+    const join = () => void playerReady().then(() => sendIfOpen(ws, joinMessage()));
     ws.addEventListener("open", () => {
       setStatus("open");
-      if (role === "player") void playerReady().then(() => sendIfOpen(ws, joinMessage()));
+      if (role === "player") join();
       ping();
       clearInterval(pingTimer);
       pingTimer = setInterval(ping, PING_INTERVAL_MS);
@@ -59,7 +67,11 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     ws.addEventListener("message", (e: MessageEvent) => {
       const msg = parseJson(e.data as string) as ServerMessage | undefined;
       if (msg === undefined) return;
-      if (msg.type === "view") setView(msg.view);
+      if (msg.type === "view") {
+        setView(msg.view);
+        // Turned away while a game was on: the room shows it as it does the stage screen, and takes the seat once it is over.
+        if (role === "player" && msg.view.me === null && msg.view.phase === "lobby") join();
+      } else if (msg.type === "entry-result" || msg.type === "entry-refused") entryRequests.settle(msg);
       else if (msg.type === "pong") setOffset(clockOffset(msg.t, msg.serverNow));
       else if (msg.type === "event") eventListeners.current.forEach((fn) => fn(msg.event));
       else if (msg.type === "error") {
@@ -69,6 +81,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     });
 
     ws.addEventListener("close", (e: CloseEvent) => {
+      entryRequests.failAll();
       if (stopped) return;
       const final = FINAL_CLOSE_STATUS[e.code];
       if (final) stop(final);
@@ -81,10 +94,11 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
       ws.close();
       socketRef.current = null;
     };
-  }, [code, role]);
+  }, [code, role, entryRequests]);
 
   const send = useCallback((msg: ClientMessage) => sendIfOpen(socketRef.current, msg), []);
-  const onEvent = useCallback((fn: (e: RoundsEvent) => void) => {
+  const checkEntry = useCallback((text: string) => entryRequests.check(text, (msg) => sendIfOpen(socketRef.current, msg)), [entryRequests]);
+  const onEvent = useCallback((fn: (e: KickedEvent) => void) => {
     eventListeners.current.add(fn);
     return () => void eventListeners.current.delete(fn);
   }, []);
@@ -93,7 +107,7 @@ export function useRoomConnection(code: string, role: "player" | "stage"): RoomA
     return () => void errorListeners.current.delete(fn);
   }, []);
 
-  return useMemo(() => ({ view, status, offset, send, onEvent, onError }), [view, status, offset, send, onEvent, onError]);
+  return useMemo(() => ({ view, status, offset, send, checkEntry, onEvent, onError }), [view, status, offset, send, checkEntry, onEvent, onError]);
 }
 
 function joinMessage(): ClientMessage {

@@ -1,5 +1,5 @@
-import type { RoundsView } from "@initle/core/client";
-import { useEffect, useState } from "react";
+import type { RoomPhase } from "@initle/core/client";
+import { type ReactNode, useEffect, useState } from "react";
 import { HowToPlay } from "../../shared/game/HowToPlay";
 import { TimerRing } from "../../shared/ui/TimerRing";
 import { Modal } from "../../shared/ui/ui";
@@ -7,8 +7,11 @@ import { useRoomInvite } from "./InviteSheet";
 import { rememberLastRoom } from "./lastRoom";
 import { roomRoles, timedPhaseMs, useRoom } from "./room";
 import { HostPicker, RoomMenu } from "./RoomMenu";
+import { FinalScreen } from "./screens/Final";
 import { LobbyScreen } from "./screens/Lobby";
 import { PausedOverlay } from "./screens/PausedOverlay";
+import { RevealScreen } from "./screens/Reveal";
+import { RoundScreen } from "./screens/Round";
 
 /** A seated player's room: the header, the phase's screen, and the menu's sheets. */
 export function RoomShell() {
@@ -29,7 +32,7 @@ export function RoomShell() {
       {room.status !== "open" && <div className="panel-sm mt-2 bg-set px-3 py-2 text-center text-sm font-extrabold text-outline">Connection lost. Reconnecting…</div>}
 
       <main className="flex flex-1 flex-col py-4">
-        <PhaseScreen view={view} />
+        <PhaseScreen phase={view.phase} />
       </main>
 
       <RoomMenu open={menu} onClose={() => setMenu(false)} onHowTo={() => setHowTo(true)} onHostPicker={() => setHostPicker(true)} />
@@ -62,10 +65,11 @@ function useLeaveWarning(inGame: boolean) {
   }, [inGame]);
 }
 
-function PhaseScreen({ view }: { view: RoundsView }) {
-  if (view.phase === "lobby") return <LobbyScreen />;
-  // TODO(#193): the round, its reveal and the leaderboard.
-  return <p className="panel-sm p-4 text-center font-bold text-muted">The game's screens are coming soon.</p>;
+const PHASE_SCREENS: Record<RoomPhase, () => ReactNode> = { lobby: LobbyScreen, round: RoundScreen, reveal: RevealScreen, final: FinalScreen };
+
+function PhaseScreen({ phase }: { phase: RoomPhase }) {
+  const Screen = PHASE_SCREENS[phase];
+  return <Screen />;
 }
 
 /** The room code (tap to invite), the phase's clock, pause and the menu. */
@@ -82,7 +86,8 @@ function RoomHeader({ onInvite, onMenu }: { onInvite: () => void; onMenu: () => 
           {view.code}
         </button>
         <div className="ml-auto flex items-center gap-1.5">
-          {view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={timedPhaseMs(view)} size={40} />}
+          {/* A round's clock is on its play screen. */}
+          {view.deadline && view.phase !== "round" && <TimerRing deadline={view.deadline} offset={offset} total={timedPhaseMs(view)} size={40} />}
           <PauseButton />
           <button onClick={onMenu} className="btn3d flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2 font-display text-xl" aria-label="Menu">
             ⋯

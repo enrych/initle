@@ -180,3 +180,13 @@ describe("an entry that can't be taken", () => {
     expect(sent).toEqual(["Robert Plant"]);
   });
 });
+
+describe("a game resumed with the player's earlier entries", () => {
+  it("lists them, counts their names once, and marks a text that didn't count once", async () => {
+    const earlier = [{ kind: "found" as const, ...PLANT }, { kind: "not-counted" as const, text: "red panda" }];
+    const session = createPlaySession(async () => ({ result: "not_counted" }), earlier);
+    await enter(session, "red panda");
+    expect(session.state.get().entries).toEqual(earlier);
+    expect(foundNames(session.state.get().entries)).toEqual([PLANT]);
+  });
+});

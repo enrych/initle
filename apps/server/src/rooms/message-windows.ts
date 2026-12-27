@@ -4,9 +4,7 @@
 export class MessageWindows {
   private windows = new Map<string, { start: number; count: number }>();
 
-  constructor(
-    private readonly windowMs: number,
-  ) {}
+  constructor(private readonly windowMs: number) {}
 
   /** Counts one message for `key` at `now`: how many it has sent in the current window, this one included. */
   count(key: string, now: number): number {

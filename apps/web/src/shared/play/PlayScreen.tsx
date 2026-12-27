@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { sfx } from "../effects/sound";
 import { Board } from "../game/Board";
 import { spacedInitials } from "../game/initials";
@@ -20,6 +20,8 @@ type Props = {
   play: PlayState;
   onType: (text: string) => void;
   onSubmit: () => void;
+  /** What the header shows beside the clock: a room, every player's live count. Left out: the player's own count. */
+  counts?: ReactNode;
 };
 
 const MARKS: Record<Exclude<PlayEntry["kind"], "found">, string> = { "not-counted": "not counted", "already-found": "already found" };
@@ -29,16 +31,18 @@ const MARKS: Record<Exclude<PlayEntry["kind"], "found">, string> = { "not-counte
  * the player's entries below, newest first. The input comes right under the tiles, so a phone's keyboard never
  * covers it.
  */
-export function PlayScreen({ initials, deadline, clockOffset, durationMs, play, onType, onSubmit }: Props) {
+export function PlayScreen({ initials, deadline, clockOffset, durationMs, play, onType, onSubmit, counts }: Props) {
   const found = foundNames(play.entries).length;
   useFoundSound(found);
   return (
     <div className="flex flex-1 flex-col gap-3">
       <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" aria-live="polite">
-            {found} {plural(found, "name")}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          {counts ?? (
+            <span className="rounded-lg border-2 border-outline bg-surface-2 px-2 font-display tabular-nums" aria-live="polite">
+              {found} {plural(found, "name")}
+            </span>
+          )}
           <TimerRing deadline={deadline} offset={clockOffset} total={durationMs} />
         </div>
         <Board initials={initials} />

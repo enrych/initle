@@ -30,27 +30,39 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
           </RevealRow>
         ))}
       </RevealList>
-      {notCounted.length > 0 && (
-        <RevealList title="Didn't count">
-          {notCounted.map((text) => (
-            <RevealRow key={text} text={text} className="text-muted">
-              <ReportButton label="Should count" onReport={() => onReport({ kind: EntryReportKind.SHOULD_COUNT, text })} />
-            </RevealRow>
-          ))}
-        </RevealList>
-      )}
-      {missed.length > 0 && (
-        <RevealList title="Famous ones you missed">
-          {missed.map((name) => (
-            <RevealRow key={name.nameId} text={name.name} />
-          ))}
-        </RevealList>
-      )}
+      <NotCountedList notCounted={notCounted} onReport={onReport} />
+      <MissedList missed={missed} />
     </div>
   );
 }
 
-function RevealList({ title, children }: { title: string; children: ReactNode }) {
+/** "Didn't count": the player's entries that didn't, each with Should count. Nothing when there are none. */
+export function NotCountedList({ notCounted, onReport }: Pick<Props, "notCounted" | "onReport">) {
+  if (notCounted.length === 0) return null;
+  return (
+    <RevealList title="Didn't count">
+      {notCounted.map((text) => (
+        <RevealRow key={text} text={text} className="text-muted">
+          <ReportButton label="Should count" onReport={() => onReport({ kind: EntryReportKind.SHOULD_COUNT, text })} />
+        </RevealRow>
+      ))}
+    </RevealList>
+  );
+}
+
+/** "Famous ones you missed". Nothing when there are none. */
+export function MissedList({ missed }: Pick<Props, "missed">) {
+  if (missed.length === 0) return null;
+  return (
+    <RevealList title="Famous ones you missed">
+      {missed.map((name) => (
+        <RevealRow key={name.nameId} text={name.name} />
+      ))}
+    </RevealList>
+  );
+}
+
+export function RevealList({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="space-y-1">
       <h2 className="font-display text-xl">{title}</h2>
@@ -59,7 +71,7 @@ function RevealList({ title, children }: { title: string; children: ReactNode })
   );
 }
 
-function RevealRow({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
+export function RevealRow({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
   return (
     <li className="flex min-h-10 items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
       <span className={cn("truncate font-bold", className)}>{text}</span>
@@ -70,7 +82,7 @@ function RevealRow({ text, className, children }: { text: string; className?: st
 
 type ReportStatus = "open" | "sending" | "reported";
 
-function ReportButton({ label, onReport }: { label: string; onReport: () => Promise<void> }) {
+export function ReportButton({ label, onReport }: { label: string; onReport: () => Promise<void> }) {
   const [status, setStatus] = useState<ReportStatus>("open");
   const report = async () => {
     setStatus("sending");

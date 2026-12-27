@@ -1,9 +1,10 @@
-import { DEFAULT_ROUNDS_SETTINGS, ROUND_LENGTHS_MS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
+import { ROUND_LENGTH_BY_SECONDS } from "../../shared/game/round-lengths";
 import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundNames, notCountedTexts, usePlaySession } from "../../shared/play/play-session";
 import { RevealLists } from "../../shared/play/RevealLists";
@@ -19,9 +20,6 @@ import { checkSoloEntry, loadSoloReveal, reportSoloEntry, startSoloGame } from "
 type RunningGame = { game: SoloGame; clockOffset: number };
 
 type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | { name: "reveal"; game: SoloGame; entries: PlayEntry[] };
-
-/** The lengths on offer, by the seconds the picker shows. */
-const LENGTH_BY_SECONDS = new Map(ROUND_LENGTHS_MS.map((ms) => [ms / SECOND_MS, ms]));
 
 /** Solo practice: pick a length, play random initials against the clock, see what you missed. Nothing is kept. */
 export function SoloPage() {
@@ -70,7 +68,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
       </div>
       <Card>
         <h2 className="mb-2 font-display text-xl">Seconds to play</h2>
-        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
+        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...ROUND_LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(ROUND_LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
       </Card>
       <Button size="lg" className="w-full" onClick={() => void start()} disabled={isStarting}>
         {isStarting ? <Spinner /> : "Start"}

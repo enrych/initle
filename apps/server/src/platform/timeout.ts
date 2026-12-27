@@ -9,13 +9,13 @@ export class TimeoutError extends Error {
 
 /** What `work` gives, or a TimeoutError once `ms` have passed without it. */
 export async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new TimeoutError(what, ms)), ms);
   });
   try {
     return await Promise.race([work, timedOut]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }

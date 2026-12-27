@@ -1,4 +1,4 @@
-import { CONFIG, type ViewInvite } from "@initle/core/client";
+import { CONFIG, ROUND_COUNT, SECOND_MS, type ViewInvite } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { BuzzNote, useRoomInvite } from "../InviteSheet";
@@ -7,7 +7,8 @@ import { useNow } from "../../../shared/time/time";
 import { stagePath } from "../../../shared/routing/routes";
 import { RoomAvatar } from "../Players";
 import { QR } from "../QR";
-import { Button, Card } from "../../../shared/ui/ui";
+import { Button, Card, Segmented } from "../../../shared/ui/ui";
+import { ROUND_LENGTH_BY_SECONDS } from "../../../shared/game/round-lengths";
 import { cn } from "../../../shared/ui/cn";
 import { timeLeft } from "../../invites/invites";
 import { useRoom } from "../room";
@@ -86,11 +87,48 @@ export function LobbyScreen() {
         </ul>
       </section>
 
-      {/* TODO(#193): the host's settings (rounds, time per round) and Start. */}
-      <p className="panel-sm mt-auto p-4 text-center font-bold text-muted">Games in rooms are coming soon.</p>
+      <GameSettings />
+      <StartGame missing={missing} />
 
       {sheet}
     </div>
+  );
+}
+
+const ROUND_COUNTS = Array.from({ length: ROUND_COUNT.MAX - ROUND_COUNT.MIN + 1 }, (_, i) => ROUND_COUNT.MIN + i);
+
+/** How many rounds, and how long each runs: the host picks, everyone sees. */
+function GameSettings() {
+  const { view, send } = useRoom();
+  const isHost = view.hostId === view.me;
+  return (
+    <Card className="space-y-3">
+      <section>
+        <h2 className="mb-2 font-display text-xl">Rounds</h2>
+        <Segmented label="Rounds" value={view.settings.roundCount} options={ROUND_COUNTS} onChange={(roundCount) => send({ type: "settings", roundCount })} disabled={!isHost} />
+      </section>
+      <section>
+        <h2 className="mb-2 font-display text-xl">Seconds per round</h2>
+        <Segmented
+          label="Seconds per round"
+          value={view.settings.roundMs / SECOND_MS}
+          options={[...ROUND_LENGTH_BY_SECONDS.keys()]}
+          onChange={(seconds) => send({ type: "settings", roundMs: ROUND_LENGTH_BY_SECONDS.get(seconds)! })}
+          disabled={!isHost}
+        />
+      </section>
+    </Card>
+  );
+}
+
+/** The host's Start, once enough players are here; everyone else waits for it. */
+function StartGame({ missing }: { missing: number }) {
+  const { view, send } = useRoom();
+  if (view.hostId !== view.me) return <p className="panel-sm mt-auto p-3 text-center font-bold text-muted">Waiting for the host to start…</p>;
+  return (
+    <Button size="lg" className="mt-auto w-full" disabled={missing > 0} onClick={() => send({ type: "start" })}>
+      {missing > 0 ? `Waiting for ${missing} more` : "Start"}
+    </Button>
   );
 }
 
