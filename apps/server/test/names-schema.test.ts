@@ -65,4 +65,16 @@ describe("the names index", () => {
     await orm.delete(names).where(eq(names.id, id));
     expect(await orm.select().from(nameSpellings).where(eq(nameSpellings.name_id, id))).toEqual([]);
   });
+
+  it("keeps each spelling as written and the name's short description for the reveal, both optional", async () => {
+    const [row] = await orm.insert(names).values({ wikidata_id: 8023, name: "Augustine of Hippo", fame: 9, description: "Bishop and theologian (354–430)" }).returning({ id: names.id });
+    await orm.insert(nameSpellings).values([
+      { initials: "SA", match_key: "saintaugustine", sound_key: "SNTKSTN", name_id: row!.id, spelling: "Saint Augustine" },
+      { initials: "AOH", match_key: "augustineofhippo", sound_key: "AKSTNFHP", name_id: row!.id },
+    ]);
+    const spellings = await orm.select({ spelling: nameSpellings.spelling }).from(nameSpellings).where(eq(nameSpellings.name_id, row!.id)).orderBy(nameSpellings.id);
+    expect(spellings).toEqual([{ spelling: "Saint Augustine" }, { spelling: null }]);
+    expect(await orm.select({ description: names.description }).from(names).where(eq(names.id, row!.id))).toEqual([{ description: "Bishop and theologian (354–430)" }]);
+    expect((await orm.insert(names).values({ wikidata_id: 8024, name: "No Description", fame: 1 }).returning({ description: names.description }))[0]).toEqual({ description: null });
+  });
 });

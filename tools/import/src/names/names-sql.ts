@@ -2,6 +2,7 @@
 // again, leaves the same rows. A name is upserted by its Wikidata item (its id stays); of its spellings, those no
 // longer made are deleted and new ones inserted, so a spelling that stays keeps its row (and its id). Each spelling
 // carries its name's fame (name_spellings.fame, an index's copy): the import is its one writer, from the name's row.
+// A name carries its short description and each spelling the text it is read from, for the reveal.
 import { names, nameSpellings, type SQL, sql } from "@initle/db";
 import { columnName, literalSql, statement, tableName } from "../sql-literals";
 import type { IndexedName } from "./indexed-name";
@@ -18,6 +19,9 @@ const MATCH_KEY = columnName(nameSpellings.match_key);
 const SOUND_KEY = columnName(nameSpellings.sound_key);
 const NAME_ID = columnName(nameSpellings.name_id);
 const FAME = columnName(nameSpellings.fame);
+const SPELLING = columnName(nameSpellings.spelling);
+const NAME = columnName(names.name);
+const DESCRIPTION = columnName(names.description);
 const WIKIDATA_ID = columnName(names.wikidata_id);
 
 /** A group of names written together: their rows and their spellings' rows, as SQL, each under the statement limit. */
@@ -33,8 +37,8 @@ function groupsOf(indexed: readonly IndexedName[]): Group[] {
   const groups: Group[] = [];
   let group: Group | null = null;
   for (const name of indexed) {
-    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.fame})`);
-    const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey})`));
+    const nameRow = literalSql(sql`(${name.wikidataId}, ${name.name}, ${name.description}, ${name.fame})`);
+    const spellingRows = name.spellings.map((s) => literalSql(sql`(${s.initials}, ${s.matchKey}, ${name.wikidataId}, ${s.soundKey}, ${s.spelling})`));
     const nameBytes = bytesOf([nameRow]);
     const spellingBytes = bytesOf(spellingRows);
     if (spellingBytes > ROWS_BYTES) throw new Error(`Q${name.wikidataId} has too many spellings for one statement.`);
@@ -60,16 +64,16 @@ const words = (...parts: SQL[]) => sql.join(parts, sql.raw(" "));
 const upsertNames = (group: Group) =>
   statement(
     words(
-      sql`INSERT INTO ${NAMES} (${WIKIDATA_ID}, ${columnName(names.name)}, ${columnName(names.fame)}) VALUES ${values(group.nameRows)}`,
-      sql`ON CONFLICT (${WIKIDATA_ID}) DO UPDATE SET ${columnName(names.name)} = excluded.${columnName(names.name)}, ${columnName(names.fame)} = excluded.${columnName(names.fame)}`,
+      sql`INSERT INTO ${NAMES} (${WIKIDATA_ID}, ${NAME}, ${DESCRIPTION}, ${columnName(names.fame)}) VALUES ${values(group.nameRows)}`,
+      sql`ON CONFLICT (${WIKIDATA_ID}) DO UPDATE SET ${NAME} = excluded.${NAME}, ${DESCRIPTION} = excluded.${DESCRIPTION}, ${columnName(names.fame)} = excluded.${columnName(names.fame)}`,
     ),
   );
 
 /** The group's new spellings, as a table to read from, with each one's name id. */
 const newSpellings = (group: Group): SQL =>
   words(
-    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}) AS (VALUES ${values(group.spellingRows)}),`,
-    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, ${NAMES}.${columnName(names.fame)} FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
+    sql`WITH spelling (${INITIALS}, ${MATCH_KEY}, ${WIKIDATA_ID}, ${SOUND_KEY}, ${SPELLING}) AS (VALUES ${values(group.spellingRows)}),`,
+    sql`made (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}) AS (SELECT spelling.${INITIALS}, spelling.${MATCH_KEY}, ${NAMES}.${columnName(names.id)}, spelling.${SOUND_KEY}, ${NAMES}.${columnName(names.fame)}, spelling.${SPELLING} FROM spelling JOIN ${NAMES} USING (${WIKIDATA_ID}))`,
   );
 
 // Every name written has a spelling (its own name's), so the new spellings name every name of the group.
@@ -87,7 +91,8 @@ const insertNewSpellings = (group: Group) =>
   statement(
     words(
       newSpellings(group),
-      sql`INSERT INTO ${SPELLINGS} (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}) SELECT ${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME} FROM made WHERE true`,
-      sql`ON CONFLICT (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}) DO UPDATE SET ${SOUND_KEY} = excluded.${SOUND_KEY}, ${FAME} = excluded.${FAME} WHERE ${SOUND_KEY} IS NOT excluded.${SOUND_KEY} OR ${FAME} IS NOT excluded.${FAME}`,
+      sql`INSERT INTO ${SPELLINGS} (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING}) SELECT ${INITIALS}, ${MATCH_KEY}, ${NAME_ID}, ${SOUND_KEY}, ${FAME}, ${SPELLING} FROM made WHERE true`,
+      sql`ON CONFLICT (${INITIALS}, ${MATCH_KEY}, ${NAME_ID}) DO UPDATE SET ${SOUND_KEY} = excluded.${SOUND_KEY}, ${FAME} = excluded.${FAME}, ${SPELLING} = excluded.${SPELLING}`,
+      sql`WHERE ${SOUND_KEY} IS NOT excluded.${SOUND_KEY} OR ${FAME} IS NOT excluded.${FAME} OR ${SPELLING} IS NOT excluded.${SPELLING}`,
     ),
   );

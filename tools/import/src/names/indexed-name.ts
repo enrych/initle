@@ -4,14 +4,29 @@ import { matchKey, type NameSpelling, spellingsOf } from "@initle/core";
 import type { OrdinaryWords } from "./common-words";
 import { endsWithLegalForm } from "./legal-forms";
 
-/** A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42). */
-export type IndexedName = { wikidataId: number; name: string; fame: number; spellings: NameSpelling[] };
+/** A spelling to write, with the text it is read from ("Senator Amidala"), which the reveal shows. */
+export type IndexedSpelling = NameSpelling & { spelling: string };
 
 /**
- * What a name is made from: its article's title, its item's English label (null when it has none), its alternate
- * names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has none), and its fame.
+ * A name to write; `wikidataId` is its Wikidata item's number (Q42 is 42), `description` its article's short
+ * description (null when it has none).
  */
-export type NameSource = { wikidataId: number; title: string; label: string | null; aliases: readonly string[]; mainRedirect: string | null; fame: number };
+export type IndexedName = { wikidataId: number; name: string; description: string | null; fame: number; spellings: IndexedSpelling[] };
+
+/**
+ * What a name is made from: its article's title and short description, its item's English label (null when it has
+ * none), its alternate names (alias redirects and Wikidata's aliases), its most viewed redirect (null when it has
+ * none), and its fame.
+ */
+export type NameSource = {
+  wikidataId: number;
+  title: string;
+  description: string | null;
+  label: string | null;
+  aliases: readonly string[];
+  mainRedirect: string | null;
+  fame: number;
+};
 
 /** What decides a name's spellings beyond its own: the common words and spellings denied by name ("Bulliam"). */
 export type SpellingRules = { words: OrdinaryWords; denied: ReadonlyMap<number, ReadonlySet<string>> };
@@ -43,12 +58,12 @@ export function displayNameOf(title: string, label: string | null): string {
 export function indexName(source: NameSource, rules: SpellingRules): IndexedResult | null {
   const verdicts: SpellingVerdicts = { blocked: [], keptForFame: [], commonAliases: [], shortAliases: [], legalForms: [], denied: [] };
   const name = displayNameOf(source.title, source.label);
-  const own = spellingsOf(name);
+  const own = writtenSpellingsOf(name);
   if (!own.length) return null;
   const withAliases = addAliases(own, source, rules.words, verdicts);
   const allowed = withoutDenied(withAliases, rules.denied.get(source.wikidataId), verdicts);
   const spellings = allowed.filter((spelling) => beatsTheWord(spelling, source, rules.words, verdicts));
-  return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, fame: source.fame, spellings } : null, verdicts };
+  return { name, kept: spellings.length ? { wikidataId: source.wikidataId, name, description: source.description, fame: source.fame, spellings } : null, verdicts };
 }
 
 /**
@@ -58,7 +73,7 @@ export function indexName(source: NameSource, rules: SpellingRules): IndexedResu
  * a disambiguation is the article's own name ("Apple (company)" names Apple Inc. "Apple"), and so is a word whose
  * own article is the name ("Yonkers" leads to Yonkers, New York).
  */
-function addAliases(own: readonly NameSpelling[], source: NameSource, words: OrdinaryWords, verdicts: SpellingVerdicts): NameSpelling[] {
+function addAliases(own: readonly IndexedSpelling[], source: NameSource, words: OrdinaryWords, verdicts: SpellingVerdicts): IndexedSpelling[] {
   const spellings = new Map(own.map((spelling) => [spellingId(spelling), spelling]));
   const ownKeys = new Set(own.map((spelling) => spelling.matchKey));
   const mainRedirect = source.mainRedirect ? spellingsOf(displayNameOf(source.mainRedirect, null)) : [];
@@ -70,7 +85,7 @@ function addAliases(own: readonly NameSpelling[], source: NameSource, words: Ord
       continue;
     }
     const namesTheArticle = shown !== alias.replace(/_/g, " ").trim();
-    for (const spelling of spellingsOf(shown)) {
+    for (const spelling of writtenSpellingsOf(shown)) {
       if (spellings.has(spellingId(spelling))) continue;
       const isShort = spelling.matchKey.length <= SHORT_ALIAS_LETTERS && !titleKeys.has(spelling.matchKey);
       const isOtherWord = isCommonWord(spelling, words) && !namesTheArticle && !ownKeys.has(spelling.matchKey) && !isWordForName(spelling, source, words);
@@ -82,7 +97,7 @@ function addAliases(own: readonly NameSpelling[], source: NameSource, words: Ord
   return [...spellings.values()];
 }
 
-function withoutDenied(spellings: readonly NameSpelling[], denied: ReadonlySet<string> | undefined, verdicts: SpellingVerdicts): NameSpelling[] {
+function withoutDenied(spellings: readonly IndexedSpelling[], denied: ReadonlySet<string> | undefined, verdicts: SpellingVerdicts): IndexedSpelling[] {
   if (!denied) return [...spellings];
   return spellings.filter((spelling) => {
     if (!denied.has(spelling.matchKey)) return true;
@@ -108,5 +123,7 @@ function beatsTheWord(spelling: NameSpelling, source: NameSource, words: Ordinar
 const isWordForName = (spelling: NameSpelling, source: NameSource, words: OrdinaryWords) => words.meanings.get(spelling.matchKey)?.item === source.wikidataId;
 
 const isCommonWord = (spelling: NameSpelling, words: OrdinaryWords) => spelling.initials.length === 1 && words.common.has(spelling.matchKey);
+
+const writtenSpellingsOf = (text: string): IndexedSpelling[] => spellingsOf(text).map((spelling) => ({ ...spelling, spelling: text }));
 
 const spellingId = (spelling: NameSpelling) => `${spelling.initials}:${spelling.matchKey}`;

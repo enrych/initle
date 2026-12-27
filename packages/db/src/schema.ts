@@ -297,6 +297,8 @@ export const names = sqliteTable(
     wikidata_id: integer().notNull().unique(),
     name: text().notNull(),
     fame: integer().notNull(),
+    // Wikipedia's short description; null when it has none, or the import hasn't written one yet.
+    description: text(),
   },
   () => [
     check("names_wikidata_id", sql`wikidata_id > 0`),
@@ -316,6 +318,8 @@ export const nameSpellings = sqliteTable(
       .references(() => names.id, { onDelete: "cascade" }),
     sound_key: text().notNull(),
     fame: integer().notNull().default(0),
+    // The spelling as written ("Senator Amidala"), for the reveal; null on rows the import hasn't rewritten yet.
+    spelling: text(),
   },
   (t) => [
     uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
