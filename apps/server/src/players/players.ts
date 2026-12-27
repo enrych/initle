@@ -1,6 +1,7 @@
 // The player use cases: who a token is, their profile, their presence, and deleting them.
 import { AVATARS, MINUTE_MS, checkName, pick, sha256Hex, suggestName, type Profile, ApiErrorCode } from "@initle/core";
 import { HttpError } from "../platform/errors";
+import { logFailure } from "../platform/log";
 import { writesPaused } from "../platform/maintenance";
 import type { MayCreate } from "../platform/rate-limits";
 import { requestZone } from "../platform/time-zones";
@@ -102,5 +103,5 @@ export async function deleteAccount(db: D1Database, token: string): Promise<stri
 /** The app opened: store presence and the request's zone in the background (at most once a minute, or on a new zone). */
 export function rememberOpened(env: Env, ctx: ExecutionContext, req: Request, player: Player): void {
   if (writesPaused(env)) return;
-  ctx.waitUntil(saveLastSeen(env.DB, player.id, Date.now(), requestZone(req), LAST_SEEN_GAP_MS).catch((e) => console.error("rememberOpened", e)));
+  ctx.waitUntil(saveLastSeen(env.DB, player.id, Date.now(), requestZone(req), LAST_SEEN_GAP_MS).catch((e) => logFailure("rememberOpened", e)));
 }

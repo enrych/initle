@@ -5,6 +5,7 @@ import { getServerByName } from "partyserver";
 import { INVITE_STATUSES, and, desc, eq, friends, gte, inArray, lt, players, pushSubscriptions, roomInvites, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { HttpError } from "../platform/errors";
+import { logFailure } from "../platform/log";
 import { avatarColumns, avatarOf } from "../players/avatar";
 import type { Player } from "../players/player";
 import { sendPush, validEndpoint } from "../push/push";
@@ -153,7 +154,7 @@ export async function answerInvite(env: Env, ctx: ExecutionContext, me: Player, 
 
   // D1 already holds the answer: if the Room can't be told, the lobby just misses it (and no "X is in" push).
   const r = await (await getServerByName(env.Room, row.room)).setInviteStatus(id, status).catch((e) => {
-    console.error("setInviteStatus", e);
+    logFailure("setInviteStatus", e);
     return null;
   });
   if (status === "accepted" && r?.inviterAccountId && !r.inviterConnected) {

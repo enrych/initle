@@ -8,6 +8,7 @@ import { type GoogleAccount, readGoogleIdToken } from "./google-id-token";
 import { type IdentityProfile, saveIdentityProfile } from "./identity-profile";
 import { type SignInOutcome, confirmSignIn, describePendingSignIn, pageOrigin, signInWith } from "./sign-in";
 import { HttpError } from "../platform/errors";
+import { logFailure, logWarning } from "../platform/log";
 import { writesPaused } from "../platform/maintenance";
 import { requireSignInSecret } from "./sign-in-secret";
 
@@ -140,7 +141,7 @@ async function fetchGoogleAccount(cfg: NonNullable<ReturnType<typeof config>>, c
     const { id_token } = (await res.json()) as { id_token?: unknown };
     return readGoogleIdToken(id_token, cfg.clientId, Date.now());
   } catch (e) {
-    console.warn("Google sign-in: the token exchange failed", e);
+    logWarning("Google sign-in: the token exchange failed", e);
     return null;
   }
 }
@@ -176,7 +177,7 @@ export async function googleCallback(env: GoogleEnv, req: Request, url: URL, ctx
     result = typeof done === "string" ? done : done.outcome.result;
     if (typeof done !== "string" && state) await followUp(env, ctx, done, state, headers);
   } catch (e) {
-    console.error(e);
+    logFailure("Google sign-in failed", e);
     result = "failed";
   }
   headers.set("location", `${origin}/friends?google=${result}`);
