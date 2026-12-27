@@ -4,7 +4,7 @@
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/names";
+import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/seeded-names";
 
 /** Longer than the sped-up game, with room for a busy machine. */
 const GAME_OVER_TIMEOUT_MS = 40_000;

@@ -43,7 +43,7 @@ describe("answers stay hidden until the round ends", () => {
   it("the stage screen never shows an answer during a round", () => {
     const stage = midRound().view(null);
     expect(stage.me).toBeNull();
-    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [], myNotCounted: [] });
+    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [] });
     for (const found of Object.values(NAMES)) expect(shows(stage, found)).toBe(false);
   });
 
@@ -125,7 +125,7 @@ describe("the reveal shows everything, to everyone", () => {
     for (const viewer of ["p1", null]) {
       const view = sim.view(viewer);
       expect(view.reveal).toBeNull();
-      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [], myNotCounted: [] });
+      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [] });
       expect(view.players.map((player) => player.foundCount)).toEqual([0, 0, 0]);
       for (const found of Object.values(NAMES)) expect(shows(view, found)).toBe(false);
     }

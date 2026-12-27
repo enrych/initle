@@ -8,12 +8,6 @@ import { pointsByPlayer, scoreRound } from "./scoring";
 export const ROUND_REVEAL_MS = 30_000;
 
 /**
- * How many not-counted entries a round keeps per player; later ones are dropped. The room is saved whole after every
- * action, so nothing a player can type without end may grow it.
- */
-export const NOT_COUNTED_LIMIT = 50;
-
-/**
  * A player found a name. It counts once per player in a round, for a player of the round, if it was received in time.
  * Either way the player is told what became of it, so the server never works that out again.
  */
@@ -26,15 +20,6 @@ export const recordFind: RoundsHandler<"find"> = ({ prev, room, action }) => {
   if (finds.some((found) => found.nameId === action.nameId)) return findResult(prev, playerId, "already-found");
   finds.push({ nameId: action.nameId, name: action.name });
   return findResult(room, playerId, "counted");
-};
-
-/** A player typed something that isn't a name for the initials: kept once per exact text, for that player only. */
-export const recordNotCounted: RoundsHandler<"not-counted"> = ({ prev, room, action }) => {
-  if (room.phase !== "round" || findEntryRefusal(room, action.playerId, action.receivedAt)) return unchanged(prev);
-  const entries = (room.round.notCounted[action.playerId] ??= []);
-  if (entries.length >= NOT_COUNTED_LIMIT || entries.includes(action.text)) return unchanged(prev);
-  entries.push(action.text);
-  return changed(room);
 };
 
 /**
@@ -78,7 +63,7 @@ export const endByHost: RoundsHandler<"end"> = ({ prev, room, action }) => {
 export function beginRoundOrFinish(game: GameTable, index: number, at: number, clock: PhaseClock): RoundsRoom {
   const initials = game.initials[index];
   if (initials === undefined) return finishGame(game);
-  const round: OpenRound = { index, initials, playerIds: connectedIds(game), finds: {}, notCounted: {} };
+  const round: OpenRound = { index, initials, playerIds: connectedIds(game), finds: {} };
   return { ...game, phase: "round", round, deadline: clock.after(at, game.settings.roundMs) };
 }
 

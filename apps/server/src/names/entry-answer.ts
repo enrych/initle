@@ -2,7 +2,7 @@
 // entry may be reported from the reveal.
 import { EntryReportKind, type EntryResult, type NameId } from "@initle/core";
 import type { Entry, EntryCheck } from "./entry-check";
-import { signReceipt } from "./entry-reports";
+import { signReceipt } from "./entry-receipt";
 
 /** Credits a name found to the player's game; false when the game already has it. */
 export type CreditFind = (nameId: NameId) => Promise<boolean>;

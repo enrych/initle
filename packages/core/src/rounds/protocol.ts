@@ -1,10 +1,11 @@
 // The room socket's messages. What a client sends is checked against a strict schema: an unknown type or field is
 // refused.
 import { z } from "zod";
+import type { EntryResult } from "../api";
 import { CONFIG, isAvatar } from "../config";
 import { parseJson } from "../json";
-import type { ErrorCode } from "../room/types";
-import type { RoundsEvent } from "./room";
+import { EntryReceiptText, EntryText } from "../names/entry";
+import type { ErrorCode, KickedEvent } from "../room/types";
 import { ROUND_COUNT, ROUND_LENGTHS_MS, type RoundsSettings } from "./settings";
 import type { RoundsView } from "./view";
 
@@ -41,13 +42,23 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("kick"), target: SeatId }),
   z.strictObject({ type: z.literal("again") }),
   z.strictObject({ type: z.literal("ping"), t: z.number() }),
+  z.strictObject({ type: z.literal("start") }),
+  /** `entryId`: the sender's own number for the entry, echoed in its reply. */
+  z.strictObject({ type: z.literal("entry"), entryId: z.number().int().nonnegative(), text: EntryText }),
+  /** From the reveal: the receipt of one of the player's entries of the round, as its reply carried it. */
+  z.strictObject({ type: z.literal("report"), receipt: EntryReceiptText }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type ServerMessage =
   | { type: "view"; view: RoundsView }
-  | { type: "event"; event: RoundsEvent }
+  /** Told to everyone. A find's result is not an event: it is the typist's `entry-result`. */
+  | { type: "event"; event: KickedEvent }
   | { type: "error"; code: ErrorCode; message: string }
+  /** To the typist only: what became of their entry `entryId`. */
+  | { type: "entry-result"; entryId: number; result: EntryResult }
+  /** To the typist only: entry `entryId` wasn't checked (too fast, or the check failed). Sending it again may work. */
+  | { type: "entry-refused"; entryId: number; code: ErrorCode; message: string }
   | { type: "pong"; t: number; serverNow: number };
 
 export function parseClientMessage(raw: string): ClientMessage | null {

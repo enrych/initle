@@ -1,12 +1,19 @@
 import { CONFIG, type RoundsView, SocketRole } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect } from "react";
+import { sfx } from "../../shared/effects/sound";
 import { Link, useParams } from "react-router";
 import { StageScreen } from "../../shared/ui/screenSize";
 import { TimerRing } from "../../shared/ui/TimerRing";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
 import { inviteUrl } from "../../shared/share/share";
+import { Board } from "../../shared/game/Board";
+import { LiveCounts } from "./LiveCounts";
 import { RoomAvatar } from "./Players";
+import { Leaderboard } from "./Podium";
+import { roundLabel } from "./round-label";
+import { NobodyFound, RoundNames, RoundStandings } from "./RoundResults";
+import { useFanfare } from "./screens/Final";
 import { QR } from "./QR";
 import { RoomContext, timedPhaseMs, useRoomConnection } from "./room";
 import { PausedOverlay } from "./screens/PausedOverlay";
@@ -60,8 +67,10 @@ export function StagePage() {
           </div>
         </header>
         <main className="flex flex-1 items-center justify-center py-8">
-          {/* TODO(#193): the round, its reveal and the leaderboard on the big screen. */}
-          {view.phase === "lobby" ? <StageLobby view={view} url={url} host={host} /> : <p className="text-3xl text-muted">The game's screens are coming soon.</p>}
+          {view.phase === "lobby" && <StageLobby view={view} url={url} host={host} />}
+          {view.phase === "round" && <StageRound view={view} />}
+          {view.phase === "reveal" && <StageReveal view={view} />}
+          {view.phase === "final" && <StageFinal view={view} />}
         </main>
         {conn.status !== "open" && <Reconnecting />}
         {view.paused && (
@@ -105,6 +114,48 @@ function StageLobby({ view, url, host }: { view: RoundsView; url: string; host: 
             ? `Waiting for at least ${CONFIG.MIN_PLAYERS} players…`
             : `Waiting for ${view.players.find((p) => p.host)?.name ?? "the host"} to start…`}
       </p>
+    </div>
+  );
+}
+
+/** A round on the big screen: the initials and how many names each player has, never the names. */
+function StageRound({ view }: { view: RoundsView }) {
+  const round = view.round!;
+  return (
+    <div className="flex w-full max-w-5xl flex-col items-center gap-12">
+      <p className="font-display text-4xl text-muted">{roundLabel(round)}</p>
+      <Board initials={round.initials} size="lg" />
+      <LiveCounts view={view} />
+    </div>
+  );
+}
+
+/** A round's end on the big screen: who found what, the scores so far, and the famous names nobody found. */
+function StageReveal({ view }: { view: RoundsView }) {
+  const round = view.round!;
+  const reveal = view.reveal!;
+  useEffect(() => sfx.reveal(), []);
+  return (
+    <div className="grid w-full max-w-6xl grid-cols-2 gap-12">
+      <div className="space-y-6">
+        <p className="font-display text-4xl text-muted">{roundLabel(round)}</p>
+        <Board initials={round.initials} size="md" />
+        <RoundStandings view={{ ...view, reveal }} />
+      </div>
+      <div className="space-y-6 text-xl">
+        <RoundNames view={{ ...view, reveal }} />
+        <NobodyFound view={{ ...view, reveal }} />
+      </div>
+    </div>
+  );
+}
+
+function StageFinal({ view }: { view: RoundsView }) {
+  useFanfare();
+  return (
+    <div className="flex w-full max-w-4xl flex-col gap-10">
+      <h1 className="text-center text-8xl text-shadow-hard">Game over!</h1>
+      <Leaderboard view={view} />
     </div>
   );
 }

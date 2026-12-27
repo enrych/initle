@@ -7,7 +7,7 @@ import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/names";
+import { NOT_A_NAME, pickNames, readPlayableNames } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
 import { storedToken } from "../support/storage";
 import { TEST_NOW } from "../support/workers";

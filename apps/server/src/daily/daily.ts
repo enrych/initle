@@ -17,7 +17,8 @@ import {
 import { type Database, database } from "@initle/db/d1";
 import { answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
-import { reportEntry, signReceipt } from "../names/entry-reports";
+import { signReceipt } from "../names/entry-receipt";
+import { reportEntry } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";

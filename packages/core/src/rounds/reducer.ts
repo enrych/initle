@@ -6,7 +6,7 @@ import { phaseClock } from "../room/phase-clock";
 import { handOverHost, leaveSeat } from "../room/seats";
 import { changeSettings, createRoom, playAgain, startGame } from "./lobby";
 import type { RoundsAction, RoundsHandler, RoundsResult, RoundsRoom } from "./room";
-import { endByHost, endRound, nextByHost, recordFind, recordNotCounted, tick } from "./round";
+import { endByHost, endRound, nextByHost, recordFind, tick } from "./round";
 import { joinRoom, kickPlayer } from "./seats";
 
 const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
@@ -23,7 +23,6 @@ const HANDLERS: { [T in RoundsAction["type"]]: RoundsHandler<T> } = {
   host: handOverHost,
   start: startGame,
   find: recordFind,
-  "not-counted": recordNotCounted,
   "round-end": endRound,
   kick: kickPlayer,
   again: playAgain,

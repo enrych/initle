@@ -133,6 +133,9 @@ export type EntryResult =
   | { result: "not_counted"; receipt: string }
   | { result: "too_late" };
 
+/** What a player is told when an entry couldn't be checked (no answer, or the check failed): sending it again may work. */
+export const ENTRY_NOT_CHECKED = "Couldn't check that. Try again.";
+
 /** POST /api/solo/games: a game of the length the player picked. */
 export type SoloStartRequest = { durationMs: RoundLengthMs };
 

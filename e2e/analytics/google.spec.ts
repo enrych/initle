@@ -71,8 +71,8 @@ async function accountIdOf(posthog: PostHogStub, device: Device, signedIn: boole
   return properties.distinct_id!;
 }
 
-/** The profile stored on `googleUser`'s sign-in. The id is one this test made, so it is safe inside the SQL. */
-const storedProfile = (googleUser: string) => queryDatabase("analytics", `SELECT email, name, picture_url FROM identities WHERE provider = 'google' AND subject = '${googleUser}'`);
+/** The profile stored on `googleUser`'s sign-in. */
+const storedProfile = (googleUser: string) => queryDatabase("analytics", "SELECT email, name, picture_url FROM identities WHERE provider = 'google' AND subject = ?", [googleUser]);
 
 const aliases = (posthog: PostHogStub) => posthog.events.filter((event) => event.event === ALIAS_EVENT);
 

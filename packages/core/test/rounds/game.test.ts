@@ -32,7 +32,6 @@ function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
   sim.find("p2", NAMES.bigBang);
   sim.find("p1", NAMES.bigBang);
   sim.find("p3", NAMES.badBoys);
-  sim.act({ type: "not-counted", playerId: "p2", text: "big bird", receivedAt: sim.t });
   for (const id of ["p1", "p2", "p3"]) sim.find(id, NAMES.babyBoom);
   const beforeDuplicate = sim.s;
   expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: beforeDuplicate, events: told("p1", "already-found") });
@@ -54,7 +53,6 @@ function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
       { ...NAMES.badBoys, finderIds: ["p3"], points: 3 },
     ],
     misses: [NAMES.bugsBunny],
-    notCounted: { p2: ["big bird"] },
   });
   expect(scores(sim)).toEqual([6, 3, 4]);
 }
@@ -62,7 +60,7 @@ function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
 function hostMovesOnBeforeTheRevealRunsOut(sim: RoundsSim) {
   sim.t = 70_000;
   sim.act({ type: "next", playerId: "p1" });
-  expect(sim.s).toMatchObject({ phase: "round", deadline: 70_000 + ROUND_MS, round: { index: 1, initials: "S M", playerIds: ["p1", "p2", "p3"], finds: {}, notCounted: {} } });
+  expect(sim.s).toMatchObject({ phase: "round", deadline: 70_000 + ROUND_MS, round: { index: 1, initials: "S M", playerIds: ["p1", "p2", "p3"], finds: {} } });
 }
 
 function playRoundWithALatecomerAPauseAndALeaver(sim: RoundsSim) {

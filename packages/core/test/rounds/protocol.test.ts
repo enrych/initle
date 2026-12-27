@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVATARS, RoundsSettingsMessage, parseClientMessage } from "../../src";
+import { AVATARS, ENTRY_MAX_LENGTH, RoundsSettingsMessage, parseClientMessage } from "../../src";
 
 const accepts = (message: unknown) => RoundsSettingsMessage.safeParse(message).success;
 const parse = (message: object) => parseClientMessage(JSON.stringify(message));
@@ -33,7 +33,9 @@ describe("a client's message", () => {
       { type: "settings", roundCount: 7 },
       { type: "host", target: "p2" },
       { type: "kick", target: "p2" },
-      ...(["pause", "resume", "next", "end", "again"] as const).map((type) => ({ type })),
+      ...(["pause", "resume", "next", "end", "again", "start"] as const).map((type) => ({ type })),
+      { type: "entry", entryId: 3, text: "Breaking Bad" },
+      { type: "report", receipt: "eyJ0ZXh0IjoiQmlnIEJhbmcifQ.c2lnbmF0dXJl" },
     ];
     for (const message of sent) expect(parse(message), JSON.stringify(message)).toEqual(message);
   });
@@ -44,6 +46,20 @@ describe("a client's message", () => {
     expect(parse({ type: "settings", roundCount: 2 })).toBeNull();
     expect(parse({ type: "guess", text: "piece of cake" })).toBeNull();
     expect(parseClientMessage("not json")).toBeNull();
+  });
+
+  it("is an entry as core's entry schema takes it: trimmed, 1 to ENTRY_MAX_LENGTH characters", () => {
+    expect(parse({ type: "entry", entryId: 1, text: "  Big Bang " })).toEqual({ type: "entry", entryId: 1, text: "Big Bang" });
+    expect(parse({ type: "entry", entryId: 1, text: "x".repeat(ENTRY_MAX_LENGTH) })).not.toBeNull();
+    expect(parse({ type: "entry", entryId: 1, text: "x".repeat(ENTRY_MAX_LENGTH + 1) })).toBeNull();
+    expect(parse({ type: "entry", entryId: 1, text: "   " })).toBeNull();
+    expect(parse({ type: "entry", entryId: -1, text: "Big Bang" })).toBeNull();
+    expect(parse({ type: "entry", text: "Big Bang" })).toBeNull();
+  });
+
+  it("is a report that carries only an entry's receipt", () => {
+    expect(parse({ type: "report", receipt: "" })).toBeNull();
+    expect(parse({ type: "report", kind: "should_count", text: "Big Bang" })).toBeNull();
   });
 
   it("is refused with an avatar that isn't one of ours", () => {

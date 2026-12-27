@@ -1,4 +1,4 @@
-import { type DailyGame, type DailyToday, DAILY_LENGTH_MS, SECOND_MS, dayDate, streakAtRiskText } from "@initle/core/client";
+import { type DailyGame, type DailyToday, DAILY_LENGTH_MS, ENTRY_NOT_CHECKED, SECOND_MS, dayDate, streakAtRiskText } from "@initle/core/client";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { CountAndClock } from "../../shared/play/CountAndClock";
@@ -157,7 +157,7 @@ function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clo
     if (hasEnded) onTimeUp();
   }, [hasEnded]);
 
-  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, "Couldn't check that. Try again."), "bad"));
+  const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
   const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
   return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
 }

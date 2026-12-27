@@ -157,7 +157,7 @@ describe("Room messages", () => {
     });
   });
 
-  it("a message the room doesn't take changes nothing: no game can be started yet", async () => {
+  it("a message the room doesn't take changes nothing", async () => {
     const code = "STRT";
     await (await getServerByName(env.Room, code)).create(code);
     await runInDurableObject(roomStub(code), async (instance) => {
@@ -165,7 +165,7 @@ describe("Room messages", () => {
       const host = await join(room, "c1", newToken(), "Ada");
       await join(room, "c2", newToken(), "Bo");
       const before = room.state;
-      await room.onMessage(host.conn, JSON.stringify({ type: "start" }));
+      await room.onMessage(host.conn, JSON.stringify({ type: "start", initials: ["BB", "SM", "KP"] }));
       expect(host.sent.at(-1)).toEqual({ type: "error", code: "BAD_MESSAGE", message: "Invalid message." });
       expect(room.state).toBe(before);
     });

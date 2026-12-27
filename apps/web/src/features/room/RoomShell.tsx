@@ -7,8 +7,10 @@ import { useRoomInvite } from "./InviteSheet";
 import { rememberLastRoom } from "./lastRoom";
 import { roomRoles, timedPhaseMs, useRoom } from "./room";
 import { HostPicker, RoomMenu } from "./RoomMenu";
+import { FinalScreen } from "./screens/Final";
 import { LobbyScreen } from "./screens/Lobby";
 import { PausedOverlay } from "./screens/PausedOverlay";
+import { GameRound } from "./screens/GameRound";
 
 /** A seated player's room: the header, the phase's screen, and the menu's sheets. */
 export function RoomShell() {
@@ -64,8 +66,9 @@ function useLeaveWarning(inGame: boolean) {
 
 function PhaseScreen({ view }: { view: RoundsView }) {
   if (view.phase === "lobby") return <LobbyScreen />;
-  // TODO(#193): the round, its reveal and the leaderboard.
-  return <p className="panel-sm p-4 text-center font-bold text-muted">The game's screens are coming soon.</p>;
+  if (view.phase === "final") return <FinalScreen />;
+  // Keyed by the round: a new round starts its entries over; its reveal keeps them.
+  return <GameRound key={view.round!.index} />;
 }
 
 /** The room code (tap to invite), the phase's clock, pause and the menu. */
@@ -82,7 +85,8 @@ function RoomHeader({ onInvite, onMenu }: { onInvite: () => void; onMenu: () => 
           {view.code}
         </button>
         <div className="ml-auto flex items-center gap-1.5">
-          {view.deadline && <TimerRing deadline={view.deadline} offset={offset} total={timedPhaseMs(view)} size={40} />}
+          {/* A round's clock is on its play screen. */}
+          {view.deadline && view.phase !== "round" && <TimerRing deadline={view.deadline} offset={offset} total={timedPhaseMs(view)} size={40} />}
           <PauseButton />
           <button onClick={onMenu} className="btn3d flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2 font-display text-xl" aria-label="Menu">
             ⋯
