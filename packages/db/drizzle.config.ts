@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "drizzle-kit";
+import "./studio-d1-internal-tables";
 
 // Drizzle Studio on the production D1 (`pnpm db:studio`). D1 has no wire protocol, so the studio reaches it through
 // Cloudflare's HTTP API with a token. Migrations stay hand-written SQL (apps/server/migrations, #147): only `studio`
