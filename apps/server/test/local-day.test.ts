@@ -9,6 +9,8 @@ import { publicProfile } from "../src/players/players";
 import { players } from "../src/players/routes";
 import { db, makePlayer, setStreak } from "./helpers";
 
+const INDIA = validZone("Asia/Kolkata")!;
+
 /** GET /api/me as the app sends it on open, from a browser in `zone` (none: an old page, a script). */
 async function openApp(token: string, zone?: string) {
   const pending: Promise<unknown>[] = [];
@@ -19,7 +21,6 @@ async function openApp(token: string, zone?: string) {
   await Promise.allSettled(pending);
   return (await res.json()) as Me;
 }
-const zonesOf = async (id: number) => db.prepare("SELECT time_zone, pending_time_zone FROM players WHERE id = ?").bind(id).first();
 const zoneOf = async (id: number) => (await db.prepare("SELECT time_zone FROM players WHERE id = ?").bind(id).first<{ time_zone: string | null }>())!.time_zone;
 
 afterEach(() => {
@@ -27,27 +28,27 @@ afterEach(() => {
 });
 
 describe("the player's today", () => {
-  it("is their local date in the zone stored: the first one sent, another one only once the player's date has ended", async () => {
-    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
+  it("is their local date in the zone stored: the first one sent, another one only while both show the same date", async () => {
+    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 17:30 on the 10th in India.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
     const { player, token } = await makePlayer();
     // Played the 9th: alive wherever today is the 9th or the 10th, lapsed where it is already the 11th.
     await setStreak(player.id, 4, 4, dateDay("2027-08-09"));
-    expect(await openApp(token)).toMatchObject({ streak: 4, lastPlayedDay: dateDay("2027-08-09") });
+    expect(await openApp(token)).toMatchObject({ streak: 4, lastDailyDay: dateDay("2027-08-09") });
     expect((await openApp(token, "Mars/Olympus")).streak).toBe(4);
-    expect(await zonesOf(player.id)).toEqual({ time_zone: null, pending_time_zone: null });
+    expect(await zoneOf(player.id)).toBeNull();
     expect((await openApp(token, "Pacific/Kiritimati")).streak).toBe(0);
-    expect(await zonesOf(player.id)).toEqual({ time_zone: "Pacific/Kiritimati", pending_time_zone: null });
+    expect(await zoneOf(player.id)).toBe("Pacific/Kiritimati");
     // No zone sent: the stored one.
     expect((await openApp(token)).streak).toBe(0);
-    // Another zone: pending while the player's date, the 11th in Kiritimati, lasts.
-    expect((await openApp(token, "Etc/GMT+12")).streak).toBe(0);
-    expect(await zonesOf(player.id)).toEqual({ time_zone: "Pacific/Kiritimati", pending_time_zone: "Etc/GMT+12" });
-    // 13:00 UTC on the 12th: past the 11th in both zones, so Etc/GMT+12 takes over (01:00 on the 12th there).
-    vi.setSystemTime(Date.parse("2027-08-12T13:00:00Z"));
-    await openApp(token, "Etc/GMT+12");
-    expect(await zonesOf(player.id)).toEqual({ time_zone: "Etc/GMT+12", pending_time_zone: null });
+    // India shows the 10th while Kiritimati shows the 11th: the stored zone stays.
+    expect((await openApp(token, INDIA)).streak).toBe(0);
+    expect(await zoneOf(player.id)).toBe("Pacific/Kiritimati");
+    // 19:00 UTC: the 11th in both (00:30 in India), so India takes over.
+    vi.setSystemTime(Date.parse("2027-08-10T19:00:00Z"));
+    await openApp(token, INDIA);
+    expect(await zoneOf(player.id)).toBe(INDIA);
     expect(Math.abs(localDay("Pacific/Kiritimati", Date.now()) - dayNumber(Date.now()))).toBeLessThanOrEqual(1);
   });
 
@@ -65,7 +66,7 @@ describe("the player's today", () => {
 
   it("is null for the last day played until a Daily is played", async () => {
     const { token } = await makePlayer();
-    expect(await openApp(token)).toMatchObject({ streak: 0, lastPlayedDay: null });
+    expect(await openApp(token)).toMatchObject({ streak: 0, lastDailyDay: null });
   });
 });
 
@@ -75,22 +76,22 @@ describe("the player's date the app is sent (#238)", () => {
     vi.setSystemTime(Date.parse("2027-08-10T23:30:00Z"));
     const { player, token } = await makePlayer();
     await setStreak(player.id, 4, 4, dateDay("2027-08-10"));
-    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-10"), msLeftToday: 30 * MINUTE_MS, streak: 4, lastPlayedDay: dateDay("2027-08-10") });
+    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-10"), msLeftToday: 30 * MINUTE_MS, streak: 4, lastDailyDay: dateDay("2027-08-10") });
     vi.setSystemTime(Date.parse("2027-08-11T00:00:00Z"));
-    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: DAY_MS, streak: 4, lastPlayedDay: dateDay("2027-08-10") });
+    expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: DAY_MS, streak: 4, lastDailyDay: dateDay("2027-08-10") });
   });
 
-  it("stays on the stored zone's date while another zone is pending, then on the new zone's", async () => {
-    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 00:00 on the 10th in Etc/GMT+12.
+  it("stays on the stored zone's date while the requested zone shows another, then on the new zone's", async () => {
+    // 2027-08-10 12:00 UTC: 02:00 on the 11th in Kiritimati (UTC+14), 17:30 on the 10th in India.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
     const { token } = await makePlayer();
     await openApp(token, "Pacific/Kiritimati");
-    // Etc/GMT+12 is pending: the player's date is still the 11th in Kiritimati, which ends at 10:00 UTC on the 11th.
-    expect(await openApp(token, "Etc/GMT+12")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: 22 * HOUR_MS });
-    // 13:00 UTC on the 12th: past the 11th in both zones, so Etc/GMT+12 decides: 01:00 on the 12th, 23 h left.
-    vi.setSystemTime(Date.parse("2027-08-12T13:00:00Z"));
-    expect(await openApp(token, "Etc/GMT+12")).toMatchObject({ today: dateDay("2027-08-12"), msLeftToday: 23 * HOUR_MS });
+    // Still the 11th in Kiritimati, which ends at 10:00 UTC on the 11th.
+    expect(await openApp(token, INDIA)).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: 22 * HOUR_MS });
+    // 19:00 UTC: the 11th in both, so India decides: 00:30 on the 11th, 23.5 h left.
+    vi.setSystemTime(Date.parse("2027-08-10T19:00:00Z"));
+    expect(await openApp(token, INDIA)).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: 23.5 * HOUR_MS });
   });
 });
 
@@ -102,7 +103,7 @@ describe("streaks on boards use each player's own date", () => {
     const ahead = (await makePlayer("Ahead")).player;
     const behind = (await makePlayer("Behind")).player;
     for (const [p, zone] of [[ahead, "Pacific/Kiritimati"], [behind, "Etc/GMT+12"]] as const) {
-      await db.prepare("UPDATE players SET time_zone = ?, cur_streak = 30, best_streak = 30, last_played_date = ? WHERE id = ?").bind(zone, "2027-08-09", p.id).run();
+      await db.prepare("UPDATE players SET time_zone = ?, current_streak = 30, best_streak = 30, last_daily_date = ? WHERE id = ?").bind(zone, "2027-08-09", p.id).run();
       await addFriend(db, viewer, p.friend_code);
     }
     // Both played the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).

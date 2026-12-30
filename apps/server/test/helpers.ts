@@ -50,9 +50,9 @@ let n = 0;
 export const newToken = () => (++n).toString(16).padStart(8, "0") + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
 /** A player with its own device token. Returns the token too (to sign in or link it). */
-export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {}): Promise<{ player: Player; token: string; hash: string }> {
+export async function makePlayer(name = "Tester"): Promise<{ player: Player; token: string; hash: string }> {
   const token = newToken();
-  const player = await saveProfile(db, token, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
+  const player = await saveProfile(db, token, { name }, async () => true);
   return { player, token, hash: await sha256Hex(token) };
 }
 
@@ -63,7 +63,7 @@ export async function signInWithGoogle(hash: string, subject: string, pictureUrl
 }
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
-  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_played_date = ? WHERE id = ?").bind(cur, best, dayDate(lastDay), playerId).run();
+  await db.prepare("UPDATE players SET current_streak = ?, best_streak = ?, last_daily_date = ? WHERE id = ?").bind(cur, best, dayDate(lastDay), playerId).run();
 }
 
 /** The query plan of `sql` (one line per step), its parameters bound to nulls. */

@@ -127,7 +127,7 @@ export function useRoomConnection(code: string, role: SocketRole): RoomApi {
 
 function joinMessage(): ClientMessage {
   const identity = getIdentity();
-  return { type: "join", token: identity.token, name: identity.name || UNNAMED_PLAYER, avatar: identity.avatar };
+  return { type: "join", token: identity.token, name: identity.name || UNNAMED_PLAYER };
 }
 
 export const RoomContext = createContext<RoomApi | null>(null);

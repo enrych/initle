@@ -3,7 +3,7 @@
 // the Google profile stored on the sign-in only the photo may reach the app, as the avatar, and nothing PostHog.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { randomBytes } from "node:crypto";
-import { AVATAR, apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
+import { apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
 import { queryDatabase } from "../support/database";
 import { expect, test } from "../support/fixtures";
 import { GOOGLE_CLIENT_ID, OTHER_APP_CODE, REJECTED_CODE, googleProfileOf } from "../support/stubs/google";
@@ -24,7 +24,7 @@ const newGoogleUser = (name: string) => `${name}-${randomBytes(4).toString("hex"
 /** A device with a new player, as the app sends its requests: with the page's host and protocol. */
 async function newDevice(baseURL: string, name: string, headers: Record<string, string> = {}): Promise<Device> {
   const api = apiClient(baseURL, { token: newToken(), headers: { [PAGE_HOST_HEADER]: new URL(baseURL).host, [PAGE_PROTO_HEADER]: "http:", ...headers } });
-  const me = okBody(await api.post("/api/me", { name, avatar: AVATAR }), `create ${name}`);
+  const me = okBody(await api.post("/api/me", { name }), `create ${name}`);
   return { api, id: me.id };
 }
 
@@ -188,8 +188,8 @@ test("the Google name, email and photo are stored on the sign-in; the app gets o
   for (const res of [me, account, publicProfile]) for (const value of [email, name]) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
   expect(account.text).not.toContain(picture);
   for (const res of [me, publicProfile]) {
-    expect(res.body.avatar).toEqual({ kind: "photo", photoUrl: picture, emoji: AVATAR });
-    expect(JSON.stringify({ ...res.body, avatar: null }), "the photo outside the avatar").not.toContain(picture);
+    expect(res.body.photoUrl).toBe(picture);
+    expect(JSON.stringify({ ...res.body, photoUrl: null }), "the photo outside photoUrl").not.toContain(picture);
   }
   const accountId = await accountIdOf(posthog, device, true);
   const opened = posthog.events.filter((event) => event.event === GAME_OPENED && event.properties.distinct_id === accountId);

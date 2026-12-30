@@ -1,5 +1,5 @@
-// Every request body is checked against a strict schema at the route: known fields only, bounded, avatars from the set.
-import { AVATARS, emojiAvatar, sha256Hex } from "@initle/core";
+// Every request body is checked against a strict schema at the route: known fields only, bounded.
+import { sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -18,16 +18,18 @@ async function call(path: string, init: { method?: string; token?: string; body?
 }
 
 describe("request bodies", () => {
-  it("POST /api/me: an avatar from the set, a bounded name, no other fields", async () => {
+  it("POST /api/me: a bounded name, no other fields", async () => {
     const token = newToken();
-    expect(await call("/api/me", { token, body: { name: "Ann", avatar: "not-an-avatar" } })).toEqual({ status: 400, body: { error: "Pick an avatar." } });
-    expect(await call("/api/me", { token, body: { name: "x".repeat(200), avatar: AVATARS[0] } })).toEqual({ status: 400, body: { error: "Pick a name." } });
-    expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], admin: true } })).toEqual({ status: 400, body: { error: "Bad request." } });
-    expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], hidden: "yes" } })).toEqual({ status: 400, body: { error: "Bad request." } });
-    expect(await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[0], showPhoto: "yes" } })).toEqual({ status: 400, body: { error: "Bad request." } });
+    expect(await call("/api/me", { token, body: { name: "Ann", avatar: "🦊" } })).toEqual({ status: 400, body: { error: "Bad request." } });
+    expect(await call("/api/me", { token, body: { name: "x".repeat(200) } })).toEqual({ status: 400, body: { error: "Pick a name." } });
+    expect(await call("/api/me", { token, body: { name: "Ann", admin: true } })).toEqual({ status: 400, body: { error: "Bad request." } });
+    for (const gone of [{ hidden: true }, { showPhoto: false }, { reminders: false }]) {
+      expect(await call("/api/me", { token, body: { name: "Ann", ...gone } })).toEqual({ status: 400, body: { error: "Bad request." } });
+    }
     expect(await count("devices", "token_hash = ?", await sha256Hex(token))).toBe(0);
-    const ok = await call("/api/me", { token, body: { name: "Ann", avatar: AVATARS[1], showPhoto: false, hidden: true, reminders: false } });
-    expect(ok).toMatchObject({ status: 200, body: { name: "Ann", avatar: emojiAvatar(AVATARS[1]), showPhoto: false, hidden: true, reminders: false } });
+    const ok = await call("/api/me", { token, body: { name: "Ann" } });
+    expect(ok).toEqual({ status: 200, body: expect.objectContaining({ name: "Ann", photoUrl: null }) });
+    expect(Object.keys(ok.body).sort()).toEqual(["best", "id", "lastDailyDay", "msLeftToday", "name", "photoUrl", "streak", "today"]);
   });
 
   it("friends, push and sign-out take only their own fields", async () => {

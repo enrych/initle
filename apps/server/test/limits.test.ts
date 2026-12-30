@@ -1,4 +1,4 @@
-import { AVATARS, CONFIG, SOCKET_ROLE_PARAM, type ServerMessage, SocketRole, sha256Hex } from "@initle/core";
+import { CONFIG, SOCKET_ROLE_PARAM, type ServerMessage, SocketRole, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { getServerByName } from "partyserver";
@@ -118,7 +118,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     // A room made with a new token: the limiter makes the player, and nothing after it asks again.
     expect((await call("/api/rooms", { token: newToken(), ip, body: {} })).status).toBe(200);
     // POST /api/me with a new token: made once, by the handler, after the name checks out.
-    expect((await call("/api/me", { token: newToken(), ip, body: { name: "Dee", avatar: AVATARS[0] } })).status).toBe(200);
+    expect((await call("/api/me", { token: newToken(), ip, body: { name: "Dee" } })).status).toBe(200);
     expect(await remaining(ip)).toBe(1);
   });
 
@@ -126,7 +126,7 @@ describe("the limit middleware", { retry: 1 }, () => {
     const ip = freshIp();
     await leave(ip, 2);
     const t = newToken();
-    expect((await call("/api/me", { token: t, ip, body: { name: "   ", avatar: AVATARS[0] } })).status).toBe(400);
+    expect((await call("/api/me", { token: t, ip, body: { name: "   " } })).status).toBe(400);
     expect(await count("devices", "token_hash = ?", await sha256Hex(t))).toBe(0);
     expect(await remaining(ip)).toBe(2);
   });

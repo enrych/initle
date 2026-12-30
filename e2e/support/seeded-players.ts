@@ -5,7 +5,7 @@ import { dayDate, dayNumber } from "@initle/core";
 import { randomBytes } from "node:crypto";
 import { TEST_NOW } from "./workers";
 
-type Streak = { days: number; lastPlayedDate: string };
+type Streak = { days: number; lastDailyDate: string };
 
 export type SeededPlayer = {
   token: string;
@@ -23,19 +23,19 @@ export const AHEAD_ZONE = { name: "Pacific/Tongatapu", offset: "+13:00", today: 
 
 // Set in the runner's process, which every test process inherits it from: all of them see the same tokens.
 process.env.E2E_SEEDED_TOKENS ??= Array.from({ length: 5 }, () => randomBytes(16).toString("hex")).join(",");
-const [atRisk, optedOut, noStreak, playedYesterday, shown] = process.env.E2E_SEEDED_TOKENS.split(",") as [string, string, string, string, string];
+const [atRisk, notificationsOff, noStreak, playedYesterday, shown] = process.env.E2E_SEEDED_TOKENS.split(",") as [string, string, string, string, string];
 
 const inAheadZone = <S extends Streak | null>(token: string, friendCode: string, name: string, streak: S) => ({ token, friendCode, name, timeZone: AHEAD_ZONE.name, streak });
-const inUtc = (token: string, friendCode: string, name: string, days: number, lastPlayedDay: number) => ({ token, friendCode, name, timeZone: null, streak: { days, lastPlayedDate: dayDate(lastPlayedDay) } });
+const inUtc = (token: string, friendCode: string, name: string, days: number, lastDailyDay: number) => ({ token, friendCode, name, timeZone: null, streak: { days, lastDailyDate: dayDate(lastDailyDay) } });
 
 /** Each belongs to one spec, named in its comment: a test may change its own player, never another's. */
 export const SEEDED_PLAYERS = {
   /** reminders.spec: three players in AHEAD_ZONE, two of whom played its today. */
-  reminderAtRisk: inAheadZone(atRisk, "RMNDAA", "Ana", { days: 1, lastPlayedDate: dayDate(AHEAD_ZONE.today) }),
-  reminderOptedOut: inAheadZone(optedOut, "RMNDBB", "Bo", { days: 1, lastPlayedDate: dayDate(AHEAD_ZONE.today) }),
+  reminderAtRisk: inAheadZone(atRisk, "RMNDAA", "Ana", { days: 1, lastDailyDate: dayDate(AHEAD_ZONE.today) }),
+  reminderNotificationsOff: inAheadZone(notificationsOff, "RMNDBB", "Bo", { days: 1, lastDailyDate: dayDate(AHEAD_ZONE.today) }),
   reminderNoStreak: inAheadZone(noStreak, "RMNDCC", "Cy", null),
   /** streak.spec: a streak still to keep today. */
   playedYesterday: inUtc(playedYesterday, "STRKAA", "Yara", 4, UTC_TODAY - 1),
-  /** friends.spec: the longest streak on the global board, until its test hides it. */
+  /** friends.spec: the longest streak on the global board. */
   longestStreak: inUtc(shown, "STRKCC", "Lena", 40, UTC_TODAY),
 } satisfies Record<string, SeededPlayer>;

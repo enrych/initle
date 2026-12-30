@@ -9,36 +9,35 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 27 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 30 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>
           Initle needs no sign-up. You pick a nickname and play. Signing in is optional; only if you sign in with Google do we store your Google name, email and photo link, and other
-          players then see your Google photo as your avatar unless you turn that off. We keep the names you find in the Daily with your player. Entries that don't
+          players then see your Google photo as your avatar. We keep the names you find in the Daily with your player. Entries that don't
           count, corrections and your reports go to an anonymous review queue that holds no player. We never store your phone number.
         </p>
 
         <h2 className="font-display text-xl">What we store</h2>
         <ul className="list-disc space-y-1 pl-6">
           <li>
-            <b>On your device:</b> your nickname and avatar, a copy of your player's details, the entries you typed in today's Daily (so a reload still lists them), the last room you were in, and a few
+            <b>On your device:</b> your nickname, a copy of your player's details, the entries you typed in today's Daily (so a reload still lists them), the last room you were in, and a few
             settings such as sound on or off, kept in your browser's local storage. Clearing site data removes them.
           </li>
           <li>
-            <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), avatar, a public friend code, a
+            <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), a public friend code, a
             private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, your streaks, your time zone (so your Daily and its
             reminder follow your own midnight) and when you last opened Initle.
           </li>
           <li>
             <b>Your Daily games:</b> for each Daily you play, when you started and ended it, how many names you found, and which names they were (with when you found each).
-            Friends see how many names you found and your streak, never which names. Your nickname, avatar and count also appear on the global boards unless you turn that off
-            on the Friends page. The entries that didn't count are not kept with your player.
+            Friends see how many names you found and your streak, never which names. Your nickname, avatar and count also appear on the global boards. The entries that didn't count are not kept with your player.
           </li>
           <li>
             <b>Solo:</b> nothing is kept with your player. The game is a token our server signs and your browser holds until you leave.
           </li>
           <li>
-            <b>During a game in a room:</b> nicknames, avatars and the names players type live in that room on our server, and nothing from it is saved to your player. Rooms
+            <b>During a game in a room:</b> nicknames, the links to signed-in players' Google photos and the names players type live in that room on our server, and nothing from it is saved to your player. Rooms
             are wiped 6 hours after the last activity at most.
           </li>
           <li>
@@ -65,10 +64,9 @@ export function PrivacyPage() {
           <li>
             <b>Signing in (optional):</b> if you sign in with Google, we store the ID number Google gives us for your account, and the name, email address (only one Google has
             verified) and profile photo link on your Google account. We update them each time you sign in. We keep the ID to know it's you, and the name and email for your
-            account: they are never shown to anyone. Your Google photo is your avatar, in place of the emoji you picked. Other players see it on your seat in a room (and on
-            that room's big screen), on their friends lists, on invites you send and on the leaderboards. Turn off <b>Use my Google photo</b> in the account sheet (the avatar
-            button) to show your emoji instead: friends lists and invites change at once, leaderboards within a few seconds. A room you have already joined keeps showing the
-            photo until you join it again or it is wiped, 6 hours after its last activity at most. We store only the link: each player's browser loads the photo from Google,
+            account: they are never shown to anyone. Your Google photo is your avatar (without a photo, your avatar is your nickname's initials). Other players see it on your seat in
+            a room (and on that room's big screen), on their friends lists, on invites you send and on the leaderboards. A room you have already joined keeps showing the
+            photo until it is wiped, 6 hours after its last activity at most. We store only the link: each player's browser loads the photo from Google,
             which sees that browser's IP address as any website does, but not which page it is shown on. None of the three is sent to analytics. Signing out of a device keeps
             your saved player; deleting your account deletes them.
           </li>
@@ -99,7 +97,7 @@ export function PrivacyPage() {
         <h2 className="font-display text-xl">Deleting your account</h2>
         <p>
           Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
-          nickname, avatar, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
+          nickname, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
           your friends' lists), Daily games with the names you found, and streaks (so you leave the boards), anything kept from Initle before 2.0, room invites you sent
           or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
@@ -107,7 +105,7 @@ export function PrivacyPage() {
         <p>What is kept after deletion:</p>
         <ul className="list-disc space-y-1 pl-6">
           <li>
-            <b>A room you are playing in:</b> your nickname, avatar (the link to your Google photo, if you show it) and the names you typed stay in that room until it is wiped, 6 hours after
+            <b>A room you are playing in:</b> your nickname, the link to your Google photo (if you have one) and the names you typed stay in that room until it is wiped, 6 hours after
             its last activity at most. Nothing from a room is saved to your player.
           </li>
           <li>

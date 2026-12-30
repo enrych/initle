@@ -10,7 +10,7 @@ export function buildViewSeats(room: RoomBase, me: string | null): ViewSeat[] {
   return room.order.map((id) => {
     const seat = room.players[id]!;
     const friendId = me === null ? null : seat.friendId;
-    return { id, name: seat.name, avatar: seat.avatar, friendId, score: seat.score, connected: seat.connected, host: room.hostId === id };
+    return { id, name: seat.name, photoUrl: seat.photoUrl, friendId, score: seat.score, connected: seat.connected, host: room.hostId === id };
   });
 }
 
@@ -27,7 +27,6 @@ export function buildViewInvites(room: RoomBase, me: string | null, now: number)
       id: invite.id,
       friendId: invite.friendId,
       name: invite.name,
-      avatar: invite.avatar,
       status: invite.status === "open" && now - invite.at > INVITE_TTL_MS ? "expired" : invite.status,
       expiresAt: invite.at + INVITE_TTL_MS,
       ...(myAccount && myAccount === invite.inviterAccountId ? { notified: invite.notified } : {}),

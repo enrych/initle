@@ -6,7 +6,7 @@ import { AccountLine } from "../account";
 import { FeedbackSheet } from "../feedback";
 import { Avatar } from "../../shared/ui/Avatar";
 import { errorMessage } from "../../shared/ui/errorMessage";
-import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
+import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
 import { roomPath, stagePath } from "../../shared/routing/routes";
 import { HowToPlay } from "../../shared/game/HowToPlay";
 import { toast } from "../../shared/ui/Toasts";
@@ -27,25 +27,24 @@ export function Home() {
   const navigate = useNavigate();
   const initial = getIdentity();
   const [name, setName] = useState(initial.name || cachedMe()?.name || suggestName());
-  const [avatar, setAvatar] = useState(initial.avatar);
-  const [saved, setSaved] = useState({ name: initial.name, avatar: initial.avatar });
+  const [savedName, setSavedName] = useState(initial.name);
   const [saving, setSaving] = useState(false);
-  const dirty = name.trim() !== saved.name;
+  const dirty = name.trim() !== savedName;
 
   /** Save on this device and, for players with a profile (friends, leaderboards), on the server. */
-  async function saveProfile(next: { name: string; avatar: string }) {
-    const clean = { name: next.name.trim(), avatar: next.avatar };
-    if (!clean.name) return toast(NAME_MISSING, "bad");
+  async function saveName() {
+    const clean = name.trim();
+    if (!clean) return toast(NAME_MISSING, "bad");
     const before = getIdentity();
-    saveIdentity(clean);
+    saveIdentity({ name: clean });
     setSaving(true);
     try {
       if (cachedMe()) await ensureProfile();
-      setName(clean.name);
-      setSaved(clean);
+      setName(clean);
+      setSavedName(clean);
       toast("Saved", "good");
     } catch (e) {
-      saveIdentity({ name: before.name, avatar: before.avatar });
+      saveIdentity({ name: before.name });
       toast(errorMessage(e), "bad");
     } finally {
       setSaving(false);
@@ -74,7 +73,7 @@ export function Home() {
       .catch(() => {});
   }, []);
 
-  const persist = () => saveIdentity({ name: name.trim(), avatar });
+  const persist = () => saveIdentity({ name: name.trim() });
   const needName = () => {
     if (name.trim()) return false;
     toast(NAME_MISSING, "bad");
@@ -120,17 +119,7 @@ export function Home() {
       </header>
 
       <section className="space-y-3">
-        <NameAvatarPicker
-          name={name}
-          avatar={avatar}
-          onName={setName}
-          onAvatar={(a) => {
-            setAvatar(a);
-            void saveProfile({ name: saved.name || name, avatar: a });
-          }}
-          onSave={dirty ? () => void saveProfile({ name, avatar }) : undefined}
-          saving={saving}
-        />
+        <NamePicker name={name} onName={setName} onSave={dirty ? () => void saveName() : undefined} saving={saving} />
         <AccountLine />
         <Button size="lg" className="w-full" onClick={create} disabled={busy !== null}>
           {busy === "create" ? <Spinner /> : "Create a room"}
@@ -171,7 +160,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
       <ul className="space-y-2">
         {invites.map((i) => (
           <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
-            <Avatar avatar={i.from.avatar} className="size-8 text-2xl" />
+            <Avatar name={i.from.name} photoUrl={i.from.photoUrl} className="size-8 text-sm" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{i.from.name} invited you</span>
               <span className="block text-xs text-muted">Room {i.room}</span>

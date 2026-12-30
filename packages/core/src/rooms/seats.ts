@@ -79,7 +79,7 @@ function retakeSeat(seat: Seat, join: Join, name: string): void {
   }
   seat.connected = true;
   seat.name = name;
-  seat.avatar = join.avatar;
+  seat.photoUrl = join.photoUrl;
 }
 
 function newSeat(join: Join, name: string, now: number): Seat {
@@ -87,7 +87,7 @@ function newSeat(join: Join, name: string, now: number): Seat {
     id: join.playerId,
     token: join.token,
     name,
-    avatar: join.avatar,
+    photoUrl: join.photoUrl,
     accountId: join.account?.accountId ?? null,
     friendId: join.account?.friendId ?? null,
     score: 0,

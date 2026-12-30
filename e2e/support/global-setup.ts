@@ -1,7 +1,7 @@
 // Runs once before the projects' webServers start their Workers: builds the web app, and gives every Worker
 // configuration a fresh local D1 (migrated, seeded) and its settings file. Returns the teardown that fails the run on
 // any 5xx in the Workers' logs.
-import { AVATARS, uuidv7 } from "@initle/core";
+import { uuidv7 } from "@initle/core";
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -100,11 +100,12 @@ function playerSeed(player: SeededPlayer) {
   const tokenHash = createHash("sha256").update(player.token).digest("hex");
   const now = Date.now();
   const accountId = uuidv7(now);
-  const { days, lastPlayedDate } = player.streak ?? { days: 0, lastPlayedDate: null };
+  const { days, lastDailyDate } = player.streak ?? { days: 0, lastDailyDate: null };
   const text = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
+  // players.avatar is NOT NULL until #156 drops it; nothing reads it.
   return (
-    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, cur_streak, best_streak, last_played_date, created_at, last_seen_at) " +
-    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '${AVATARS[0]}', ${text(player.timeZone)}, ${days}, ${days}, ${text(lastPlayedDate)}, ${now}, ${now}); ` +
+    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, current_streak, best_streak, last_daily_date, created_at, last_seen_at) " +
+    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${days}, ${days}, ${text(lastDailyDate)}, ${now}, ${now}); ` +
     `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}';`
   );
 }

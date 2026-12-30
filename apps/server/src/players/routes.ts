@@ -5,7 +5,6 @@ import { respondToError } from "../platform/errors";
 import { limitIp } from "../platform/rate-limits";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
-import { avatarOf } from "./avatar";
 import { addFriend, removeFriend } from "./friends";
 import { type Player, liveStreak, msLeftInPlayerToday, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
@@ -18,15 +17,12 @@ function meResponse(req: Request, p: Player): Me {
   return {
     id: p.friend_code,
     name: p.name,
-    avatar: avatarOf(p),
-    showPhoto: p.show_photo === 1,
-    hidden: !p.show_on_leaderboard,
-    reminders: p.streak_reminders === 1,
+    photoUrl: p.photo_url,
     today,
     msLeftToday: msLeftInPlayerToday(req, p),
     streak: liveStreak(p, today),
     best: p.best_streak,
-    lastPlayedDay: p.last_played_date === null ? null : dateDay(p.last_played_date),
+    lastDailyDay: p.last_daily_date === null ? null : dateDay(p.last_daily_date),
   };
 }
 

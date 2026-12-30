@@ -6,9 +6,9 @@ import { streakAfterPlaying } from "../src/daily/streak";
 import { streakOnOwnDate } from "../src/players/player";
 import { db, makePlayer, orm } from "./helpers";
 
-type Streak = { cur_streak: number; best_streak: number; last_played_date: string | null; time_zone: string | null };
+type Streak = { current_streak: number; best_streak: number; last_daily_date: string | null; time_zone: string | null };
 
-const streakRow = async (id: number) => (await db.prepare("SELECT cur_streak, best_streak, last_played_date, time_zone FROM players WHERE id = ?").bind(id).first<Streak>())!;
+const streakRow = async (id: number) => (await db.prepare("SELECT current_streak, best_streak, last_daily_date, time_zone FROM players WHERE id = ?").bind(id).first<Streak>())!;
 
 /** The player's game of the Daily of `day`, ended at `now`: what the batch that runs streakAfterPlaying has just written. */
 async function endGame(playerId: number, day: number, now: number) {
@@ -64,7 +64,7 @@ describe("playing the Daily moves the streak", () => {
     expect(await shownAt("2027-04-04T08:00:00Z", "Europe/London", player.id)).toBe(0);
     expect((await playAt("2027-04-04T12:00:00Z", "Europe/London", player.id)).streak).toBe(1);
     expect((await playAt("2027-04-05T12:00:00Z", "Europe/London", player.id)).streak).toBe(2);
-    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 2, best_streak: 2, last_played_date: "2027-04-05" });
+    expect(await streakRow(player.id)).toMatchObject({ current_streak: 2, best_streak: 2, last_daily_date: "2027-04-05" });
   });
 
   it("a date counts once, however often it is played", async () => {
@@ -87,16 +87,36 @@ describe("playing the Daily moves the streak", () => {
     const now = Date.parse("2027-07-10T10:00:00Z");
     const day = dateDay("2027-07-10");
     await streakAfterPlaying(orm, player.id, day, now);
-    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 0, last_played_date: null });
+    expect(await streakRow(player.id)).toMatchObject({ current_streak: 0, last_daily_date: null });
     await endGame(player.id, day, now);
     await streakAfterPlaying(orm, player.id, day, now);
-    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 1, last_played_date: "2027-07-10" });
+    expect(await streakRow(player.id)).toMatchObject({ current_streak: 1, last_daily_date: "2027-07-10" });
   });
 
   it("the best streak never goes down", async () => {
     const { player } = await makePlayer();
     await db.prepare("UPDATE players SET best_streak = 9 WHERE id = ?").bind(player.id).run();
     await playAt("2027-07-01T10:00:00Z", "UTC", player.id);
-    expect(await streakRow(player.id)).toMatchObject({ cur_streak: 1, best_streak: 9 });
+    expect(await streakRow(player.id)).toMatchObject({ current_streak: 1, best_streak: 9 });
+  });
+});
+
+describe("the streak during the 2.0 deploy (migration 0038)", () => {
+  const bothStreaks = async (id: number) =>
+    (await db.prepare("SELECT current_streak, last_daily_date, cur_streak, last_played_date FROM players WHERE id = ?").bind(id).first())!;
+
+  it("is copied to the previous Worker's columns when this release plays a date", async () => {
+    const { player } = await makePlayer();
+    await playAt("2027-08-01T10:00:00Z", "UTC", player.id);
+    await playAt("2027-08-02T10:00:00Z", "UTC", player.id);
+    expect(await bothStreaks(player.id)).toEqual({ current_streak: 2, last_daily_date: "2027-08-02", cur_streak: 2, last_played_date: "2027-08-02" });
+  });
+
+  it("follows a write by the previous Worker to its own columns", async () => {
+    const { player } = await makePlayer();
+    await db.prepare("UPDATE players SET cur_streak = 5, last_played_date = '2027-08-03' WHERE id = ?").bind(player.id).run();
+    expect(await bothStreaks(player.id)).toEqual({ current_streak: 5, last_daily_date: "2027-08-03", cur_streak: 5, last_played_date: "2027-08-03" });
+    await db.prepare("UPDATE players SET cur_streak = 6 WHERE id = ?").bind(player.id).run();
+    expect(await bothStreaks(player.id)).toEqual({ current_streak: 6, last_daily_date: "2027-08-03", cur_streak: 6, last_played_date: "2027-08-03" });
   });
 });

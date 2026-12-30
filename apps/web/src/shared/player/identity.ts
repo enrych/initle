@@ -1,7 +1,7 @@
-import { AVATARS, pick, randomHex, suggestName } from "@initle/core/client";
+import { randomHex, suggestName } from "@initle/core/client";
 import { store } from "../storage/storage";
 
-export type Identity = { token: string; name: string; avatar: string };
+export type Identity = { token: string; name: string };
 
 export const IDENTITY_KEY = "initle:identity";
 const TOKEN_BYTES = 18;
@@ -20,7 +20,7 @@ const newToken = () => randomHex(TOKEN_BYTES);
 export function getIdentity(): Identity {
   const saved = store.get<Partial<Identity>>(IDENTITY_KEY, {});
   const identity = repairIdentity(saved);
-  if (identity.token !== saved.token || identity.name !== saved.name || identity.avatar !== saved.avatar) save(identity);
+  if (identity.token !== saved.token || identity.name !== saved.name) save(identity);
   return identity;
 }
 
@@ -28,7 +28,6 @@ function repairIdentity(saved: Partial<Identity>): Identity {
   return {
     token: saved.token && saved.token.length >= TOKEN_MIN_LENGTH ? saved.token : newToken(),
     name: saved.name ?? "",
-    avatar: saved.avatar && (AVATARS as readonly string[]).includes(saved.avatar) ? saved.avatar : pick(AVATARS),
   };
 }
 
@@ -38,9 +37,9 @@ export function saveIdentity(patch: Partial<Omit<Identity, "token">>): Identity 
   return next;
 }
 
-/** A brand-new guest on this device: new secret token, new name and avatar. */
+/** A brand-new guest on this device: new secret token, new name. */
 export function resetIdentity(): Identity {
-  const identity: Identity = { token: newToken(), name: suggestName(), avatar: pick(AVATARS) };
+  const identity: Identity = { token: newToken(), name: suggestName() };
   save(identity);
   return identity;
 }

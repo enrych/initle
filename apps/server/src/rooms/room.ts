@@ -3,7 +3,6 @@ import {
   ENTRY_NOT_CHECKED,
   type EntryResult,
   ErrorCode,
-  emojiAvatar,
   idleTtlMs,
   initialRoundsRoom,
   parseClientMessage,
@@ -35,7 +34,6 @@ import { logFailure } from "../platform/log";
 import { BACK_SOON, writesPaused } from "../platform/maintenance";
 import { TOO_FAST } from "../platform/rate-limits";
 import { timeScale } from "../platform/time-scale";
-import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { InFlightWork } from "./in-flight";
@@ -320,15 +318,14 @@ export class Room extends Server<Env> {
     // The seat's account and photo come only from our own lookup of the token, never from the message.
     const player = await this.findPlayerOfToken(msg.token);
     const account = player && { accountId: player.account_id, friendId: player.friend_code };
-    // The emoji is the one this device picked, as the name is: its player may not have saved it yet.
-    const avatar = player ? avatarOf({ ...player, emoji: msg.avatar }) : emojiAvatar(msg.avatar);
+    const photoUrl = player?.photo_url ?? null;
     const token = await seatToken(msg.token);
     const existing = this.seatOf(token);
     const current = conn.state?.role === "player" ? conn.state.playerId : null;
     // A socket is one seat: it can re-join as itself, but never switch identities (no phantom players).
     if (current && current !== existing) return this.sendTo(conn, { type: "error", code: ErrorCode.BAD_MESSAGE, message: "Already joined as another player." });
     const offeredId = existing ?? crypto.randomUUID().slice(0, SEAT_ID_LENGTH);
-    const { error } = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, avatar, account }, conn);
+    const { error } = await this.apply({ type: "join", playerId: offeredId, token, name: msg.name, photoUrl, account }, conn);
     if (error?.code === "GAME_IN_PROGRESS") return this.waitForNextGame(conn);
     if (error) return;
     // The reducer may seat an account on its existing seat (another device), not the id we offered.

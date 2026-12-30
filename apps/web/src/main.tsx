@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router";
 import { router } from "./App";
 import "./index.css";
-import { forgetPlayerSavedBeforePhotos, startPlayer } from "./shared/player/player";
+import { forgetPlayerSavedByEarlierBuilds, startPlayer } from "./shared/player/player";
 import { initPush } from "./features/notifications/push";
 import { registerApp } from "./shared/pwa/pwa";
 import { forgetOldDailyGames } from "./features/daily/old-daily-games";
@@ -14,7 +14,7 @@ registerApp();
 forgetDeviceStreakCopy();
 forgetOldDailyGames();
 forgetOldSoloRun();
-forgetPlayerSavedBeforePhotos();
+forgetPlayerSavedByEarlierBuilds();
 startPlayer();
 initPush();
 

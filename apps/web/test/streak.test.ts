@@ -4,7 +4,7 @@ import { stubBrowser } from "./browser";
 
 // The streak belongs to the account, not the device: the server's copy is the only one shown, on the server's date.
 const DAY = 130;
-const meOn = (today: number, streak: number, lastPlayedDay: number | null): Pick<Me, "today" | "streak" | "lastPlayedDay"> => ({ today, streak, lastPlayedDay });
+const meOn = (today: number, streak: number, lastDailyDay: number | null): Pick<Me, "today" | "streak" | "lastDailyDay"> => ({ today, streak, lastDailyDay });
 
 async function load() {
   vi.resetModules();

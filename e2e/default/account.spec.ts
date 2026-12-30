@@ -10,6 +10,7 @@ import { expect, test, type NewContext } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 import { LAST_ROOM_KEY } from "../../apps/web/src/features/room/lastRoom";
+import { initialsOf } from "../../apps/web/src/shared/ui/initials";
 import { readStored, storedFriendCode, storedMe, storedToken, type StoredIdentity } from "../support/storage";
 import { googleProfileOf } from "../support/stubs/google";
 
@@ -99,24 +100,25 @@ test("Google sign-in keeps the device's player; a second device switches to it",
   await shot(b, "account-3-second-device");
 });
 
-test("a signed-in player's avatar is their Google photo, to a friend and in a room too; Use my Google photo off brings their emoji back (#201)", async ({ baseURL, newContext, shot, google }) => {
+test("a signed-in player's avatar is their Google photo, to a friend and in a room too; a guest's is their initials (#201, #270)", async ({ baseURL, newContext, shot, google }) => {
   const photo = googleProfileOf(google.user).picture;
   const ada = await newDevice(newContext);
   const adaCode = await openAsGuest(ada, baseURL!);
-  const { name, avatar } = (await storedMe(ada))!;
+  const { name } = (await storedMe(ada))!;
   const friend = await newDevice(newContext);
   await openAsGuest(friend, baseURL!);
   await friend.getByLabel("Friend code").fill(adaCode);
   await friend.getByRole("button", { name: "Add", exact: true }).click();
   // The friends list's row: Today with friends lists her too.
   const adaOnFriendsList = friend.getByRole("listitem").filter({ has: friend.getByRole("button", { name: `Remove ${name}` }) });
-  await expect(adaOnFriendsList).toContainText(avatar.emoji);
+  await expect(adaOnFriendsList.getByText(initialsOf(name), { exact: true })).toBeVisible();
+  await expect(adaOnFriendsList.locator("img")).toHaveCount(0);
 
   await signInWithGoogle(ada);
   await expectPhoto(ada.getByRole("button", { name: "Your account" }), photo);
   await friend.reload();
   await expectPhoto(adaOnFriendsList, photo);
-  await expect(adaOnFriendsList).not.toContainText(avatar.emoji);
+  await expect(adaOnFriendsList.getByText(initialsOf(name), { exact: true })).toHaveCount(0);
   await shot(friend, "avatar-1-friend-sees-photo");
 
   // In a room, the seat of a signed-in player shows the photo to everyone: here a TV that has no player at all.
@@ -135,14 +137,6 @@ test("a signed-in player's avatar is their Google photo, to a friend and in a ro
   const sheet = ada.getByRole("dialog", { name: "Your account" });
   await expectPhoto(sheet, photo);
   await shot(ada, "avatar-4-sheet-photo", 800);
-  await sheet.getByRole("switch", { name: "Use my Google photo" }).click();
-  await expect(sheet.getByRole("switch", { name: "Use my Google photo", checked: false })).toBeVisible();
-  await expect(sheet.locator("img")).toHaveCount(0);
-  await expect(sheet).toContainText(avatar.emoji);
-  await shot(ada, "avatar-5-sheet-emoji", 800);
-  await friend.reload();
-  await expect(adaOnFriendsList).toContainText(avatar.emoji);
-  await expect(adaOnFriendsList.locator("img")).toHaveCount(0);
 });
 
 /** `photo` is on screen inside `within`, loaded: the Content-Security-Policy let it through. */

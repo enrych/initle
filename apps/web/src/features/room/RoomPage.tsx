@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Logo, Spinner } from "../../shared/ui/ui";
-import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
+import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
 import { roomPath } from "../../shared/routing/routes";
 import { api } from "../../shared/api/api";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
@@ -20,7 +20,6 @@ export function RoomPage() {
   const [gate, setGate] = useState<"checking" | "name" | "ready" | "missing">("checking");
   const identity = getIdentity();
   const [name, setName] = useState(identity.name || suggestName());
-  const [avatar, setAvatar] = useState(identity.avatar);
 
   useEffect(() => {
     let alive = true;
@@ -54,11 +53,11 @@ export function RoomPage() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim()) return toast(NAME_MISSING, "bad");
-            saveIdentity({ name: name.trim(), avatar });
+            saveIdentity({ name: name.trim() });
             setGate("ready");
           }}
         >
-          <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} autoFocus />
+          <NamePicker name={name} onName={setName} autoFocus />
           <Button size="lg" className="w-full" type="submit">
             Join
           </Button>

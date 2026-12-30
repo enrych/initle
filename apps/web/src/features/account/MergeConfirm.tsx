@@ -34,7 +34,7 @@ export function MergeConfirm({ pending, onSignedIn, onCancelled }: { pending: Pe
       <div className="space-y-4 text-center">
         <p className="text-sm font-bold text-muted">You're signing in to</p>
         <div className="flex items-center justify-center gap-3">
-          <Avatar avatar={account.avatar} className="size-10 text-4xl" />
+          <Avatar name={account.name} photoUrl={account.photoUrl} className="size-10 text-base" />
           <div className="text-left">
             <p className="font-display text-xl">{account.name}</p>
             <p className="text-sm font-bold text-muted">{account.streak > 0 ? `🔥 ${account.streak}-day streak` : "No streak right now"}</p>

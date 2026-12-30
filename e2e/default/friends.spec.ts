@@ -1,5 +1,5 @@
 // Friends and the streak board in the browser: two players become friends through an invite link and see each other's
-// streak; hiding takes a player off the global board. Removing a friend takes each off the other's list.
+// streak, on their friends list and on the global board. Removing a friend takes each off the other's list.
 import type { Page } from "@playwright/test";
 import { apiClient, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
@@ -8,7 +8,7 @@ import { SEEDED_PLAYERS } from "../support/seeded-players";
 import { newDeviceOf } from "../support/player-device";
 import { storedMe, storedToken } from "../support/storage";
 
-test("friends through an invite link, a friend's streak on both boards, hiding from global boards", async ({ baseURL, newContext, shot }) => {
+test("friends through an invite link, a friend's streak on both boards", async ({ baseURL, newContext, shot }) => {
   const lena = SEEDED_PLAYERS.longestStreak;
   const streak = `🔥 ${lena.streak.days}`;
   const alice = await (await newContext(PHONE)).newPage();
@@ -34,14 +34,6 @@ test("friends through an invite link, a friend's streak on both boards, hiding f
   await showGlobalBoard(alice);
   await expect(alice.getByRole("listitem").filter({ hasText: lena.name }).first()).toContainText(streak);
   await shot(alice, "friends-4-alice-global");
-
-  await showGlobalBoard(lenaPage);
-  await lenaPage.getByRole("switch", { name: "Show me on global boards" }).click();
-  // The switch turns off once the server has saved it.
-  await expect(lenaPage.getByRole("switch", { name: "Show me on global boards", checked: false })).toBeVisible();
-  await alice.reload();
-  await showGlobalBoard(alice);
-  await expect(alice.getByRole("listitem").filter({ hasText: lena.name })).toHaveCount(0);
 });
 
 test("removing a friend takes each off the other's friends list and board", async ({ baseURL, newContext }) => {

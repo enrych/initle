@@ -46,7 +46,7 @@ async function expectPushKey(baseURL: string): Promise<string> {
 
 const notificationsSwitch = (page: Page, checked: boolean) => page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true, checked });
 
-test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, streak reminders, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
+test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
   const vapidKey = await expectPushKey(baseURL!);
   const subscription = await newSubscription(`${push.url}/browser`);
   const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
@@ -57,7 +57,7 @@ test("push: subscribe at the push stand-in, reload, an invite delivered and show
     expect(await turnNotificationsOn(page)).toBe(subscription.endpoint);
     expect(await subscribedServerKey(page), "the browser subscribed with the Worker's key").toBe(vapidKey);
     await expectStillOnAfterReload(page);
-    await turnStreakRemindersOff(page);
+    await page.keyboard.press("Escape");
     const invite = await expectInviteDelivered(baseURL!, page, push, subscription, vapidKey);
     await expectPushPassedToPage(context, page, baseURL!, invite);
     await turnNotificationsOff(page, subscription.endpoint);
@@ -105,18 +105,6 @@ async function expectStillOnAfterReload(page: Page) {
   expect(saves).toBe(0);
 }
 
-/** With notifications on, the streak reminder can be turned off for the player, and the server keeps it off. */
-async function turnStreakRemindersOff(page: Page) {
-  const reminders = page.getByRole("dialog").getByRole("switch", { name: "Streak reminders" });
-  await expect(reminders).toHaveAttribute("aria-checked", "true");
-  const saved = page.waitForResponse((res) => res.url().endsWith("/api/me") && res.request().method() === "POST");
-  await reminders.click();
-  expect(JSON.parse((await saved).request().postData()!).reminders).toBe(false);
-  await expect(reminders).toHaveAttribute("aria-checked", "false");
-  const me = okBody(await apiClient(new URL(page.url()).origin, { token: await storedToken(page) }).get("/api/me"), "the profile");
-  expect(me.reminders).toBe(false);
-  await page.keyboard.press("Escape");
-}
 
 /** A friend invites the page's player: the Worker's push reaches the stand-in at this browser's endpoint, signed with its
  * VAPID key and decrypted with the subscription's keys. The invite it carries. */
@@ -290,7 +278,7 @@ async function openPhoneAs(newContext: NewContext, player: ApiPlayer, { blocked 
       }
       if (isBlocked) Object.defineProperty(Notification, "permission", { get: () => "denied" });
     },
-    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name, avatar: player.me.avatar.emoji }, player.me, blocked] as const,
+    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name }, player.me, blocked] as const,
   );
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));

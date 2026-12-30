@@ -12,9 +12,9 @@ const noon = (day: number) => Date.parse(`${dayDate(day)}T12:00:00Z`);
 
 describe("liveStreak", () => {
   it("survives until the day after the last day played ends", () => {
-    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 10)).toBe(4); // played today
-    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 11)).toBe(4); // played yesterday: still alive
-    expect(liveStreak({ cur_streak: 4, last_played_date: dayDate(10) }, 12)).toBe(0); // missed a day
+    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 10)).toBe(4); // played today
+    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 11)).toBe(4); // played yesterday: still alive
+    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 12)).toBe(0); // missed a day
   });
 });
 
@@ -24,29 +24,29 @@ describe("players", () => {
     expect(player.friend_code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
     expect(player.id).toBeTypeOf("number");
     expect(player.account_id).toMatch(UUID_V7_RE);
-    expect(player.cur_streak).toBe(0);
+    expect(player.current_streak).toBe(0);
   });
 
   it("finds the player by token, and updates (not duplicates) on a second upsert", async () => {
     const { player, token } = await makePlayer("Ann");
     expect((await findPlayer(db, token))?.id).toBe(player.id);
-    const res = await saveProfile(db, token, { name: "Annie", avatar: "cat", hidden: true }, async () => true);
-    expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie", emoji: "cat", show_on_leaderboard: 0 });
+    const res = await saveProfile(db, token, { name: "Annie" }, async () => true);
+    expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie" });
     expect((await findPlayer(db, token))?.name).toBe("Annie");
     expect(await count("devices", "player_id = ?", player.id)).toBe(1);
   });
 
   it("refuses new players over the limit, but still lets existing ones update", async () => {
     const t = newToken();
-    await expect(saveProfile(db, t, { name: "Bob", avatar: "fox" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY, code: "TOO_MANY_PLAYERS" });
+    await expect(saveProfile(db, t, { name: "Bob" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY, code: "TOO_MANY_PLAYERS" });
     expect(await findPlayer(db, t)).toBeNull();
     const { token } = await makePlayer("Cy");
-    expect(await saveProfile(db, token, { name: "Cyrus", avatar: "fox" }, async () => false)).toMatchObject({ name: "Cyrus" });
+    expect(await saveProfile(db, token, { name: "Cyrus" }, async () => false)).toMatchObject({ name: "Cyrus" });
   });
 
   it("rejects a bad name without creating anything", async () => {
     const t = newToken();
-    await expect(saveProfile(db, t, { name: "   ", avatar: "fox" }, async () => true)).rejects.toMatchObject({ status: 400 });
+    await expect(saveProfile(db, t, { name: "   " }, async () => true)).rejects.toMatchObject({ status: 400 });
     expect(await findPlayer(db, t)).toBeNull();
   });
 });
@@ -86,18 +86,16 @@ describe("friendsBoard", () => {
 });
 
 describe("globalBoard", () => {
-  it("lists live streaks longest first, ties by the latest day played, without hidden or lapsed, and marks my row", async () => {
+  it("lists every live streak longest first, ties by the latest day played, without lapsed ones, and marks my row", async () => {
     const today = 700;
     const long = (await makePlayer("long")).player;
     const tieOld = (await makePlayer("tieOld")).player;
     const tieNew = (await makePlayer("tieNew")).player;
     const lapsed = (await makePlayer("lapsed")).player;
-    const hid = (await makePlayer("hid", { hidden: true })).player;
     await setStreak(long.id, 9, 9, today);
     await setStreak(tieOld.id, 4, 4, today - 1);
     await setStreak(tieNew.id, 4, 6, today);
     await setStreak(lapsed.id, 20, 20, today - 2);
-    await setStreak(hid.id, 30, 30, today);
 
     forgetBoards();
     const board = await globalBoard(db, tieNew, today, noon(today));
@@ -108,7 +106,7 @@ describe("globalBoard", () => {
     ]);
   });
 
-  it("keeps the board 10 s for every viewer (#93), and drops this isolate's copy when a player hides", async () => {
+  it("keeps the board 10 s for every viewer (#93), and drops this isolate's copy when a player is renamed", async () => {
     const today = 900;
     const { player: shy, token } = await makePlayer("shy");
     await setStreak(shy.id, 5, 5, today);
@@ -117,7 +115,7 @@ describe("globalBoard", () => {
     const late = (await makePlayer("late")).player;
     await setStreak(late.id, 8, 8, today);
     expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
-    await saveProfile(db, token, { name: "shy", avatar: "fox", hidden: true }, async () => false);
-    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late"]);
+    await saveProfile(db, token, { name: "bold" }, async () => false);
+    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late", "bold"]);
   });
 });

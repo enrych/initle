@@ -1,12 +1,12 @@
 // Room invites: a player invites friends into a live room. The invitee's inbox keeps the invite (for their Home list
 // and accept/decline), the Room keeps it for the lobby, and Web Push tells the friend.
-import { INVITE_TTL_MS, type InviteStatus, type InviteTarget, type MyInvite, emojiAvatar, randomHex } from "@initle/core";
+import { INVITE_TTL_MS, type InviteStatus, type InviteTarget, type MyInvite, randomHex } from "@initle/core";
 import { getServerByName } from "partyserver";
 import { and, eq, friends, inArray, players, pushSubscriptions } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
-import { avatarColumns, avatarOf } from "../players/avatar";
+import { photoColumns } from "../players/photo";
 import type { Player } from "../players/player";
 import { sendPush, validEndpoint } from "../push/push";
 import type { InboxInvite } from "./inbox-contents";
@@ -32,7 +32,7 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const codes = [...new Set(friendCodes)];
   if (codes.length === 0) return [];
   const rows = await database(env.DB)
-    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name, emoji: players.avatar })
+    .select({ id: players.id, account_id: players.account_id, friend_code: players.friend_code, name: players.name })
     .from(friends)
     .innerJoin(players, eq(players.id, friends.friend_id))
     .where(and(eq(friends.player_id, me.id), inArray(players.friend_code, codes)));
@@ -41,9 +41,7 @@ export async function inviteTargets(env: Env, me: Player, friendCodes: string[])
   const notify = await willPush(env, me, [...byCode.values()]);
   return codes.map((c) => {
     const f = byCode.get(c)!;
-    // Their emoji, never their photo: the lobby shows an invite to everyone in the room and on its stage screen,
-    // whether or not the friend ever comes. Their photo is there once they take a seat.
-    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, avatar: emojiAvatar(f.emoji), notified: notify.has(f.id) };
+    return { id: inviteId(), accountId: f.account_id, friendId: f.friend_code, name: f.name, notified: notify.has(f.id) };
   });
 }
 
@@ -117,10 +115,10 @@ export async function listInvites(env: Env, me: Player): Promise<MyInvite[]> {
 /** The players who sent these invites, as an invite shows them, by players.id. */
 async function findInviters(env: Env, invites: InboxInvite[]): Promise<Map<number, MyInvite["from"]>> {
   const rows = await database(env.DB)
-    .select({ id: players.id, friend_code: players.friend_code, name: players.name, ...avatarColumns(players) })
+    .select({ id: players.id, friend_code: players.friend_code, name: players.name, ...photoColumns(players) })
     .from(players)
     .where(inArray(players.id, [...new Set(invites.map((i) => i.inviterId))]));
-  return new Map(rows.map((r) => [r.id, { id: r.friend_code, name: r.name, avatar: avatarOf(r) }]));
+  return new Map(rows.map((r) => [r.id, { id: r.friend_code, name: r.name, photoUrl: r.photo_url }]));
 }
 
 /**

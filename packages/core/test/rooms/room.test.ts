@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, emojiAvatar, initialRoundsRoom, reduceRounds, type RoundsAction } from "../../src";
+import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, initialRoundsRoom, reduceRounds, type RoundsAction } from "../../src";
 import { INITIALS, NAMES, RoundsSim, lobby, playing, told } from "./harness";
 
 describe("a new room", () => {
@@ -27,28 +27,28 @@ describe("a new room", () => {
   });
 
   it("can't be joined before it is created", () => {
-    const join: RoundsAction = { type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: emojiAvatar("🦊") };
+    const join: RoundsAction = { type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null };
     expect(reduceRounds(initialRoundsRoom("BCDF"), join, 0).error).toEqual({ to: "p1", code: "ROOM_NOT_FOUND", message: "That room doesn't exist." });
   });
 
   it("seats players in join order; the first one hosts", () => {
     const sim = lobby();
     expect(sim.s).toMatchObject({ order: ["p1", "p2", "p3"], hostId: "p1", ownerId: "p1" });
-    expect(sim.s.players.p2).toEqual({ id: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊"), accountId: null, friendId: null, score: 0, connected: true, joinedAt: 0 });
+    expect(sim.s.players.p2).toEqual({ id: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null, accountId: null, friendId: null, score: 0, connected: true, joinedAt: 0 });
   });
 
   it("keeps invites working: friends invited with the room, more by a seated player, shown in the lobby", () => {
-    const friend = (n: number) => ({ id: `inv${n}`, accountId: `acct-${n}`, friendId: `F${n}`, name: `Friend ${n}`, avatar: emojiAvatar("🐼") });
+    const friend = (n: number) => ({ id: `inv${n}`, accountId: `acct-${n}`, friendId: `F${n}`, name: `Friend ${n}` });
     const sim = new RoundsSim();
     sim.act({ type: "create", code: "BCDF", ownerAccountId: "acct-A", invites: [friend(1)] });
-    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", avatar: emojiAvatar("🦊"), account: { accountId: "acct-A", friendId: "FA" } });
+    sim.act({ type: "join", playerId: "p1", token: "tok-ada-xxxx", name: "Ada", photoUrl: null, account: { accountId: "acct-A", friendId: "FA" } });
     sim.act({ type: "invite", inviterToken: "tok-ada-xxxx", list: [friend(2)] });
     sim.act({ type: "invite-status", inviteId: "inv2", status: "declined" });
     expect(sim.view("p1").invites).toEqual([
-      { id: "inv1", friendId: "F1", name: "Friend 1", avatar: emojiAvatar("🐼"), status: "open", expiresAt: INVITE_TTL_MS, notified: false },
-      { id: "inv2", friendId: "F2", name: "Friend 2", avatar: emojiAvatar("🐼"), status: "declined", expiresAt: INVITE_TTL_MS, notified: false },
+      { id: "inv1", friendId: "F1", name: "Friend 1", status: "open", expiresAt: INVITE_TTL_MS, notified: false },
+      { id: "inv2", friendId: "F2", name: "Friend 2", status: "declined", expiresAt: INVITE_TTL_MS, notified: false },
     ]);
-    sim.act({ type: "join", playerId: "p2", token: "tok-f1-xxxx", name: "Friend 1", avatar: emojiAvatar("🐼"), account: { accountId: "acct-1", friendId: "F1" } });
+    sim.act({ type: "join", playerId: "p2", token: "tok-f1-xxxx", name: "Friend 1", photoUrl: null, account: { accountId: "acct-1", friendId: "F1" } });
     expect(sim.view("p1").invites.map((invite) => invite.id)).toEqual(["inv2"]);
     expect(sim.s.hostId).toBe("p1");
   });
@@ -109,7 +109,7 @@ describe("starting a game", () => {
 
     const alone = new RoundsSim();
     alone.act({ type: "create", code: "BCDF" });
-    alone.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: emojiAvatar("🦊") });
+    alone.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null });
     expect(alone.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) }).error).toEqual({ to: "p1", code: "NOT_ENOUGH_PLAYERS", message: "Need at least 2 players." });
   });
 
@@ -203,7 +203,7 @@ describe("a round's clock", () => {
     expect(sim.find("p1", NAMES.spiderMan)).toEqual({ state: before, events: told("p1", "already-found") });
     expect(sim.find("stranger", NAMES.spiderMan)).toEqual({ state: before, events: told("stranger", "not-in-round") });
     sim.toDeadline();
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
     const due = sim.s;
     expect(sim.find("p3", NAMES.steveMartin, sim.t - 1)).toEqual({ state: due, events: told("p3", "not-in-round") });
     expect(sim.find("p1", NAMES.steveMartin)).toEqual({ state: due, events: told("p1", "too-late") });
@@ -245,7 +245,7 @@ describe("a round's clock", () => {
 });
 
 describe("joining", () => {
-  const deeJoins: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: emojiAvatar("🐸") };
+  const deeJoins: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", photoUrl: null };
   const turnedAway = { to: "p4", code: "GAME_IN_PROGRESS", message: "Game in progress. You'll be in the next one." };
 
   it("a game is played by the seats it started with: a newcomer is turned away until the room is back in the lobby", () => {
@@ -268,12 +268,12 @@ describe("joining", () => {
   it("a player of the game always gets their own seat back, also from another device of their account", () => {
     const sim = new RoundsSim();
     sim.act({ type: "create", code: "BCDF" });
-    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: emojiAvatar("🦊") });
-    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", avatar: emojiAvatar("🐼"), account: { accountId: "acct-B", friendId: "FB" } });
+    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null });
+    sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", photoUrl: null, account: { accountId: "acct-B", friendId: "FB" } });
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
     sim.find("p2", NAMES.breakingBad);
     sim.act({ type: "leave", playerId: "p2" });
-    expect(sim.act({ type: "join", playerId: "p9", token: "tok-bo-phone", name: "Bo", avatar: emojiAvatar("🐼"), account: { accountId: "acct-B", friendId: "FB" } }).error).toBeUndefined();
+    expect(sim.act({ type: "join", playerId: "p9", token: "tok-bo-phone", name: "Bo", photoUrl: null, account: { accountId: "acct-B", friendId: "FB" } }).error).toBeUndefined();
     expect(sim.s.order).toEqual(["p1", "p2"]);
     expect(sim.s.players.p2).toMatchObject({ connected: true, token: "tok-bo-phone" });
     expect(sim.round.finds.p2).toEqual([NAMES.breakingBad]);
@@ -304,14 +304,14 @@ describe("a round's players", () => {
     sim.endReveal();
     expect(sim.round.playerIds).toEqual(["p1"]);
     sim.t += 59_999;
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
     expect(sim.round.playerIds).toEqual(["p1", "p3"]);
     sim.act({ type: "pause", playerId: "p1" });
     sim.t += 600_000;
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null });
     expect(sim.round.playerIds).toEqual(["p1", "p3", "p2"]);
     sim.act({ type: "leave", playerId: "p2" });
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null });
     expect(sim.round.playerIds).toEqual(["p1", "p3", "p2"]);
   });
 
@@ -321,11 +321,11 @@ describe("a round's players", () => {
     sim.endRound();
     sim.endReveal();
     sim.toDeadline();
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
     expect(sim.round.playerIds).toEqual(["p1", "p2"]);
     sim.act({ type: "leave", playerId: "p3" });
     sim.act({ type: "round-end", misses: [] });
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
     expect(sim.revealed.playerIds).toEqual(["p1", "p2"]);
     sim.endReveal();
     expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
@@ -339,7 +339,7 @@ describe("leaving", () => {
     sim.act({ type: "leave", playerId: "p3" });
     expect(sim.s.players.p3!.connected).toBe(false);
     expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
-    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
     sim.find("p3", NAMES.bigBang);
     sim.endRound();
     expect(sim.s.players.p3).toMatchObject({ connected: true, score: 6 });
@@ -349,7 +349,7 @@ describe("leaving", () => {
     const sim = playing();
     sim.act({ type: "leave", playerId: "p1" });
     expect(sim.s.hostId).toBe("p2");
-    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null });
     expect(sim.s.hostId).toBe("p2");
   });
 
@@ -359,7 +359,7 @@ describe("leaving", () => {
     for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
     expect(sim.s).toMatchObject({ phase: "round", deadline: null, paused: { since: 20_000, remaining: 40_000, auto: true } });
     sim.t = 3_600_000;
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null });
     expect(sim.s).toMatchObject({ paused: null, deadline: 3_600_000 + 40_000, hostId: "p2" });
     sim.find("p2", NAMES.breakingBad);
     expect(sim.round.finds.p2).toEqual([NAMES.breakingBad]);
@@ -367,7 +367,7 @@ describe("leaving", () => {
 
   it("a rejoin with another token is turned away", () => {
     const sim = playing();
-    expect(sim.act({ type: "join", playerId: "p2", token: "tok-wrong-xx", name: "Ben", avatar: emojiAvatar("🦊") }).error).toEqual({ to: "p2", code: "UNKNOWN_PLAYER", message: "Session mismatch. Reload to rejoin." });
+    expect(sim.act({ type: "join", playerId: "p2", token: "tok-wrong-xx", name: "Ben", photoUrl: null }).error).toEqual({ to: "p2", code: "UNKNOWN_PLAYER", message: "Session mismatch. Reload to rejoin." });
   });
 });
 
@@ -380,7 +380,7 @@ describe("kicking", () => {
     expect(sim.act({ type: "kick", playerId: "p1", target: "nobody" }).state).toBe(before);
     expect(sim.act({ type: "kick", playerId: "p1", target: "p3" }).events).toEqual([{ type: "kicked", playerId: "p3" }]);
     expect(sim.s).toMatchObject({ order: ["p1", "p2"], banned: ["tok-p3-xxxx"], hostId: "p1" });
-    expect(sim.act({ type: "join", playerId: "p9", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") }).error).toEqual({ to: "p9", code: "BANNED", message: "The host removed you from this room." });
+    expect(sim.act({ type: "join", playerId: "p9", token: "tok-p3-xxxx", name: "Cy", photoUrl: null }).error).toEqual({ to: "p9", code: "BANNED", message: "The host removed you from this room." });
   });
 
   it("mid-round, the kicked player's finds go with them and the round is scored without them", () => {
@@ -452,7 +452,7 @@ describe("pausing", () => {
     for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
     expect(sim.s.paused).toMatchObject({ remaining: 0, auto: true });
     sim.t = 500_000;
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null });
     expect(sim.s).toMatchObject({ phase: "round", deadline: 500_000, paused: null });
     const due = sim.s;
     expect(sim.find("p2", NAMES.breakingBad).state).toBe(due);
@@ -489,7 +489,7 @@ describe("pausing", () => {
     const sim = playing();
     sim.act({ type: "pause", playerId: "p1" });
     for (const id of ["p1", "p2", "p3"]) sim.act({ type: "leave", playerId: id });
-    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: "p2", token: "tok-p2-xxxx", name: "Ben", photoUrl: null });
     expect(sim.s).toMatchObject({ deadline: null, paused: { auto: false } });
   });
 });
@@ -546,7 +546,7 @@ describe("ending the game early", () => {
 
   it("lets a group restart with a latecomer", () => {
     const sim = playing();
-    const dee: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: emojiAvatar("🐸") };
+    const dee: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", photoUrl: null };
     expect(sim.act(dee).error?.code).toBe("GAME_IN_PROGRESS");
     sim.act({ type: "end", playerId: "p1" });
     sim.act({ type: "again", playerId: "p1" });
@@ -559,7 +559,7 @@ describe("ending the game early", () => {
 describe("a full room", () => {
   it("has ten seats", () => {
     const sim = lobby();
-    for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, avatar: emojiAvatar("🦊") });
-    expect(sim.act({ type: "join", playerId: "late", token: "tok-late-xxx", name: "Late", avatar: emojiAvatar("🦊") }).error).toEqual({ to: "late", code: "ROOM_FULL", message: "This room is full." });
+    for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, photoUrl: null });
+    expect(sim.act({ type: "join", playerId: "late", token: "tok-late-xxx", name: "Late", photoUrl: null }).error).toEqual({ to: "late", code: "ROOM_FULL", message: "This room is full." });
   });
 });

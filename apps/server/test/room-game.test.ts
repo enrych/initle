@@ -15,7 +15,6 @@ import { addName, countingDb, db, newToken } from "./helpers";
 
 const START = Date.parse("2026-12-28T10:00:00.000Z");
 const ROUND_MS = 60_000;
-const AVATAR = "🦊";
 /** Three names each, most famous first; the room's games draw from the first three, the fourth is today's Daily. */
 const NAMES_BY_INITIALS: Record<string, string[]> = {
   BB: ["Breaking Bad", "Big Bang", "Bugs Bunny"],
@@ -71,7 +70,7 @@ let openSockets: Socket[] = [];
 async function join(room: RoomInternals, id: string, token = newToken(), name = id) {
   const joined = socket(id);
   openSockets.push(joined);
-  await send(room, joined, { type: "join", token, name, avatar: AVATAR });
+  await send(room, joined, { type: "join", token, name });
   return joined;
 }
 
@@ -533,7 +532,7 @@ describe("the game's seats", () => {
       await send(room, ana, { type: "end" });
       await send(room, ana, { type: "again" });
       expect(dee.ofType("view").at(-1)!.view).toMatchObject({ me: null, phase: "lobby" });
-      await send(room, dee, { type: "join", token, name: "dee", avatar: AVATAR });
+      await send(room, dee, { type: "join", token, name: "dee" });
       expect(room.state.order).toHaveLength(4);
     });
   });

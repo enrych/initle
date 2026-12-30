@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ROUND_REVEAL_MS, emojiAvatar, type RoundsAction } from "../../src";
+import { ROUND_REVEAL_MS, type RoundsAction } from "../../src";
 import { INITIALS, NAMES, RoundsSim, lobby, told } from "./harness";
 
 const ROUND_MS = 60_000;
 
-const DEE_JOINS: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", avatar: emojiAvatar("🐸") };
+const DEE_JOINS: RoundsAction = { type: "join", playerId: "p4", token: "tok-p4-xxxx", name: "Dee", photoUrl: null };
 
 /** Between games a room carries nothing of the last one but the scores. */
 function expectNoGame(sim: RoundsSim) {
@@ -96,7 +96,7 @@ function revealRunsOutByItself(sim: RoundsSim) {
 function playLastRoundWithTheLeaverComingBack(sim: RoundsSim) {
   sim.find("p1", NAMES.darkKnight);
   sim.t += 10_000;
-  sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", avatar: emojiAvatar("🦊") });
+  sim.act({ type: "join", playerId: "p3", token: "tok-p3-xxxx", name: "Cy", photoUrl: null });
   expect(sim.round.playerIds).toEqual(["p1", "p2", "p3"]);
   expect(sim.s.players.p3).toMatchObject({ connected: true, score: 6 });
   sim.find("p2", NAMES.daVinciKid);

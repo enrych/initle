@@ -6,7 +6,7 @@ import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type PendingSignIn, sha256Hex, typ
 import { QueryBuilder, type SQLiteColumn, alias, and, devices, eq, exists, friends, identities, isNotNull, ne, notExists, or, players, pushSubscriptions, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import { forgetToken } from "../players/accounts";
-import { avatarColumns, avatarOf } from "../players/avatar";
+import { photoColumns } from "../players/photo";
 import { carriedFriendCount, moveFriends } from "../players/friends";
 import { streakOnOwnDate } from "../players/player";
 import type { Player } from "../players/player";
@@ -109,7 +109,7 @@ function isOrphanedGuest(guestId: number | SQLiteColumn, hash: string) {
 /** The `players` row being read has friends, or has played a Daily (a streak, alive or not). */
 function hasProgress() {
   const friend = new QueryBuilder().select({ one: sql`1` }).from(friends).where(eq(friends.player_id, players.id));
-  return or(exists(friend), isNotNull(players.last_played_date))!;
+  return or(exists(friend), isNotNull(players.last_daily_date))!;
 }
 
 /**
@@ -159,14 +159,14 @@ export async function confirmSignIn(db: D1Database, provider: SignInProvider, su
 export async function describePendingSignIn(db: D1Database, provider: SignInProvider, subject: string, guestId: number): Promise<PendingSignIn | null> {
   const orm = database(db);
   const account = await orm
-    .select({ id: players.id, name: players.name, ...avatarColumns(players), cur_streak: players.cur_streak, last_played_date: players.last_played_date, time_zone: players.time_zone })
+    .select({ id: players.id, name: players.name, ...photoColumns(players), current_streak: players.current_streak, last_daily_date: players.last_daily_date, time_zone: players.time_zone })
     .from(identities)
     .innerJoin(players, eq(players.id, identities.player_id))
     .where(and(eq(identities.provider, provider), eq(identities.subject, subject)))
     .get();
   if (!account) return null;
   const [carried] = await carriedFriendCount(orm, guestId, account.id);
-  return { account: { name: account.name, avatar: avatarOf(account), streak: streakOnOwnDate(account, Date.now()) }, friends: carried?.n ?? 0 };
+  return { account: { name: account.name, photoUrl: account.photo_url, streak: streakOnOwnDate(account, Date.now()) }, friends: carried?.n ?? 0 };
 }
 
 const findIdentityOwner = (orm: Database, provider: SignInProvider, subject: string) =>

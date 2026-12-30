@@ -2,7 +2,7 @@
 // accounts and for what needs no account (looking up a room or a player). Requests carry an explicit client
 // IP, as Cloudflare's edge sets it; fresh ones per test, so other tests can't have spent their budgets.
 import { CONFIG, SocketRole } from "@initle/core";
-import { AVATAR, apiClient, createPlayer, newClientIp, newIpv6Network, newToken, okBody, type ApiClient } from "../support/api";
+import { apiClient, createPlayer, newClientIp, newIpv6Network, newToken, okBody, type ApiClient } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { readBudgets } from "../support/limits";
 import { joinRoom, openRoom, openStage, socketConnectStatus } from "../support/room-bot";
@@ -47,7 +47,7 @@ test("new accounts per IP: capped, then guests without a player", async ({ baseU
 
   expect((await capped.get("/api/me")).body).toBeNull();
   expect(okBody(await capped.get("/api/leaderboard"), "leaderboard").streaks).toEqual(expect.any(Array));
-  expect((await newDevice().post("/api/me", { name: "Spam", avatar: AVATAR })).status).toBe(429);
+  expect((await newDevice().post("/api/me", { name: "Spam" })).status).toBe(429);
   const elsewhere = apiClient(baseURL!, { token: newToken(), ip: newClientIp() });
   expect(okBody(await elsewhere.get("/api/me"), "a player from another IP")).not.toBeNull();
 });

@@ -3,7 +3,7 @@
 // calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
 // events: not profile, friends or room actions. Runs on the analytics Worker, one test at a time.
 import { FRIEND_CODE_RE, PLATFORM_HEADER, Platform, ROUND_COUNT } from "@initle/core";
-import { AVATAR, newToken, okBody, UUID_V7_RE, apiClient, type ApiClient } from "../support/api";
+import { newToken, okBody, UUID_V7_RE, apiClient, type ApiClient } from "../support/api";
 import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
@@ -125,7 +125,7 @@ test("a visitor whose first request isn't an open: no event; each open is one ga
 
 test("in the installed app: the profile, friends and the account send nothing; an open sends one game_opened", async ({ baseURL, posthog }) => {
   const ada = newPlayer(baseURL!, "Ada", "androidChrome", { installedApp: true });
-  ada.friendCode = (await call(ada.api, "post", "/api/me", { name: ada.name, avatar: AVATAR })).id;
+  ada.friendCode = (await call(ada.api, "post", "/api/me", { name: ada.name })).id;
   const before = posthog.events.length;
   await call(ada.api, "get", "/api/friends");
   await call(ada.api, "get", "/api/leaderboard");

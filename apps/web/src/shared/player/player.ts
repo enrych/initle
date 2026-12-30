@@ -1,18 +1,16 @@
 // This device's player on the server. The player is identified by the device token in lib/identity (sent as a
 // header, never shown).
-import { type Me, ApiErrorCode } from "@initle/core/client";
+import { type Me, type ProfileRequest, ApiErrorCode } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "../storage/external-store";
 import { ApiError, call, callWithBody } from "../api/http";
 import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "../storage/storage";
 
-export type PlayerSettings = { showPhoto?: boolean; hidden?: boolean; reminders?: boolean };
-
-/** `:2`: the saved player's avatar is an emoji or a photo. */
-export const ME_KEY = "initle:me:2";
-/** Where builds kept the player while an avatar was only an emoji: a shape this build can't show. */
-const ME_KEY_BEFORE_PHOTOS = "initle:me";
+/** `:3`: the saved player has a photo or none, and no settings. */
+export const ME_KEY = "initle:me:3";
+/** Where earlier builds kept the player, in shapes this build can't show. */
+const EARLIER_ME_KEYS = ["initle:me", "initle:me:2"];
 
 /** How long anything waits for the startup check before going on in quiet guest mode. */
 const READY_MS = 3000;
@@ -77,11 +75,11 @@ function followOtherTabs() {
 }
 
 /**
- * At startup: drop the player older builds saved under their own key. Nothing reads it (the startup check saves the
- * player again under ME_KEY); this can go once every device has opened a build that has it.
+ * At startup: drop the player earlier builds saved under their own keys. Nothing reads them (the startup check saves
+ * the player again under ME_KEY); this can go once every device has opened a build that has it.
  */
-export function forgetPlayerSavedBeforePhotos() {
-  store.remove(ME_KEY_BEFORE_PHOTOS);
+export function forgetPlayerSavedByEarlierBuilds() {
+  for (const key of EARLIER_ME_KEYS) store.remove(key);
 }
 
 /**
@@ -91,23 +89,20 @@ export function forgetPlayerSavedBeforePhotos() {
 export const playerReady = () => ready;
 
 /**
- * Make sure the server knows this player under their current name and avatar (players who never picked a name get a
- * suggested one). Waits for the startup check first, so a device over the new-player limit asks nothing.
+ * Make sure the server knows this player under their current name (players who never picked a name get a suggested
+ * one). Waits for the startup check first, so a device over the new-player limit asks nothing.
  */
-export const ensureProfile = (): Promise<Me> => ready.then(() => saveProfile({}));
+export const ensureProfile = (): Promise<Me> => ready.then(saveProfile);
 
-/** Save the player's photo, leaderboard and reminder settings (with their current name and avatar), after the startup check. */
-export const savePlayerSettings = (settings: PlayerSettings): Promise<Me> => ready.then(() => saveProfile(settings));
-
-function saveProfile(settings: PlayerSettings): Promise<Me> {
+function saveProfile(): Promise<Me> {
   const guest = activeGuestMode();
   if (guest) return Promise.reject(new ApiError(guest.reason));
   const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
-  const upToDate = cached && cached.name === identity.name && cached.avatar.emoji === identity.avatar;
-  if (upToDate && Object.keys(settings).length === 0) return Promise.resolve(cached);
-  if (profileSave) return profileSave.then(() => saveProfile(settings));
-  profileSave = callWithBody<Me>("/api/me", "POST", { name: identity.name, avatar: identity.avatar, ...settings })
+  if (cached && cached.name === identity.name) return Promise.resolve(cached);
+  if (profileSave) return profileSave.then(saveProfile);
+  const request: ProfileRequest = { name: identity.name };
+  profileSave = callWithBody<Me>("/api/me", "POST", request)
     .then((me) => {
       rememberPlayerFromServer(me);
       return me;
@@ -164,7 +159,7 @@ async function checkPlayer(): Promise<void> {
     const me = await call<Me | null>("/api/me");
     if (!me) return enterGuestMode(TOO_MANY_PLAYERS_MESSAGE);
     rememberPlayerFromServer(me);
-    if (getIdentity().name) await saveProfile({});
+    if (getIdentity().name) await saveProfile();
   } catch {
     // Unreachable or refused: the app plays on, and the next ensureProfile asks again.
   }
