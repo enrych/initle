@@ -39,6 +39,7 @@ type RoomInternals = {
   getConnections: () => Iterable<unknown>;
   env: Env;
   onMessage: (conn: unknown, raw: string) => Promise<void>;
+  create: (code: string) => Promise<boolean>;
   onAlarm: () => Promise<void>;
   onClose: (conn: unknown) => Promise<void>;
 };
@@ -125,9 +126,11 @@ const roomStub = (code: string) => env.Room.get(env.Room.idFromName(code));
 /** A new room with Ana (the host), Ben and Cy seated, set to 3 rounds of a minute. */
 async function inRoom(test: (room: RoomInternals, seats: { ana: Socket; ben: Socket; cy: Socket }, storage: DurableObjectStorage) => Promise<void>) {
   const code = `G${"BCDFGHJKLMNPQRSTVWXZ"[rooms++ % 20]}${"BCDFGHJKLMNPQRSTVWXZ"[Math.floor(rooms / 20)]}Z`;
-  await (await getServerByName(env.Room, code)).create(code);
+  await getServerByName(env.Room, code);
   await runInDurableObject(roomStub(code), async (instance, state) => {
     const room = instance as unknown as RoomInternals;
+    keepAlarmInTest(state.storage);
+    await room.create(code);
     room.env = { ...env, PROGRESS_SECRET: SECRET } as Env;
     openSockets = [];
     room.getConnections = () => openSockets.map((open) => open.conn);
@@ -137,6 +140,16 @@ async function inRoom(test: (room: RoomInternals, seats: { ana: Socket; ben: Soc
     await send(room, ana, { type: "settings", roundCount: 3, roundMs: ROUND_MS });
     await test(room, { ana, ben, cy }, state.storage);
   });
+}
+
+/**
+ * Holds the room's alarm in the test instead of in workerd. workerd schedules alarms on the real clock: an alarm at a
+ * fake-clock time the real clock has passed is read back as the real now and fires for real, mid-test.
+ */
+function keepAlarmInTest(storage: DurableObjectStorage) {
+  let alarm: number | null = null;
+  storage.setAlarm = async (scheduledTime) => void (alarm = new Date(scheduledTime).getTime());
+  storage.getAlarm = async () => alarm;
 }
 
 async function startGame(room: RoomInternals, host: Socket) {
