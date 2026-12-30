@@ -1,5 +1,6 @@
 // The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, job_cursors, packs,
-// puzzles, solo_progress) stay until one release after the switch (#156): nothing reads or writes them.
+// puzzles, solo_progress) and feedback, now only emailed, stay until one release after the switch (#156): nothing
+// reads or writes them.
 import { describe, expect, it } from "vitest";
 import { count, db, makePlayer } from "./helpers";
 

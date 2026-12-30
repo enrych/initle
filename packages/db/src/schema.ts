@@ -266,6 +266,7 @@ export const dailyResults = sqliteTable(
 /** What a piece of feedback is about (@initle/core FeedbackKind). */
 export const FEEDBACK_KINDS = ["bug", "idea", "other"] as const;
 
+/** Nothing reads or writes it since feedback is only emailed: it stays until one release after the switch, as the tables of the game before 2.0 do. */
 export const feedback = sqliteTable(
   "feedback",
   {

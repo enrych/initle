@@ -49,8 +49,8 @@
     { "name": "FEEDBACK_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
   // In-app feedback (src/feedback/), emailed to the owner through Cloudflare Email Sending. The recipient is the
-  // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback is only
-  // stored. The sender is FEEDBACK_FROM (vars), an address on the onboarded sending domain.
+  // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback can't
+  // be sent. The sender is FEEDBACK_FROM (vars), an address on the onboarded sending domain.
   "send_email": [{ "name": "FEEDBACK_EMAIL" }],
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {
