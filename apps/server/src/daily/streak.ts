@@ -16,16 +16,16 @@ export function streakAfterPlaying(orm: Database, playerId: number, day: number,
     .select({ one: sql`1` })
     .from(dailyGames)
     .where(and(eq(dailyGames.player_id, players.id), eq(dailyGames.daily_date, date), isNotNull(dailyGames.ended_at)));
-  const isDateNotCounted = or(isNull(players.last_played_date), lt(players.last_played_date, date));
-  const streak = sql<number>`CASE WHEN ${players.last_played_date} = ${dayDate(day - 1)} THEN ${players.cur_streak} + 1 ELSE 1 END`;
+  const isDateNotCounted = or(isNull(players.last_daily_date), lt(players.last_daily_date, date));
+  const streak = sql<number>`CASE WHEN ${players.last_daily_date} = ${dayDate(day - 1)} THEN ${players.current_streak} + 1 ELSE 1 END`;
   return orm
     .update(players)
-    .set({ cur_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_played_date: date, last_seen_at: sql`MAX(${players.last_seen_at}, ${now})` })
+    .set({ current_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_daily_date: date, last_seen_at: sql`MAX(${players.last_seen_at}, ${now})` })
     .where(and(eq(players.id, playerId), isDateNotCounted, exists(endedGame)));
 }
 
 export const STREAKS = {
   /** The player's streak as stored: a list of 1 row. */
   of: (orm: Database, playerId: number) =>
-    orm.select({ cur_streak: players.cur_streak, best_streak: players.best_streak, last_played_date: players.last_played_date }).from(players).where(eq(players.id, playerId)),
+    orm.select({ current_streak: players.current_streak, best_streak: players.best_streak, last_daily_date: players.last_daily_date }).from(players).where(eq(players.id, playerId)),
 };

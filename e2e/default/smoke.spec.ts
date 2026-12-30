@@ -27,10 +27,10 @@ test("seats: the Room learns a seat's friend code from the token, never from the
   // its own, not hers.
   const thief = await openRoom(baseURL!, code, "Thief");
   const thiefToken = newToken();
-  thief.send({ type: "join", token: thiefToken, name: "Thief", avatar: "🐼", friendId: ada.id });
+  thief.send({ type: "join", token: thiefToken, name: "Thief", friendId: ada.id });
   await expect.poll(() => thief.errors.map((error) => error.code), { message: "a join claiming a friend code is refused" }).toEqual(["BAD_MESSAGE"]);
   thief.errors.length = 0;
-  thief.send({ type: "join", token: thiefToken, name: "Thief", avatar: "🐼" });
+  thief.send({ type: "join", token: thiefToken, name: "Thief" });
   await thief.waitForView((view) => view.me, "join the thief");
   expect(thief.view().me).not.toBe(adaBot.view().me);
   expect(thief.view().players).toHaveLength(2);

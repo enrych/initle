@@ -1,10 +1,10 @@
-import { type Me, emojiAvatar } from "@initle/core/client";
+import type { Me } from "@initle/core/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubBrowser } from "./browser";
 
-const ME: Me = { id: "ABC234", name: "Ada", avatar: emojiAvatar("🦊"), showPhoto: true, hidden: false, reminders: true, today: 130, msLeftToday: 3_600_000, streak: 0, best: 0, lastPlayedDay: null };
-/** Where the app kept the player while an avatar was only an emoji. */
-const KEY_BEFORE_PHOTOS = "initle:me";
+const ME: Me = { id: "ABC234", name: "Ada", photoUrl: null, today: 130, msLeftToday: 3_600_000, streak: 0, best: 0, lastDailyDay: null };
+/** Where earlier builds kept the player: while an avatar was only an emoji, then while it was an emoji or a photo. */
+const EARLIER_KEYS = ["initle:me", "initle:me:2"];
 
 /** The app starting on a device whose storage holds `saved` under `key`. */
 async function startWith(key: string, saved: unknown) {
@@ -26,11 +26,13 @@ describe("the player saved on this device", () => {
     expect((await startWith(ME_KEY, ME)).cachedMe()).toEqual(ME);
   });
 
-  it("is never read from where the app kept it before an avatar could be a photo, and that copy is dropped at startup", async () => {
-    const player = await startWith(KEY_BEFORE_PHOTOS, { ...ME, avatar: "🦊" });
-    expect(player.cachedMe()).toBeNull();
-    player.forgetPlayerSavedBeforePhotos();
-    expect(localStorage.getItem(KEY_BEFORE_PHOTOS)).toBeNull();
+  it("is never read from where earlier builds kept it, and those copies are dropped at startup", async () => {
+    for (const key of EARLIER_KEYS) {
+      const player = await startWith(key, { ...ME, avatar: { kind: "emoji", emoji: "🦊" } });
+      expect(player.cachedMe()).toBeNull();
+      player.forgetPlayerSavedByEarlierBuilds();
+      expect(localStorage.getItem(key)).toBeNull();
+    }
   });
 });
 
@@ -39,8 +41,8 @@ describe("the player's date", () => {
     vi.useFakeTimers();
     vi.stubGlobal("addEventListener", () => {});
     const answers: Me[] = [
-      { ...ME, today: 130, msLeftToday: 60_000, streak: 3, lastPlayedDay: 130 },
-      { ...ME, today: 131, msLeftToday: 86_400_000, streak: 3, lastPlayedDay: 130 },
+      { ...ME, today: 130, msLeftToday: 60_000, streak: 3, lastDailyDay: 130 },
+      { ...ME, today: 131, msLeftToday: 86_400_000, streak: 3, lastDailyDay: 130 },
     ];
     const fetch = vi.fn(async () => new Response(JSON.stringify(answers.shift())));
     vi.stubGlobal("fetch", fetch);

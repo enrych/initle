@@ -106,7 +106,7 @@ export function HostPicker({ open, onClose }: { open: boolean; onClose: () => vo
                 }}
                 className="panel-sm flex w-full items-center gap-3 p-2.5 text-left font-extrabold hover:bg-surface-2"
               >
-                <Avatar avatar={p.avatar} className="size-8 text-2xl" />
+                <Avatar name={p.name} photoUrl={p.photoUrl} className="size-8 text-sm" />
                 {p.name}
               </button>
             </li>

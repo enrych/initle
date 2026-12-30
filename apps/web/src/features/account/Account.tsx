@@ -1,9 +1,9 @@
-import { type AccountStatus, type Avatar as PlayerAvatar, emojiAvatar } from "@initle/core/client";
+import type { AccountStatus } from "@initle/core/client";
 import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "./auth";
 import { getIdentity } from "../../shared/player/identity";
 import { UnblockSteps, disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../notifications";
-import { cachedMe, savePlayerSettings, useCachedMe } from "../../shared/player/player";
+import { useCachedMe } from "../../shared/player/player";
 import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
 import { errorMessage } from "../../shared/ui/errorMessage";
@@ -34,11 +34,10 @@ const PUSH_NOTE: Record<PushState, string> = {
 };
 
 /** This player as shown in the corner: the saved profile once there is one, else this device's identity. */
-function useShownPlayer(): { name: string; avatar: PlayerAvatar } {
+function useShownPlayer(): { name: string; photoUrl: string | null } {
   const me = useCachedMe();
   if (me) return me;
-  const identity = getIdentity();
-  return { name: identity.name, avatar: emojiAvatar(identity.avatar) };
+  return { name: getIdentity().name, photoUrl: null };
 }
 
 /** "Google", or "Google and …": how this account signs in. */
@@ -46,21 +45,10 @@ function providerNames(providers: (keyof typeof PROVIDERS)[]): string {
   return providers.map((p) => PROVIDERS[p].label).join(" and ");
 }
 
-/** Notifications on/off for this browser; once on, the streak reminder on/off for the player. */
+/** Notifications on/off for this browser: friends' invites and streak reminders come with them. */
 function NotifyRow() {
   const state = usePushState();
   const [busy, setBusy] = useState(false);
-  const [reminders, setReminders] = useState(() => cachedMe()?.reminders ?? true);
-  const switchReminders = async (on: boolean) => {
-    setBusy(true);
-    try {
-      setReminders((await savePlayerSettings({ reminders: on })).reminders);
-    } catch (e) {
-      toast(errorMessage(e, "Couldn't save that."), "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
   const switchNotifications = async (on: boolean) => {
     setBusy(true);
     try {
@@ -78,15 +66,6 @@ function NotifyRow() {
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
       <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void switchNotifications(on)} />
-      {state === "on" && (
-        <Toggle
-          label="Streak reminders"
-          description="A few hours before midnight, if you haven't played the Daily"
-          checked={reminders}
-          disabled={busy}
-          onChange={(on) => void switchReminders(on)}
-        />
-      )}
       {state === "blocked" && <UnblockSteps className="pb-2" />}
     </div>
   );
@@ -129,7 +108,7 @@ function WhoYouAre() {
   const player = useShownPlayer();
   return (
     <div className="flex items-center justify-center gap-3">
-      <Avatar avatar={player.avatar} className="size-10 text-4xl" />
+      <Avatar name={player.name} photoUrl={player.photoUrl} className="size-10 text-base" />
       <div className="text-left">
         <p className="font-display text-xl">{player.name}</p>
         {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
@@ -170,30 +149,7 @@ function SignedIn({ account, onClose }: { account: AccountStatus; onClose: () =>
       <Button variant="secondary" className="w-full" disabled={busy} onClick={() => run(signOutAndReload)}>
         {busy ? <Spinner /> : "Sign out"}
       </Button>
-      <PhotoRow />
     </>
-  );
-}
-
-/** Whether everyone sees this player's Google photo or their emoji. The switch moves once the server has saved it. */
-function PhotoRow() {
-  const me = useCachedMe();
-  const { busy, run } = useBusyAction();
-  if (!me) return null;
-  const savePhotoChoice = (showPhoto: boolean) =>
-    run(async () => {
-      await savePlayerSettings({ showPhoto });
-    });
-  return (
-    <div className="border-t-[3px] border-outline/40 pt-2 text-left">
-      <Toggle
-        label="Use my Google photo"
-        description="As your avatar, for everyone. Off shows your emoji."
-        checked={me.showPhoto}
-        disabled={busy}
-        onChange={(showPhoto) => void savePhotoChoice(showPhoto)}
-      />
-    </div>
   );
 }
 
@@ -215,7 +171,7 @@ function SignInOptions({ account }: { account: AccountStatus }) {
         </button>
       )}
       <p className="text-xs text-muted">
-        Once you're signed in, your Google photo is your avatar, and a switch in this sheet turns it back into your emoji. We never show your Google name or email. Your friends
+        Once you're signed in, your Google photo is your avatar. We never show your Google name or email. Your friends
         from this device move into your account.
       </p>
     </>
@@ -277,7 +233,7 @@ export function AccountButton({ className, compact, screen }: { className?: stri
   const [open, setOpen] = useState(false);
   const account = useAccount();
   const signedIn = isSignedIn(account);
-  const { avatar } = useShownPlayer();
+  const player = useShownPlayer();
   return (
     <>
       <button
@@ -290,7 +246,7 @@ export function AccountButton({ className, compact, screen }: { className?: stri
           className,
         )}
       >
-        <Avatar avatar={avatar} className="size-7 text-2xl leading-none" />
+        <Avatar name={player.name} photoUrl={player.photoUrl} className="size-7 text-xs" />
         {!signedIn && !compact && <span className="text-sm">Sign in</span>}
         {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-primary")} aria-hidden />}
       </button>

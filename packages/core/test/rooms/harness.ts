@@ -1,4 +1,4 @@
-import { emojiAvatar, initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
+import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
 /** A name as the index gives it: found by, or shown as, `spelling` (its own name unless given). */
 export const name = (nameId: number, text: string, spelling = text): IndexedName => ({ nameId, name: text, spelling });
@@ -71,7 +71,7 @@ export function lobby(settings: Partial<RoundsSettings> = {}) {
   const sim = new RoundsSim();
   sim.act({ type: "create", code: "BCDF" });
   for (const [id, player] of [["p1", "Ana"], ["p2", "Ben"], ["p3", "Cy"]] as const)
-    sim.act({ type: "join", playerId: id, token: `tok-${id}-xxxx`, name: player, avatar: emojiAvatar("🦊") });
+    sim.act({ type: "join", playerId: id, token: `tok-${id}-xxxx`, name: player, photoUrl: null });
   sim.act({ type: "settings", playerId: "p1", ...settings });
   return sim;
 }

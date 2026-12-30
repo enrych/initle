@@ -1,4 +1,3 @@
-import { AVATARS } from "@initle/core";
 // The maintenance switch (#93): MAINTENANCE=writes pauses database writes; reads go on.
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -30,7 +29,7 @@ describe("MAINTENANCE=writes", () => {
   it("answers every write with 503 'back in a minute'", async () => {
     const { token } = await makePlayer();
     for (const [method, path, body] of [
-      ["POST", "/api/me", { name: "Renamed", avatar: AVATARS[0] }],
+      ["POST", "/api/me", { name: "Renamed" }],
       ["POST", "/api/friends", { code: "ABCDEF" }],
       ["DELETE", "/api/friends/ABCDEF", undefined],
       ["POST", "/api/rooms", {}],
@@ -72,7 +71,7 @@ describe("MAINTENANCE=writes", () => {
 
   it("is off when empty (the default)", async () => {
     const fresh = newToken();
-    const res = await call("/api/me", { method: "POST", token: fresh, body: { name: "Open", avatar: AVATARS[0] }, env: { ...env, MAINTENANCE: "" } as unknown as Env });
+    const res = await call("/api/me", { method: "POST", token: fresh, body: { name: "Open" }, env: { ...env, MAINTENANCE: "" } as unknown as Env });
     expect(res).toMatchObject({ status: 200, body: { name: "Open" } });
   });
 });

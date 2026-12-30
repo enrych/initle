@@ -118,7 +118,7 @@ function FriendChoice({ friend: f, on, full, now, onToggle }: { friend: FriendRo
         onClick={onToggle}
         className={cn("flex w-full items-center gap-3 rounded-2xl border-[3px] border-outline px-3 py-2 text-left transition", on ? "bg-primary text-outline" : "bg-surface-2", off && "opacity-40")}
       >
-        <Avatar avatar={f.avatar} className="size-8 text-2xl" />
+        <Avatar name={f.name} photoUrl={f.photoUrl} className="size-8 text-sm" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-extrabold">{f.name}</span>
           <span className={cn("block text-xs", on ? "opacity-70" : "text-muted")}>{lastSeenLabel(f.lastSeen, now) || "not seen lately"}</span>

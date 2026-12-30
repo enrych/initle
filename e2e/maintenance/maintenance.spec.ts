@@ -1,6 +1,6 @@
 // The maintenance switch: a Worker with MAINTENANCE=writes answers writes with 503 "back in a minute", keeps reads
 // working, serves existing players and makes no new ones. Its one player is made by global setup before it starts.
-import { AVATAR, apiClient, newToken, okBody } from "../support/api";
+import { apiClient, newToken, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { MAINTENANCE_PLAYER_TOKEN } from "../support/workers";
 
@@ -16,7 +16,7 @@ test("reads still work for an existing player", async ({ baseURL }) => {
 test("writes answer 503, back in a minute", async ({ baseURL }) => {
   const known = apiClient(baseURL!, { token: MAINTENANCE_PLAYER_TOKEN });
   const writes: [string, object][] = [
-    ["/api/me", { name: "Renamed", avatar: AVATAR }],
+    ["/api/me", { name: "Renamed" }],
     ["/api/rooms", {}],
     ["/api/friends", { code: "ABCDEF" }],
   ];

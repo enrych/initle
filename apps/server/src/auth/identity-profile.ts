@@ -1,5 +1,5 @@
 // Who a sign-in belongs to, as the provider says: kept on the identity for the account. The email and the name are
-// never sent to the app; the photo's URL is, only as the player's avatar (players/avatar.ts). None of it goes to
+// never sent to the app; the photo's URL is, only as the player's avatar (players/photo.ts). None of it goes to
 // analytics or the logs.
 import type { SignInProvider } from "@initle/core";
 import { and, eq, identities } from "@initle/db";

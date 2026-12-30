@@ -55,6 +55,12 @@ describe(`the Daily's global board at ${GAMES.toLocaleString("en")} finished gam
     expect(costs.placeAt5000!.rowsRead).toBeLessThanOrEqual(5_000 * READS_PER_ROW);
   });
 
+  it("reads the streak board's candidates off players_current_streak: only players with a streak, never a scan", async () => {
+    const plan = (await explain(sqlOf(DAILY_BOARDS.streakCandidates(orm, TODAY)))).join("; ");
+    expect(plan).toMatch(/SEARCH p USING INDEX players_current_streak \(current_streak>\?\)/);
+    expect(plan).not.toMatch(/SCAN p/);
+  });
+
   it("serves a view from the cached boards: the total stays for minutes, a place in the top costs no read", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(TODAY_AT);

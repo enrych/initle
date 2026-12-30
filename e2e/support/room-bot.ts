@@ -3,7 +3,7 @@ import { SOCKET_ROLE_PARAM, SocketRole, type ClientMessage, type RoundsEvent, ty
 import { expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { apiClient, AVATAR, CLIENT_IP_HEADER, newClientIp, newToken, okBody } from "./api";
+import { apiClient, CLIENT_IP_HEADER, newClientIp, newToken, okBody } from "./api";
 
 type ServerError = Extract<ServerMessage, { type: "error" }>;
 
@@ -95,9 +95,9 @@ async function openSocket(url: string, name: string, clientIp?: string): Promise
 }
 
 /** A bot seated in room `code` as the holder of `token`: resolves once the Room has seated it. */
-export async function joinRoom(baseURL: string, code: string, { name, token, avatar = AVATAR, clientIp }: { name: string; token: string; avatar?: string; clientIp?: string }) {
+export async function joinRoom(baseURL: string, code: string, { name, token, clientIp }: { name: string; token: string; clientIp?: string }) {
   const bot = await openRoom(baseURL, code, name, clientIp);
-  bot.send({ type: "join", token, name, avatar });
+  bot.send({ type: "join", token, name });
   await bot.waitForView((view) => view.me, `join ${code}`);
   return bot;
 }

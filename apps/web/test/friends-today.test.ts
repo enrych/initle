@@ -2,7 +2,7 @@ import type { FriendRow } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
 import { rankFriendsToday, todayLabel } from "../src/features/friends/social";
 
-const row = (name: string, today: number | null, streak = 0): FriendRow => ({ id: name, name, avatar: { kind: "emoji", emoji: "🦊" }, me: false, lastSeen: 0, streak, best: streak, today });
+const row = (name: string, today: number | null, streak = 0): FriendRow => ({ id: name, name, photoUrl: null, me: false, lastSeen: 0, streak, best: streak, today });
 
 describe("today's Daily among friends", () => {
   it("ranks most names first, then those still to finish, each by streak and then name", () => {

@@ -2,7 +2,7 @@
 // refused.
 import { z } from "zod";
 import type { EntryResult } from "../api";
-import { CONFIG, isAvatar } from "../config";
+import { CONFIG } from "../config";
 import { parseJson } from "../json";
 import { EntryReceiptText, EntryText } from "../names/entry";
 import { ErrorCode, type KickedEvent } from "./types";
@@ -31,7 +31,6 @@ export const ClientMessage = z.discriminatedUnion("type", [
     token: z.string().min(TOKEN_MIN).max(TOKEN_MAX),
     // Names are cleaned and cut to NAME_MAX by the reducer; this only bounds what is read.
     name: z.string().trim().min(1).max(CONFIG.NAME_MAX * 2),
-    avatar: z.string().refine(isAvatar, "not one of our avatars"),
   }),
   RoundsSettingsMessage,
   z.strictObject({ type: z.literal("pause") }),

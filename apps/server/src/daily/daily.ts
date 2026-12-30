@@ -26,7 +26,7 @@ import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
 import { type Player, liveStreak } from "../players/player";
-import { type PlayerZones, saveZones } from "../players/time-zone-change";
+import { saveZone } from "../players/time-zone-change";
 import { UTC_ZONE } from "../platform/time-zones";
 import { DAILY_GAMES, type GameKey } from "./games-repo";
 import { STREAKS, streakAfterPlaying } from "./streak";
@@ -38,8 +38,8 @@ const LEFT_GAMES_PER_RUN = 2_000;
 /** Left games ended per D1 batch: two statements each. */
 const LEFT_GAMES_PER_BATCH = 50;
 
-/** Who plays, their zones after this request (time-zone-change.ts: the stored one decides their today), and the number of its Daily. */
-export type DailyPlayer = { player: Player; zones: PlayerZones; today: number };
+/** Who plays, their zone after this request (time-zone-change.ts), which decides their today, and the number of its Daily. */
+export type DailyPlayer = { player: Player; zone: string | null; today: number };
 
 /** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
 type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number; endedAt: number | null };
@@ -70,9 +70,9 @@ export async function startDailyGame(env: DailyEnv, todays: DailyPlayer, receive
   const [[daily], leftYesterday] = await orm.batch([DAILY_GAMES.withDaily(orm, key), DAILY_GAMES.unfinished(orm, yesterday)]);
   if (!daily) return { status: "not_ready", day: key.day };
   if (leftYesterday.length > 0) await orm.batch(endGameStatements(orm, yesterday, receivedAt));
-  const zones = zonesPinned(todays.zones);
+  const zone = todays.zone ?? UTC_ZONE;
   const startedAt = Date.now();
-  const [, , [row]] = await orm.batch([saveZones(orm, key.playerId, todays.player, zones), DAILY_GAMES.start(orm, key, zones.time_zone, startedAt), DAILY_GAMES.withDaily(orm, key)]);
+  const [, , [row]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.withDaily(orm, key)]);
   return describeToday(env, secret, todays, row, startedAt);
 }
 
@@ -106,9 +106,6 @@ export async function reportDailyEntry(env: DailyEnv, player: Player, request: D
   const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
   await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: closedAt(game) }, now);
 }
-
-/** The zones as a start stores them: a player who never named a zone plays on UTC's dates, from then on too. */
-const zonesPinned = (zones: PlayerZones): PlayerZones => ({ ...zones, time_zone: zones.time_zone ?? UTC_ZONE });
 
 /**
  * The hourly job: ends the games left running whose clock ran out by `at`, each at its clock's end, so its date counts

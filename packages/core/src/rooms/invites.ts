@@ -67,7 +67,6 @@ function newInvite(target: InviteTarget, inviterAccountId: string | null, now: n
     accountId: target.accountId,
     friendId: target.friendId,
     name: target.name,
-    avatar: target.avatar,
     at: now,
     status: "open",
     inviterAccountId,

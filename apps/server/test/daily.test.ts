@@ -63,7 +63,7 @@ async function finished(as: Call, day = TODAY): Promise<DailyResult> {
 const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
 const found = (...names: string[]) => names.map((name) => ({ nameId: nameIds[name], name, spelling: name, receipt: expect.any(String) }));
 const playerRow = async (id: number) =>
-  (await db.prepare("SELECT cur_streak, best_streak, last_played_date FROM players WHERE id = ?").bind(id).first<{ cur_streak: number; best_streak: number; last_played_date: string | null }>())!;
+  (await db.prepare("SELECT current_streak, best_streak, last_daily_date FROM players WHERE id = ?").bind(id).first<{ current_streak: number; best_streak: number; last_daily_date: string | null }>())!;
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at, ended_at, names_found FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
 
 async function newPlayer(name = "Daily player") {
@@ -140,7 +140,7 @@ describe("starting", () => {
         return results;
       },
     } as unknown as D1Database;
-    const todays = { player, zones: { time_zone: null, pending_time_zone: null, pending_time_zone_asked_on: null }, today: TODAY };
+    const todays = { player, zone: null, today: TODAY };
     const today = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays, START);
     expect(today).toMatchObject({ status: "playing", game: { startedAt: START + 2 * SECOND, endsAt: endsAt(START + 2 * SECOND) } });
   });
@@ -249,7 +249,7 @@ describe("the end", () => {
     await started(as);
     vi.setSystemTime(endsAt(START));
     expect(await finished(as)).toMatchObject({ found: [], streak: 7, best: 9 });
-    expect(await playerRow(player.id)).toEqual({ cur_streak: 7, best_streak: 9, last_played_date: dayDate(TODAY) });
+    expect(await playerRow(player.id)).toEqual({ current_streak: 7, best_streak: 9, last_daily_date: dayDate(TODAY) });
     expect(await gameRow(player.id)).toMatchObject({ names_found: 0 });
   });
 
@@ -275,7 +275,7 @@ describe("the end", () => {
     vi.setSystemTime(endsAt(START) + 5 * SECOND);
     expect(await finished(as)).toEqual(first);
     expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 1 });
-    expect(await playerRow(player.id)).toEqual({ cur_streak: 3, best_streak: 3, last_played_date: dayDate(TODAY) });
+    expect(await playerRow(player.id)).toEqual({ current_streak: 3, best_streak: 3, last_daily_date: dayDate(TODAY) });
   });
 
   it("is what another device of the player sees: the same result and streak", async () => {
@@ -288,7 +288,7 @@ describe("the end", () => {
     const secondDevice = await tokenOf(player);
     expect((await today({ token: secondDevice })).body).toEqual({ status: "ended", result });
     const me = (await call("GET", "/api/me", { token: secondDevice })).body;
-    expect(me).toMatchObject({ streak: 1, lastPlayedDay: TODAY });
+    expect(me).toMatchObject({ streak: 1, lastDailyDay: TODAY });
   });
 });
 
@@ -306,7 +306,7 @@ describe("dates", () => {
     expect((await enter(as_, "Big Ben")).body.result).toBe("accepted");
     vi.setSystemTime(endsAt(beforeMidnight));
     expect(await finished(as_)).toMatchObject({ day: TODAY, found: found("Big Ben"), streak: 1 });
-    expect(await playerRow(player.id)).toMatchObject({ cur_streak: 1, last_played_date: dayDate(TODAY) });
+    expect(await playerRow(player.id)).toMatchObject({ current_streak: 1, last_daily_date: dayDate(TODAY) });
   });
 
   it("ahead of UTC, the next date's Daily is today's", async () => {
@@ -348,24 +348,24 @@ describe("dates", () => {
     expect((await start(newYork)).body).toMatchObject({ status: "ended", result: { day: TODAY + 1 } });
     // 01:00 on the 12th in New York.
     expect(await play(newYork, START + 44 * HOUR_MS)).toBe(TODAY + 2);
-    expect(await playerRow(player.id)).toMatchObject({ cur_streak: 3, last_played_date: dayDate(TODAY + 2) });
+    expect(await playerRow(player.id)).toMatchObject({ current_streak: 3, last_daily_date: dayDate(TODAY + 2) });
   });
 
-  it("move to a zone asked for only on the next date: until the player's date ends, its Daily stays theirs", async () => {
+  it("move to a zone asked for only while both show the same date: until then, the stored zone's Daily stays theirs", async () => {
     const { player, as } = await newPlayer();
     await started({ ...as, zone: "UTC" });
     vi.setSystemTime(endsAt(START));
     await finished({ ...as, zone: "UTC" });
     const inKolkata = { ...as, zone: "Asia/Kolkata" };
-    const zonesOf = () => db.prepare("SELECT time_zone, pending_time_zone FROM players WHERE id = ?").bind(player.id).first();
+    const zoneOf = async () => (await db.prepare("SELECT time_zone FROM players WHERE id = ?").bind(player.id).first<{ time_zone: string }>())!.time_zone;
     // 23:00 UTC on the 10th is 04:30 on the 11th in Kolkata: the player's date is still the 10th.
     vi.setSystemTime(Date.parse("2027-03-10T23:00:00Z"));
     expect((await start(inKolkata)).body).toMatchObject({ status: "ended", result: { day: TODAY } });
-    expect(await zonesOf()).toEqual({ time_zone: "UTC", pending_time_zone: validZone("Asia/Kolkata") });
-    // 00:30 UTC on the 11th: the 10th has ended in both zones.
+    expect(await zoneOf()).toBe("UTC");
+    // 00:30 UTC on the 11th: the 11th in both zones.
     vi.setSystemTime(Date.parse("2027-03-11T00:30:00Z"));
     expect((await started(inKolkata)).game.day).toBe(TODAY + 1);
-    expect(await zonesOf()).toEqual({ time_zone: validZone("Asia/Kolkata"), pending_time_zone: null });
+    expect(await zoneOf()).toBe(validZone("Asia/Kolkata"));
   });
 
   it("a game left before its end is ended by the next day's start, and its date counts for the streak", async () => {
@@ -394,7 +394,7 @@ describe("a game left running", () => {
     vi.setSystemTime(endsAt(START) + 10 * SECOND);
     await runHourly(Date.now());
     expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 1 });
-    expect(await playerRow(player.id)).toMatchObject({ cur_streak: 1, last_played_date: dayDate(TODAY) });
+    expect(await playerRow(player.id)).toMatchObject({ current_streak: 1, last_daily_date: dayDate(TODAY) });
     expect(await gameRow(still.player.id)).toMatchObject({ ended_at: null });
     forgetBoards();
     expect((await call("GET", "/api/leaderboard", as)).body.me).toMatchObject({ found: 1 });
@@ -464,21 +464,23 @@ describe("the boards", () => {
   it("show each friend's count of today's Daily once their game ends, and rank the day's finished games", async () => {
     const zoe = await newPlayer("Zoe");
     const max = await newPlayer("Max");
-    const hidden = (await makePlayer("Hidden", { hidden: true })).token;
+    const kim = (await makePlayer("Kim")).token;
     await call("POST", "/api/friends", zoe.as, { code: max.player.friend_code });
-    for (const [as, names] of [[zoe.as, ["Big Ben"]], [max.as, ["Big Ben", "Bad Bunny"]], [{ token: hidden }, ["Big Ben", "Bad Bunny", "Bugs Bunny"]]] as const) {
+    for (const [as, names] of [[zoe.as, ["Big Ben"]], [max.as, ["Big Ben", "Bad Bunny"]], [{ token: kim }, ["Big Ben", "Bad Bunny", "Bugs Bunny"]]] as const) {
       await started(as);
       for (const name of names) await enter(as, name);
     }
     const friends = async () => Object.fromEntries((await call("GET", "/api/friends", zoe.as)).body.players.map((row: { name: string; today: number | null }) => [row.name, row.today]));
     expect(await friends()).toEqual({ Zoe: null, Max: null });
     vi.setSystemTime(endsAt(START));
-    for (const as of [zoe.as, max.as, { token: hidden }]) await finished(as);
+    for (const as of [zoe.as, max.as, { token: kim }]) await finished(as);
     expect(await friends()).toEqual({ Zoe: 1, Max: 2 });
     forgetBoards();
     const board = (await call("GET", "/api/leaderboard", zoe.as)).body;
-    const ranked = board.top.filter((row: { name: string }) => ["Zoe", "Max", "Hidden"].includes(row.name));
+    const ranked = board.top.filter((row: { name: string }) => ["Zoe", "Max", "Kim"].includes(row.name));
+    // Everyone is on the boards, friends or not.
     expect(ranked.map((row: { name: string; found: number; me: boolean }) => [row.name, row.found, row.me])).toEqual([
+      ["Kim", 3, false],
       ["Max", 2, false],
       ["Zoe", 1, true],
     ]);
@@ -509,8 +511,9 @@ describe("the write budget", () => {
       }),
     };
     // The start: the game's row and its entry among the games running (daily_games_unfinished, for the hourly job).
-    // The end: the game's row and its board entry; the player's row with its streak indexes, and the copy of the date
-    // the old game's trigger keeps (last_solved_date, until #156 drops it).
-    expect(cost).toEqual({ start: 2, find: 1, foundAgain: 0, end: 7 });
+    // The end: the game's row and its board entry; the player's row with its streak indexes, and the copies the
+    // previous Workers' triggers keep (cur_streak and last_played_date with their indexes, last_solved_date), until
+    // #156 drops them.
+    expect(cost).toEqual({ start: 2, find: 1, foundAgain: 0, end: 10 });
   });
 });

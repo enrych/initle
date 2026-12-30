@@ -33,5 +33,3 @@ export function idleTtlMs(phase: RoomPhase): number {
 }
 /** The longest a room keeps its code with nobody connected, whatever its phase. */
 export const LONGEST_IDLE_TTL_MS = Math.max(IDLE_TTL_PAUSED_MS, IDLE_TTL_DONE_MS);
-export const AVATARS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦄", "🐯", "🐧", "🐨", "🦖", "🐝", "🦩", "🐳", "🦁", "🐢", "🐵"] as const;
-export const isAvatar = (value: string): boolean => (AVATARS as readonly string[]).includes(value);

@@ -15,9 +15,9 @@ export function useStreakStatus(): StreakStatus {
 }
 
 /** The server's streak on its today for the player, at risk until that day's Daily is played. No player: none. */
-export function streakStatusOf(me: Pick<Me, "today" | "streak" | "lastPlayedDay"> | null): StreakStatus {
+export function streakStatusOf(me: Pick<Me, "today" | "streak" | "lastDailyDay"> | null): StreakStatus {
   if (!me) return { streak: 0, playedToday: false, atRisk: false };
-  const playedToday = me.lastPlayedDay !== null && me.lastPlayedDay >= me.today;
+  const playedToday = me.lastDailyDay !== null && me.lastDailyDay >= me.today;
   return { streak: me.streak, playedToday, atRisk: me.streak > 0 && !playedToday };
 }
 
@@ -25,7 +25,7 @@ export function streakStatusOf(me: Pick<Me, "today" | "streak" | "lastPlayedDay"
 export function rememberDailyPlayed({ day, streak, best }: Pick<DailyResult, "day" | "streak" | "best">) {
   const me = cachedMe();
   if (!me) return;
-  rememberPlayer({ ...me, streak, best, lastPlayedDay: Math.max(me.lastPlayedDay ?? day, day) });
+  rememberPlayer({ ...me, streak, best, lastDailyDay: Math.max(me.lastDailyDay ?? day, day) });
 }
 
 /**

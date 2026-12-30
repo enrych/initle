@@ -2,7 +2,7 @@
 // is shown, a TV's browser included.
 import { ROUND_COUNT, ROUND_LENGTHS_MS } from "@initle/core";
 import type { WebSocketRoute } from "@playwright/test";
-import { AVATAR, createPlayer, newToken, okBody } from "../support/api";
+import { createPlayer, newToken, okBody } from "../support/api";
 import { TV } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom, openRoom, openStage, ownSeat, seatBots } from "../support/room-bot";
@@ -18,7 +18,7 @@ test("seats: a kicked player can't come back, hosting is handed over and passes 
   await expect.poll(() => dee.events, { message: "Dee hears he was removed" }).toContainEqual({ type: "kicked", playerId: dee.view().me });
   await expect.poll(() => dee.isOpen(), { message: "Dee's socket is closed" }).toBe(false);
   const deeAgain = await openRoom(baseURL!, code, "Dee");
-  deeAgain.send({ type: "join", token: deeToken, name: "Dee", avatar: AVATAR });
+  deeAgain.send({ type: "join", token: deeToken, name: "Dee" });
   await expect.poll(() => deeAgain.errors.map((error) => error.code), { message: "Dee can't rejoin" }).toEqual(["BANNED"]);
   deeAgain.close();
 

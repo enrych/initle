@@ -6,6 +6,8 @@ import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+/** What the previous Worker shows as the emoji of a player this release creates, during its deploy. */
+const PREVIOUS_WORKER_AVATAR = "🦊";
 
 export const packs = sqliteTable(
   "packs",
@@ -71,6 +73,8 @@ export const puzzles = sqliteTable(
   ],
 );
 
+// Columns marked unused are no longer read or written: the Worker before this release still uses them during its
+// deploy, so they stay until a later migration drops them (#156).
 export const players = sqliteTable(
   "players",
   {
@@ -78,33 +82,54 @@ export const players = sqliteTable(
     account_id: text().notNull().unique(),
     friend_code: text().notNull().unique(),
     name: text().notNull(),
-    avatar: text().notNull(),
+    /** Unused: kept for the previous Worker until #156 drops it. Inserts name every column, and it has no default. */
+    avatar: text()
+      .notNull()
+      .$defaultFn(() => PREVIOUS_WORKER_AVATAR),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     show_on_leaderboard: integer().notNull().default(1),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     cur_streak: integer().notNull().default(0),
     best_streak: integer().notNull().default(0),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_solved_puzzle_id: text().references(() => puzzles.id),
     time_zone: text(),
     created_at: integer().notNull(),
     last_seen_at: integer().notNull(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     streak_reminders: integer().notNull().default(1),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     streak_reminded_at: integer(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_solved_date: text(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_played_date: text(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     show_photo: integer().notNull().default(1),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     pending_time_zone: text(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     pending_time_zone_asked_on: text(),
+    current_streak: integer().notNull().default(0),
+    /** The date of the last Daily played: the streak lives while it is yesterday or later. */
+    last_daily_date: text(),
   },
   (t) => [
     check("players_account_id", sql`length(account_id) = 36`),
     check("players_friend_code", sql`length(friend_code) BETWEEN 6 AND 7 AND friend_code NOT GLOB '*[^A-HJ-NP-Z2-9]*'`),
+    check("players_best_streak", sql`best_streak >= 0`),
+    check("players_current_streak", sql`current_streak >= 0`),
+    check("players_last_daily_date", sql.raw(`last_daily_date IS NULL OR last_daily_date GLOB ${DATE_GLOB}`)),
     check("players_show_on_leaderboard", sql`show_on_leaderboard IN (0, 1)`),
     check("players_cur_streak", sql`cur_streak >= 0`),
-    check("players_best_streak", sql`best_streak >= 0`),
     check("players_streak_reminders", sql`streak_reminders IN (0, 1)`),
     check("players_last_solved_date", sql.raw(`last_solved_date IS NULL OR last_solved_date GLOB ${DATE_GLOB}`)),
     check("players_last_played_date", sql.raw(`last_played_date IS NULL OR last_played_date GLOB ${DATE_GLOB}`)),
     check("players_show_photo", sql`show_photo IN (0, 1)`),
     check("players_pending_time_zone_asked_on", sql.raw(`pending_time_zone_asked_on IS NULL OR pending_time_zone_asked_on GLOB ${DATE_GLOB}`)),
+    index("players_current_streak").on(t.current_streak, t.last_daily_date),
+    index("players_last_daily_zone").on(t.last_daily_date, t.time_zone),
+    // Unused: the previous Worker's.
     index("players_streak").on(t.show_on_leaderboard, t.cur_streak),
     index("players_streak_due").on(t.last_solved_puzzle_id, t.time_zone),
     index("players_streak_due_by_date").on(t.last_solved_date, t.time_zone),

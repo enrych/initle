@@ -57,8 +57,8 @@ export const PLAYER_TOKEN_SECRET = (env as unknown as Env).PLAYER_TOKEN_SECRET!;
 export const tokenOf = (player: Pick<Player, "account_id">) => signPlayerToken(PLAYER_TOKEN_SECRET, player.account_id);
 
 /** A player and the token its device holds. */
-export async function makePlayer(name = "Tester", opts: { hidden?: boolean } = {}): Promise<{ player: Player; token: string }> {
-  const player = await saveProfile(db, null, { name, avatar: "fox", hidden: opts.hidden }, async () => true);
+export async function makePlayer(name = "Tester"): Promise<{ player: Player; token: string }> {
+  const player = await saveProfile(db, null, { name }, async () => true);
   return { player, token: await tokenOf(player) };
 }
 
@@ -69,7 +69,7 @@ export async function signInWithGoogle(accountId: string, subject: string, pictu
 }
 
 export async function setStreak(playerId: number, cur: number, best: number, lastDay: number) {
-  await db.prepare("UPDATE players SET cur_streak = ?, best_streak = ?, last_played_date = ? WHERE id = ?").bind(cur, best, dayDate(lastDay), playerId).run();
+  await db.prepare("UPDATE players SET current_streak = ?, best_streak = ?, last_daily_date = ? WHERE id = ?").bind(cur, best, dayDate(lastDay), playerId).run();
 }
 
 /** The query plan of `sql` (one line per step), its parameters bound to nulls. */

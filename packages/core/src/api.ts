@@ -1,7 +1,6 @@
 // The HTTP API's contract between the Worker and the web app: the headers it reads, its error codes, the room
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
-import type { Avatar } from "./avatar";
 import type { NameKind } from "./names/kinds";
 import type { RoomPhase } from "./rooms/types";
 import type { IndexedName, NameId } from "./rooms/rounds-room";
@@ -48,34 +47,33 @@ export type PushMessage =
 export type RoomStatus = { exists: false } | { exists: true; phase: RoomPhase; full: boolean };
 
 /**
- * GET and POST /api/me: the player as the app keeps it. `today`: the number of the player's today's Daily, as the
- * server decides it (their stored zone, a pending one only once its turn has come). `msLeftToday`: how long that date
- * lasts from the answer, so the app asks again then. `streak`: as it stands on `today`. `lastPlayedDay`: the number of
- * the Daily last played, which tells whether today's is still to play; null: none yet. `showPhoto`: the player's
- * choice to show the photo of their sign-in as their avatar; it shows once they have one.
+ * GET and POST /api/me: the player as the app keeps it. `photoUrl`: their avatar's photo (avatar.ts). `today`: the
+ * number of the player's today's Daily, in the zone the server stored for them. `msLeftToday`: how long that date
+ * lasts from the answer, so the app asks again then. `streak`: as it stands on `today`. `lastDailyDay`: the number of
+ * the Daily last played, which tells whether today's is still to play; null: none yet.
  */
 export type Me = {
   id: string;
   name: string;
-  avatar: Avatar;
-  showPhoto: boolean;
-  hidden: boolean;
-  reminders: boolean;
+  photoUrl: string | null;
   today: number;
   msLeftToday: number;
   streak: number;
   best: number;
-  lastPlayedDay: number | null;
+  lastDailyDay: number | null;
 };
+
+/** POST /api/me: the name the player picked. */
+export type ProfileRequest = { name: string };
 
 /**
  * A row of GET /api/friends: me and each friend. `today`: the names they found in the Daily of the viewer's today,
  * once their game is over; null before.
  */
-export type FriendRow = { id: string; name: string; avatar: Avatar; me: boolean; lastSeen: number; streak: number; best: number; today: number | null };
+export type FriendRow = { id: string; name: string; photoUrl: string | null; me: boolean; lastSeen: number; streak: number; best: number; today: number | null };
 
 /** A finished game of one Daily on the global board: ranked by names found, then who played first. */
-export type DailyBoardRow = { rank: number; id: string; name: string; avatar: Avatar; me: boolean; found: number };
+export type DailyBoardRow = { rank: number; id: string; name: string; photoUrl: string | null; me: boolean; found: number };
 
 /**
  * GET /api/leaderboard: the Daily of the viewer's today (`day`): its best games, how many finished it, and the
@@ -86,11 +84,11 @@ export type Leaderboard = {
   top: DailyBoardRow[];
   total: number;
   me: { rank: number; found: number } | null;
-  streaks: { rank: number; id: string; name: string; avatar: Avatar; me: boolean; streak: number; best: number }[];
+  streaks: { rank: number; id: string; name: string; photoUrl: string | null; me: boolean; streak: number; best: number }[];
 };
 
 /** GET /api/players/:code: what anyone may see of a player. */
-export type Profile = { id: string; name: string; avatar: Avatar; streak: number; best: number };
+export type Profile = { id: string; name: string; photoUrl: string | null; streak: number; best: number };
 
 export type SignInProvider = "google";
 
@@ -101,10 +99,10 @@ export type AccountStatus = { providers: SignInProvider[]; available: SignInProv
  * GET /api/auth/google/pending: the sign-in waiting for a yes, back from Google. The account it signs into, and how
  * many of this device's guest friends would move into it (its guest games and streak would be discarded).
  */
-export type PendingSignIn = { account: { name: string; avatar: Avatar; streak: number }; friends: number };
+export type PendingSignIn = { account: { name: string; photoUrl: string | null; streak: number }; friends: number };
 
 /** A row of GET /api/invites: an open invite into a live room. It lasts as long as the room. */
-export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number };
+export type MyInvite = { id: string; room: string; from: { id: string; name: string; photoUrl: string | null }; at: number };
 
 /** What a piece of feedback is about. */
 export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as const;

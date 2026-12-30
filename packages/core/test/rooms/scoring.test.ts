@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG, emojiAvatar } from "../../src";
+import { CONFIG } from "../../src";
 import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
 
 const scores = (sim: RoundsSim) => Object.fromEntries(sim.s.order.map((id) => [id, sim.s.players[id]!.score]));
@@ -34,7 +34,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
 
   it("a name only one player found is worth the size of the round", () => {
     const sim = lobby();
-    for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, avatar: emojiAvatar("🦊") });
+    for (let n = 4; n <= CONFIG.MAX_PLAYERS; n++) sim.act({ type: "join", playerId: `p${n}`, token: `tok-p${n}-xxxx`, name: `Player ${n}`, photoUrl: null });
     sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
     sim.find("p2", NAMES.breakingBad);
     sim.endRound();

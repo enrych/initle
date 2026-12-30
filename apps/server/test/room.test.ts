@@ -1,5 +1,5 @@
 // The Room Durable Object: what it saves, who it seats, and which messages it takes.
-import { type RoundsRoom, emojiAvatar, initialRoundsRoom, sha256Hex, toRoundsView } from "@initle/core";
+import { type RoundsRoom, initialRoundsRoom, sha256Hex, toRoundsView } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -19,7 +19,6 @@ type RoomHandlers = {
 };
 type Sent = { type: string; code?: string; message?: string };
 
-const AVATAR = "🦊";
 const roomStub = (code: string) => env.Room.get(env.Room.idFromName(code));
 
 /** A socket as the Room sees it: what it was sent, and the seat it holds once it has joined. */
@@ -31,7 +30,7 @@ function socket(id: string) {
 
 async function join(room: RoomInternals, id: string, token: string, name: string) {
   const joined = socket(id);
-  await room.onMessage(joined.conn, JSON.stringify({ type: "join", token, name, avatar: AVATAR }));
+  await room.onMessage(joined.conn, JSON.stringify({ type: "join", token, name }));
   return joined;
 }
 
@@ -78,7 +77,7 @@ describe("Room join (#72)", () => {
 describe("Room avatars (#201)", () => {
   const PHOTO = "https://lh3.googleusercontent.com/a/ada=s96-c";
 
-  it("a seat shows its player's Google photo to the room, with the emoji the device picked; a guest's is that emoji", async () => {
+  it("a seat shows its player's Google photo to the room; a guest's has none", async () => {
     const code = "PHTV";
     await (await getServerByName(env.Room, code)).create(code);
     const ada = await makePlayer("Ada");
@@ -88,27 +87,24 @@ describe("Room avatars (#201)", () => {
       const guest = await join(room, "c1", newToken(), "Gus");
       const signedIn = await join(room, "c2", ada.token, "Ada");
       const shownToGuest = toRoundsView(room.state, guest.seatId(), Date.now()).players;
-      expect(shownToGuest.map((seat) => [seat.id, seat.avatar])).toEqual([
-        [guest.seatId(), emojiAvatar(AVATAR)],
-        [signedIn.seatId(), { kind: "photo", photoUrl: PHOTO, emoji: AVATAR }],
+      expect(shownToGuest.map((seat) => [seat.id, seat.photoUrl])).toEqual([
+        [guest.seatId(), null],
+        [signedIn.seatId(), PHOTO],
       ]);
     });
   });
 
-  it("a player who turned the photo off sits with their emoji; rejoining after turning it on shows the photo", async () => {
+  it("a seat taken before the player had a photo shows it once they join again", async () => {
     const code = "PHTF";
     await (await getServerByName(env.Room, code)).create(code);
     const ada = await makePlayer("Ada");
-    await signInWithGoogle(ada.player.account_id, "room-ada-off", PHOTO);
-    const showPhoto = (on: number) => db.prepare("UPDATE players SET show_photo = ? WHERE id = ?").bind(on, ada.player.id).run();
-    await showPhoto(0);
     await runInDurableObject(roomStub(code), async (instance) => {
       const room = instance as unknown as RoomInternals;
       const first = await join(room, "c1", ada.token, "Ada");
-      expect(room.state.players[first.seatId()]!.avatar).toEqual(emojiAvatar(AVATAR));
-      await showPhoto(1);
+      expect(room.state.players[first.seatId()]!.photoUrl).toBeNull();
+      await signInWithGoogle(ada.player.account_id, "room-ada-later", PHOTO);
       const again = await join(room, "c2", ada.token, "Ada");
-      expect(room.state.players[again.seatId()]!.avatar).toEqual({ kind: "photo", photoUrl: PHOTO, emoji: AVATAR });
+      expect(room.state.players[again.seatId()]!.photoUrl).toBe(PHOTO);
     });
   });
 
@@ -229,7 +225,7 @@ describe("Room handler failures", () => {
 
       await expectFailureWithoutParameters("Room start failed", () => room.onStart());
       await expectFailureWithoutParameters("Room connect failed", () => room.onConnect(stage, { request: new Request(`https://initle.test/parties/room/${code}?role=stage`) }));
-      await expectFailureWithoutParameters("Room message failed", () => room.onMessage(socket("c3").conn, JSON.stringify({ type: "join", token: newToken(), name: "Ben", avatar: AVATAR })));
+      await expectFailureWithoutParameters("Room message failed", () => room.onMessage(socket("c3").conn, JSON.stringify({ type: "join", token: newToken(), name: "Ben" })));
       await expectFailureWithoutParameters("Room close failed", () => room.onClose(seated.conn));
       await expectFailureWithoutParameters("Room alarm failed", () => room.onAlarm());
     });

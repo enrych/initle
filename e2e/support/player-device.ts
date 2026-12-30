@@ -11,7 +11,7 @@ export async function newDeviceOf(newContext: NewContext, token: string): Promis
   await context.clock.setFixedTime(TEST_NOW);
   await context.addInitScript(
     ({ key, token }) => {
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ token, name: "", avatar: "🦊" }));
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ token, name: "" }));
     },
     { key: IDENTITY_KEY, token },
   );

@@ -3,16 +3,13 @@ import { and, devices, eq, lt, players, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { PLAYER_COLUMNS, type Player, playersAsP } from "./player";
 import { type PlayerToken, TokenKind } from "./player-token";
-import { type PlayerZones, saveZones } from "./time-zone-change";
+import { saveZone } from "./time-zone-change";
 
 /** Codes grow to 7 characters once players reach 30% of the 32^6 six-character codes, so random picks rarely clash. */
 const CODE_GROW_AT = 0.3 * FRIEND_CODE_ALPHABET.length ** FRIEND_CODE_SHORT_LENGTH;
 const CODE_CHECK_MS = HOUR_MS;
 /** Friend-code clashes retried before giving up. */
 const MAX_CREATE_ATTEMPTS = 6;
-
-export type NewPlayer = { name: string; emoji: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
-export type Profile = { name: string; emoji: string; showPhoto: number; showOnLeaderboard: number; streakReminders: number };
 
 /** The player `token` names; null for one with none (a new visitor's, an unreadable one, an account since deleted). */
 export async function findPlayerByToken(db: D1Database, token: PlayerToken): Promise<Player | null> {
@@ -37,59 +34,32 @@ export async function findPlayerByFriendCode(db: D1Database, code: string): Prom
 }
 
 /** A new player: random friend code (retried on a clash) and a new account id. */
-export async function insertPlayer(db: D1Database, fields: NewPlayer): Promise<Player> {
+export async function insertPlayer(db: D1Database, name: string): Promise<Player> {
   const length = await friendCodeLength(db);
   const now = Date.now();
   for (let attempt = 1; ; attempt++) {
     const code = randomString(FRIEND_CODE_ALPHABET, length);
     const accountId = uuidv7(now);
     try {
-      const id = await insertPlayerRow(db, { code, accountId, now, fields });
-      return newPlayerRow(id, accountId, code, fields);
+      const id = await insertPlayerRow(db, { code, accountId, now, name });
+      return newPlayerRow(id, accountId, code, name);
     } catch (e) {
       if (attempt === MAX_CREATE_ATTEMPTS) throw e;
     }
   }
 }
 
-async function insertPlayerRow(db: D1Database, row: { code: string; accountId: string; now: number; fields: NewPlayer }): Promise<number> {
-  const { code, accountId, now, fields } = row;
+async function insertPlayerRow(db: D1Database, row: { code: string; accountId: string; now: number; name: string }): Promise<number> {
+  const { code, accountId, now, name } = row;
   const [inserted] = await database(db)
     .insert(players)
-    .values({
-      account_id: accountId,
-      friend_code: code,
-      name: fields.name,
-      avatar: fields.emoji,
-      show_photo: fields.showPhoto,
-      show_on_leaderboard: fields.showOnLeaderboard,
-      streak_reminders: fields.streakReminders,
-      created_at: now,
-      last_seen_at: now,
-    })
+    .values({ account_id: accountId, friend_code: code, name, created_at: now, last_seen_at: now })
     .returning({ id: players.id });
   return inserted!.id;
 }
 
-function newPlayerRow(id: number, accountId: string, code: string, fields: NewPlayer): Player {
-  return {
-    id,
-    account_id: accountId,
-    friend_code: code,
-    name: fields.name,
-    emoji: fields.emoji,
-    show_photo: fields.showPhoto,
-    photo_url: null,
-    show_on_leaderboard: fields.showOnLeaderboard,
-    cur_streak: 0,
-    best_streak: 0,
-    last_played_date: null,
-    time_zone: null,
-    pending_time_zone: null,
-    pending_time_zone_asked_on: null,
-    streak_reminders: fields.streakReminders,
-    signed_in: 0,
-  };
+function newPlayerRow(id: number, accountId: string, code: string, name: string): Player {
+  return { id, account_id: accountId, friend_code: code, name, photo_url: null, current_streak: 0, best_streak: 0, last_daily_date: null, time_zone: null, signed_in: 0 };
 }
 
 let codeLength = { length: FRIEND_CODE_SHORT_LENGTH, checkedAt: 0 };
@@ -106,18 +76,15 @@ async function friendCodeLength(db: D1Database): Promise<number> {
   return codeLength.length;
 }
 
-export async function updateProfile(db: D1Database, playerId: number, profile: Profile, now: number): Promise<void> {
-  await database(db)
-    .update(players)
-    .set({ name: profile.name, avatar: profile.emoji, show_photo: profile.showPhoto, show_on_leaderboard: profile.showOnLeaderboard, streak_reminders: profile.streakReminders, last_seen_at: now })
-    .where(eq(players.id, playerId));
+export async function updateName(db: D1Database, playerId: number, name: string, now: number): Promise<void> {
+  await database(db).update(players).set({ name, last_seen_at: now }).where(eq(players.id, playerId));
 }
 
-/** Store when the player was last seen, at most once per `minGapMs`, and their zones after this request (time-zone-change.ts). */
-export async function saveLastSeen(db: D1Database, player: Player, zones: PlayerZones, now: number, minGapMs: number): Promise<void> {
+/** Store when the player was last seen, at most once per `minGapMs`, and their zone after this request (time-zone-change.ts). */
+export async function saveLastSeen(db: D1Database, player: Player, zone: string | null, now: number, minGapMs: number): Promise<void> {
   const orm = database(db);
   const seen = orm.update(players).set({ last_seen_at: now }).where(and(eq(players.id, player.id), lt(players.last_seen_at, now - minGapMs)));
-  await orm.batch([seen, saveZones(orm, player.id, player, zones)]);
+  await orm.batch([seen, saveZone(orm, player.id, player.time_zone, zone)]);
 }
 
 /**

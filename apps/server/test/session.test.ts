@@ -33,7 +33,7 @@ describe("D1 sessions", () => {
     expect((await call(e, "/api/me")).status).toBe(200);
     await call(e, "/api/me", { headers: { [BOOKMARK_HEADER]: "0000000a-00000001-00004f8a-1b2c" } });
     await call(e, "/api/me", { headers: { [BOOKMARK_HEADER]: "not a bookmark; drop table" } });
-    await call(e, "/api/me", { method: "POST", body: JSON.stringify({ name: "Ses", avatar: "fox" }), headers: { "content-type": "application/json" } });
+    await call(e, "/api/me", { method: "POST", body: JSON.stringify({ name: "Ses" }), headers: { "content-type": "application/json" } });
     expect(opened).toEqual(["first-unconstrained", "0000000a-00000001-00004f8a-1b2c", "first-unconstrained", "first-primary"]);
   });
 

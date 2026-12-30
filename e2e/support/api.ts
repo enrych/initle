@@ -3,7 +3,7 @@
 // Each e2e person is a client of their own, as on the real site: a distinct CF-Connecting-IP. Without it every test
 // shares one local IP (wrangler dev fills the header in) and runs into the per-IP limit on new accounts. Cloudflare's
 // edge always sets this header itself; wrangler dev passes a client's value through.
-import { AVATARS, FRIEND_CODE_RE, TOKEN_HEADER, type Me } from "@initle/core";
+import { FRIEND_CODE_RE, TOKEN_HEADER, type Me } from "@initle/core";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 
@@ -12,7 +12,6 @@ export const CLIENT_IP_HEADER = "cf-connecting-ip";
 /** A token the Worker signed: a JWT, three base64url parts. */
 export const SIGNED_TOKEN_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 export const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-export const AVATAR = AVATARS[0];
 
 const ipFrom = (bytes: Uint8Array) => `10.${bytes[0]}.${bytes[1]}.${bytes[2]}`;
 export const newClientIp = () => ipFrom(randomBytes(3));
@@ -85,7 +84,7 @@ export type ApiPlayer = { name: string; token: string; id: string; api: ApiClien
 /** A player made over HTTP: a new device's profile, and the signed token the Worker handed it. */
 export async function createPlayer(baseURL: string, name: string, options: Omit<ApiClientOptions, "token"> = {}): Promise<ApiPlayer> {
   const api = apiClient(baseURL, { ...options, token: newToken() });
-  const me = okBody(await api.post("/api/me", { name, avatar: AVATAR }), `creating ${name}`);
+  const me = okBody(await api.post("/api/me", { name }), `creating ${name}`);
   expect(me.id).toMatch(FRIEND_CODE_RE);
   expect(api.token, `${name}'s signed token`).toMatch(SIGNED_TOKEN_RE);
   return { name, token: api.token!, id: me.id, api, me };

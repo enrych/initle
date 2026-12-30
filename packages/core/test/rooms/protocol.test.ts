@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVATARS, ENTRY_MAX_LENGTH, RoundsSettingsMessage, parseClientMessage } from "../../src";
+import { ENTRY_MAX_LENGTH, RoundsSettingsMessage, parseClientMessage } from "../../src";
 
 const accepts = (message: unknown) => RoundsSettingsMessage.safeParse(message).success;
 const parse = (message: object) => parseClientMessage(JSON.stringify(message));
@@ -24,7 +24,7 @@ describe("the host's settings message", () => {
 });
 
 describe("a client's message", () => {
-  const join = { type: "join", token: "0123456789abcdef", name: "Ana", avatar: AVATARS[0] };
+  const join = { type: "join", token: "0123456789abcdef", name: "Ana" };
 
   it("is any of the messages the room takes", () => {
     const sent: object[] = [
@@ -64,7 +64,7 @@ describe("a client's message", () => {
     expect(parse({ type: "report", requestId: 1, kind: "should_count", text: "Big Bang" })).toBeNull();
   });
 
-  it("is refused with an avatar that isn't one of ours", () => {
-    expect(parse({ ...join, avatar: "💩" })).toBeNull();
+  it("is a join that carries no avatar: the server knows the player's photo", () => {
+    expect(parse({ ...join, avatar: "🦊" })).toBeNull();
   });
 });

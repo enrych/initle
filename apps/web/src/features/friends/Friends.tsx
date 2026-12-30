@@ -3,15 +3,15 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { sortByRecentlySeen } from "./FriendPicker";
 import { FriendsToday, LeaderboardRow } from "./Leaderboard";
 import { Avatar } from "../../shared/ui/Avatar";
-import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
+import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { NotifyPrompt } from "../notifications";
 import { toast } from "../../shared/ui/Toasts";
-import { Button, Card, Logo, Segmented, Spinner, Toggle } from "../../shared/ui/ui";
+import { Button, Card, Logo, Segmented, Spinner } from "../../shared/ui/ui";
 import { AccountButton, MergeConfirm, type SignedIn, finishGoogle } from "../account";
 import { copyText, shareOrCopy } from "../../shared/share/share";
-import { ensureProfile, savePlayerSettings } from "../../shared/player/player";
+import { ensureProfile } from "../../shared/player/player";
 import { friendUrl, lastSeenLabel, social, todayLabel } from "./social";
 import { getIdentity, saveIdentity } from "../../shared/player/identity";
 import { ROUTES } from "../../shared/routing/routes";
@@ -96,15 +96,6 @@ export function FriendsPage() {
     if (res === "copied") toast("Invite link copied", "good");
   };
 
-  const setHidden = async (hidden: boolean) => {
-    try {
-      setMe(await savePlayerSettings({ hidden }));
-      setBoard(await social.leaderboard());
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    }
-  };
-
   if (err)
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
@@ -185,7 +176,7 @@ export function FriendsPage() {
           {added && <NotifyPrompt />}
         </>
       ) : (
-        <GlobalBoards board={board} me={me} onHiddenChange={setHidden} />
+        <GlobalBoards board={board} />
       )}
     </main>
   );
@@ -199,7 +190,6 @@ export function FriendInvitePage() {
   const [missing, setMissing] = useState(false);
   const initial = getIdentity();
   const [name, setName] = useState(initial.name);
-  const [avatar, setAvatar] = useState(initial.avatar);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -222,7 +212,7 @@ export function FriendInvitePage() {
     if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
     try {
-      saveIdentity({ name: name.trim(), avatar });
+      saveIdentity({ name: name.trim() });
       await ensureProfile();
       await social.addFriend(code);
       toast(`You and ${friend?.name ?? "your friend"} are now friends`, "good");
@@ -250,10 +240,10 @@ export function FriendInvitePage() {
         <Spinner className="mx-auto h-8 w-8" />
       ) : (
         <Card className="space-y-4 text-center">
-          <Avatar avatar={friend.avatar} className="size-16 text-6xl" />
+          <Avatar name={friend.name} photoUrl={friend.photoUrl} className="mx-auto size-16 text-2xl" />
           <p className="font-display text-2xl">{friend.name} wants to be friends</p>
           <p className="text-muted">See each other's streaks and play together.{friend.streak > 1 ? ` ${friend.name} is on a 🔥 ${friend.streak}-day streak.` : ""}</p>
-          <NameAvatarPicker name={name} avatar={avatar} onName={setName} onAvatar={setAvatar} />
+          <NamePicker name={name} onName={setName} />
           <Button size="lg" className="w-full" onClick={accept} disabled={busy}>
             {busy ? <Spinner /> : "Add friend"}
           </Button>
@@ -273,7 +263,7 @@ function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (fr
       <ul className="divide-y divide-white/10">
         {friends.map((f) => (
           <li key={f.id} className="flex items-center gap-3 py-2">
-            <Avatar avatar={f.avatar} className="size-8 text-2xl" />
+            <Avatar name={f.name} photoUrl={f.photoUrl} className="size-8 text-sm" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{f.name}</span>
               {f.lastSeen > 0 && <span className="block text-xs text-muted">{lastSeenLabel(f.lastSeen, now)}</span>}
@@ -292,8 +282,8 @@ function FriendList({ friends, onRemove }: { friends: FriendRow[]; onRemove: (fr
   );
 }
 
-/** Today's Daily's best games and my place, the longest streaks, and whether I show up on them. */
-function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: Me; onHiddenChange: (hidden: boolean) => void }) {
+/** Today's Daily's best games and my place, and the longest streaks. */
+function GlobalBoards({ board }: { board: Leaderboard }) {
   return (
     <>
       <Card className="space-y-3">
@@ -311,7 +301,7 @@ function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: M
         ) : (
           <ol className="space-y-2">
             {board.top.map((row) => (
-              <LeaderboardRow key={row.id} rank={row.rank} avatar={row.avatar} name={row.name} me={row.me} right={todayLabel(row.found)} />
+              <LeaderboardRow key={row.id} rank={row.rank} photoUrl={row.photoUrl} name={row.name} me={row.me} right={todayLabel(row.found)} />
             ))}
           </ol>
         )}
@@ -324,14 +314,10 @@ function GlobalBoards({ board, me, onHiddenChange }: { board: Leaderboard; me: M
         ) : (
           <ol className="space-y-2">
             {board.streaks.slice(0, STREAK_BOARD_SIZE).map((s) => (
-              <LeaderboardRow key={s.id} rank={s.rank} avatar={s.avatar} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
+              <LeaderboardRow key={s.id} rank={s.rank} photoUrl={s.photoUrl} name={s.name} me={s.me} right={`🔥 ${s.streak}`} />
             ))}
           </ol>
         )}
-      </Card>
-
-      <Card>
-        <Toggle checked={!me.hidden} onChange={(v) => onHiddenChange(!v)} label="Show me on global boards" description="Friends always see your results and streak." />
       </Card>
     </>
   );
