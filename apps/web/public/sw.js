@@ -7,8 +7,9 @@ const SHELL = "/";
 const NOTIFICATION_ICON = "/icon-192.png";
 // Core's TOKEN_HEADER (packages/core/src/api.ts): this file is served as written, so it can't import it.
 const TOKEN_HEADER = "x-initle-token";
-/** How long declining an invite from a notification may take. */
-const DECLINE_TIMEOUT_MS = 15_000;
+/** How long a call to the API from here (declining an invite, saving a subscription) may take. */
+const API_TIMEOUT_MS = 15_000;
+const PUSH_PATH = "/api/push";
 // The token mirror src/shared/player/identity.ts writes: database, version, object store and key.
 const MIRROR_DB = "initle";
 const MIRROR_DB_VERSION = 1;
@@ -68,10 +69,10 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-/** `fetch` that gives up after DECLINE_TIMEOUT_MS (a controller and a timer: AbortSignal.timeout is missing on iOS 15). */
+/** `fetch` that gives up after API_TIMEOUT_MS (a controller and a timer: AbortSignal.timeout is missing on iOS 15). */
 function fetchWithTimeout(url, init) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DECLINE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 
@@ -144,3 +145,43 @@ self.addEventListener("notificationclick", (event) => {
     })(),
   );
 });
+
+// The browser replaced this device's subscription (mostly Firefox, on expiry), likely while the app is closed: save the
+// new one for the same player now, or their pushes go to the dead endpoint until the app's next open (syncPush).
+self.addEventListener("pushsubscriptionchange", (event) => {
+  // Offline, no token, or the API down: the app saves it on its next open.
+  event.waitUntil(saveRotatedSubscription(event.oldSubscription, event.newSubscription).catch(() => {}));
+});
+
+/** Saves `newSubscription` (null: the browser made none, so subscribe again) for the player, and drops the old one. */
+async function saveRotatedSubscription(oldSubscription, newSubscription) {
+  const subscription = newSubscription ?? (await resubscribe(oldSubscription));
+  const playerToken = await token();
+  if (!playerToken) return;
+  await sendToApi("POST", playerToken, subscription.toJSON());
+  if (oldSubscription) await sendToApi("DELETE", playerToken, { endpoint: oldSubscription.endpoint });
+}
+
+/** A new subscription with the old one's server key, or else the Worker's. */
+async function resubscribe(oldSubscription) {
+  const applicationServerKey = oldSubscription?.options?.applicationServerKey ?? (await fetchServerKey());
+  return self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+}
+
+async function fetchServerKey() {
+  const res = await fetchWithTimeout(`${PUSH_PATH}/key`);
+  const { key } = await res.json();
+  if (!key) throw new Error("The server has no push key.");
+  return fromBase64url(key);
+}
+
+async function sendToApi(method, playerToken, body) {
+  const res = await fetchWithTimeout(PUSH_PATH, { method, headers: { [TOKEN_HEADER]: playerToken, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`${method} ${PUSH_PATH}: ${res.status}`);
+}
+
+// Core's fromB64url (packages/core/src/bytes.ts), which this file can't import.
+function fromBase64url(text) {
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
