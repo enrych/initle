@@ -102,7 +102,7 @@ Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= p
 
 1. Cloudflare dashboard → My Profile → API Tokens → Create Custom Token, permission **Account · D1 · Read** (Edit only if you mean to change rows).
 2. `cp .env.example .env` (gitignored) and fill in `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID` (apps/server/wrangler.jsonc) and `CLOUDFLARE_D1_TOKEN`.
-3. `set -a; . ./.env; set +a; pnpm db:studio`
+3. `pnpm db:studio` (it reads `.env` itself)
 
 It reads the schema from `packages/db`; migrations stay hand-written SQL.
 
