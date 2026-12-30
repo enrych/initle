@@ -159,7 +159,8 @@ async function saveRotatedSubscription(oldSubscription, newSubscription) {
   const playerToken = await token();
   if (!playerToken) return;
   await sendToApi("POST", playerToken, subscription.toJSON());
-  if (oldSubscription) await sendToApi("DELETE", playerToken, { endpoint: oldSubscription.endpoint });
+  // Same endpoint with new keys: the POST above already replaced the row, so deleting it would drop the new one.
+  if (oldSubscription && oldSubscription.endpoint !== subscription.endpoint) await sendToApi("DELETE", playerToken, { endpoint: oldSubscription.endpoint });
 }
 
 /** A new subscription with the old one's server key, or else the Worker's. */
