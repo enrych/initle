@@ -58,7 +58,7 @@ pnpm dev     # first run: writes apps/server/.dev.vars; applies migrations and t
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173. In dev the Worker serves no app of its own: `pnpm dev` empties `apps/web/dist` (an old build there would crash against the current API), and a page on :8787 sends you to the same page on :5173.
 
-Features stay off without their secrets: Solo, the Daily, rooms and Google sign-in need `PROGRESS_SECRET` (any long random string; `pnpm dev` writes a random one to `apps/server/.dev.vars`, gitignored, when that file is missing, and never changes an existing one: it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). See `apps/server/src/env.d.ts`.
+The Worker needs `PLAYER_TOKEN_SECRET`: it signs every player's token, so without it no request can be told who it is (503). Changing it signs everyone out: each device starts again as a new guest. Features stay off without their secrets: Solo, the Daily, rooms and Google sign-in need `PROGRESS_SECRET` (it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). Both signing secrets are any long random string, set in production with `wrangler secret put`; `pnpm dev` adds a random one for each that `apps/server/.dev.vars` (gitignored) lacks, and never changes one already there. See `apps/server/src/env.d.ts`.
 
 ### Tests
 
@@ -150,7 +150,7 @@ e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP)
 
 ## Privacy
 
-No account needed: a random device token identifies you, and sign-in with Google is optional. Initle shows no ads. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
+No account needed: a token the server signs for your player identifies you, and sign-in with Google is optional. Initle shows no ads. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
 
 ## License
 

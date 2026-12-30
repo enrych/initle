@@ -10,7 +10,7 @@ import { addFriend, removeFriend } from "./friends";
 import { type Player, liveStreak, msLeftInPlayerToday, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
-import { type PlayerEnv, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
+import { type PlayerEnv, findRequestPlayer, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
 /** The player as the app keeps it, with their own today as this request decides it, and their streak on it. */
 function meResponse(req: Request, p: Player): Me {
@@ -34,21 +34,27 @@ export const players = new Hono<PlayerEnv>()
   .onError(respondToError)
   // create: false: a player is made only once the name checks out (saveProfile).
   .post("/api/me", limit("profile", { create: false }), async (c) => {
-    const token = requireToken(c.req.raw);
+    requireToken(c.req.raw);
+    const existing = await findRequestPlayer(c);
     const input = parseBody(ProfileRequest, await readJson(c.req.raw), PROFILE_INVALID);
-    const me = await saveProfile(c.env.DB, token, input, mayCreate(c.env, c.req.raw), c.var.player);
+    const me = await saveProfile(c.env.DB, existing, input, mayCreate(c.env, c.req.raw));
+    c.set("player", me);
     return json(meResponse(c.req.raw, me));
   })
   // Delete my account and everything kept for it. create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
   .delete("/api/me", limit("delete-account", { create: false }), async (c) => {
-    const deleted = (await deleteAccount(c.env.DB, requireToken(c.req.raw))) !== null;
+    requireToken(c.req.raw);
+    const me = await findRequestPlayer(c);
+    const deleted = me !== null && (await deleteAccount(c.env.DB, me));
+    // Gone: the device is handed no token for it.
+    c.set("player", null);
     return json({ ok: true, deleted, forgetToken: true });
   })
   .get("/api/me", async (c) => {
     requireToken(c.req.raw);
     // null: over the new-player limit, so no player was made. A normal answer: the app quietly plays on as a guest.
-    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
+    const me = await resolvePlayer(c);
     if (!me) return json(null);
     // The app calls this once per open, and again when the player's date ends: a game_opened for analytics, and presence
     // for the friends list.

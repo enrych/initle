@@ -1,4 +1,4 @@
-// Friends and leaderboards. Friends see each other's public friend code, never the device token.
+// Friends and leaderboards. Friends see each other's public friend code, never the player's token.
 import { MINUTE_MS, type FriendRow, type Leaderboard, type Profile } from "@initle/core/client";
 import { call, callWithBody } from "../../shared/api/http";
 import { friendInvitePath } from "../../shared/routing/routes";

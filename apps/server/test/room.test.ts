@@ -82,7 +82,7 @@ describe("Room avatars (#201)", () => {
     const code = "PHTV";
     await (await getServerByName(env.Room, code)).create(code);
     const ada = await makePlayer("Ada");
-    await signInWithGoogle(ada.hash, "room-ada", PHOTO);
+    await signInWithGoogle(ada.player.account_id, "room-ada", PHOTO);
     await runInDurableObject(roomStub(code), async (instance) => {
       const room = instance as unknown as RoomInternals;
       const guest = await join(room, "c1", newToken(), "Gus");
@@ -99,7 +99,7 @@ describe("Room avatars (#201)", () => {
     const code = "PHTF";
     await (await getServerByName(env.Room, code)).create(code);
     const ada = await makePlayer("Ada");
-    await signInWithGoogle(ada.hash, "room-ada-off", PHOTO);
+    await signInWithGoogle(ada.player.account_id, "room-ada-off", PHOTO);
     const showPhoto = (on: number) => db.prepare("UPDATE players SET show_photo = ? WHERE id = ?").bind(on, ada.player.id).run();
     await showPhoto(0);
     await runInDurableObject(roomStub(code), async (instance) => {
@@ -116,7 +116,7 @@ describe("Room avatars (#201)", () => {
     const code = "PHTT";
     await (await getServerByName(env.Room, code)).create(code);
     const ada = await makePlayer("Ada");
-    await signInWithGoogle(ada.hash, "room-ada-trips", PHOTO);
+    await signInWithGoogle(ada.player.account_id, "room-ada-trips", PHOTO);
     await runInDurableObject(roomStub(code), async (instance) => {
       const { db: counted, trips } = countingDb(db);
       (instance as unknown as { env: Env }).env = { ...env, DB: counted } as Env;

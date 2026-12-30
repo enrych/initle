@@ -51,7 +51,7 @@ export async function reportSoloEntry(env: SoloEnv, request: SoloReportRequest, 
   await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: game.endsAt }, now);
 }
 
-const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "Solo");
+const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "Solo");
 
 const placeOf = (game: StartedGame): EntryPlace => ({ game: soloGame(game.id), initials: game.initials });
 

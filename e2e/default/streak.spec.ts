@@ -2,10 +2,12 @@
 // until the day after the last Daily played. A streak kept by playing today is in daily.spec.
 import type { Page } from "@playwright/test";
 import { streakAtRiskText } from "@initle/core";
+import { SIGNED_TOKEN_RE } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { newDeviceOf } from "../support/player-device";
 import { SEEDED_PLAYERS, type SeededPlayer } from "../support/seeded-players";
+import { storedToken } from "../support/storage";
 import { TEST_NOW } from "../support/workers";
 
 const streakBadge = (page: Page) => page.getByText(/^🔥 \d+$/);
@@ -23,6 +25,8 @@ test("a streak last played yesterday is alive and still to keep today, on every 
     const page = await openHomeAs(newContext, baseURL!, player);
     await expect(streakBadge(page), `${device} device`).toHaveText(`🔥 ${player.streak.days}`);
     await expect(page.getByText(`${streakAtRiskText(player.streak.days)}!`)).toBeVisible();
+    // Seeded as a device from before signed tokens: it is handed the player's signed token, and keeps it.
+    await expect.poll(() => storedToken(page), { message: `${device} device's token` }).toMatch(SIGNED_TOKEN_RE);
   }
 });
 

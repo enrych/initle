@@ -166,7 +166,7 @@ describe("POST /api/feedback", () => {
   it("outlives the player: deleting the account unlinks the feedback", async () => {
     const { token, player } = await makePlayer();
     await post({ ...VALID, message: `Unlinked ${player.account_id}` }, { token, env: withEmail().env });
-    await deleteAccount(db, token);
+    await deleteAccount(db, player);
     expect(await count("feedback", "player_id IS NULL AND message = ?", `Unlinked ${player.account_id}`)).toBe(1);
   });
 });

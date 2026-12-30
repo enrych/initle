@@ -5,12 +5,11 @@ import { respondToError } from "../platform/errors";
 import { z } from "zod";
 import { BAD_REQUEST, parseBody, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json, notFound } from "../platform/responses";
-import { validEndpoint } from "../push/push";
+import { deleteSubscription, validEndpoint } from "../push/push";
 import { Endpoint } from "../push/requests";
-import { tooManyPlayersError } from "../players/players";
-import { type PlayerEnv, limit, player, requireToken, resolvePlayer } from "../players/resolve-player";
-import { googleCallback, googleCancel, googleConfirm, googleEnabled, googlePending, googleStart } from "./google";
-import { linkedProviders, signOut } from "./sign-in";
+import { type PlayerEnv, limit, player, requirePlayer } from "../players/resolve-player";
+import { googleCallback, googleCancel, googleConfirm, googleEnabled, googleFinish, googlePending, googleStart } from "./google";
+import { linkedProviders } from "./sign-in";
 import { requireSignInSecret } from "./sign-in-secret";
 
 /**
@@ -32,18 +31,18 @@ export const auth = new Hono<PlayerEnv>()
   // Google sends the browser back here: a plain page load, so no token header.
   .get("/api/auth/google/callback", (c) => googleCallback(c.env, c.req.raw, new URL(c.req.url), ctxOf(c)))
   .post("/api/auth/google/start", limit("auth"), async (c) => {
-    const token = requireToken(c.req.raw);
     // Signing in saves to the player this device has.
-    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
-    if (!me) throw tooManyPlayersError();
+    const me = await requirePlayer(c);
     const secret = requireSignInSecret(c.env);
-    const { url, cookie } = await googleStart(c.env, c.req.raw, token, secret);
+    const { url, cookie } = await googleStart(c.env, c.req.raw, me.account_id, secret);
     return json({ url }, 200, { "set-cookie": cookie });
   })
+  // Back from Google signed in: the page takes the token of the player it now is.
+  .post("/api/auth/google/finish", (c) => googleFinish(c.env, c.req.raw))
   // Back from Google with a merge to confirm (google.ts): what the player is asked, then their answer.
-  .get("/api/auth/google/pending", async (c) => json(await googlePending(c.env, c.req.raw, requireToken(c.req.raw))))
-  .post("/api/auth/google/confirm", limit("auth"), (c) => googleConfirm(c.env, c.req.raw, requireToken(c.req.raw), ctxOf(c)))
-  .post("/api/auth/google/cancel", (c) => googleCancel(c.env, c.req.raw, requireToken(c.req.raw)))
+  .get("/api/auth/google/pending", player, async (c) => json(await googlePending(c.env, c.req.raw, c.var.player)))
+  .post("/api/auth/google/confirm", limit("auth"), player, (c) => googleConfirm(c.env, c.req.raw, c.var.player, ctxOf(c)))
+  .post("/api/auth/google/cancel", player, (c) => googleCancel(c.env, c.req.raw, c.var.player))
   .all(GOOGLE, () => notFound())
   .use("/api/auth/:rest{.*}", player)
   .use("/api/account", player)
@@ -57,7 +56,6 @@ export const auth = new Hono<PlayerEnv>()
     if ((await linkedProviders(c.env.DB, me)).length === 0) return error(400, "Save your progress first, or you'd lose this player.");
     // This browser's push subscription belongs to the player leaving it.
     const { endpoint } = parseBody(SignOutRequest, await readOptionalJson(c.req.raw), BAD_REQUEST);
-    const push = validEndpoint(c.env, endpoint) ? { playerId: me.id, endpoint } : undefined;
-    await signOut(c.env.DB, requireToken(c.req.raw), push);
+    if (validEndpoint(c.env, endpoint)) await deleteSubscription(c.env.DB, me.id, endpoint);
     return json({ ok: true });
   });

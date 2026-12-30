@@ -1,4 +1,4 @@
-// This device's player on the server. The player is identified by the device token in lib/identity (sent as a
+// This device's player on the server. The player is identified by the token in shared/player/identity (sent as a
 // header, never shown).
 import { type Me, ApiErrorCode } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "../storage/external-store";

@@ -1,16 +1,16 @@
 // The player use cases: who a token is, their profile, their presence, and deleting them.
-import { AVATARS, MINUTE_MS, checkName, pick, sha256Hex, suggestName, type Profile, ApiErrorCode } from "@initle/core";
+import { AVATARS, MINUTE_MS, checkName, pick, suggestName, type Profile, ApiErrorCode } from "@initle/core";
 import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
 import { writesPaused } from "../platform/maintenance";
 import type { MayCreate } from "../platform/rate-limits";
 import { requestZone } from "../platform/time-zones";
-import { forgetAccount, forgetToken } from "./accounts";
 import { avatarOf } from "./avatar";
 import { publishShownPlayerChange } from "./events";
 import { type Player, streakOnOwnDate } from "./player";
 import { calendarNow } from "../platform/calendar";
-import { deletePlayerByTokenHash, findPlayer, findPlayerByFriendCode, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
+import { deletePlayer, findPlayerByFriendCode, findPlayerByToken, insertPlayer, saveLastSeen, updateProfile } from "./player-repo";
+import type { PlayerToken } from "./player-token";
 import { zonesAfterRequest } from "./time-zone-change";
 
 export const TOO_MANY = "Too many new players from your network. Try again in a minute.";
@@ -31,24 +31,23 @@ export type ProfileInput = { name: string; avatar: string; showPhoto?: boolean; 
  * creates players; rooms just look them up. Null only when `mayCreate` refuses (too many new players from one IP):
  * the request then goes on as a guest.
  */
-export async function ensurePlayer(db: D1Database, token: string, mayCreate: MayCreate): Promise<Player | null> {
-  const found = await findPlayer(db, token);
+export async function ensurePlayer(db: D1Database, token: PlayerToken, mayCreate: MayCreate): Promise<Player | null> {
+  const found = await findPlayerByToken(db, token);
   if (found) return found;
   if (!(await mayCreate())) return null;
-  return insertPlayer(db, token, { name: suggestName(), emoji: pick(AVATARS), showPhoto: 1, showOnLeaderboard: 1, streakReminders: 1 });
+  return insertPlayer(db, { name: suggestName(), emoji: pick(AVATARS), showPhoto: 1, showOnLeaderboard: 1, streakReminders: 1 });
 }
 
 /**
- * Create the player for this token with this profile, or update theirs. Throws a 400 for a rejected name and a 429
- * over the new-player limit. `known`: the token's player (or null: none) when the caller already looked it up.
+ * Update `existing`'s profile, or create a player with it when there is none. Throws a 400 for a rejected name and a
+ * 429 over the new-player limit.
  */
-export async function saveProfile(db: D1Database, token: string, input: ProfileInput, mayCreate: MayCreate, known?: Player | null): Promise<Player> {
+export async function saveProfile(db: D1Database, existing: Player | null, input: ProfileInput, mayCreate: MayCreate): Promise<Player> {
   const name = checkName(input.name);
   if (!name.ok) throw new HttpError(400, name.message);
-  const existing = known !== undefined ? known : await findPlayer(db, token);
   if (existing) return updateOwnProfile(db, existing, { ...input, name: name.text });
   if (!(await mayCreate())) throw tooManyPlayersError();
-  return insertPlayer(db, token, {
+  return insertPlayer(db, {
     name: name.text,
     emoji: input.avatar,
     showPhoto: input.showPhoto === false ? 0 : 1,
@@ -87,18 +86,11 @@ export async function publicProfile(db: D1Database, code: string, now = calendar
   return p ? { id: p.friend_code, name: p.name, avatar: avatarOf(p), streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
 }
 
-/**
- * Delete the player behind this token, for good. Deleting twice is harmless (null: no player). This isolate forgets
- * the account and its boards at once; other isolates' caches expire on their own.
- */
-export async function deleteAccount(db: D1Database, token: string): Promise<string | null> {
-  const hash = await sha256Hex(token);
-  const accountId = await deletePlayerByTokenHash(db, hash);
-  forgetToken(hash);
-  if (!accountId) return null;
-  forgetAccount(accountId);
-  publishShownPlayerChange();
-  return accountId;
+/** Delete this player, for good. Deleting twice is harmless (false: already gone). This isolate's boards forget them at once. */
+export async function deleteAccount(db: D1Database, player: Player): Promise<boolean> {
+  const deleted = await deletePlayer(db, player.id);
+  if (deleted) publishShownPlayerChange();
+  return deleted;
 }
 
 /** The app opened: store presence (at most once a minute) and the player's zones after the request's, in the background. */
