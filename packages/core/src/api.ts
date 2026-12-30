@@ -111,9 +111,11 @@ export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as cons
 export type FeedbackKind = (typeof FeedbackKind)[keyof typeof FeedbackKind];
 export const FEEDBACK_KINDS = Object.values(FeedbackKind);
 
-/** The longest message and contact a player may send (the feedback table checks the same limits). */
+/** The longest message and contact a player may send. */
 export const FEEDBACK_MESSAGE_MAX = 1000;
 export const FEEDBACK_CONTACT_MAX = 200;
+/** What the player is told when their feedback didn't reach us: the form keeps their text so they can send it again. */
+export const FEEDBACK_NOT_SENT = "Couldn't send that. Try again.";
 
 /**
  * POST /api/feedback. The context is non-personal and filled in by the app: the page path (no query), the app's build,

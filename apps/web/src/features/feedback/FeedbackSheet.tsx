@@ -1,4 +1,4 @@
-import { FEEDBACK_CONTACT_MAX, FEEDBACK_KINDS, FEEDBACK_MESSAGE_MAX, FeedbackKind } from "@initle/core/client";
+import { FEEDBACK_CONTACT_MAX, FEEDBACK_KINDS, FEEDBACK_MESSAGE_MAX, FEEDBACK_NOT_SENT, FeedbackKind } from "@initle/core/client";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../shared/routing/routes";
@@ -16,7 +16,7 @@ const PLACEHOLDERS: Record<FeedbackKind, string> = {
 };
 
 /**
- * "Send feedback": a Bug, Idea or Other, a message and an optional contact. Closes once sent. `screen`: the room or
+ * "Send feedback": a Bug, Idea or Other, a message and an optional contact. Closes once sent; a failed send keeps what was written so it can be sent again. `screen`: the room or
  * Daily on screen, sent along with it.
  */
 export function FeedbackSheet({ open, onClose, screen = {} }: { open: boolean; onClose: () => void; screen?: ScreenContext }) {
@@ -39,7 +39,7 @@ function FeedbackForm({ screen, onSent }: { screen: ScreenContext; onSent: () =>
       toast("Thanks! We read every message.", "good");
       onSent();
     } catch (err) {
-      toast(errorMessage(err, "Couldn't send that. Try again."), "bad");
+      toast(errorMessage(err, FEEDBACK_NOT_SENT), "bad");
       setBusy(false);
     }
   };
