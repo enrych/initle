@@ -1,13 +1,13 @@
-import { b64url, dateDay, emojiAvatar, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, signJson, TOKEN_HEADER } from "@initle/core";
+import { b64url, dateDay, emojiAvatar, fromB64url, PAGE_HOST_HEADER, PAGE_PROTO_HEADER, readJwt, signJson, TOKEN_HEADER } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { googleCallback, googleStart } from "../src/auth/google";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
 import { auth } from "../src/auth/routes";
-import { confirmSignIn, linkedProviders, linkTokenHash, pageOrigin, signInWith, signOut } from "../src/auth/sign-in";
+import { confirmSignIn, linkedProviders, pageOrigin, signInWith } from "../src/auth/sign-in";
 import { MAX_FRIENDS, addFriend } from "../src/players/friends";
-import { findPlayer } from "../src/players/player-repo";
-import { count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
+import { signPlayerToken } from "../src/players/player-token";
+import { PLAYER_TOKEN_SECRET, count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
 
 const hasPlayer = async (id: number) => (await count("players", "id = ?", id)) === 1;
 const friendIds = async (id: number) =>
@@ -25,42 +25,44 @@ async function befriendNew(playerId: number, n: number, from: number) {
     ]);
   }
 }
+type Device = { player: { id: number; account_id: string } };
 /** A guest with progress signs into the account `subject` and says yes to the merge. */
-async function signInAndConfirm(subject: string, guest: { hash: string; player: { id: number } }) {
-  const asked = await signInWith(db, "google", subject, guest.hash);
+async function signInAndConfirm(subject: string, guest: Device) {
+  const asked = await signInWith(db, "google", subject, guest.player.account_id);
   expect(asked).toEqual({ result: "confirm", guestId: guest.player.id });
-  return confirmSignIn(db, "google", subject, guest.hash, guest.player.id);
+  return confirmSignIn(db, "google", subject, guest.player.account_id);
 }
-const tokenOwner = async (hash: string) => (await db.prepare("SELECT player_id FROM devices WHERE token_hash = ?").bind(hash).first<{ player_id: number }>())?.player_id;
+/** The account id a signed token names. */
+const accountOfToken = async (token: string) => ((await readJwt(PLAYER_TOKEN_SECRET, token)) as { sub: string }).sub;
+/** Sign `device` in as `subject` (the account must exist or be new). */
+const signIn = (device: Device, subject: string) => signInWith(db, "google", subject, device.player.account_id);
 
 describe("signInWith", () => {
   it("saves a new sign-in to the player this device already has", async () => {
     const a = await makePlayer("A");
-    expect(await signInWith(db, "google", "sub-1", a.hash)).toEqual({ result: "ok", merge: null });
+    expect(await signIn(a, "sub-1")).toEqual({ result: "ok", accountId: a.player.account_id, merge: null });
     expect(await linkedProviders(db, a.player)).toEqual(["google"]);
   });
 
-  it("fails for a device with no player (and saves nothing)", async () => {
-    expect((await signInWith(db, "google", "sub-x", "f".repeat(64))).result).toBe("failed");
+  it("fails for a device whose player is gone (and saves nothing)", async () => {
+    expect((await signInWith(db, "google", "sub-x", crypto.randomUUID())).result).toBe("failed");
     expect(await count("identities", "subject = 'sub-x'")).toBe(0);
   });
 
-  it("a new device joins the existing account; its unused guest row is removed and merged", async () => {
+  it("a new device becomes the existing account; its unused guest is removed and merged", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-2", home.hash);
+    await signIn(home, "sub-2");
     const phone = await makePlayer("Phone guest");
 
-    const res = await signInWith(db, "google", "sub-2", phone.hash);
-    expect(res).toEqual({ result: "ok", merge: { from: phone.player.account_id, into: home.player.account_id } });
-    expect(await tokenOwner(phone.hash)).toBe(home.player.id);
-    expect(await tokenOwner(home.hash)).toBe(home.player.id);
+    const res = await signIn(phone, "sub-2");
+    expect(res).toEqual({ result: "ok", accountId: home.player.account_id, merge: { from: phone.player.account_id, into: home.player.account_id } });
     expect(await hasPlayer(phone.player.id)).toBe(false);
-    expect((await findPlayer(db, phone.token))?.id).toBe(home.player.id);
+    expect(await hasPlayer(home.player.id)).toBe(true);
   });
 
   it("carries the guest's friends into the account: duplicates and the account itself dropped, both directions kept", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-6", home.hash);
+    await signIn(home, "sub-6");
     const guest = await makePlayer("Guest");
     const pal = await makePlayer("Pal");
     const shared = await makePlayer("Shared");
@@ -69,7 +71,7 @@ describe("signInWith", () => {
     await addFriend(db, guest.player, home.player.friend_code);
     await addFriend(db, home.player, shared.player.friend_code);
 
-    expect(await signInAndConfirm("sub-6", guest)).toEqual({ result: "ok", merge: { from: guest.player.account_id, into: home.player.account_id } });
+    expect(await signInAndConfirm("sub-6", guest)).toEqual({ result: "ok", accountId: home.player.account_id, merge: { from: guest.player.account_id, into: home.player.account_id } });
 
     expect(new Set(await friendIds(home.player.id))).toEqual(new Set([pal.player.id, shared.player.id]));
     expect(await friendIds(pal.player.id)).toEqual([home.player.id]);
@@ -79,7 +81,7 @@ describe("signInWith", () => {
 
   it("carries friends only up to the friend cap, the guest's oldest first", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-7", home.hash);
+    await signIn(home, "sub-7");
     await befriendNew(home.player.id, MAX_FRIENDS - 1, 1);
     const guest = await makePlayer("Guest");
     await befriendNew(guest.player.id, 2, 2);
@@ -93,7 +95,7 @@ describe("signInWith", () => {
 
   it("keeps the account's own streak and deletes the guest's other data: its streak, push and invites (foreign keys cascade)", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-8", home.hash);
+    await signIn(home, "sub-8");
     const guest = await makePlayer("Guest");
     const pal = await makePlayer("Pal");
     const day = dateDay("2026-12-10");
@@ -113,38 +115,27 @@ describe("signInWith", () => {
 
   it("signs a device into an existing account in 3 D1 trips, merge included", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-12", home.hash);
+    await signIn(home, "sub-12");
     const guest = await makePlayer("Guest");
     const { db: counted, trips } = countingDb(db);
-    expect(await signInWith(counted, "google", "sub-12", guest.hash)).toMatchObject({ result: "ok", merge: { from: guest.player.account_id } });
+    expect(await signInWith(counted, "google", "sub-12", guest.player.account_id)).toMatchObject({ result: "ok", merge: { from: guest.player.account_id } });
     expect(trips.n).toBe(3);
   });
 
-  it("keeps the old guest when it is still used: another device or its own sign-in", async () => {
+  it("keeps the old player when it has its own sign-in", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-3", home.hash);
-
-    // Guest with a second device.
-    const guest = await makePlayer("Guest");
-    const second = newToken();
-    await db.prepare("INSERT INTO devices (token_hash, player_id, created_at) VALUES (?, ?, 0)").bind(second, guest.player.id).run();
-    expect(await signInWith(db, "google", "sub-3", guest.hash)).toEqual({ result: "ok", merge: null });
-    expect(await hasPlayer(guest.player.id)).toBe(true);
-    expect(await tokenOwner(second)).toBe(guest.player.id);
-    expect(await count("friends", "player_id = ?", home.player.id)).toBe(0);
-
-    // Guest with its own saved sign-in.
+    await signIn(home, "sub-3");
     const other = await makePlayer("Other");
-    await signInWith(db, "google", "sub-4", other.hash);
-    expect(await signInWith(db, "google", "sub-3", other.hash)).toEqual({ result: "ok", merge: null });
+    await signIn(other, "sub-4");
+    expect(await signIn(other, "sub-3")).toEqual({ result: "ok", accountId: home.player.account_id, merge: null });
     expect(await hasPlayer(other.player.id)).toBe(true);
     expect(await linkedProviders(db, other.player)).toEqual(["google"]);
   });
 
   it("signing in as the player you already are changes nothing", async () => {
     const a = await makePlayer("A");
-    await signInWith(db, "google", "sub-5", a.hash);
-    expect(await signInWith(db, "google", "sub-5", a.hash)).toEqual({ result: "ok", merge: null });
+    await signIn(a, "sub-5");
+    expect(await signIn(a, "sub-5")).toEqual({ result: "ok", accountId: a.player.account_id, merge: null });
     expect(await hasPlayer(a.player.id)).toBe(true);
   });
 });
@@ -155,7 +146,7 @@ describe("saveIdentityProfile", () => {
 
   it("stores the name, email and photo URL on the saved sign-in", async () => {
     const a = await makePlayer("A");
-    await signInWith(db, "google", "sub-p1", a.hash);
+    await signIn(a, "sub-p1");
     await saveIdentityProfile(db, "google", "sub-p1", ADA);
     expect(await profileOf("sub-p1")).toEqual({ email: ADA.email, name: ADA.name, picture_url: ADA.pictureUrl });
   });
@@ -172,27 +163,10 @@ describe("saveIdentityProfile", () => {
 
   it("touches no other sign-in", async () => {
     const a = await makePlayer("A");
-    await signInWith(db, "google", "sub-p3", a.hash);
+    await signIn(a, "sub-p3");
     await saveIdentityProfile(db, "google", "sub-p4", ADA);
     expect(await profileOf("sub-p3")).toEqual({ email: null, name: null, picture_url: null });
     expect(await count("identities", "subject = 'sub-p4'")).toBe(0);
-  });
-});
-
-describe("linkTokenHash", () => {
-  it("a brand new token just gets linked, with no merge", async () => {
-    const a = await makePlayer("A");
-    expect(await linkTokenHash(db, "e".repeat(64), a.player.id)).toBeNull();
-    expect(await tokenOwner("e".repeat(64))).toBe(a.player.id);
-  });
-});
-
-describe("signOut", () => {
-  it("removes only this device; the player stays", async () => {
-    const a = await makePlayer("A");
-    await signOut(db, a.token);
-    expect(await tokenOwner(a.hash)).toBeUndefined();
-    expect(await hasPlayer(a.player.id)).toBe(true);
   });
 });
 
@@ -208,7 +182,7 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     return { result: new URL(res.headers.get("location")!).searchParams.get("google"), setCookie: res.headers.get("set-cookie") };
   }
   async function started() {
-    const { url, cookie } = await googleStart(genv, page(), newToken(), SECRET);
+    const { url, cookie } = await googleStart(genv, page(), crypto.randomUUID(), SECRET);
     return { state: new URL(url).searchParams.get("state")!, cookie: cookie.split(";")[0]!, header: cookie };
   }
 
@@ -233,7 +207,7 @@ describe("Google sign-in state (signed cookie, #93)", () => {
 
   it("over https is only the __Host- cookie, Secure, HttpOnly and SameSite=Lax", async () => {
     const https = new Request("https://initle.enry.ch/api/auth/google/start", { method: "POST", headers: { origin: "https://initle.enry.ch" } });
-    const { url, cookie } = await googleStart(genv, https, newToken(), SECRET);
+    const { url, cookie } = await googleStart(genv, https, crypto.randomUUID(), SECRET);
     expect(cookie).toMatch(/^__Host-initle_g=[\w-]+\.[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
     const state = new URL(url).searchParams.get("state")!;
     const value = cookie.split(";")[0]!.slice("__Host-initle_g=".length);
@@ -245,7 +219,7 @@ describe("Google sign-in state (signed cookie, #93)", () => {
     const s = await started();
     const [body, mac] = s.cookie.slice("initle_g=".length).split(".");
     const edited = JSON.parse(new TextDecoder().decode(fromB64url(body!)));
-    edited.h = "f".repeat(64);
+    edited.a = crypto.randomUUID();
     expect((await back({ state: s.state, error: "x" }, `initle_g=${b64url(new TextEncoder().encode(JSON.stringify(edited)))}.${mac}`)).result).toBe("expired");
     const other = await started();
     expect((await back({ state: other.state, error: "x" }, s.cookie)).result).toBe("expired");
@@ -283,6 +257,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
   const genv = { ...env, PROGRESS_SECRET: SECRET, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "s", GOOGLE_TOKEN_URL: "http://google.test/token" } as Env;
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
   const PENDING_COOKIE = /^initle_gp=([\w.-]+);/;
+  const SIGNED_IN_COOKIE = /^initle_gt=([\w.-]+);/;
   const GOOGLE_PROFILE = { email: "ada@example.com", email_verified: true, name: "Ada Lovelace", picture: "https://lh3.googleusercontent.com/a/ada" };
   const SAVED_PROFILE = { email: "ada@example.com", name: "Ada Lovelace", picture_url: "https://lh3.googleusercontent.com/a/ada" };
   const profileOf = (subject: string) => db.prepare("SELECT email, name, picture_url FROM identities WHERE provider = 'google' AND subject = ?").bind(subject).first();
@@ -295,38 +270,55 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id_token: `${part({ alg: "none" })}.${part(claims)}.x` }));
   }
 
-  /** This device goes to Google as `sub` and comes back: the outcome it is shown, and the pending sign-in cookie, if any. */
-  async function signInThroughGoogle(token: string, sub: string) {
+  /**
+   * This device goes to Google as `sub` and comes back: the outcome it is shown, the pending sign-in cookie, if any,
+   * and the cookie holding the token the page is left to take (googleFinish), if any.
+   */
+  async function signInThroughGoogle(device: Device, sub: string) {
     googleSignsInAs(sub);
     const page = new Request("http://localhost:8787/api/auth/google/start", { method: "POST", headers: { [PAGE_HOST_HEADER]: "localhost:8787", [PAGE_PROTO_HEADER]: "http:" } });
-    const { url, cookie } = await googleStart(genv, page, token, SECRET);
+    const { url, cookie } = await googleStart(genv, page, device.player.account_id, SECRET);
     const back = new URL(`http://localhost:8787/api/auth/google/callback?${new URLSearchParams({ state: new URL(url).searchParams.get("state")!, code: "c" })}`);
     const res = await googleCallback(genv, new Request(back, { headers: { cookie: cookie.split(";")[0]! } }), back, ctx);
-    const pending = res.headers.getSetCookie().map((c) => c.match(PENDING_COOKIE)?.[1]).find(Boolean);
-    return { result: new URL(res.headers.get("location")!).searchParams.get("google"), pending: pending ? `initle_gp=${pending}` : null };
+    const cookieOf = (pattern: RegExp) => res.headers.getSetCookie().map((c) => c.match(pattern)?.[1]).find(Boolean);
+    const pending = cookieOf(PENDING_COOKIE);
+    const signedIn = cookieOf(SIGNED_IN_COOKIE);
+    return {
+      result: new URL(res.headers.get("location")!).searchParams.get("google"),
+      pending: pending ? `initle_gp=${pending}` : null,
+      signedIn: signedIn ? `initle_gt=${signedIn}` : null,
+    };
   }
 
   const ask = (method: "GET" | "POST", path: string, token: string, cookie: string | null) =>
     auth.request(path, { method, headers: { [TOKEN_HEADER]: token, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: method === "POST" ? "{}" : undefined }, genv, ctx);
 
+  /** The account whose token the page takes back from Google with this cookie (googleFinish), or null for none. */
+  async function signedInAs(cookie: string | null) {
+    const res = await auth.request("/api/auth/google/finish", { method: "POST", headers: cookie ? { cookie } : {} }, genv, ctx);
+    expect(res.headers.get("set-cookie")).toMatch(/^initle_gt=; .*Max-Age=0/);
+    const token = res.headers.get(TOKEN_HEADER);
+    return token && accountOfToken(token);
+  }
+
   /** An account signed in with `sub`, a guest device with a friend and a streak, and that guest back from Google. */
   async function guestWithProgressBack(sub: string) {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", sub, home.hash);
+    await signIn(home, sub);
     await setStreak(home.player.id, 3, 5, dateDay("2026-12-24"));
     const guest = await makePlayer("Guest");
     const pal = await makePlayer("Pal");
     await addFriend(db, guest.player, pal.player.friend_code);
     await setStreak(guest.player.id, 2, 2, dateDay("2026-12-10"));
-    const back = await signInThroughGoogle(guest.token, sub);
+    const back = await signInThroughGoogle(guest, sub);
     return { home, guest, pal, ...back };
   }
 
   it("asks first: the device stays the guest, nothing is saved, and the screen gets the account and the friends that move", async () => {
-    const { home, guest, result, pending } = await guestWithProgressBack("sub-30");
+    const { home, guest, result, pending, signedIn } = await guestWithProgressBack("sub-30");
     expect(result).toBe("confirm");
     expect(pending).not.toBeNull();
-    expect(await tokenOwner(guest.hash)).toBe(guest.player.id);
+    expect(signedIn).toBeNull();
     expect(await count("identities", "player_id = ?", guest.player.id)).toBe(0);
     expect(await profileOf("sub-30")).toEqual({ email: null, name: null, picture_url: null });
 
@@ -337,24 +329,36 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
 
   it("a clean guest, or any guest into a new Google account, signs in at once with no question", async () => {
     const home = await makePlayer("Home");
-    await signInWith(db, "google", "sub-31", home.hash);
+    await signIn(home, "sub-31");
     const clean = await makePlayer("Clean");
-    expect(await signInThroughGoogle(clean.token, "sub-31")).toEqual({ result: "ok", pending: null });
-    expect(await tokenOwner(clean.hash)).toBe(home.player.id);
+    const cleanBack = await signInThroughGoogle(clean, "sub-31");
+    expect(cleanBack).toMatchObject({ result: "ok", pending: null });
+    expect(await signedInAs(cleanBack.signedIn)).toBe(home.player.account_id);
     expect(await profileOf("sub-31")).toEqual(SAVED_PROFILE);
 
     const busy = await makePlayer("Busy");
     await setStreak(busy.player.id, 1, 1, dateDay("2026-12-10"));
-    expect(await signInThroughGoogle(busy.token, "sub-new-32")).toEqual({ result: "ok", pending: null });
+    const busyBack = await signInThroughGoogle(busy, "sub-new-32");
+    expect(busyBack).toMatchObject({ result: "ok", pending: null });
+    expect(await signedInAs(busyBack.signedIn)).toBe(busy.player.account_id);
     expect(await linkedProviders(db, busy.player)).toEqual(["google"]);
   });
 
-  it("Merge and sign in: friends move, the guest goes, the device is the account; the cookie is cleared", async () => {
+  it("the page takes the token of the player it signed in as only from this server's own cookie", async () => {
+    const forged = await signPlayerToken("another-secret", crypto.randomUUID());
+    expect(await signedInAs(`initle_gt=${forged}`)).toBeNull();
+    expect(await signedInAs(null)).toBeNull();
+    const a = await makePlayer("A");
+    expect(await signedInAs(`__Host-initle_gt=${a.token}`)).toBeNull();
+    expect(await signedInAs(`initle_gt=${a.token}`)).toBe(a.player.account_id);
+  });
+
+  it("Merge and sign in: friends move, the guest goes, the device gets the account's token; the cookie is cleared", async () => {
     const { home, guest, pal, pending } = await guestWithProgressBack("sub-33");
     const res = await ask("POST", "/api/auth/google/confirm", guest.token, pending);
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(/^initle_gp=; .*Max-Age=0/);
-    expect(await tokenOwner(guest.hash)).toBe(home.player.id);
+    expect(await accountOfToken(res.headers.get(TOKEN_HEADER)!)).toBe(home.player.account_id);
     expect(await hasPlayer(guest.player.id)).toBe(false);
     expect(await friendIds(home.player.id)).toEqual([pal.player.id]);
   });
@@ -367,7 +371,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
 
     const guest = await makePlayer("Guest again");
     await setStreak(guest.player.id, 1, 1, dateDay("2026-12-10"));
-    const back = await signInThroughGoogle(guest.token, "sub-37");
+    const back = await signInThroughGoogle(guest, "sub-37");
     expect(back.result).toBe("confirm");
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, back.pending)).status).toBe(200);
     expect(await profileOf("sub-37")).toEqual(SAVED_PROFILE);
@@ -378,7 +382,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await db.exec("CREATE TRIGGER refuse_profile_save BEFORE UPDATE OF email ON identities BEGIN SELECT RAISE(ABORT, 'profile save refused'); END");
     try {
-      expect((await signInThroughGoogle(guest.token, "sub-208")).result).toBe("failed");
+      expect((await signInThroughGoogle(guest, "sub-208")).result).toBe("failed");
     } finally {
       await db.exec("DROP TRIGGER refuse_profile_save");
     }
@@ -390,11 +394,10 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
 
   it("a replayed confirmation is refused and changes nothing", async () => {
     const { home, guest, pending } = await guestWithProgressBack("sub-34");
-    expect((await ask("POST", "/api/auth/google/confirm", guest.token, pending)).status).toBe(200);
-    const again = await makePlayer("Same device, new guest");
-    await db.prepare("UPDATE devices SET player_id = ? WHERE token_hash = ?").bind(again.player.id, guest.hash).run();
+    const confirmed = await ask("POST", "/api/auth/google/confirm", guest.token, pending);
+    expect(confirmed.status).toBe(200);
+    expect((await ask("POST", "/api/auth/google/confirm", confirmed.headers.get(TOKEN_HEADER)!, pending)).status).toBe(410);
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, pending)).status).toBe(410);
-    expect(await tokenOwner(guest.hash)).toBe(again.player.id);
     expect(await count("friends", "player_id = ?", home.player.id)).toBe(1);
   });
 
@@ -404,7 +407,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(/^initle_gp=; .*Max-Age=0/);
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, pending)).status).toBe(410);
-    expect(await tokenOwner(guest.hash)).toBe(guest.player.id);
+    expect(await hasPlayer(guest.player.id)).toBe(true);
     expect(await count("friends", "player_id = ?", guest.player.id)).toBe(1);
     expect(await streakOf(guest.player.id)).toEqual({ c: 2, b: 2, d: "2026-12-10" });
     expect(await linkedProviders(db, guest.player)).toEqual([]);
@@ -421,7 +424,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     const other = await makePlayer("Other device");
     expect((await ask("POST", "/api/auth/google/confirm", other.token, pending)).status).toBe(410);
     expect((await ask("GET", "/api/auth/google/pending", other.token, pending)).status).toBe(410);
-    expect(await tokenOwner(guest.hash)).toBe(guest.player.id);
+    expect(await hasPlayer(guest.player.id)).toBe(true);
     // Still good for its own device.
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, pending)).status).toBe(200);
   });

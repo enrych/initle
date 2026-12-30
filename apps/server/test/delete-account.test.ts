@@ -1,19 +1,21 @@
-import { dayNumber, sha256Hex } from "@initle/core";
 // Deleting an account (#105): one statement removes the player, and the foreign keys remove everything else.
+import { dayNumber, sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
-import { linkTokenHash, signInWith } from "../src/auth/sign-in";
+import { signInWith } from "../src/auth/sign-in";
 import { friendsBoard, globalBoard } from "../src/daily/boards";
 import { BACK_SOON } from "../src/platform/maintenance";
 import { addFriend } from "../src/players/friends";
 import type { Player } from "../src/players/player";
-import { findPlayer } from "../src/players/player-repo";
+import { findPlayerByToken } from "../src/players/player-repo";
+import { readPlayerToken } from "../src/players/player-token";
 import { deleteAccount } from "../src/players/players";
-import { accountFor } from "../src/players/resolve-player";
-import { addName, count, db, makePlayer, newToken, setStreak } from "./helpers";
+import { PLAYER_TOKEN_SECRET, addName, count, db, makePlayer, newToken, setStreak } from "./helpers";
+
+const playerOfToken = async (token: string) => findPlayerByToken(db, await readPlayerToken(PLAYER_TOKEN_SECRET, token));
 
 let n = 0;
 async function call(path: string, init: { method?: string; token?: string; env?: Env } = {}) {
@@ -42,14 +44,14 @@ async function rowsOf(id: number) {
 }
 
 /**
- * A player with something in every table: two devices, a sign-in with its Google profile, a friend, push, invites both
+ * A player with something in every table: a device from before signed tokens, a sign-in with its Google profile, a friend, push, invites both
  * ways, a Daily game with a name found, and what the game before 2.0 kept (a Daily game, Solo progress), which stays in D1 until those tables are dropped.
  */
 async function fullPlayer(pal: Player) {
   const me = await makePlayer("Leaving");
   const second = newToken();
-  await linkTokenHash(db, await sha256Hex(second), me.player.id);
-  await signInWith(db, "google", `sub-${me.player.account_id}`, me.hash);
+  await db.prepare("INSERT INTO devices (token_hash, player_id, created_at) VALUES (?, ?, 0)").bind(await sha256Hex(second), me.player.id).run();
+  await signInWith(db, "google", `sub-${me.player.account_id}`, me.player.account_id);
   await saveIdentityProfile(db, "google", `sub-${me.player.account_id}`, { email: "leaving@example.com", name: "Leaving Player", pictureUrl: "https://lh3.googleusercontent.com/a/leaving" });
   await addFriend(db, me.player, pal.friend_code);
   await setStreak(me.player.id, 3, 3, 300);
@@ -74,12 +76,12 @@ describe("deleteAccount", () => {
   it("removes every row of the account, from every table, in one statement", async () => {
     const pal = await makePlayer("Pal");
     const me = await fullPlayer(pal.player);
-    expect(await deleteAccount(db, me.token)).toBe(me.player.account_id);
+    expect(await deleteAccount(db, me.player)).toBe(true);
     expect(await rowsOf(me.player.id)).toEqual({ players: 0, devices: 0, identities: 0, friends: 0, daily_results: 0, daily_games: 0, daily_finds: 0, push_subscriptions: 0, room_invites: 0, solo_progress: 0 });
     expect(await count("players", "account_id = ?", me.player.account_id)).toBe(0);
     // Neither device finds it any more.
-    expect(await findPlayer(db, me.token)).toBeNull();
-    expect(await findPlayer(db, me.second)).toBeNull();
+    expect(await playerOfToken(me.token)).toBeNull();
+    expect(await playerOfToken(me.second)).toBeNull();
   });
 
   it("leaves other players alone, and is gone from friends' boards and the leaderboard", async () => {
@@ -90,29 +92,19 @@ describe("deleteAccount", () => {
     expect((await globalBoard(db, pal.player, dayNumber(streakDay), streakDay)).streaks.map((r) => r.id)).toContain(me.player.friend_code);
     const palBefore = await rowsOf(pal.player.id);
 
-    await deleteAccount(db, me.token);
+    await deleteAccount(db, me.player);
     // The boards cache was dropped in this isolate: the next view reads again.
     expect((await friendsBoard(db, pal.player, dayNumber(streakDay), streakDay)).map((r) => r.id)).toEqual([pal.player.friend_code]);
     expect((await globalBoard(db, pal.player, dayNumber(streakDay), streakDay)).streaks.map((r) => r.id)).not.toContain(me.player.friend_code);
     // Pal keeps everything that was only theirs; only rows shared with the deleted player (friendship, invites) go.
     expect(await rowsOf(pal.player.id)).toEqual({ ...palBefore, friends: 0, room_invites: 0 });
-    expect((await findPlayer(db, pal.token))?.name).toBe("Pal");
+    expect((await playerOfToken(pal.token))?.name).toBe("Pal");
   });
 
-  it("is harmless twice, and for a token without a player", async () => {
+  it("is harmless twice", async () => {
     const me = await makePlayer();
-    expect(await deleteAccount(db, me.token)).toBe(me.player.account_id);
-    expect(await deleteAccount(db, me.token)).toBeNull();
-    expect(await deleteAccount(db, newToken())).toBeNull();
-  });
-
-  it("forgets this isolate's cached account for the token", async () => {
-    const me = await makePlayer();
-    expect((await accountFor(db, me.token, async () => true))?.accountId).toBe(me.player.account_id);
-    await deleteAccount(db, me.token);
-    // Not the deleted id from the cache: the token is a new visitor now.
-    const next = (await accountFor(db, me.token, async () => true))?.accountId;
-    expect(next).not.toBe(me.player.account_id);
+    expect(await deleteAccount(db, me.player)).toBe(true);
+    expect(await deleteAccount(db, me.player)).toBe(false);
   });
 });
 
@@ -124,7 +116,14 @@ describe("DELETE /api/me", () => {
     expect((await rowsOf(me.player.id)).players).toBe(0);
     // Again: still fine, and no player is made just to be deleted.
     expect(await call("/api/me", { method: "DELETE", token: me.token })).toEqual({ status: 200, body: { ok: true, deleted: false, forgetToken: true } });
-    expect(await count("devices", "token_hash = ?", me.hash)).toBe(0);
+    expect(await count("players", "account_id = ?", me.player.account_id)).toBe(0);
+  });
+
+  it("deletes the account of a token from before signed tokens", async () => {
+    const pal = await makePlayer("Pal");
+    const me = await fullPlayer(pal.player);
+    expect(await call("/api/me", { method: "DELETE", token: me.second })).toEqual({ status: 200, body: { ok: true, deleted: true, forgetToken: true } });
+    expect(await rowsOf(me.player.id)).toMatchObject({ players: 0, devices: 0 });
   });
 
   it("needs a token", async () => {

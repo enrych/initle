@@ -8,6 +8,7 @@ export * from "./random";
 export * from "./moderation";
 export * from "./webpush";
 export * from "./signed-json";
+export * from "./jwt";
 export * from "./account";
 export * from "./clock";
 export { phaseClock } from "./rooms/phase-clock";

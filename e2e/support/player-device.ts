@@ -1,4 +1,4 @@
-// Another device of a player: a phone holding nothing of the player but their device token (as after signing in
+// Another device of a player: a phone holding nothing of the player but their token (as after signing in
 // there), whose browser clock stands at the Workers' calendar (TEST_NOW), so the pages read the player's dates on it.
 import type { BrowserContext } from "@playwright/test";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";

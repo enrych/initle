@@ -1,18 +1,17 @@
 // The Daily (#192), through its endpoints: one attempt per player per date on the same initials for everyone, a clock
 // the server keeps (entries count by when it received them), each name once, and an end that counts the date for the
 // streak once, whatever was found.
-import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, sha256Hex, signJson } from "@initle/core";
+import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, signJson } from "@initle/core";
 import { database } from "@initle/db/d1";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { linkTokenHash } from "../src/auth/sign-in";
 import { forgetBoards } from "../src/daily/boards";
 import { startDailyGame } from "../src/daily/daily";
 import { DAILY_GAMES } from "../src/daily/games-repo";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
-import { addName, count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
+import { addName, count, countingDb, db, makePlayer, newToken, setStreak, tokenOf } from "./helpers";
 
 const SECRET = "test-daily-secret";
 const dailyEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -285,8 +284,8 @@ describe("the end", () => {
     await enter(as, "Bad Bunny");
     vi.setSystemTime(endsAt(START));
     const result = await finished(as);
-    const secondDevice = newToken();
-    await linkTokenHash(db, await sha256Hex(secondDevice), player.id);
+    // Signed in there, the other device holds the account's token too.
+    const secondDevice = await tokenOf(player);
     expect((await today({ token: secondDevice })).body).toEqual({ status: "ended", result });
     const me = (await call("GET", "/api/me", { token: secondDevice })).body;
     expect(me).toMatchObject({ streak: 1, lastPlayedDay: TODAY });

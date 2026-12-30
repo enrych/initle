@@ -10,7 +10,7 @@ export default defineConfig(async () => {
   return {
     plugins: [
       // Real D1 and Durable Object bindings from wrangler.jsonc, run inside workerd.
-      cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { TEST_MIGRATIONS: migrations, TEST_NAMES_SEED: namesSeed } } }),
+      cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { TEST_MIGRATIONS: migrations, TEST_NAMES_SEED: namesSeed, PLAYER_TOKEN_SECRET: "test-player-token-secret" } } }),
     ],
     test: { include: ["test/**/*.test.ts"], setupFiles: ["test/setup.ts"] },
   };

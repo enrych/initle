@@ -36,8 +36,9 @@ import { BACK_SOON, writesPaused } from "../platform/maintenance";
 import { TOO_FAST } from "../platform/rate-limits";
 import { timeScale } from "../platform/time-scale";
 import { avatarOf } from "../players/avatar";
-import { type Player, isDeviceToken } from "../players/player";
-import { findPlayer } from "../players/player-repo";
+import type { Player } from "../players/player";
+import { readPlayerToken } from "../players/player-token";
+import { findPlayerByToken } from "../players/player-repo";
 import { InFlightWork } from "./in-flight";
 import { inviteInbox } from "./invite-inbox";
 import { MessageWindows } from "./message-windows";
@@ -448,16 +449,17 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * The player behind a device token. Rooms never create players: only the
+   * The player behind a token. Rooms never create players: only the
    * HTTP path does (GET /api/me, which the client awaits before joining, with its per-IP new-player limit and
    * maintenance gate). A token with no player yet (over that limit, in maintenance, or /api/me too slow) sits as a
-   * guest, exactly as over the limit. Null then, for a malformed token, or if D1 can't answer. Lowercased like readToken.
+   * guest, exactly as over the limit. Null then, for an unreadable token, without the secret to read it, or if D1
+   * can't answer.
    */
   private async findPlayerOfToken(raw: string): Promise<Player | null> {
-    const token = raw.toLowerCase();
-    if (!isDeviceToken(token)) return null;
+    const secret = this.env.PLAYER_TOKEN_SECRET;
+    if (!secret) return null;
     try {
-      return await findPlayer(this.env.DB, token);
+      return await findPlayerByToken(this.env.DB, await readPlayerToken(secret, raw));
     } catch (e) {
       logFailure("findPlayerOfToken failed", e);
       return null;

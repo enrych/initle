@@ -11,9 +11,9 @@ import type { RoundsView } from "./view";
 
 /** Seat ids are short random strings the server makes. */
 const SEAT_ID_MAX = 64;
-/** Device tokens: 32 hex characters today; older ones were shorter. */
+/** Players' tokens: a signed one (a JWT) is about 140 characters; one a device made itself is 32 hex, older ones shorter. */
 const TOKEN_MIN = 8;
-const TOKEN_MAX = 64;
+const TOKEN_MAX = 256;
 
 const SeatId = z.string().min(1).max(SEAT_ID_MAX);
 

@@ -1,17 +1,18 @@
-// The setup step of `pnpm dev` that gives a fresh checkout its local secrets: writes .dev.vars (gitignored) with a
-// random PROGRESS_SECRET when there is none, so Solo, the Daily, rooms and sign-in work locally. An existing file is
-// never touched, and the secret is never printed.
+// The setup step of `pnpm dev` that gives a checkout its local secrets: writes each signing secret missing from
+// .dev.vars (gitignored) as a random value, so players, Solo, the Daily, rooms and sign-in work locally. A secret
+// already there is never changed, and none is ever printed.
 // Usage, from apps/server: tsx scripts/ensure-dev-vars.ts
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { SIGNING_SECRET_NAMES } from "../src/platform/signing-secret";
 
 const DEV_VARS_FILE = ".dev.vars";
 const SECRET_BYTES = 32;
-
-try {
-  // "wx": created only if missing, in the same call that checks, so an existing file is never overwritten.
-  writeFileSync(DEV_VARS_FILE, `PROGRESS_SECRET=${randomBytes(SECRET_BYTES).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
-  console.log(`Created apps/server/${DEV_VARS_FILE} with a new PROGRESS_SECRET.`);
-} catch (e) {
-  if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+const existing = existsSync(DEV_VARS_FILE) ? readFileSync(DEV_VARS_FILE, "utf8") : "";
+const missing = SIGNING_SECRET_NAMES.filter((name) => !new RegExp(`^${name}=`, "m").test(existing));
+if (missing.length) {
+  const separator = existing && !existing.endsWith("\n") ? "\n" : "";
+  const lines = missing.map((name) => `${name}=${randomBytes(SECRET_BYTES).toString("hex")}\n`).join("");
+  appendFileSync(DEV_VARS_FILE, separator + lines, { mode: 0o600 });
+  console.log(`Added ${missing.join(", ")} to apps/server/${DEV_VARS_FILE}.`);
 }

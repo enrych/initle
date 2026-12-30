@@ -16,6 +16,7 @@ import { maintenance, writesPaused } from "./platform/maintenance";
 import { limitRequestByIp } from "./platform/rate-limits";
 import { json, notFound } from "./platform/responses";
 import { today } from "./platform/time-zones";
+import { sendPlayerToken } from "./players/resolve-player";
 import { players } from "./players/routes";
 import { push } from "./push/routes";
 import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders/reminders";
@@ -30,6 +31,7 @@ const ROOM_PATH = "/parties/room/";
 const api = new Hono<{ Bindings: Env }>()
   .use(maintenance)
   .use(d1Session(AUTH_PRIMARY_ONLY))
+  .use(sendPlayerToken)
   .route("/", rooms)
   .route("/", daily)
   .route("/", solo)
