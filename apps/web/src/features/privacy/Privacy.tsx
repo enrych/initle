@@ -73,11 +73,11 @@ export function PrivacyPage() {
             your saved player; deleting your account deletes them.
           </li>
           <li>
-            <b>Feedback (optional):</b> when you send feedback (Send feedback, on the home screen, in the account sheet or in a room's menu), we keep what you
+            <b>Feedback (optional):</b> when you send feedback (Send feedback, on the home screen, in the account sheet or in a room's menu), we receive what you
             wrote, its kind (bug, idea or other), the contact you add if any, and, so we can find the problem: the page you sent it from (its path, such as /daily),
             the app version, your device's operating system and browser (such as iOS and Safari, worked out on our server from what your browser reports; that
-            report itself is not kept), and the room code or Daily date if you sent it from one. It is stored with your player and emailed to us through
-            Cloudflare's email service. We use it only to fix bugs, improve Initle and, if you left a contact, reply to you.
+            report itself is not kept), and the room code or Daily date if you sent it from one. It is emailed to us through Cloudflare's email service and not
+            stored in our database or linked to your player: the email is the only copy. We use it only to fix bugs, improve Initle and, if you left a contact, reply to you.
           </li>
         </ul>
 
@@ -118,8 +118,7 @@ export function PrivacyPage() {
             <b>The review queue:</b> it never knew who typed an entry, so nothing in it is yours to delete.
           </li>
           <li>
-            <b>Feedback you sent:</b> it is a message to us, so we keep it, no longer linked to any player, along with the copy in our email. To have it
-            deleted too, ask us (see Contact).
+            <b>Feedback you sent:</b> it is an email to us, never linked to your player, so we keep it. To have it deleted too, ask us (see Contact).
           </li>
           <li>
             <b>Your other devices:</b> another device you played this player on keeps what its own browser stored (such as your nickname) until you clear its site data; on our server
