@@ -34,7 +34,7 @@ Initle 2.0 ([#135](https://github.com/enrych/initle/issues/135)) replaces the ga
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron rebuilds the playable initials when a rebuild is asked for, picks the next Dailies, prunes the review queue and queues the streak reminders.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends and the names index; each player's open room invites live in their own invite inbox, a Durable Object that empties as invites are answered or their rooms end. An hourly cron rebuilds the playable initials when a rebuild is asked for, picks the next Dailies, prunes the review queue and queues the streak reminders.
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ pnpm dev     # first run: writes apps/server/.dev.vars; applies migrations and t
 
 Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173. In dev the Worker serves no app of its own: `pnpm dev` empties `apps/web/dist` (an old build there would crash against the current API), and a page on :8787 sends you to the same page on :5173.
 
-The Worker needs `PLAYER_TOKEN_SECRET`: it signs every player's token, so without it no request can be told who it is (503). Changing it signs everyone out: each device starts again as a new guest. Features stay off without their secrets: Solo, the Daily, rooms and Google sign-in need `PROGRESS_SECRET` (it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback emails need `FEEDBACK_TO` (feedback is still stored). Both signing secrets are any long random string, set in production with `wrangler secret put`; `pnpm dev` adds a random one for each that `apps/server/.dev.vars` (gitignored) lacks, and never changes one already there. See `apps/server/src/env.d.ts`.
+The Worker needs `PLAYER_TOKEN_SECRET`: it signs every player's token, so without it no request can be told who it is (503). Changing it signs everyone out: each device starts again as a new guest. Features stay off without their secrets: Solo, the Daily, rooms and Google sign-in need `PROGRESS_SECRET` (it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback needs `FEEDBACK_TO` (it is only emailed, never stored). Both signing secrets are any long random string, set in production with `wrangler secret put`; `pnpm dev` adds a random one for each that `apps/server/.dev.vars` (gitignored) lacks, and never changes one already there. See `apps/server/src/env.d.ts`.
 
 ### Tests
 

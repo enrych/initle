@@ -125,7 +125,7 @@ self.addEventListener("notificationclick", (event) => {
     event.waitUntil(
       token()
         .then((t) => t && fetchWithTimeout(`/api/invites/${encodeURIComponent(msg.inviteId)}/decline`, { method: "POST", headers: { [TOKEN_HEADER]: t } }))
-        // Offline: the invite simply expires.
+        // Offline: the invite stays until its room ends.
         .catch(() => {}),
     );
     return;

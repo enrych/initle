@@ -7,7 +7,7 @@ import { parseBody, readJson, readOptionalJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import type { Player } from "../players/player";
 import { type PlayerContext, type PlayerEnv, limit, player, requirePlayer, requireToken } from "../players/resolve-player";
-import { INVITE_ID_RE, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
+import { INVITE_ID_RE, NO_SUCH_INVITE, answerInvite, inviteTargets, inviteToRoom, listInvites, recordInvites } from "./invites";
 import { CREATE_ROOM_INVALID, CreateRoomRequest, INVITE_FRIENDS_INVALID, InviteFriendsRequest } from "./requests";
 
 /** Random codes tried before a new room gives up. */
@@ -63,6 +63,6 @@ export const rooms = new Hono<PlayerEnv>()
   })
   .post("/api/invites/:id/:answer{accept|decline}", limit("invite-answer"), async (c) => {
     const id = c.req.param("id");
-    if (!INVITE_ID_RE.test(id)) return error(404, "No such invite.");
+    if (!INVITE_ID_RE.test(id)) return error(404, NO_SUCH_INVITE);
     return json(await answerInvite(c.env, ctxOf(c), c.var.player!, id, c.req.param("answer") === "accept" ? "accepted" : "declined"));
   });

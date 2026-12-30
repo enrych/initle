@@ -23,6 +23,7 @@ import { type ReminderMessage, deliverReminders, queueReminders } from "./remind
 import { rooms } from "./rooms/routes";
 import { solo } from "./solo/routes";
 
+export { InviteInbox } from "./rooms/invite-inbox";
 export { Room } from "./rooms/room";
 
 const ROOM_PATH = "/parties/room/";

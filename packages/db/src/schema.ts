@@ -181,6 +181,7 @@ export const pushSubscriptions = sqliteTable(
 /** The answers an invite can hold; "open" until the invitee answers. */
 export const INVITE_STATUSES = ["open", "accepted", "declined"] as const;
 
+/** Neither read nor written: a player's invites live in their inbox (apps/server/src/rooms/invite-inbox.ts) until the table is dropped. */
 export const roomInvites = sqliteTable(
   "room_invites",
   {
@@ -268,6 +269,7 @@ export const dailyResults = sqliteTable(
 /** What a piece of feedback is about (@initle/core FeedbackKind). */
 export const FEEDBACK_KINDS = ["bug", "idea", "other"] as const;
 
+/** Nothing reads or writes it since feedback is only emailed: it stays until one release after the switch, as the tables of the game before 2.0 do. */
 export const feedback = sqliteTable(
   "feedback",
   {

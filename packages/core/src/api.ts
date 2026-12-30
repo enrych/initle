@@ -103,17 +103,19 @@ export type AccountStatus = { providers: SignInProvider[]; available: SignInProv
  */
 export type PendingSignIn = { account: { name: string; avatar: Avatar; streak: number }; friends: number };
 
-/** A row of GET /api/invites: an open invite into a live room. */
-export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number; expiresAt: number };
+/** A row of GET /api/invites: an open invite into a live room. It lasts as long as the room. */
+export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number };
 
 /** What a piece of feedback is about. */
 export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as const;
 export type FeedbackKind = (typeof FeedbackKind)[keyof typeof FeedbackKind];
 export const FEEDBACK_KINDS = Object.values(FeedbackKind);
 
-/** The longest message and contact a player may send (the feedback table checks the same limits). */
+/** The longest message and contact a player may send. */
 export const FEEDBACK_MESSAGE_MAX = 1000;
 export const FEEDBACK_CONTACT_MAX = 200;
+/** What the player is told when their feedback didn't reach us: the form keeps their text so they can send it again. */
+export const FEEDBACK_NOT_SENT = "Couldn't send that. Try again.";
 
 /**
  * POST /api/feedback. The context is non-personal and filled in by the app: the page path (no query), the app's build,

@@ -90,7 +90,7 @@ function ConnectedRoom({ code, invite, onBadName }: { code: string; invite: stri
   const joined = !!conn.view?.me;
 
   // Accept only once seated, so "Bo is in!" never goes out for a join that failed (full, removed, ended).
-  // An expired invite still answers with the room; the seat is what counts.
+  // An invite already gone from the inbox fails here; the seat is what counts.
   const accepted = useRef(false);
   useEffect(() => {
     if (!joined || !invite || accepted.current) return;
