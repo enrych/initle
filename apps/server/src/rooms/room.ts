@@ -17,6 +17,7 @@ import {
   type IndexedName,
   type InviteTarget,
   type OpenRound,
+  type RoomInvite,
   type RoomStatus,
   type RoundsAction,
   type KickedEvent,
@@ -38,6 +39,7 @@ import { avatarOf } from "../players/avatar";
 import { type Player, isDeviceToken } from "../players/player";
 import { findPlayer } from "../players/player-repo";
 import { InFlightWork } from "./in-flight";
+import { inviteInbox } from "./invite-inbox";
 import { MessageWindows } from "./message-windows";
 import { EntryBudgets, checkEntryInTime, readEntryReceipt, roomSigningSecret } from "./round-entries";
 import { findRoundMisses } from "./round-misses";
@@ -405,8 +407,26 @@ export class Room extends Server<Env> {
 
   /** Nobody is here and nothing is timed: the room is forgotten, so its code can be used again. */
   private async forgetRoom() {
+    const invites = this.state.invites;
+    // Forgotten before the inboxes are told: a socket arriving while they are finds no room, not one being wiped.
     await this.ctx.storage.deleteAll();
     this.state = initialRoundsRoom(this.name);
+    await this.endOpenInvites(invites);
+  }
+
+  /**
+   * An invite lives as long as its room: each open one leaves its invitee's inbox. One that can't be told is dropped
+   * by the inbox's own backstop.
+   */
+  private async endOpenInvites(invites: RoomInvite[]) {
+    const open = invites.filter((invite) => invite.status === "open");
+    await Promise.all(
+      open.map((invite) =>
+        inviteInbox(this.env, invite.accountId)
+          .takeInvite(invite.id)
+          .catch((e) => logFailure("Ending a room's invite failed", e)),
+      ),
+    );
   }
 
   /**

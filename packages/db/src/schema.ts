@@ -178,6 +178,7 @@ export const pushSubscriptions = sqliteTable(
 /** The answers an invite can hold; "open" until the invitee answers. */
 export const INVITE_STATUSES = ["open", "accepted", "declined"] as const;
 
+/** Neither read nor written: a player's invites live in their inbox (apps/server/src/rooms/invite-inbox.ts) until the table is dropped. */
 export const roomInvites = sqliteTable(
   "room_invites",
   {

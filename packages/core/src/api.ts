@@ -103,8 +103,8 @@ export type AccountStatus = { providers: SignInProvider[]; available: SignInProv
  */
 export type PendingSignIn = { account: { name: string; avatar: Avatar; streak: number }; friends: number };
 
-/** A row of GET /api/invites: an open invite into a live room. */
-export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number; expiresAt: number };
+/** A row of GET /api/invites: an open invite into a live room. It lasts as long as the room. */
+export type MyInvite = { id: string; room: string; from: { id: string; name: string; avatar: Avatar }; at: number };
 
 /** What a piece of feedback is about. */
 export const FeedbackKind = { BUG: "bug", IDEA: "idea", OTHER: "other" } as const;

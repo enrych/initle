@@ -15,7 +15,7 @@ export const myInvites = () => call<{ invites: MyInvite[] }>("/api/invites").the
 
 const answerInvite = (id: string, answer: "accept" | "decline") => call<InviteAnswer>(`/api/invites/${encodeURIComponent(id)}/${answer}`, { method: "POST" });
 
-/** An expired invite still answers with its room ("expired"): the code works anyway. */
+/** An invite answered once leaves the inbox: answering it again is a 404. */
 export const acceptInvite = (id: string) => answerInvite(id, "accept");
 export const declineInvite = (id: string) => answerInvite(id, "decline");
 

@@ -25,15 +25,18 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/parties/*"]
   },
+  // Room: one per room code. InviteInbox: one per player (players.account_id), their open room invites.
   "durable_objects": {
     "bindings": [
-      { "name": "Room", "class_name": "Room" }
+      { "name": "Room", "class_name": "Room" },
+      { "name": "InviteInbox", "class_name": "InviteInbox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Hub"] },
-    { "tag": "v3", "deleted_classes": ["Hub"] }
+    { "tag": "v3", "deleted_classes": ["Hub"] },
+    { "tag": "v4", "new_sqlite_classes": ["InviteInbox"] }
   ],
   // Rate limit budgets (Workers Rate Limiting binding). Which action uses which, and why these numbers: src/platform/rate-limits.ts.
   // A room socket's connects are limited here, per IP; its messages inside the Room. New namespace ids: 1001/1002 were
