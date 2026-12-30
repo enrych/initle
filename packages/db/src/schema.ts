@@ -124,10 +124,13 @@ export const devices = sqliteTable(
   (t) => [index("devices_player_id").on(t.player_id)],
 );
 
+/** The sign-in providers a saved sign-in may be from (the identities_provider check). */
+export const SIGN_IN_PROVIDERS = ["google"] as const;
+
 export const identities = sqliteTable(
   "identities",
   {
-    provider: text().notNull(),
+    provider: text({ enum: SIGN_IN_PROVIDERS }).notNull(),
     subject: text().notNull(),
     player_id: integer()
       .notNull()
