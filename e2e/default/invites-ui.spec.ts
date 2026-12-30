@@ -3,7 +3,8 @@
 // - Push, with the push stand-in as the browser's push service: turning invite notifications on and off from the
 //   account sheet saves and removes this browser's push subscription, the page mirrors the player token into IndexedDB
 //   for the service worker, and a friend's invite reaches the stand-in as a real encrypted push and, handed to the
-//   service worker, shows up in the open page.
+//   service worker, shows up in the open page. A subscription the browser rotates while the app is closed is saved
+//   by the service worker for the same player, in place of the old one.
 // - Play with friends: Ada picks Bo on /play and starts a room, the lobby shows Bo invited, Bo plays the invite from
 //   Home's Invites strip and lands in the room, Ada's lobby lists Bo, and Ada invites Cy from the room code in the
 //   header. Guests get no picker. An invite to a room that has ended says so and never makes a room.
@@ -11,9 +12,10 @@
 //   browser blocks notifications, and the lobby's "Notified ✓" / "Won't get a buzz" per invite.
 // - On an iPhone outside the Home Screen, install steps show only when the Worker has a VAPID key.
 import { DAY_MS, FRIEND_CODE_RE, INVITE_TTL_MS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_RE, SECOND_MS } from "@initle/core";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page, Worker } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { apiClient, createPlayer, newToken, okBody, type ApiPlayer } from "../support/api";
+import { apiClient, createPlayer, newToken, okBody, type ApiClient, type ApiPlayer } from "../support/api";
+import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test, type NewContext } from "../support/fixtures";
 import { openPushProfile, subscribedServerKey, useStandInPushService } from "../support/push-browser";
@@ -158,6 +160,87 @@ async function turnNotificationsOff(page: Page, endpoint: string) {
   expect(JSON.parse(res.request().postData()!).endpoint).toBe(endpoint);
   await expect(notificationsSwitch(page, false)).toBeVisible();
   expect(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()))).toBeNull();
+}
+
+test("push: a subscription the browser rotates is saved by the service worker for the same player, the old one removed", async ({ baseURL, playwright, channel, push }) => {
+  const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
+  try {
+    const api = apiClient(baseURL!, { token: await storedToken(page) });
+    const old = await saveNewSubscription(api, `${push.url}/old`);
+    const rotated = await newSubscription(`${push.url}/rotated`);
+    await rotateSubscription(await serviceWorker(context), old, rotated);
+    expect(await savedEndpoints(api)).toEqual([rotated.endpoint]);
+  } finally {
+    await close();
+  }
+});
+
+test("push: a rotation without a new subscription re-subscribes with the Worker's key, then saves it", async ({ baseURL, playwright, channel, push }) => {
+  const vapidKey = await expectPushKey(baseURL!);
+  const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
+  try {
+    const api = apiClient(baseURL!, { token: await storedToken(page) });
+    const old = await saveNewSubscription(api, `${push.url}/old`);
+    const rotated = await newSubscription(`${push.url}/rotated`);
+    const worker = await serviceWorker(context);
+    await useStandInPushServiceInWorker(worker, rotated);
+    await rotateSubscription(worker, old, null);
+    expect(await workerSubscribedServerKey(worker), "re-subscribed with the Worker's key").toBe(vapidKey);
+    expect(await savedEndpoints(api)).toEqual([rotated.endpoint]);
+  } finally {
+    await close();
+  }
+});
+
+/** A new subscription at `endpoint`, saved for `api`'s player as the page would. */
+async function saveNewSubscription(api: ApiClient, endpoint: string): Promise<Subscription> {
+  const subscription = await newSubscription(endpoint);
+  okBody(await api.post("/api/push", { endpoint: subscription.endpoint, keys: subscription.keys }), "the subscription saved");
+  return subscription;
+}
+
+const serviceWorker = async (context: BrowserContext): Promise<Worker> => context.serviceWorkers()[0] ?? context.waitForEvent("serviceworker");
+
+/**
+ * What the service worker does on `pushsubscriptionchange`, with the browser's old subscription and its new one (null:
+ * the browser made none). Run directly: a synthetic event can't wait for the work it starts.
+ */
+async function rotateSubscription(worker: Worker, old: Subscription, rotated: Subscription | null) {
+  await worker.evaluate(
+    ([oldEndpoint, rotatedJson]) => {
+      const asBrowserSubscription = (json: PushSubscriptionJSON) => ({ endpoint: json.endpoint, options: {}, toJSON: () => json });
+      // A classic service worker script's functions are globals.
+      const save = (self as unknown as { saveRotatedSubscription: (old: unknown, rotated: unknown) => Promise<void> }).saveRotatedSubscription;
+      return save({ endpoint: oldEndpoint, options: {} }, rotatedJson && asBrowserSubscription(rotatedJson));
+    },
+    [old.endpoint, rotated && { endpoint: rotated.endpoint, expirationTime: null, keys: rotated.keys }] as const,
+  );
+}
+
+/** From now on the service worker's PushManager hands out `subscription`, and keeps the server key it subscribes with. */
+async function useStandInPushServiceInWorker(worker: Worker, subscription: Subscription) {
+  const json = { endpoint: subscription.endpoint, expirationTime: null, keys: subscription.keys };
+  await worker.evaluate((standIn) => {
+    PushManager.prototype.subscribe = async (options?: PushSubscriptionOptionsInit) => {
+      (self as unknown as StandInScope).subscribedWith = Array.from(new Uint8Array(options!.applicationServerKey as ArrayBuffer));
+      return { endpoint: standIn.endpoint, options, toJSON: () => standIn } as unknown as PushSubscription;
+    };
+  }, json);
+}
+
+type StandInScope = { subscribedWith?: number[] };
+
+/** The server key (base64url) the service worker subscribed with at the stand-in; null when it hasn't. */
+async function workerSubscribedServerKey(worker: Worker): Promise<string | null> {
+  const key = await worker.evaluate(() => (self as unknown as StandInScope).subscribedWith ?? null);
+  return key && Buffer.from(key).toString("base64url");
+}
+
+/** The push endpoints the server has for `api`'s player. */
+async function savedEndpoints(api: ApiClient): Promise<string[]> {
+  const me = okBody(await api.get("/api/me"), "the profile");
+  const rows = await queryDatabase("default", "SELECT s.endpoint FROM push_subscriptions s JOIN players p ON p.id = s.player_id WHERE p.friend_code = ?", [me.id]);
+  return rows.map((row) => String(row.endpoint));
 }
 
 /** A saved player on an iPhone, outside the Home Screen, opening Play with friends. */
