@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
 import { addFriend, removeFriend } from "../src/players/friends";
 import { liveStreak } from "../src/players/player";
-import { findPlayer } from "../src/players/player-repo";
+import { findPlayerByAccountId } from "../src/players/player-repo";
 import { saveProfile, TOO_MANY } from "../src/players/players";
 import { count, db, makePlayer, newToken, setStreak } from "./helpers";
 
@@ -27,27 +27,28 @@ describe("players", () => {
     expect(player.current_streak).toBe(0);
   });
 
-  it("finds the player by token, and updates (not duplicates) on a second upsert", async () => {
-    const { player, token } = await makePlayer("Ann");
-    expect((await findPlayer(db, token))?.id).toBe(player.id);
-    const res = await saveProfile(db, token, { name: "Annie" }, async () => true);
+  it("finds the player by account id, and updates (not duplicates) on a second save", async () => {
+    const { player } = await makePlayer("Ann");
+    expect((await findPlayerByAccountId(db, player.account_id))?.id).toBe(player.id);
+    const before = await count("players");
+    const res = await saveProfile(db, player, { name: "Annie" }, async () => true);
     expect(res).toMatchObject({ id: player.id, account_id: player.account_id, name: "Annie" });
-    expect((await findPlayer(db, token))?.name).toBe("Annie");
-    expect(await count("devices", "player_id = ?", player.id)).toBe(1);
+    expect((await findPlayerByAccountId(db, player.account_id))?.name).toBe("Annie");
+    expect(await count("players")).toBe(before);
   });
 
   it("refuses new players over the limit, but still lets existing ones update", async () => {
-    const t = newToken();
-    await expect(saveProfile(db, t, { name: "Bob" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY, code: "TOO_MANY_PLAYERS" });
-    expect(await findPlayer(db, t)).toBeNull();
-    const { token } = await makePlayer("Cy");
-    expect(await saveProfile(db, token, { name: "Cyrus" }, async () => false)).toMatchObject({ name: "Cyrus" });
+    const before = await count("players");
+    await expect(saveProfile(db, null, { name: "Bob" }, async () => false)).rejects.toMatchObject({ status: 429, message: TOO_MANY, code: "TOO_MANY_PLAYERS" });
+    expect(await count("players")).toBe(before);
+    const { player } = await makePlayer("Cy");
+    expect(await saveProfile(db, player, { name: "Cyrus" }, async () => false)).toMatchObject({ name: "Cyrus" });
   });
 
   it("rejects a bad name without creating anything", async () => {
-    const t = newToken();
-    await expect(saveProfile(db, t, { name: "   " }, async () => true)).rejects.toMatchObject({ status: 400 });
-    expect(await findPlayer(db, t)).toBeNull();
+    const before = await count("players");
+    await expect(saveProfile(db, null, { name: "   " }, async () => true)).rejects.toMatchObject({ status: 400 });
+    expect(await count("players")).toBe(before);
   });
 });
 
@@ -108,14 +109,14 @@ describe("globalBoard", () => {
 
   it("keeps the board 10 s for every viewer (#93), and drops this isolate's copy when a player is renamed", async () => {
     const today = 900;
-    const { player: shy, token } = await makePlayer("shy");
+    const { player: shy } = await makePlayer("shy");
     await setStreak(shy.id, 5, 5, today);
     forgetBoards();
     expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     const late = (await makePlayer("late")).player;
     await setStreak(late.id, 8, 8, today);
     expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
-    await saveProfile(db, token, { name: "bold" }, async () => false);
+    await saveProfile(db, shy, { name: "bold" }, async () => false);
     expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late", "bold"]);
   });
 });

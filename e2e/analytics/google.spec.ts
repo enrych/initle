@@ -11,6 +11,8 @@ import { COMMON_PROPERTIES, GAME_OPENED, type PostHogStub } from "../support/stu
 
 const PRODUCTION_ORIGIN = "https://initle.enry.ch";
 const STATE_COOKIE = "initle_g";
+/** Where the callback leaves the token of the player signed into, for the page to take. */
+const SIGNED_IN_COOKIE = "initle_gt";
 /** The cookie's name over https, where the __Host- prefix applies. */
 const SECURE_STATE_COOKIE = `__Host-${STATE_COOKIE}`;
 const ALIAS_EVENT = "$create_alias";
@@ -40,19 +42,24 @@ async function startSignIn(device: Device): Promise<SignInStart> {
   return { url, state: url.searchParams.get("state")!, cookie };
 }
 
-/** What the browser does when Google sends it back: the `google` result the app is shown. */
-async function finishSignIn(baseURL: string, params: Record<string, string>, cookie: string | null) {
+/**
+ * What the browser of `device` does when Google sends it back: the `google` result the app is shown. Signed in, the
+ * page then takes the token of the player it is now from the cookie the callback left, as the app does.
+ */
+async function finishSignIn(baseURL: string, device: Device, params: Record<string, string>, cookie: string | null) {
   const res = await fetch(`${baseURL}/api/auth/google/callback?${new URLSearchParams(params)}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
   expect(res.status).toBe(302);
   const back = new URL(res.headers.get("location")!);
   expect(back.pathname).toBe("/friends");
+  const signedIn = res.headers.getSetCookie().find((c) => c.startsWith(`${SIGNED_IN_COOKIE}=`));
+  if (signedIn) okBody(await device.api.post("/api/auth/google/finish", {}, { headers: { cookie: signedIn.split(";")[0]! } }), "taking the token");
   return back.searchParams.get("google");
 }
 
 /** Continue with Google as `googleUser`, start to finish. */
 async function signIn(baseURL: string, device: Device, googleUser: string) {
   const start = await startSignIn(device);
-  return finishSignIn(baseURL, { code: googleUser, state: start.state }, start.cookie);
+  return finishSignIn(baseURL, device, { code: googleUser, state: start.state }, start.cookie);
 }
 
 /**
@@ -105,11 +112,11 @@ test("a new account: saved to the device's player, each state works once, only i
   const device = await newDevice(baseURL!, "Tester A");
   const start = await startSignIn(device);
   // Someone else's browser (no cookie) opening the link links nothing, and doesn't spoil it for this browser.
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, null)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, null)).toBe("expired");
   expect(await isSignedIn(device)).toBe(false);
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, start.cookie)).toBe("ok");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, start.cookie)).toBe("ok");
   expect(await isSignedIn(device)).toBe(true);
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, start.cookie)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, start.cookie)).toBe("expired");
   expect(await playerOf(device)).toBe(device.id);
   expect(await signIn(baseURL!, device, alice)).toBe("ok");
 });
@@ -142,8 +149,7 @@ test("signing out: the device forgets the player, which stays and can be signed 
   expect(await signIn(baseURL!, a, alice)).toBe("ok");
   expect(await signIn(baseURL!, b, alice)).toBe("ok");
   expect((await signOut(b)).status).toBe(200);
-  // The app starts a new guest with a new token; the old token alone just gets a new guest player.
-  expect(await playerOf(b)).not.toBe(a.id);
+  // The app drops the token and starts again as a new guest; the player stays and can be signed back into.
   expect((await apiClient(baseURL!).get(`/api/players/${a.id}`)).status).toBe(200);
   expect(await playerOf(a)).toBe(a.id);
   const fresh = await newDevice(baseURL!, "Tester B2");
@@ -154,10 +160,10 @@ test("signing out: the device forgets the player, which stays and can be signed 
 test("failures at Google: cancelled, a rejected code, another app's token, an unknown state", async ({ baseURL, google: _google }) => {
   const device = await newDevice(baseURL!, "Tester C");
   const cancelled = await startSignIn(device);
-  expect(await finishSignIn(baseURL!, { error: "access_denied", state: cancelled.state }, cancelled.cookie)).toBe("denied");
+  expect(await finishSignIn(baseURL!, device, { error: "access_denied", state: cancelled.state }, cancelled.cookie)).toBe("denied");
   expect(await signIn(baseURL!, device, REJECTED_CODE)).toBe("failed");
   expect(await signIn(baseURL!, device, OTHER_APP_CODE)).toBe("failed");
-  expect(await finishSignIn(baseURL!, { code: newGoogleUser("carol"), state: "0".repeat(32) }, `${STATE_COOKIE}=abc`)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: newGoogleUser("carol"), state: "0".repeat(32) }, `${STATE_COOKIE}=abc`)).toBe("expired");
   expect(await isSignedIn(device)).toBe(false);
 });
 

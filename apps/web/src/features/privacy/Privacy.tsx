@@ -26,7 +26,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <b>Your player:</b> from your first visit we keep a player for you on our server: your nickname (a suggested one until you pick your own), a public friend code, a
-            private random account ID that is never shown to anyone, a random device ID (hashed), your friends list, your streaks, your time zone (so your Daily and its
+            private random account ID that is never shown to anyone (your device holds it in the token our server signs to recognise you), your friends list, your streaks, your time zone (so your Daily and its
             reminder follow your own midnight) and when you last opened Initle.
           </li>
           <li>
@@ -97,7 +97,7 @@ export function PrivacyPage() {
         <h2 className="font-display text-xl">Deleting your account</h2>
         <p>
           Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
-          nickname, friend code, private account ID, device IDs, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
+          nickname, friend code, private account ID, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
           your friends' lists), Daily games with the names you found, and streaks (so you leave the boards), anything kept from Initle before 2.0, room invites you sent
           or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).

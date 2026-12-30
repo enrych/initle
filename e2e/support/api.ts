@@ -9,6 +9,8 @@ import { expect } from "@playwright/test";
 
 export const CLIENT_IP_HEADER = "cf-connecting-ip";
 
+/** A token the Worker signed: a JWT, three base64url parts. */
+export const SIGNED_TOKEN_RE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 export const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const ipFrom = (bytes: Uint8Array) => `10.${bytes[0]}.${bytes[1]}.${bytes[2]}`;
@@ -31,23 +33,31 @@ export const fetchAsDevice: typeof fetch = (input, init = {}) => {
 export type ApiResponse = { status: number; ok: boolean; headers: Headers; text: string; body: any };
 export type ApiClientOptions = { token?: string; ip?: string; headers?: Record<string, string> };
 
-/** Calls to the Worker at `baseURL` as one device: its token, IP and extra headers on every request. */
-export function apiClient(baseURL: string, { token, ip, headers = {} }: ApiClientOptions = {}) {
+/**
+ * Calls to the Worker at `baseURL` as one device: its token, IP and extra headers on every request. Like the app, it
+ * keeps the player's token the Worker hands back, and its IP stays the one of the token it started with.
+ */
+export function apiClient(baseURL: string, { token: startToken, ip, headers = {} }: ApiClientOptions = {}) {
   const deviceHeaders: Record<string, string> = { "content-type": "application/json", ...headers };
-  if (token) deviceHeaders[TOKEN_HEADER] = token;
-  if (ip) deviceHeaders[CLIENT_IP_HEADER] = ip;
+  let token = startToken;
+  const deviceIp = ip ?? (startToken ? ipForToken(startToken) : undefined);
+  if (deviceIp) deviceHeaders[CLIENT_IP_HEADER] = deviceIp;
   const request = async (method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<ApiResponse> => {
     const res = await fetchAsDevice(baseURL + path, {
       ...init,
       method,
-      headers: { ...deviceHeaders, ...(init.headers as Record<string, string> | undefined) },
+      headers: { ...deviceHeaders, ...(token ? { [TOKEN_HEADER]: token } : {}), ...(init.headers as Record<string, string> | undefined) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    token = res.headers.get(TOKEN_HEADER) ?? token;
     const text = await res.text();
     return { status: res.status, ok: res.ok, headers: res.headers, text, body: parseJson(text) };
   };
   return {
-    token,
+    /** The token the device holds now: the Worker's signed one once it has handed it over. */
+    get token() {
+      return token;
+    },
     get: (path: string, init?: RequestInit) => request("GET", path, undefined, init),
     post: (path: string, body?: unknown, init?: RequestInit) => request("POST", path, body, init),
     delete: (path: string, body?: unknown) => request("DELETE", path, body),
@@ -71,11 +81,11 @@ export function okBody(res: ApiResponse, what: string) {
 
 export type ApiPlayer = { name: string; token: string; id: string; api: ApiClient; me: Me };
 
-/** A player made over HTTP: a fresh token and its profile. */
+/** A player made over HTTP: a new device's profile, and the signed token the Worker handed it. */
 export async function createPlayer(baseURL: string, name: string, options: Omit<ApiClientOptions, "token"> = {}): Promise<ApiPlayer> {
-  const token = newToken();
-  const api = apiClient(baseURL, { ...options, token });
+  const api = apiClient(baseURL, { ...options, token: newToken() });
   const me = okBody(await api.post("/api/me", { name }), `creating ${name}`);
   expect(me.id).toMatch(FRIEND_CODE_RE);
-  return { name, token, id: me.id, api, me };
+  expect(api.token, `${name}'s signed token`).toMatch(SIGNED_TOKEN_RE);
+  return { name, token: api.token!, id: me.id, api, me };
 }

@@ -1,10 +1,11 @@
-import { dayDate, kindIdOf, type NameKind, sha256Hex, spellingsOf } from "@initle/core";
+import { dayDate, kindIdOf, type NameKind, spellingsOf } from "@initle/core";
 import { SQLiteSyncDialect, type SQL, identities, nameSpellings, names } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
 import { signInWith } from "../src/auth/sign-in";
 import type { Player } from "../src/players/player";
+import { signPlayerToken } from "../src/players/player-token";
 import { saveProfile } from "../src/players/players";
 
 export const db = env.DB;
@@ -46,19 +47,24 @@ export async function addName(wikidataId: number, name: string, fame: number, al
 }
 
 let n = 0;
-/** A fresh random device token (32 hex chars). */
+/** A fresh random token, as a new device makes for itself (32 hex chars). */
 export const newToken = () => (++n).toString(16).padStart(8, "0") + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
-/** A player with its own device token. Returns the token too (to sign in or link it). */
-export async function makePlayer(name = "Tester"): Promise<{ player: Player; token: string; hash: string }> {
-  const token = newToken();
-  const player = await saveProfile(db, token, { name }, async () => true);
-  return { player, token, hash: await sha256Hex(token) };
+/** The secret the test Worker signs players' tokens with (vitest.config.ts). */
+export const PLAYER_TOKEN_SECRET = (env as unknown as Env).PLAYER_TOKEN_SECRET!;
+
+/** The token the server signs for this player. */
+export const tokenOf = (player: Pick<Player, "account_id">) => signPlayerToken(PLAYER_TOKEN_SECRET, player.account_id);
+
+/** A player and the token its device holds. */
+export async function makePlayer(name = "Tester"): Promise<{ player: Player; token: string }> {
+  const player = await saveProfile(db, null, { name }, async () => true);
+  return { player, token: await tokenOf(player) };
 }
 
-/** The device with this token hash signs in with Google as `subject`, whose profile has this photo (null: none). */
-export async function signInWithGoogle(hash: string, subject: string, pictureUrl: string | null) {
-  await signInWith(db, "google", subject, hash);
+/** The device of the player with this account id signs in with Google as `subject`, whose profile has this photo (null: none). */
+export async function signInWithGoogle(accountId: string, subject: string, pictureUrl: string | null) {
+  await signInWith(db, "google", subject, accountId);
   await saveIdentityProfile(db, "google", subject, { email: `${subject}@example.com`, name: `Google Name ${subject}`, pictureUrl });
 }
 

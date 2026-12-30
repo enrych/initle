@@ -5,8 +5,8 @@ export type RoomPhase = "lobby" | "round" | "reveal" | "final";
 export type Seat = {
   id: string;
   /**
-   * What finds this seat again: the server keeps a hash of the device token here, never the token itself. The reducer
-   * only compares these values. Never sent to any client.
+   * What finds this seat again: the server keeps a hash of the token the device sent here, never the token itself.
+   * The reducer only compares these values. Never sent to any client.
    */
   token: string;
   name: string;
@@ -26,7 +26,7 @@ export type Seat = {
 
 export type InviteStatus = "open" | "accepted" | "declined";
 
-/** The account behind a seat, as the server looked it up from the device token: private id and friend code. */
+/** The account behind a seat, as the server looked it up from the token the device sent: private id and friend code. */
 export type SeatAccount = { accountId: string; friendId: string };
 
 /** A friend invited into this room (the Worker keeps the D1 row; this copy is for the lobby). */

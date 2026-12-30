@@ -127,7 +127,7 @@ const keyOf = (game: { player_id: number; daily_date: string }): GameKey => ({ p
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
 
 /** The secret that signs a reveal's receipts: a use case asks for it first, so nothing starts or ends that couldn't be revealed. */
-const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "The Daily");
+const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "The Daily");
 
 /**
  * Today's Daily as the player sees it at `now`: not ready, not started, being played (with `now` as the server's

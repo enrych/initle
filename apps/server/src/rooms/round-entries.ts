@@ -51,7 +51,7 @@ export async function checkEntryInTime(db: D1Database, initials: string, text: s
  */
 export function roomSigningSecret(env: Pick<Env, "PROGRESS_SECRET">): string | null {
   try {
-    return requireSigningSecret(env, SIGNED_FEATURE);
+    return requireSigningSecret(env, "PROGRESS_SECRET", SIGNED_FEATURE);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     return null;

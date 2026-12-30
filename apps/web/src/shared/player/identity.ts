@@ -1,6 +1,10 @@
 import { randomHex, suggestName } from "@initle/core/client";
 import { store } from "../storage/storage";
 
+/**
+ * `token`: the one the server signed for this device's player (a JWT), once it has handed one over; until then, a
+ * random one the device made itself, which the server answers by making a player and handing its token back.
+ */
 export type Identity = { token: string; name: string };
 
 export const IDENTITY_KEY = "initle:identity";
@@ -37,12 +41,24 @@ export function saveIdentity(patch: Partial<Omit<Identity, "token">>): Identity 
   return next;
 }
 
-/** A brand-new guest on this device: new secret token, new name. */
+/** A brand-new guest on this device: a new token of its own and a new name. */
 export function resetIdentity(): Identity {
   const identity: Identity = { token: newToken(), name: suggestName() };
   save(identity);
   return identity;
 }
+
+/**
+ * The server handed back `handed` for a request sent with `sent`: this device plays as that player from now on. Not
+ * when the device has moved on from `sent` meanwhile (signed out, or deleted its account): then it belongs to no one here.
+ */
+export function adoptToken(sent: string, handed: string) {
+  const identity = getIdentity();
+  if (identity.token === sent && handed !== sent) save({ ...identity, token: handed });
+}
+
+/** Whether the server has signed this device's token yet: a signed token is a JWT, three parts joined by dots. */
+export const hasServerToken = () => getIdentity().token.includes(".");
 
 function save(identity: Identity) {
   store.set(IDENTITY_KEY, identity);

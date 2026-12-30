@@ -14,6 +14,11 @@ interface Env {
   VAPID_PRIVATE_KEY?: string;
   /** HMAC key that signs a sign-in's cookies and a Solo game (secret, required in production). Unset: Google sign-in and Solo answer 503. */
   PROGRESS_SECRET?: string;
+  /**
+   * HMAC key that signs every player's token (secret, required). Unset: no request can be told who it is (503).
+   * Changing it signs everyone out: each device starts again as a new guest.
+   */
+  PLAYER_TOKEN_SECRET?: string;
   /** Where feedback is emailed (secret): a verified destination address in Cloudflare Email Service. Unset: feedback answers 502, as a failed send. */
   FEEDBACK_TO?: string;
   /** PostHog project API key (secret). Unset: no analytics are sent. POSTHOG_HOST (wrangler.jsonc) picks the region. */

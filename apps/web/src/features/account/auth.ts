@@ -84,8 +84,10 @@ export async function finishGoogle(): Promise<GoogleOutcome | null> {
   if (!result) return null;
   if (result === GOOGLE_CONFIRM) return loadPendingSignIn();
   if (result !== GOOGLE_SIGNED_IN) return failGoogle(result);
-  // The server has already switched this device. Until we have the new player, nothing may send this
-  // device's old name, so on failure keep `?google=ok` and stop: "Try again" (a reload) retries.
+  // The server has already signed this device in: it takes the token of the player it now is, then that player.
+  // Until we have the new player, nothing may send this device's old name, so on failure keep `?google=ok` and
+  // stop: "Try again" (a reload) retries.
+  await takeSignedInToken();
   const signedIn = await adoptSignedInPlayer();
   clearGoogleResult();
   return signedIn;
@@ -98,7 +100,7 @@ async function loadPendingSignIn(): Promise<GoogleOutcome> {
   return { ok: false, pending };
 }
 
-/** Merge and sign in: the server merges this device's guest into the account; then this device plays as it. */
+/** Merge and sign in: the server merges this device's guest into the account and hands back its token; then this device plays as it. */
 export async function confirmGoogle(): Promise<SignedIn> {
   await postWithPageOrigin("/api/auth/google/confirm");
   return adoptSignedInPlayer();
@@ -126,9 +128,18 @@ function failGoogle(result: string): GoogleOutcome {
   return { ok: false, message: GOOGLE_ERRORS[result as GoogleFailure] ?? GOOGLE_ERRORS.failed };
 }
 
+const SIGNED_IN_NOT_LOADED = "Signed in with Google, but couldn't load your profile. Check your connection and try again.";
+
+/** The token of the player this device is now, which the server kept for it from Google's return (http.ts keeps it). */
+async function takeSignedInToken(): Promise<void> {
+  await postWithPageOrigin("/api/auth/google/finish").catch(() => {
+    throw new ApiError(SIGNED_IN_NOT_LOADED);
+  });
+}
+
 function loadSignedInPlayer(): Promise<Me> {
   return call<Me>("/api/me").catch(() => {
-    throw new ApiError("Signed in with Google, but couldn't load your profile. Check your connection and try again.");
+    throw new ApiError(SIGNED_IN_NOT_LOADED);
   });
 }
 

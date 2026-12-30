@@ -1,21 +1,20 @@
-// A player is identified by a secret device token (sent as `x-initle-token`, stored hashed in `devices`) and shown
-// to others by a public friend code (`players.friend_code`). Each player also has a private, permanent account id
-// (`players.account_id`, a UUIDv7): it is never sent to the browser. `players.id` is the database's own key: it never
-// leaves the server. A Google sign-in's email, name and photo live on its identity (auth/identity-profile.ts), never here:
-// a query reads the photo from there for the player's avatar (photo.ts).
-import { dayDate, localDay, msToMidnight, TOKEN_HEADER } from "@initle/core";
+// A player is identified by a secret token the server signs for their account id (sent as `x-initle-token`,
+// player-token.ts) and shown to others by a public friend code (`players.friend_code`). The account id
+// (`players.account_id`, a UUIDv7) is private and permanent: only the player's own token carries it (readable, not
+// secret from them). `players.id` is the database's own key: it never leaves the server. A Google sign-in's email,
+// name and photo live on its identity (auth/identity-profile.ts), never here: a query reads the photo from there for
+// the player's avatar (photo.ts).
+import { dayDate, localDay, msToMidnight } from "@initle/core";
 import { QueryBuilder, alias, eq, identities, players, sql } from "@initle/db";
 import { calendarNow } from "../platform/calendar";
 import { requestZone, today, UTC_ZONE } from "../platform/time-zones";
 import { type PlayerPhoto, photoColumns } from "./photo";
 import { zoneAfterRequest } from "./time-zone-change";
 
-const TOKEN_RE = /^[0-9a-f]{16,128}$/;
-
 export type Player = PlayerPhoto & {
   /** Internal: never in a response, a room or analytics. */
   id: number;
-  /** Private: never put this in a response or a room view. */
+  /** Private: never put this in a response or a room view. Only the player's own token carries it. */
   account_id: string;
   /** Public: the only id the browser sees. */
   friend_code: string;
@@ -48,17 +47,6 @@ export const PLAYER_COLUMNS = {
   time_zone: playersAsP.time_zone,
   signed_in: sql<number>`EXISTS ${hasSignIn}`,
 };
-
-/** A device token in its canonical form (trimmed, lower case), or null when it isn't one. */
-function normalizeToken(raw: string | null | undefined): string | null {
-  const token = raw?.trim().toLowerCase();
-  return token && TOKEN_RE.test(token) ? token : null;
-}
-
-/** Whether `token` is a device token as stored (already lower case). */
-export const isDeviceToken = (token: string) => TOKEN_RE.test(token);
-
-export const readToken = (req: Request): string | null => normalizeToken(req.headers.get(TOKEN_HEADER));
 
 /** Streak as it stands on day `today` (the player's own today): a streak survives until the day after its last day played ends. */
 export function liveStreak(p: Pick<Player, "current_streak" | "last_daily_date">, today: number): number {

@@ -32,18 +32,20 @@ export default async function globalSetup() {
 
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
-  // A sign-in's cookies are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
+  // Players' tokens and a sign-in's cookies are HMAC-signed: throwaway keys per run (production sets the
+  // PLAYER_TOKEN_SECRET and PROGRESS_SECRET secrets). Every Worker needs the first: without it no request is anyone.
   // TEST_TIME_SCALE divides every game timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
-  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
+  const players = { PLAYER_TOKEN_SECRET: newSecret() };
+  const testing = { ...players, PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
     analytics: { ...full, ...googleSettings(STUB_PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.posthog}`, POSTHOG_KEY },
     // Fail closed: Google sign-in configured, but no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't
     // supply one). No POSTHOG_KEY either, but a PostHog host: analytics must send nothing.
-    nosecret: { ...googleSettings(STUB_PORTS.noSecretGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
-    maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
+    nosecret: { ...players, ...googleSettings(STUB_PORTS.noSecretGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
+    maintenance: { ...players, MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
     // wrangler.jsonc sets the production public key: blanked, the Worker serves none.
     novapid: { ...testing, VAPID_PUBLIC_KEY: "" },
   };
@@ -93,7 +95,8 @@ const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...
 const maintenancePlayerSeed = () => playerSeed({ token: MAINTENANCE_PLAYER_TOKEN, friendCode: "MANTAB", name: "Known", timeZone: null, streak: null });
 
 /**
- * A player and their device, as SQL. `wrangler d1 execute` takes no bound parameters: every value here is made by the
+ * A player and their device, as SQL: a device from before signed tokens, its random token stored hashed in `devices`,
+ * so the suites play through handing such a device its signed token. `wrangler d1 execute` takes no bound parameters: every value here is made by the
  * suites (hex, a UUID, a number, a constant of theirs), never read from outside.
  */
 function playerSeed(player: SeededPlayer) {

@@ -41,6 +41,6 @@ export const daily = new Hono<DailyRoutesEnv>()
   })
   .get("/api/friends", player, async (c) => json({ players: await friendsBoard(c.env.DB, c.var.player, playerToday(c.req.raw, c.var.player)) }))
   .get("/api/leaderboard", async (c) => {
-    const me = await resolvePlayer(c.env, c.req.raw, c.var.player);
+    const me = await resolvePlayer(c);
     return json(await globalBoard(c.env.DB, me, playerToday(c.req.raw, me)));
   });
