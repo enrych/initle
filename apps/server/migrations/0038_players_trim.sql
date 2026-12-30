@@ -28,4 +28,4 @@ BEGIN UPDATE players SET cur_streak = current_streak, last_played_date = last_da
 -- The streak board: the longest live streaks, everyone on it.
 CREATE INDEX players_current_streak ON players(current_streak, last_daily_date);
 -- The hourly reminder job reads the players whose streak runs from yesterday's date, one zone at a time, in id order.
-CREATE INDEX players_streak_due_by_last_daily ON players(last_daily_date, time_zone);
+CREATE INDEX players_last_daily_zone ON players(last_daily_date, time_zone);

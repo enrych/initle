@@ -123,11 +123,11 @@ describe("streak reminders", () => {
     expect((await findDuePlayers(orm, page, 2)).map((r) => r.id)).toEqual(ids.slice(2, 4));
   });
 
-  it("read one range of players_streak_due_by_last_daily per page, never a scan", async () => {
+  it("read one range of players_last_daily_zone per page, never a scan", async () => {
     const page = { type: "page", at: 0, zone: INDIA, date: "2027-06-19", after: 0 } as const;
     const plan = (await explain(sqlOf(findDuePlayers(orm, page, 40)))).join("\n");
-    expect(plan).toMatch(/SEARCH q USING (COVERING )?INDEX players_streak_due_by_last_daily \(last_daily_date=\? AND time_zone=\? AND rowid>\?\)/);
+    expect(plan).toMatch(/SEARCH q USING (COVERING )?INDEX players_last_daily_zone \(last_daily_date=\? AND time_zone=\? AND rowid>\?\)/);
     expect(plan).not.toMatch(/SCAN q/);
-    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_streak_due_by_last_daily \(last_daily_date=\? AND time_zone=\?\)/);
+    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_last_daily_zone \(last_daily_date=\? AND time_zone=\?\)/);
   });
 });

@@ -128,7 +128,7 @@ export const players = sqliteTable(
     check("players_show_photo", sql`show_photo IN (0, 1)`),
     check("players_pending_time_zone_asked_on", sql.raw(`pending_time_zone_asked_on IS NULL OR pending_time_zone_asked_on GLOB ${DATE_GLOB}`)),
     index("players_current_streak").on(t.current_streak, t.last_daily_date),
-    index("players_streak_due_by_last_daily").on(t.last_daily_date, t.time_zone),
+    index("players_last_daily_zone").on(t.last_daily_date, t.time_zone),
     // Unused: the previous Worker's.
     index("players_streak").on(t.show_on_leaderboard, t.cur_streak),
     index("players_streak_due").on(t.last_solved_puzzle_id, t.time_zone),

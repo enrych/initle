@@ -12,7 +12,7 @@
 //    one "page" per such zone: ≤ 3 subrequests.
 // Queue operations (3 per message: write, read, delete) are the other Free limit (10k a day).
 // 3. "page": reads the next PAGE due players of one zone after the last player id the message carries (its cursor), in
-//    id order, from one range of players_streak_due_by_last_daily; queues them as "send" messages of PER_MESSAGE
+//    id order, from one range of players_last_daily_zone; queues them as "send" messages of PER_MESSAGE
 //    players and, if the page was full, the next "page" from its last id: 2 subrequests.
 // 4. "send": reads its players again (skips anyone who played since) and pushes to each one's SUBS_PER_PLAYER newest
 //    browsers: ≤ 8 pushes, so ≤ 1 + 8 + 8 (dead-subscription deletes) = 17 subrequests.
@@ -51,7 +51,7 @@ export function dueZones(now: number, zones: Iterable<string> = allZones()): Map
   return due;
 }
 
-/** Players as the due-player queries name them; they seek players_streak_due_by_last_daily by name (INDEXED BY, in `sql`). */
+/** Players as the due-player queries name them; they seek players_last_daily_zone by name (INDEXED BY, in `sql`). */
 const due = alias(players, "q");
 
 /**
@@ -59,7 +59,7 @@ const due = alias(players, "q");
  * have a browser to send to.
  */
 export const findDuePlayers = (orm: Database, m: Extract<ReminderMessage, { type: "page" }>, page: number) =>
-  orm.all<{ id: number }>(sql`SELECT ${due.id} AS id FROM ${players} ${due} INDEXED BY players_streak_due_by_last_daily
+  orm.all<{ id: number }>(sql`SELECT ${due.id} AS id FROM ${players} ${due} INDEXED BY players_last_daily_zone
     WHERE ${due.last_daily_date} = ${m.date} AND ${due.time_zone} = ${m.zone} AND ${due.id} > ${m.after} AND ${due.current_streak} >= 1
       AND EXISTS (SELECT 1 FROM ${pushSubscriptions} WHERE ${pushSubscriptions.player_id} = ${due.id})
     ORDER BY ${due.id} LIMIT ${page}`);
@@ -71,7 +71,7 @@ async function queue(env: Env, bodies: ReminderMessage[]): Promise<void> {
 /** Of `zones`, those where someone's streak runs from the Daily of `date`: one index seek each, one query. */
 export const zonesWithStreaks = (orm: Database, zones: readonly string[], date: string) =>
   orm.all<{ zone: string }>(sql`SELECT j.value AS zone FROM json_each(${JSON.stringify(zones)}) j
-    WHERE EXISTS (SELECT 1 FROM ${players} ${due} INDEXED BY players_streak_due_by_last_daily WHERE ${due.last_daily_date} = ${date} AND ${due.time_zone} = j.value)`);
+    WHERE EXISTS (SELECT 1 FROM ${players} ${due} INDEXED BY players_last_daily_zone WHERE ${due.last_daily_date} = ${date} AND ${due.time_zone} = j.value)`);
 
 /** The Cron Trigger's part: hand the zone list to the queue in chunks. */
 export async function queueReminders(env: Env, now = Date.now()): Promise<void> {
