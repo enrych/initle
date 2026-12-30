@@ -12,7 +12,7 @@ import { HowToPlay } from "../../shared/game/HowToPlay";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Logo, Modal, Spinner } from "../../shared/ui/ui";
 import { api } from "../../shared/api/api";
-import { declineInvite, myInvites, timeLeft } from "../invites";
+import { declineInvite, myInvites } from "../invites";
 import { onInviteMessage } from "../notifications";
 import { cachedMe, ensureProfile } from "../../shared/player/player";
 import { useInstall } from "../../shared/pwa/pwa";
@@ -165,7 +165,6 @@ export function Home() {
 
 /** Open invites from friends, newest first. Play joins the room, then accepts. */
 function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
-  const [now] = useState(Date.now);
   return (
     <section aria-label="Invites" className="panel space-y-2 bg-accent p-4">
       <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
@@ -175,9 +174,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
             <Avatar avatar={i.from.avatar} className="size-8 text-2xl" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{i.from.name} invited you</span>
-              <span className="block text-xs text-muted">
-                Room {i.room} · {timeLeft(i.expiresAt, now)}
-              </span>
+              <span className="block text-xs text-muted">Room {i.room}</span>
             </span>
             <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-primary px-4 font-display text-lg text-outline">
               Play

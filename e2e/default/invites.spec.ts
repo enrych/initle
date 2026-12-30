@@ -112,8 +112,8 @@ test("an invite on room create: pushed, listed for the friend only, and acceptin
   expect(joined).toMatchObject({ kind: "joined", room: created.code, inviteId: invite.inviteId, title: "Bo is in! Join now" });
   const stillListed = okBody(await bo.api.get("/api/invites"), "Bo's invites").invites;
   expect(stillListed.map((i: { id: string }) => i.id)).not.toContain(invite.inviteId);
-  // Accepting again still answers (the code works anyway), but doesn't buzz Ada twice.
-  expect((await bo.api.post(`/api/invites/${invite.inviteId}/accept`)).status).toBe(200);
+  // The invite left Bo's inbox: accepting again finds nothing, and doesn't buzz Ada twice.
+  expect((await bo.api.post(`/api/invites/${invite.inviteId}/accept`)).status).toBe(404);
   await push.waitForStrayPushes();
   expect(push.hits("/ada")).toHaveLength(1);
 });

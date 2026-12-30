@@ -1,10 +1,10 @@
 // Room invites and push subscriptions through the HTTP API: the responses, byte for byte, and what is stored.
 import { env } from "cloudflare:workers";
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { INVITE_TTL_MS, emojiAvatar } from "@initle/core";
-import { describe, expect, it } from "vitest";
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
+import { INVITE_TTL_MS, MINUTE_MS, type RoundsRoom, emojiAvatar } from "@initle/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { count, db, makePlayer } from "./helpers";
+import { count, makePlayer } from "./helpers";
 
 let n = 0;
 async function call(path: string, init: { method?: string; token?: string; body?: unknown } = {}) {
@@ -20,6 +20,17 @@ async function call(path: string, init: { method?: string; token?: string; body?
   const text = await res.text();
   return { status: res.status, text, body: JSON.parse(text) as any };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** The invites a room's lobby holds. */
+const lobbyInvites = (code: string) => runInDurableObject(env.Room.getByName(code), (room) => (room as unknown as { state: RoundsRoom }).state.invites);
+
+/** What a player's inbox keeps: its stored keys and its alarm. */
+const inboxStorage = (accountId: string) =>
+  runInDurableObject(env.InviteInbox.getByName(accountId), async (_inbox, state) => ({ keys: (await state.storage.list()).size, alarm: await state.storage.getAlarm() }));
 
 async function friends() {
   const host = await makePlayer("Host");
@@ -44,13 +55,12 @@ describe("room invites", () => {
     const list = await call("/api/invites", { token: guest.token });
     expect(list.body.invites).toHaveLength(1);
     const [invite] = list.body.invites;
-    expect(Object.keys(invite)).toEqual(["id", "room", "from", "at", "expiresAt"]);
+    expect(Object.keys(invite)).toEqual(["id", "room", "from", "at"]);
     expect(invite).toMatchObject({ room: made.body.code, from: { id: host.player.friend_code, name: "Host", avatar: emojiAvatar("fox") } });
-    expect(invite.expiresAt - invite.at).toBe(INVITE_TTL_MS);
     expect((await call("/api/invites", { token: stranger.token })).text).toBe('{"invites":[]}');
   });
 
-  it("an invite is answered once; a second answer gets the first; another player's or an unknown id is not found", async () => {
+  it("joining takes the invite out of the inbox: answering it again, another player's or an unknown id is not found", async () => {
     const { host, guest, stranger } = await friends();
     const made = await call("/api/rooms", { method: "POST", token: host.token, body: { invite: [guest.player.friend_code] } });
     const id = (await call("/api/invites", { token: guest.token })).body.invites[0].id;
@@ -61,19 +71,32 @@ describe("room invites", () => {
 
     const first = await call(`/api/invites/${id}/accept`, { method: "POST", token: guest.token });
     expect(first).toMatchObject({ status: 200, text: `{"room":"${made.body.code}","status":"accepted"}` });
-    const again = await call(`/api/invites/${id}/decline`, { method: "POST", token: guest.token });
-    expect(again.text).toBe(`{"room":"${made.body.code}","status":"accepted"}`);
-    expect(await count("room_invites", "id = ? AND status = 'accepted'", id)).toBe(1);
     expect((await call("/api/invites", { token: guest.token })).text).toBe('{"invites":[]}');
+    expect((await call(`/api/invites/${id}/decline`, { method: "POST", token: guest.token })).text).toBe('{"error":"No such invite."}');
+    expect((await lobbyInvites(made.body.code)).map((i) => i.status)).toEqual(["accepted"]);
   });
 
-  it("an expired invite answers 'expired' and stays open", async () => {
+  it("declining takes the invite out of the inbox and tells the lobby", async () => {
     const { host, guest } = await friends();
     const made = await call("/api/rooms", { method: "POST", token: host.token, body: { invite: [guest.player.friend_code] } });
     const id = (await call("/api/invites", { token: guest.token })).body.invites[0].id;
-    await db.prepare("UPDATE room_invites SET created_at = created_at - 16 * 60000 WHERE id = ?").bind(id).run();
-    expect((await call(`/api/invites/${id}/decline`, { method: "POST", token: guest.token })).text).toBe(`{"room":"${made.body.code}","status":"expired"}`);
-    expect(await count("room_invites", "id = ? AND status = 'open'", id)).toBe(1);
+    expect((await call(`/api/invites/${id}/decline`, { method: "POST", token: guest.token })).text).toBe(`{"room":"${made.body.code}","status":"declined"}`);
+    expect((await call("/api/invites", { token: guest.token })).text).toBe('{"invites":[]}');
+    expect((await lobbyInvites(made.body.code)).map((i) => i.status)).toEqual(["declined"]);
+  });
+
+  it("an invite stays as long as its room, past the lobby's hold on a place, and leaves when the room ends", async () => {
+    const { host, guest } = await friends();
+    const made = await call("/api/rooms", { method: "POST", token: host.token, body: { invite: [guest.player.friend_code] } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + INVITE_TTL_MS + MINUTE_MS);
+    expect((await call("/api/invites", { token: guest.token })).body.invites).toHaveLength(1);
+
+    // Nobody came: the room's idle alarm forgets it, and the room tells the inbox.
+    expect(await runDurableObjectAlarm(env.Room.getByName(made.body.code))).toBe(true);
+    expect((await call(`/api/rooms/${made.body.code}`)).text).toBe('{"exists":false}');
+    expect((await call("/api/invites", { token: guest.token })).text).toBe('{"invites":[]}');
+    expect(await inboxStorage(guest.player.account_id)).toEqual({ keys: 0, alarm: null });
   });
 
   it("inviting into a room needs a real room and a seat in it", async () => {

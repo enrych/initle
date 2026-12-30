@@ -34,7 +34,7 @@ Initle 2.0 ([#135](https://github.com/enrych/initle/issues/135)) replaces the ga
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, invites, feedback and the names index. An hourly cron rebuilds the playable initials when a rebuild is asked for, picks the next Dailies, prunes the review queue and queues the streak reminders.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends, feedback and the names index; each player's open room invites live in their own invite inbox, a Durable Object that empties as invites are answered or their rooms end. An hourly cron rebuilds the playable initials when a rebuild is asked for, picks the next Dailies, prunes the review queue and queues the streak reminders.
 
 ```mermaid
 flowchart LR
