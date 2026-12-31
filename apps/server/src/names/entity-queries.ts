@@ -12,13 +12,6 @@ const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAlias
 /** An entity's class, by name, for a read that joins entity_classes. Aliased, as entities has a `label` and classes a `name`. */
 export const ENTITY_CLASS_COLUMN = sql<string>`${entityClasses.name}`.as("entity_class");
 
-/**
- * How many of the best-known entities the famous read walks before it reads the initials' aliases instead. On the
- * full data (4.7M entities) the walk finds the top 10 of big initials (S, SK, JS) in about 2 ms, where reading their
- * aliases takes 200 ms for S; small initials, whose top 10 the walk doesn't reach, have few aliases to read.
- */
-const FAMOUS_WALK_DEPTH = 2_000;
-
 /** The id of these initials, as a subquery: the initials table is keyed by text in no game read's input but this. */
 const initialsIdOf = (text: string) => sql`(SELECT ${initials.id} FROM ${initials} WHERE ${initials.initials} = ${text})`;
 
@@ -122,28 +115,18 @@ function findPlayableAmong(orm: Database, ids: readonly number[], settings: Play
 }
 
 /**
- * Two ways to the same answer, of which one statement runs only the cheap one: `walked` reads entities from the most
- * viewed down (FAMOUS_WALK_DEPTH of them) and keeps those with an alias under the initials; when that finds `limit`,
- * they are the answer, and `scanned`, which reads every alias under the initials, finds nothing to read. The
- * condition sits inside scanned's subquery: SQLite builds an IN list before it tests a WHERE that is false throughout.
+ * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by views: every alias under
+ * the initials is read, as no index orders entities by views (#278 holds a round's answer set in memory instead).
  */
 function famousEntitiesSql(initialsId: SQL, found: SQL, limit: number): SQL {
   const live = sql.raw("live_entity_aliases");
   const namedLikeFound = sql`(SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId} AND match_key IN (SELECT match_key FROM ${live} WHERE initials_id = ${initialsId} AND entity_id IN ${found}))`;
   const isMissed = sql`e.id NOT IN ${found} AND e.id NOT IN ${namedLikeFound}`;
-  return sql`WITH walked AS MATERIALIZED (
-      SELECT e.id, e.label, e.class_id, e.wikipedia_views
-      FROM (SELECT id, label, class_id, wikipedia_views FROM ${entities} INDEXED BY entities_wikipedia_views WHERE wikipedia_views IS NOT NULL ORDER BY wikipedia_views DESC, id DESC LIMIT ${FAMOUS_WALK_DEPTH}) e
-      WHERE EXISTS (SELECT 1 FROM ${live} a WHERE a.entity_id = e.id AND a.initials_id = ${initialsId}) AND ${isMissed}
-      ORDER BY e.wikipedia_views DESC, e.id DESC LIMIT ${limit}
-    ),
-    scanned AS (
+  return sql`WITH top AS (
       SELECT e.id, e.label, e.class_id, e.wikipedia_views FROM ${entities} e
-      WHERE e.id IN (SELECT entity_id FROM ${live} WHERE (SELECT COUNT(*) FROM walked) < ${limit} AND initials_id = ${initialsId})
-        AND e.wikipedia_views IS NOT NULL AND ${isMissed}
+      WHERE e.id IN (SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId}) AND e.wikipedia_views IS NOT NULL AND ${isMissed}
       ORDER BY e.wikipedia_views DESC, e.id DESC LIMIT ${limit}
     ),
-    top AS (SELECT * FROM walked WHERE (SELECT COUNT(*) FROM walked) = ${limit} UNION ALL SELECT * FROM scanned),
     shown AS (
       SELECT top.id, top.label, top.class_id, top.wikipedia_views, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}

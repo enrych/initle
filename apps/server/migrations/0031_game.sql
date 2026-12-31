@@ -1,27 +1,12 @@
 -- Initle 2.0's game on the names data (#82, #272): the owner's settings, the review queue of players' reports, each
 -- date's Daily, and each player's Daily games with the entities they named.
 --
--- New tables, one new index, the live views, and initials made again without daily_date. The Worker still running
--- during the deploy names none of them, initials included, and this release never writes the old streak columns of
--- players (#156 drops them): streaks are counted from daily_games.
-
--- initials loses daily_date: a date's Daily is a row of dailies, so initials can be the Daily more than once. SQLite
--- can't drop a UNIQUE column, so the table is made again, every id kept (entity_aliases.initials_id references them).
--- Dropping the old table counts each alias under it as a broken reference, deferred to the commit; putting its rows back
--- into the new initials clears those counts, which copying them in before the drop would not, so the rows wait in
--- initials_kept meanwhile. The index on entity_aliases(initials_id) serves only the drop and the copy back, which look up
--- each initials' aliases: without it each of the 664k initials would scan all 7.65M aliases.
-PRAGMA defer_foreign_keys = true;
-CREATE INDEX entity_aliases_initials_id ON entity_aliases(initials_id);
-CREATE TABLE initials_kept (id INTEGER PRIMARY KEY, initials TEXT NOT NULL, daily_date TEXT) STRICT;
-INSERT INTO initials_kept (id, initials, daily_date) SELECT id, initials, daily_date FROM initials;
-DROP TABLE initials;
-CREATE TABLE initials (
-  id INTEGER PRIMARY KEY,
-  -- Capital letters only ("SRK"), as core's initialsReadings() makes them.
-  initials TEXT NOT NULL UNIQUE CHECK (length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*')
-) STRICT;
-INSERT INTO initials (id, initials) SELECT id, initials FROM initials_kept;
+-- Additive only: new tables, settings and views, and nothing that reads or rewrites entities, entity_aliases or initials
+-- (millions of rows in production, past what one D1 request may spend). The Worker still running during the deploy
+-- names none of the new tables, and this release never writes the old streak columns of players (#156 drops them):
+-- streaks are counted from daily_games.
+--
+-- initials.daily_date (0030) stays, empty and unused: a date's Daily is a row of dailies. #156 drops it.
 
 -- The Daily of each date: drawn by the date's first request from playable initials never a Daily, else any playable
 -- (names/initials-draw.ts), or written ahead by the owner (tools/import, "dailies"). Initials may be the Daily of
@@ -32,9 +17,6 @@ CREATE TABLE dailies (
 ) STRICT, WITHOUT ROWID;
 -- The draw's "never a Daily", and a Daily's initials kept from being drawn for a room or Solo.
 CREATE INDEX dailies_initials_id ON dailies(initials_id, daily_date);
-INSERT INTO dailies (daily_date, initials_id) SELECT daily_date, id FROM initials_kept WHERE daily_date IS NOT NULL;
-DROP TABLE initials_kept;
-DROP INDEX entity_aliases_initials_id;
 
 -- The owner's settings, one row each, edited in the D1 console. The Worker declares every setting with its type and
 -- limits (names/game-settings.ts) and refuses a value outside them.
@@ -111,6 +93,3 @@ SELECT entity_aliases.id, entity_aliases.entity_id, entity_aliases.alias, entity
 FROM entity_aliases JOIN live_entities ON live_entities.id = entity_aliases.entity_id
 WHERE entity_aliases.deleted_at IS NULL;
 
--- "Famous ones you missed": the best-known entities of some initials are found by walking entities from the most
--- viewed down (names/entity-queries.ts).
-CREATE INDEX entities_wikipedia_views ON entities(wikipedia_views);
