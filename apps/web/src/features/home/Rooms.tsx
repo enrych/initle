@@ -56,12 +56,12 @@ export function RoomsCard() {
         <input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_ROOM_CODE_CHARS, "").slice(0, ROOM_CODE_MAX_LENGTH))}
-          placeholder="CODE"
+          placeholder="Room code"
           aria-label="Room code"
           inputMode="text"
           autoCapitalize="characters"
           autoComplete="off"
-          className="h-14 w-full min-w-0 rounded-2xl field px-4 text-center font-display text-2xl font-bold tracking-[0.4em] placeholder:tracking-[0.3em]"
+          className="h-14 w-full min-w-0 rounded-2xl field px-4 text-center font-display text-2xl font-bold tracking-[0.4em] placeholder:font-sans placeholder:text-lg placeholder:tracking-normal"
         />
         <Button type="submit" variant="secondary" size="lg" disabled={busy !== null || code.length < ROOM_CODE_MIN_LENGTH}>
           {busy === "join" ? <Spinner /> : "Join"}
