@@ -148,6 +148,24 @@ describe("a misspelt entry", () => {
     expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
   });
 
+  it("is corrected to a spelling's entity with views over one added by hand", async () => {
+    await addEntity("Qarla Xentek", null);
+    await addEntity("Qarla-Xentek", OBSCURE);
+    expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
+  });
+
+  it("is not corrected when the best-known entity spelt so has the spelling as an alternate name, though a lesser one has it as its label", async () => {
+    await addEntity("Hippo Quillon", WELL_KNOWN, ["Qarla Xentek"]);
+    await addEntity("Qarla Xentek", OBSCURE);
+    expect(await check(db, "QX", "Qarla Xentec")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected when an alternate name is as close as a label", async () => {
+    await addEntity("Qarla Xentek", WELL_KNOWN);
+    await addEntity("Hippo Quillon", OBSCURE, ["Qarlo Xentek"]);
+    expect(await check(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
+  });
+
   it("is never corrected from the start of a name, nor to or from four letters or fewer", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     await addEntity("Qxyz", WELL_KNOWN);
