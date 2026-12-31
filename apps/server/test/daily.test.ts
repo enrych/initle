@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { forgetBoards } from "../src/daily/boards";
 import { startDailyGame } from "../src/daily/daily";
+import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
@@ -151,7 +152,9 @@ describe("starting", () => {
       batch: (statements: D1PreparedStatement[]) => db.batch(statements),
     } as unknown as D1Database;
     const todays = { player, zone: null, today: TODAY };
-    const begun = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays);
+    const ctx = createExecutionContext();
+    const begun = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, ctx, todays);
+    await waitOnExecutionContext(ctx);
     const startedAt = (await gameRow(player.id))!.started_at as number;
     expect(startedAt).toBeGreaterThan(START);
     expect(begun).toMatchObject({ status: "playing", game: { startedAt, endsAt: endsAt(startedAt) } });
@@ -198,12 +201,34 @@ describe("an entry", () => {
     expect(answer).toEqual({ entity_id: entityIds["Bruce Banner"], alias_id: await aliasIdOf(entityIds["Bruce Banner"]!, "Bob Banner", INITIALS), entry: "Bob Banner" });
   });
 
-  it("that is misspelt is offered its correction, and credited when the label is sent", async () => {
+  it("that is misspelt is offered its correction, the start having loaded the spellings, and credited when the label is sent", async () => {
     await setSetting("typo_suggestions_enabled", true);
+    forgetTypoCandidates();
     const { as } = await newPlayer();
     await started(as);
     expect((await enter(as, "Braking Bad")).body).toEqual({ result: "corrected", name: "Breaking Bad" });
     expect((await enter(as, "Breaking Bad")).body.result).toBe("accepted");
+  });
+
+  it("that is misspelt before this Worker holds the spellings waits for them to load, and is offered its correction", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    const { as } = await newPlayer();
+    await started(as);
+    forgetTypoCandidates();
+    expect((await enter(as, "Braking Bad")).body).toEqual({ result: "corrected", name: "Breaking Bad" });
+  });
+
+  it("loads the spellings once when the Daily is read: the settings and the initials' aliases, which a second read skips", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    forgetTypoCandidates();
+    const { as } = await newPlayer();
+    const tripsOfRead = async () => {
+      const { db: counted, trips } = countingDb(db);
+      expect((await today({ ...as, env: { ...dailyEnv, DB: counted } })).body.status).toBe("not_started");
+      return trips.n;
+    };
+    const first = await tripsOfRead();
+    expect(first - (await tripsOfRead())).toBe(2);
   });
 
   it("that is no alias under the initials is not counted, with a receipt to report it", async () => {

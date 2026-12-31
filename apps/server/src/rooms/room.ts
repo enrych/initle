@@ -31,6 +31,7 @@ import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { type EntryPlace, roomRound } from "../names/entry-receipt";
 import { drawInitials } from "../names/initials-draw";
+import { warmTypoCandidates } from "../names/typo-candidates";
 import { refuseLetters } from "../names/offered-letters";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
@@ -286,7 +287,7 @@ export class Room extends Server<Env> {
    * show everyone that someone missed.
    */
   private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
-    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text);
+    const check = await checkEntryInTime(this.env.DB, { initials: place.initials, text: entry.text }, this.ctx);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ENTRY_NOT_CHECKED });
     const result = await answerEntry(secret, { ...place, text: entry.text }, check, ({ aliasId, ...named }) => this.recordFind(entry, named));
     this.replyToEntry(conn, entry.entryId, result);
@@ -454,8 +455,17 @@ export class Room extends Server<Env> {
       await this.persist();
       await this.schedule();
       this.broadcastViews();
+      this.warmRoundOpened(before);
     }
     return result;
+  }
+
+  /** A round that opened since `before` has its initials' spellings warmed, so its first miss finds them. */
+  private warmRoundOpened(before: RoundsRoom) {
+    const room = this.state;
+    if (room.phase !== "round") return;
+    if (before.phase === "round" && before.round.index === room.round.index) return;
+    warmTypoCandidates(this.env.DB, room.round.initials, this.ctx);
   }
 
   /**

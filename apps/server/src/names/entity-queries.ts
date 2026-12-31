@@ -30,8 +30,9 @@ export const ENTITY_QUERIES = {
       .orderBy(desc(entities.wikipedia_views), entities.id)
       .limit(1),
   /**
-   * Every spelling of a live alias under these initials, as what a typo there may have been meant as: each match key
-   * once, with the label and views of its best-known entity (the one an entry spelt so is credited to, as entityNamed).
+   * Every spelling of a live alias of a well-known entity (well_known_min_views) under these initials, as what a typo
+   * there may have been meant as: each match key once, with the label and views of its best-known entity (the one an
+   * entry spelt so is credited to, as entityNamed).
    */
   typoCandidates: (orm: Database, initialsText: string) => orm.all<LabelledTypoCandidate>(typoCandidatesSql(initialsIdOf(initialsText))),
   /**
@@ -115,13 +116,17 @@ function findPlayableAmong(orm: Database, order: DrawOrder, settings: PlayableSe
     .limit(limit);
 }
 
-/** The initials' live aliases, read off entity_aliases_live_match with each one's entity, best known first per match key. */
+/**
+ * The initials' live aliases of well-known entities, read off entity_aliases_live_match with each one's entity, best
+ * known first per match key. Every alias under the initials is still read, as no index orders entities by views; the
+ * bound keeps what an isolate holds and ranks small (S: 2,727 well-known spellings of 75,273 in production).
+ */
 function typoCandidatesSql(initialsId: SQL): SQL {
   return sql`SELECT matchKey, label, wikipediaViews FROM (
       SELECT a.match_key AS matchKey, e.label, e.wikipedia_views AS wikipediaViews,
         ROW_NUMBER() OVER (PARTITION BY a.match_key ORDER BY e.wikipedia_views DESC, e.id) AS place
       FROM ${sql.raw("live_entity_aliases")} a JOIN ${entities} e ON e.id = a.entity_id
-      WHERE a.initials_id = ${initialsId}
+      WHERE a.initials_id = ${initialsId} AND e.wikipedia_views >= ${settingValueSql("well_known_min_views")}
     ) WHERE place = 1`;
 }
 

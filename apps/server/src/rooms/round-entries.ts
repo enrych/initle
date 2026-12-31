@@ -1,7 +1,8 @@
 // What a room does with a player's entry besides recording it: its budget, its check against the names index (within a
 // time limit), and the receipt a report from the reveal is sent with.
-import { type EntryCheck, checkEntry } from "../names/entry-check";
+import { type Entry, type EntryCheck, checkEntry } from "../names/entry-check";
 import { type EntryPlace, type EntryReceipt, readReceipt } from "../names/entry-receipt";
+import type { BackgroundWork } from "../names/typo-candidates";
 import { HttpError } from "../platform/errors";
 import { logFailure } from "../platform/log";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -36,9 +37,9 @@ export class EntryBudgets {
 }
 
 /** The names data's check of an entry, or null when it failed or took longer than ENTRY_CHECK_TIMEOUT_MS. */
-export async function checkEntryInTime(db: D1Database, initials: string, text: string): Promise<EntryCheck | null> {
+export async function checkEntryInTime(db: D1Database, entry: Entry, background: BackgroundWork): Promise<EntryCheck | null> {
   try {
-    return await withTimeout(checkEntry(db, { initials, text }), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
+    return await withTimeout(checkEntry(db, entry, background), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
   } catch (e) {
     logFailure("Checking a room entry failed", e);
     return null;

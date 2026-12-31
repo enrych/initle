@@ -3,7 +3,7 @@
 import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
-import { TYPO_CANDIDATES_TTL_MS, forgetTypoCandidates } from "../src/names/typo-candidates";
+import { type BackgroundWork, TYPO_CANDIDATES_TTL_MS, TYPO_CANDIDATES_WAIT_MS, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { dailyGame, soloGame } from "../src/names/entry-receipt";
 import { recordReport } from "../src/names/review-queue";
@@ -16,7 +16,42 @@ const GAME = dailyGame(20_000, 1);
 /** Where a game under `initials` was played: the Daily GAME unless given. */
 const placeAt = (initials: string, game = GAME) => ({ game, initials });
 
-const check = (on: D1Database, initials: string, text: string) => checkEntry(on, { initials, text });
+/** What checks left running after they answered, as a request's ExecutionContext holds it. */
+const leftRunning: Promise<unknown>[] = [];
+const background: BackgroundWork = { waitUntil: (promise) => void leftRunning.push(promise) };
+const settled = async () => void (await Promise.all(leftRunning.splice(0)));
+
+const check = (on: D1Database, initials: string, text: string) => checkEntry(on, { initials, text }, background);
+/**
+ * `db`, its read of the initials' spellings held until the test calls `open`: a load as slow as a test needs.
+ * `requested` settles once that read is asked for.
+ */
+function heldLoad() {
+  let open!: () => void;
+  let markRequested!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const requested = new Promise<void>((resolve) => (markRequested = resolve));
+  const held = (statement: D1PreparedStatement): D1PreparedStatement =>
+    ({
+      bind: (...values: unknown[]) => held(statement.bind(...values)),
+      all: () => (markRequested(), opened.then(() => statement.all())),
+      raw: (...args: unknown[]) => (markRequested(), opened.then(() => (statement.raw as (...a: unknown[]) => Promise<unknown>)(...args))),
+    }) as unknown as D1PreparedStatement;
+  const isSpellingsRead = (query: string) => query.includes("AS matchKey");
+  const heldDb = {
+    prepare: (query: string) => (isSpellingsRead(query) ? held(db.prepare(query)) : db.prepare(query)),
+    batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    withSession: () => heldDb,
+  } as unknown as D1Database;
+  return { db: heldDb, open, requested };
+}
+
+/** The check once this isolate holds the initials' spellings, as after a round's start warmed them. */
+async function checkHeld(on: D1Database, initials: string, text: string) {
+  warmTypoCandidates(db, initials, background);
+  await settled();
+  return check(on, initials, text);
+}
 /** `entityClass`: addEntity's unless given. */
 const accepted = async (entityId: number, label: string, alias = label, initials = "", entityClass = "person") => ({
   result: "accepted",
@@ -29,6 +64,7 @@ const reviews = () => db.prepare("SELECT initials, entry, reason, entity_id, occ
 
 // One database for the whole file: each test removes what it added, and what this isolate kept of it.
 afterEach(async () => {
+  await settled();
   forgetTypoCandidates();
   vi.useRealTimers();
   await db.batch([
@@ -113,88 +149,115 @@ describe("a misspelt entry", () => {
 
   it("is corrected to the label a slip away: a letter wrong, missing, added or swapped", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
-    for (const typed of ["Quill Xavyer", "Quil Xavier", "Quilll Xavier", "Qiull Xavier"]) expect(await check(db, "QX", typed), typed).toEqual(corrected("Quill Xavier"));
+    for (const typed of ["Quill Xavyer", "Quil Xavier", "Quilll Xavier", "Qiull Xavier"]) expect(await checkHeld(db, "QX", typed), typed).toEqual(corrected("Quill Xavier"));
   });
 
   it("is corrected when two letters swapped across the middle of its key", async () => {
     await addEntity("Quilan Xe", WELL_KNOWN);
-    expect(await check(db, "QX", "Quialn Xe")).toEqual(corrected("Quilan Xe"));
+    expect(await checkHeld(db, "QX", "Quialn Xe")).toEqual(corrected("Quilan Xe"));
   });
 
   it("is accepted when the correction is sent back", async () => {
     const id = await addEntity("Quill Xavier", WELL_KNOWN);
-    expect(await check(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
-    expect(await check(db, "QX", "Quill Xavier")).toEqual(await accepted(id, "Quill Xavier"));
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
+    expect(await checkHeld(db, "QX", "Quill Xavier")).toEqual(await accepted(id, "Quill Xavier"));
   });
 
   it("is corrected two slips away from ten letters on, one below", async () => {
     await addEntity("Quintessa Xavier", WELL_KNOWN);
     await addEntity("Quill Xan", WELL_KNOWN);
-    expect(await check(db, "QX", "Quintesa Xavyer")).toEqual(corrected("Quintessa Xavier"));
-    expect(await check(db, "QX", "Quil Xen")).toEqual(NOT_COUNTED);
-    expect(await check(db, "QX", "Quil Xan")).toEqual(corrected("Quill Xan"));
+    expect(await checkHeld(db, "QX", "Quintesa Xavyer")).toEqual(corrected("Quintessa Xavier"));
+    expect(await checkHeld(db, "QX", "Quil Xen")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "QX", "Quil Xan")).toEqual(corrected("Quill Xan"));
   });
 
   it("is corrected to the closest spelling, however better known a farther one is", async () => {
-    await addEntity("Qarla Xentek", OBSCURE);
+    await addEntity("Qarla Xentek", WELL_KNOWN);
     await addEntity("Qarla Xentekos", WELL_KNOWN * 2);
-    expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla Xentek"));
+    expect(await checkHeld(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla Xentek"));
   });
 
   it("is not corrected when two spellings are as close", async () => {
     await addEntity("Qarla Xentek", WELL_KNOWN);
     await addEntity("Qarlo Xentek", WELL_KNOWN);
-    expect(await check(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
   });
 
   it("is corrected to a spelling several entities share, as the best known one's label", async () => {
-    await addEntity("Qarla Xentek", OBSCURE);
-    await addEntity("Qarla-Xentek", WELL_KNOWN);
-    expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
+    await addEntity("Qarla Xentek", WELL_KNOWN);
+    await addEntity("Qarla-Xentek", WELL_KNOWN * 2);
+    expect(await checkHeld(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
   });
 
   it("is corrected to a spelling's entity with views over one added by hand", async () => {
     await addEntity("Qarla Xentek", null);
-    await addEntity("Qarla-Xentek", OBSCURE);
-    expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
+    await addEntity("Qarla-Xentek", WELL_KNOWN);
+    expect(await checkHeld(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
   });
 
   it("is not corrected when the best-known entity spelt so has the spelling as an alternate name, though a lesser one has it as its label", async () => {
-    await addEntity("Hippo Quillon", WELL_KNOWN, ["Qarla Xentek"]);
-    await addEntity("Qarla Xentek", OBSCURE);
-    expect(await check(db, "QX", "Qarla Xentec")).toEqual(NOT_COUNTED);
+    await addEntity("Hippo Quillon", WELL_KNOWN * 2, ["Qarla Xentek"]);
+    await addEntity("Qarla Xentek", WELL_KNOWN);
+    expect(await checkHeld(db, "QX", "Qarla Xentec")).toEqual(NOT_COUNTED);
   });
 
   it("is not corrected when an alternate name is as close as a label", async () => {
-    await addEntity("Qarla Xentek", WELL_KNOWN);
-    await addEntity("Hippo Quillon", OBSCURE, ["Qarlo Xentek"]);
-    expect(await check(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
+    await addEntity("Qarla Xentek", WELL_KNOWN * 2);
+    await addEntity("Hippo Quillon", WELL_KNOWN, ["Qarlo Xentek"]);
+    expect(await checkHeld(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
   });
 
   it("is never corrected from the start of a name, nor to or from four letters or fewer", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     await addEntity("Qxyz", WELL_KNOWN);
-    for (const typed of ["Quill Xavie", "Quill Xav", "Quil"]) expect(await check(db, "QX", typed), typed).toEqual(NOT_COUNTED);
-    expect(await check(db, "Q", "Qxyy")).toEqual(NOT_COUNTED);
-    expect(await check(db, "Q", "Qxyza")).toEqual(NOT_COUNTED);
+    for (const typed of ["Quill Xavie", "Quill Xav", "Quil"]) expect(await checkHeld(db, "QX", typed), typed).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "Q", "Qxyy")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "Q", "Qxyza")).toEqual(NOT_COUNTED);
   });
 
   it("is not corrected to an alternate name: only the label is offered", async () => {
     await addEntity("Hippo Quillon", WELL_KNOWN, ["Quintus Xenon"]);
-    expect(await check(db, "QX", "Quintus Xenom")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "QX", "Quintus Xenom")).toEqual(NOT_COUNTED);
   });
 
   it("is corrected under the round's initials only, and never to a deleted alias", async () => {
     const id = await addEntity("Quill Xavier", WELL_KNOWN);
-    expect(await check(db, "QXA", "Quill Xavyer")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "QXA", "Quill Xavyer")).toEqual(NOT_COUNTED);
     await db.prepare("UPDATE entity_aliases SET deleted_at = 1 WHERE id = ?").bind(await aliasIdOf(id, "Quill Xavier", "QX")).run();
-    expect(await check(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
+  });
+
+  it("waits for the initials' spellings while they load, up to a bound: a load done in time gives the correction", async () => {
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const load = heldLoad();
+    const answering = check(load.db, "QX", "Quill Xavyer");
+    await load.requested;
+    await vi.advanceTimersByTimeAsync(TYPO_CANDIDATES_WAIT_MS - 1);
+    load.open();
+    expect(await answering).toEqual(corrected("Quill Xavier"));
+  });
+
+  it("answers without a correction once the load runs past the bound, and the load runs on for the next miss", async () => {
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const load = heldLoad();
+    const answering = check(load.db, "QX", "Quill Xavyer");
+    await load.requested;
+    await vi.advanceTimersByTimeAsync(TYPO_CANDIDATES_WAIT_MS);
+    expect(await answering).toEqual(NOT_COUNTED);
+    load.open();
+    await settled();
+    const next = countingDb(db);
+    expect(await check(next.db, "QX", "Quil Xavier")).toEqual(corrected("Quill Xavier"));
+    expect(next.trips.n).toBe(2);
+    expect(next.trips.rowsRead).toBeLessThan(20);
   });
 
   it("takes three D1 trips on the initials' first miss (the match, the settings, their aliases), then two that read no alias", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     const first = countingDb(db);
-    await check(first.db, "QX", "Quill Xavyer");
+    expect(await check(first.db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
     expect(first.trips.n).toBe(3);
     const next = countingDb(db);
     expect(await check(next.db, "QX", "Quil Xavier")).toEqual(corrected("Quill Xavier"));
@@ -202,10 +265,27 @@ describe("a misspelt entry", () => {
     expect(next.trips.rowsRead).toBeLessThan(20);
   });
 
+  it("reads the initials' aliases once for misses that arrive together", async () => {
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    const { db: counted, trips } = countingDb(db);
+    const answers = await Promise.all([check(counted, "QX", "Quill Xavyer"), check(counted, "QX", "Quil Xavier")]);
+    expect(answers).toEqual([corrected("Quill Xavier"), corrected("Quill Xavier")]);
+    expect(trips.n).toBe(5);
+  });
+
+  it("is never corrected to the spelling of an entity that isn't well known, nor of one added by hand", async () => {
+    await addEntity("Quill Xavier", OBSCURE);
+    await addEntity("Quinn Xanadu", null);
+    await addEntity("Quentin Xylophone", WELL_KNOWN);
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
+    expect(await check(db, "QX", "Quinn Xanadou")).toEqual(NOT_COUNTED);
+    expect(await check(db, "QX", "Quentin Xylofone")).toEqual(corrected("Quentin Xylophone"));
+  });
+
   it("keeps the initials' aliases for a while: a change to them is offered once that is up", async () => {
     vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
     const id = await addEntity("Quill Xavier", WELL_KNOWN);
-    expect(await check(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
     await db.prepare("UPDATE entity_aliases SET deleted_at = 1 WHERE id = ?").bind(await aliasIdOf(id, "Quill Xavier", "QX")).run();
     await addEntity("Quintus Xeno", WELL_KNOWN);
     vi.setSystemTime(Date.now() + TYPO_CANDIDATES_TTL_MS - 1);
@@ -217,7 +297,7 @@ describe("a misspelt entry", () => {
 
   it("is looked up only from 5 to 40 letters", async () => {
     await addEntity(`Q${"a".repeat(39)}`, WELL_KNOWN);
-    expect(await check(db, "Q", `Q${"a".repeat(38)}e`)).toMatchObject({ result: "corrected" });
+    expect(await checkHeld(db, "Q", `Q${"a".repeat(38)}e`)).toMatchObject({ result: "corrected" });
     const { db: counted, trips } = countingDb(db);
     expect(await check(counted, "Q", "Qaae")).toEqual(NOT_COUNTED);
     expect(await check(counted, "Q", `Q${"a".repeat(40)}`)).toEqual(NOT_COUNTED);
