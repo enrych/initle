@@ -2,14 +2,14 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALLOWED_CLASSES, DENIED_CLASSES } from "../src/names/classes";
-import { readKinds, readNameItems, subclassesFile } from "../src/names/wikidata-classes";
+import { ALLOWED_WIKIDATA_CLASSES, DENIED_WIKIDATA_CLASSES } from "../src/names/name-wikidata-classes";
+import { readClassItems, readNameItems, subclassesFile } from "../src/names/wikidata-classes";
 
 const iri = (q: number) => `<http://www.wikidata.org/entity/Q${q}>`;
 const classNumber = (id: string) => Number(id.slice(1));
-const allowed = (id: string) => ALLOWED_CLASSES.findIndex((c) => c.id === id);
+const allowed = (id: string) => ALLOWED_WIKIDATA_CLASSES.findIndex((c) => c.id === id);
 
-// Made-up items shaped like the kinds that leaked into the first seed, and like real names.
+// Made-up items shaped like the class items that leaked into the first seed, and like real names.
 const ORGANIZATION = classNumber("Q43229");
 const CREATIVE_WORK = classNumber("Q17537576");
 const HUMAN = classNumber("Q5");
@@ -17,28 +17,28 @@ const BUSINESS = 900_001;
 const LITERARY_WORK = 900_002;
 const SOFTWARE_CATEGORY = 900_003;
 const FOOD = 900_004;
-const WIKIMEDIA_INTERNAL_ITEM = classNumber(DENIED_CLASSES.find((c) => c.label === "Wikimedia internal item")!.id);
+const WIKIMEDIA_INTERNAL_ITEM = classNumber(DENIED_WIKIDATA_CLASSES.find((c) => c.label === "Wikimedia internal item")!.id);
 const LIST_ARTICLE = 900_005;
 const WAR = classNumber("Q198");
 const WORLD_WAR = 900_006;
 const PROGRAMMING_LANGUAGE = classNumber("Q9143");
-const LANGUAGE = classNumber(DENIED_CLASSES.find((c) => c.label === "language")!.id);
+const LANGUAGE = classNumber(DENIED_WIKIDATA_CLASSES.find((c) => c.label === "language")!.id);
 const HOLIDAY = classNumber("Q1445650");
 const RECURRING_SPORTING_EVENT = classNumber("Q18608583");
-const OLYMPIC_SPORTING_EVENT = classNumber(DENIED_CLASSES.find((c) => c.label === "Olympic sporting event")!.id);
+const OLYMPIC_SPORTING_EVENT = classNumber(DENIED_WIKIDATA_CLASSES.find((c) => c.label === "Olympic sporting event")!.id);
 
 const ITEMS = {
-  recordLabel: 1, // an instance of business, and a subclass of it: a kind
+  recordLabel: 1, // an instance of business, and a subclass of it: a class item
   enterpriseResourcePlanning: 2, // an instance of a software category, and a subclass of software
-  kobeBeef: 3, // a kind of food
+  kobeBeef: 3, // a class of food
   jatakaTales: 4, // an instance of literary work, and a subclass of it
   sonyMusic: 5, // one business
   douglasAdams: 6,
   theHitchhikersGuide: 7, // one literary work
   listOfNovels: 8, // a list article: a literary work's subclass would let it in, the denied class keeps it out
-  worldWarII: 9, // an instance of world war (a war), and a subclass of war: a kind, but of a proper-name class
+  worldWarII: 9, // an instance of world war (a war), and a subclass of war: a class item, but of a proper-name class
   python: 10, // an instance of programming language, which is a language (denied)
-  publicHoliday: 11, // a subclass of holiday, and an instance of nothing: a kind
+  publicHoliday: 11, // a subclass of holiday, and an instance of nothing: a class item
   athleticsAt2008Olympics: 12, // an Olympic sporting event (denied), which is a recurring sporting event
 };
 
@@ -76,7 +76,7 @@ const subclasses: [number, number][] = [
 
 async function nameItemsOfAnswers() {
   const dir = await fetchedAnswers();
-  return readNameItems(dir, await readKinds(dir));
+  return readNameItems(dir, await readClassItems(dir));
 }
 
 async function fetchedAnswers(): Promise<string> {

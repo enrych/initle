@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { type OrdinaryWords, readCommonWords, titlesOf } from "../src/names/common-words";
 import { ALLOWED_WORDS } from "../src/names/allowed-words";
 import { DENIED_SPELLINGS, type SpellingOfName } from "../src/names/denied-spellings";
-import { type NameKind, OTHER_KIND } from "../src/names/name-kinds";
-import { indexName, type NameSource, type SpellingRules } from "../src/names/indexed-name";
+import { type EntityClass, OTHER_ENTITY_CLASS } from "../src/names/entity-classes";
+import { type EntityArticle, indexEntity, type SpellingRules } from "../src/names/indexed-entity";
 
 // The two lists as they are written: the frequency list ("word count", most frequent first) has names; ENABLE has
 // almost none ("yonkers" is in it, as the plural of "yonker", a youngster). Each word is at its line in en_50k.
@@ -22,8 +22,8 @@ const FREQUENT_LINES = Array.from({ length: 35_000 }, (_, i) => `filler${i} 1`);
 for (const [word, rank] of FREQUENT_RANKS) FREQUENT_LINES[rank - 1] = `${word} 1`;
 const ENABLE_WORDS = ["you", "and", "house", "run", "king", "queen", "yonkers", "friends", "dog", "sun", "apple", "titanic", "avatar", "homeland", "grain", "tango", "sunflower", "samara", "punter", "presentations", "girlfriend", "er", "paris", "victoria", "jaws"];
 
-// Each word's own pages: its article's Wikidata item (null for a disambiguation page) and the pages' fame. The kinds'
-// fames are made up, the rest are the December 2026 build's; "sunflower" is the article "Common sunflower" by the
+// Each word's own pages: its article's Wikidata item (null for a disambiguation page) and the pages' views. The class
+// items' views are made up, the rest are the December 2026 build's; "sunflower" is the article "Common sunflower" by the
 // redirect "Sunflower", "yonkers" the city by "Yonkers".
 const MEANINGS: [string, number | null, number][] = [
   ["friends", 79784, 1_716_318],
@@ -59,32 +59,32 @@ async function commonWords(): Promise<Map<string, number>> {
 }
 
 async function rules(): Promise<SpellingRules> {
-  const words: OrdinaryWords = { common: await commonWords(), meanings: new Map(MEANINGS.map(([word, item, fame]) => [word, { item, fame, isName: NAME_MEANINGS.has(word) }])) };
+  const words: OrdinaryWords = { common: await commonWords(), meanings: new Map(MEANINGS.map(([word, item, views]) => [word, { item, views, isName: NAME_MEANINGS.has(word) }])) };
   const byName = (list: readonly SpellingOfName[]) => new Map(list.map((d) => [d.wikidataId, new Set([matchKey(d.spelling)])]));
   return { words, denied: byName(DENIED_SPELLINGS), allowedWords: byName(ALLOWED_WORDS), tickers: new Map([[478214, new Set(["tsla"])]]) };
 }
 
-const source = (wikidataId: number, title: string, fame: number, aliases: string[] = [], mainRedirect: string | null = null): NameSource => ({
+const source = (wikidataId: number, title: string, wikipediaViews: number, alternateNames: string[] = [], mainRedirect: string | null = null): EntityArticle => ({
   wikidataId,
   title,
-  details: { description: null, kind: OTHER_KIND, year: null, country: null },
-  label: null,
-  aliases,
+  description: null,
+  entityClass: OTHER_ENTITY_CLASS,
+  wikidataLabel: null,
+  alternateNames,
   mainRedirect,
-  fame,
-  redirectViews: new Map(),
+  wikipediaViews,
 });
 
-const place = (wikidataId: number, title: string, fame: number, kind: NameKind = "city", aliases: string[] = []): NameSource => ({
-  ...source(wikidataId, title, fame, aliases),
-  details: { description: null, kind, year: null, country: null },
+const place = (wikidataId: number, title: string, wikipediaViews: number, entityClass: EntityClass = "city", alternateNames: string[] = []): EntityArticle => ({
+  ...source(wikidataId, title, wikipediaViews, alternateNames),
+  entityClass,
 });
 
-async function indexed(name: NameSource) {
-  return indexName(name, await rules())!;
+async function indexed(article: EntityArticle) {
+  return indexEntity(article, await rules())!;
 }
 
-const keysOf = async (name: NameSource) => (await indexed(name)).kept?.spellings.map((s) => s.matchKey) ?? [];
+const keysOf = async (article: EntityArticle) => (await indexed(article)).kept?.aliases.map((s) => s.matchKey) ?? [];
 
 describe("common words", () => {
   it("are frequent words that are in the dictionary, which leaves out the names subtitles are full of", async () => {
@@ -112,15 +112,15 @@ describe("the common-word rule: a name must beat its word's own article", () => 
 
   it("keeps a common word for a name better known than the word's article", async () => {
     const homeland = await indexed(source(23594, "Homeland (TV series)", 1_569_270));
-    expect(homeland.kept?.spellings.map((s) => s.matchKey)).toEqual(["homeland"]);
+    expect(homeland.kept?.aliases.map((s) => s.matchKey)).toEqual(["homeland"]);
     expect(homeland.verdicts.keptForFame).toEqual(["homeland"]);
     expect((await indexed(source(24871, "Avatar (2009 film)", 2_217_324))).verdicts.keptForFame).toEqual(["avatar"]);
     expect(await keysOf(source(25173, "Titanic", 2_460_636))).toEqual(["titanic"]);
   });
 
   it("leaves out a common word whose article is better known, and a name left with no spelling", async () => {
-    for (const [title, fame] of [["Dog (2022 film)", 197_592], ["Grain (magazine)", 2_436], ["Sunflower (song)", 98_844], ["Tango (2018 film)", 9_072]] as const) {
-      const result = await indexed(source(1, title, fame));
+    for (const [title, views] of [["Dog (2022 film)", 197_592], ["Grain (magazine)", 2_436], ["Sunflower (song)", 98_844], ["Tango (2018 film)", 9_072]] as const) {
+      const result = await indexed(source(1, title, views));
       expect(result.kept, title).toBeNull();
       expect(result.verdicts.blocked).toEqual([matchKey(title.split(" (")[0]!)]);
     }
@@ -138,14 +138,14 @@ describe("the common-word rule: a name must beat its word's own article", () => 
 describe("the alias rules", () => {
   it("keep a common word that a disambiguated title gives the article, and apply the common-word rule to it", async () => {
     const appleInc = await indexed(source(312, "Apple Inc.", 2_212_014, ["Apple (company)"]));
-    expect(appleInc.kept?.spellings.map((s) => s.matchKey)).toEqual(["appleinc", "apple"]);
+    expect(appleInc.kept?.aliases.map((s) => s.matchKey)).toEqual(["appleinc", "apple"]);
     expect(appleInc.verdicts.keptForFame).toEqual(["apple"]);
   });
 
   it("leave out an alias that is a common word and not the name's own title", async () => {
     for (const [title, alias] of [["Ricky Ponting", "Punter"], ["Google Slides", "Presentations"], ["GFriend", "GirlFriend"]] as const) {
       const result = await indexed(source(2, title, 300_000, [alias]));
-      expect(result.kept?.spellings.map((s) => s.matchKey), title).toEqual([matchKey(title)]);
+      expect(result.kept?.aliases.map((s) => s.matchKey), title).toEqual([matchKey(title)]);
       expect(result.verdicts.commonAliases).toEqual([matchKey(alias)]);
     }
   });
@@ -161,7 +161,7 @@ describe("the alias rules", () => {
 
   it("leave out an alias that ends in a company's legal form, while a title keeps its own", async () => {
     const spotify = await indexed(source(689141, "Spotify", 900_000, ["Spotify AB", "Spotify Technology S.A."]));
-    expect(spotify.kept?.spellings.map((s) => s.matchKey)).toEqual(["spotify"]);
+    expect(spotify.kept?.aliases.map((s) => s.matchKey)).toEqual(["spotify"]);
     expect(spotify.verdicts.legalForms).toEqual(["spotifyab", "spotifytechnologysa"]);
     for (const alias of ["Siemens AG", "Siemens Aktiengesellschaft", "Siemens GmbH", "Acme, Inc.", "Acme Incorporated", "Acme Ltd", "Acme Limited", "Acme LLC", "Acme PLC", "Acme Co.", "Acme Corp", "Acme Corporation"])
       expect((await indexed(source(81230, "Siemens", 300_000, [alias]))).verdicts.legalForms, alias).toHaveLength(1);
@@ -171,7 +171,7 @@ describe("the alias rules", () => {
 
   it("leave out a spelling denied by name", async () => {
     const obama = await indexed(source(76, "Barack Obama", 5_000_000, ["Barry Soetoro", "Barack Hussein Obama"]));
-    expect(obama.kept?.spellings.map((s) => s.matchKey)).toEqual(["barackobama", "barackhusseinobama"]);
+    expect(obama.kept?.aliases.map((s) => s.matchKey)).toEqual(["barackobama", "barackhusseinobama"]);
     expect(obama.verdicts.denied).toEqual(["barrysoetoro"]);
   });
 });
@@ -179,7 +179,7 @@ describe("the alias rules", () => {
 describe("a short name: a place's title before its first comma", () => {
   it("is a spelling of the place, as written, beside the full title", async () => {
     const yonkers = await indexed(place(128114, "Yonkers, New York", 283_134));
-    expect(yonkers.kept?.spellings.map((s) => [s.initials, s.matchKey, s.spelling])).toEqual([
+    expect(yonkers.kept?.aliases.map((s) => [s.initials, s.matchKey, s.alias])).toEqual([
       ["YNY", "yonkersnewyork", "Yonkers, New York"],
       ["Y", "yonkers", "Yonkers"],
     ]);
@@ -187,7 +187,7 @@ describe("a short name: a place's title before its first comma", () => {
     expect(await keysOf(place(28942219, "Mount Willoughby, South Australia", 1_224))).toContain("mountwilloughby");
   });
 
-  it("is for every kind of place, and no other kind of name", async () => {
+  it("is for every entity class of place, and no other", async () => {
     expect(await keysOf(place(1, "Hollywood Bowl, Los Angeles", 1_000, "building"))).toContain("hollywoodbowl");
     expect(await keysOf(place(2, "Lake Tahoe, California", 1_000, "place"))).toContain("laketahoe");
     expect(await keysOf(place(3, "Crosby, Stills, Nash & Young", 1_000, "band"))).not.toContain("crosby");
@@ -206,21 +206,21 @@ describe("a short name: a place's title before its first comma", () => {
 
   it("follows the common-word rule when the word's article isn't a name: 'victoria' is among the most frequent words", async () => {
     const british = await indexed(place(2132, "Victoria, British Columbia", 411_900));
-    expect(british.kept?.spellings.map((s) => s.matchKey)).toEqual(["victoriabritishcolumbia"]);
+    expect(british.kept?.aliases.map((s) => s.matchKey)).toEqual(["victoriabritishcolumbia"]);
     expect(british.verdicts.blocked).toEqual(["victoria"]);
     expect(british.verdicts.shortNames).toEqual([]);
   });
 
   it("is left out when denied for its place", async () => {
     const denied = { ...(await rules()), denied: new Map([[9, new Set(["mountfuji"])]]) };
-    const fuji = indexName(place(9, "Mount Fuji, Japan", 1_000), denied)!;
-    expect(fuji.kept?.spellings.map((s) => s.matchKey)).toEqual(["mountfujijapan"]);
+    const fuji = indexEntity(place(9, "Mount Fuji, Japan", 1_000), denied)!;
+    expect(fuji.kept?.aliases.map((s) => s.matchKey)).toEqual(["mountfujijapan"]);
     expect(fuji.verdicts.shortNames).toEqual([]);
   });
 });
 
 describe("a short name: a company's or a club's title without its legal form", () => {
-  it("is a spelling of companies and clubs, and of no other kind of name", async () => {
+  it("is a spelling of companies and clubs, and of no other entity class", async () => {
     expect(await keysOf(place(478214, "Tesla, Inc.", 4_000_000, "company"))).toEqual(["teslainc", "tesla"]);
     expect(await keysOf(place(483915, "Nike, Inc.", 1_000_000, "company"))).toContain("nike");
     expect(await keysOf(place(8682, "Real Madrid CF", 2_000_000, "team"))).toEqual(["realmadridcf", "realmadrid"]);
@@ -231,15 +231,15 @@ describe("a short name: a company's or a club's title without its legal form", (
     const appleInc = await indexed(place(312, "Apple Inc.", 2_212_014, "company"));
     expect(appleInc.verdicts.shortNames).toEqual(["Apple"]);
     const acme = await indexed(place(5, "House Inc.", 2_000_000, "company"));
-    expect(acme.kept?.spellings.map((s) => s.matchKey)).toEqual(["houseinc"]);
+    expect(acme.kept?.aliases.map((s) => s.matchKey)).toEqual(["houseinc"]);
     expect(acme.verdicts.blocked).toEqual(["house"]);
   });
 });
 
 describe("the most frequent words", () => {
   it("are no name's spelling, however well known the name, unless the word's article is the name", async () => {
-    for (const [title, fame] of [["House (TV series)", 1_592_262], ["King (2025 film)", 1_673_898], ["Run (2020 film)", 527_514], ["And (album)", 3_648]] as const) {
-      const result = await indexed(source(6, title, fame));
+    for (const [title, views] of [["House (TV series)", 1_592_262], ["King (2025 film)", 1_673_898], ["Run (2020 film)", 527_514], ["And (album)", 3_648]] as const) {
+      const result = await indexed(source(6, title, views));
       expect(result.kept, title).toBeNull();
       expect(result.verdicts.blocked).toEqual([matchKey(title.split(" (")[0]!)]);
     }
@@ -264,7 +264,7 @@ describe("a word whose title is a disambiguation page", () => {
 describe("spellings of a name's initials alone", () => {
   it("are left out, so typing a round's initials never scores", async () => {
     const car = await indexed(source(929, "Central African Republic", 856_050, ["C.A.R."]));
-    expect(car.kept?.spellings.map((s) => s.matchKey)).toEqual(["centralafricanrepublic"]);
+    expect(car.kept?.aliases.map((s) => s.matchKey)).toEqual(["centralafricanrepublic"]);
     expect(car.verdicts.speltByInitials).toEqual(["car"]);
     for (const title of ["L.O.V.E.", "T.I.M.E.", "G.o.d", "C-I-T-Y", "A N D"]) expect((await indexed(source(9, title, 1_000))).verdicts.speltByInitials, title).toContain(matchKey(title));
   });
@@ -275,7 +275,7 @@ describe("spellings of a name's initials alone", () => {
 
   it("are left out at one letter too: typing 'a' in an A round doesn't score Australian dollar", async () => {
     const dollar = await indexed(source(259502, "Australian dollar", 224_112, ["A$"], "A$"));
-    expect(dollar.kept?.spellings.map((s) => s.matchKey)).toEqual(["australiandollar"]);
+    expect(dollar.kept?.aliases.map((s) => s.matchKey)).toEqual(["australiandollar"]);
     expect(dollar.verdicts.speltByInitials).toEqual(["a"]);
   });
 });
@@ -294,7 +294,7 @@ describe("short aliases", () => {
 describe("stock tickers", () => {
   it("are left out of a company's aliases", async () => {
     const tesla = await indexed(place(478214, "Tesla, Inc.", 4_000_000, "company", ["TSLA", "Tesla Motors"]));
-    expect(tesla.kept?.spellings.map((s) => s.matchKey)).toEqual(["teslainc", "tesla", "teslamotors"]);
+    expect(tesla.kept?.aliases.map((s) => s.matchKey)).toEqual(["teslainc", "tesla", "teslamotors"]);
     expect(tesla.verdicts.tickers).toEqual(["tsla"]);
   });
 });
@@ -302,33 +302,12 @@ describe("stock tickers", () => {
 describe("a person's alias written surname first", () => {
   it("is left out, so Kelly Slater doesn't fit SRK", async () => {
     const slater = await indexed(place(311, "Kelly Slater", 500_000, "person", ["Slater, R. Kelly", "Slater, Robert Kelly", "Robert Kelly Slater"]));
-    expect(slater.kept?.spellings.map((s) => s.matchKey)).toEqual(["kellyslater", "robertkellyslater"]);
+    expect(slater.kept?.aliases.map((s) => s.matchKey)).toEqual(["kellyslater", "robertkellyslater"]);
     expect(slater.verdicts.surnameFirst).toEqual(["slaterrkelly", "slaterrobertkelly"]);
   });
 
   it("is only a person's, and only when the part before the comma is the surname", async () => {
     expect(await keysOf(place(10, "Kelly Slater", 500_000, "film", ["Slater, Kelly"]))).toContain("slaterkelly");
     expect(await keysOf(place(12, "John Smith", 500_000, "person", ["Brown, John"]))).toContain("brownjohn");
-  });
-});
-
-describe("a spelling's fame", () => {
-  it("is the name's for its title and short name", async () => {
-    const tesla = await indexed(place(478214, "Tesla, Inc.", 1_315_584, "company"));
-    expect(tesla.kept?.spellings.map((s) => s.fame)).toEqual([1_315_584, 1_315_584]);
-  });
-
-  it("is an initials alias's own redirect views, else 0: SRK counts, but PL doesn't rank with Premier League", async () => {
-    const khan = await indexed({ ...source(9535, "Shah Rukh Khan", 2_055_912, ["SRK"]), redirectViews: new Map([["srk", 30_000]]) });
-    expect(khan.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["shahrukhkhan", 2_055_912], ["srk", 30_000]]);
-    const league = await indexed(source(9448, "Premier League", 4_000_000, ["PL"]));
-    expect(league.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["premierleague", 4_000_000], ["pl", 0]]);
-  });
-
-  it("is an alias's own redirect views, else 0, so Rasputin's title outranks his aliases and Bangalore still names Bengaluru", async () => {
-    const rasputin = await indexed({ ...source(43989, "Grigori Rasputin", 1_200_000, ["Rasputin", "Rasputin the Mad Monk"]), redirectViews: new Map([["rasputin", 90_000]]) });
-    expect(rasputin.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["grigorirasputin", 1_200_000], ["rasputin", 90_000], ["rasputinthemadmonk", 0]]);
-    const bengaluru = await indexed({ ...source(1355, "Bengaluru", 1_011_198, ["Bangalore"]), redirectViews: new Map([["bangalore", 400_000]]) });
-    expect(bengaluru.kept?.spellings.map((s) => [s.matchKey, s.fame])).toEqual([["bengaluru", 1_011_198], ["bangalore", 400_000]]);
   });
 });

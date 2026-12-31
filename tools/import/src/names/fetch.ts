@@ -7,7 +7,7 @@ import { type Download, downloadAll, type Host } from "./download";
 import { fetchPageviews, yearBefore } from "./pageviews";
 import { fetchClasses } from "./wikidata-classes";
 import { fetchTickers } from "./stock-tickers";
-import { fetchFacts } from "./wikidata-facts";
+import { fetchEntityClassSubclasses } from "./item-entity-classes";
 import { DUMP_TABLES, dumpFile } from "./wikipedia-dump";
 
 export const CACHE_DIR = join(import.meta.dirname, "..", "..", ".cache");
@@ -33,7 +33,7 @@ export async function fetchStep({ dumpDate, today }: { dumpDate: string; today: 
   await downloadAll(DUMP_TABLES.map((table) => dumpDownload(dumpDate, table)), ENWIKI_HOSTS, () => {});
   console.log(`Wikidata classes, as of ${today}…`);
   await fetchClasses(wikidataDir(run));
-  await fetchFacts(wikidataDir(run));
+  await fetchEntityClassSubclasses(wikidataDir(run));
   await fetchTickers(wikidataDir(run));
   console.log("The word lists (common words)…");
   await fetchWordLists(WORD_LIST_DIR);

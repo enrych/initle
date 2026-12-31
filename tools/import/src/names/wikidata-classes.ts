@@ -1,17 +1,17 @@
 // Which Wikidata items are proper names: instances (P31) of an allowed class or of one of its subclasses, and of no
-// denied one; an item that is itself a class (it has a P279, "subclass of") is a kind, never a name, unless it is an
-// instance of a proper-name class (World War II, Christmas, JavaScript). Fetched from
-// QLever as a few answers, cached in the run's directory; the classes' subclasses are fetched again when classes.ts
+// denied one; an item that is itself a class (it has a P279, "subclass of") is a class item (dog, chair), never a
+// name, unless it is an instance of a proper-name class (World War II, Christmas, JavaScript). Fetched from QLever as a
+// few answers, cached in the run's directory; the classes' subclasses are fetched again when name-wikidata-classes.ts
 // changes.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { ALLOWED_CLASSES, DENIED_CLASSES, type NameClass, PROPER_NAME_CLASSES } from "./classes";
+import { ALLOWED_WIKIDATA_CLASSES, DENIED_WIKIDATA_CLASSES, type WikidataClass, PROPER_NAME_WIKIDATA_CLASSES } from "./name-wikidata-classes";
 import { exportTsv, itemNumberOfIri, textOfLiteral } from "./qlever";
 
-/** Items that are names, each with the allowed classes it's an instance of (by their index in ALLOWED_CLASSES). */
+/** Items that are names, each with the allowed classes it's an instance of (by their index in ALLOWED_WIKIDATA_CLASSES). */
 type NameItems = Map<number, number[]>;
 
 // Wikidata now keeps a name that is the same in every language under "mul" rather than "en" ("Donald John Trump").
@@ -23,8 +23,8 @@ export const ENGLISH_ARTICLE = "?article schema:about ?item ; schema:isPartOf <h
 export async function fetchClasses(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   await fetchOnce(join(dir, INSTANCES_FILE), { select: "?item ?class", where: `${ENGLISH_ARTICLE} ?item wdt:P31 ?class` });
-  await fetchOnce(join(dir, KINDS_FILE), { select: "DISTINCT ?item", where: `${ENGLISH_ARTICLE} ?item wdt:P279 ?super` });
-  const roots = [...ALLOWED_CLASSES, ...DENIED_CLASSES].map((c) => `wd:${c.id}`).join(" ");
+  await fetchOnce(join(dir, CLASS_ITEMS_FILE), { select: "DISTINCT ?item", where: `${ENGLISH_ARTICLE} ?item wdt:P279 ?super` });
+  const roots = [...ALLOWED_WIKIDATA_CLASSES, ...DENIED_WIKIDATA_CLASSES].map((c) => `wd:${c.id}`).join(" ");
   await fetchOnce(subclassesFile(dir), { select: "?root ?class", where: `VALUES ?root { ${roots} } ?class wdt:P279* ?root` });
   await fetchOnce(join(dir, LABELS_FILE), {
     select: "?item ?label",
@@ -37,11 +37,11 @@ export async function fetchClasses(dir: string): Promise<void> {
   }
 }
 
-/** Kinds of thing, such as dog or chair: the items that are classes (they have a P279, "subclass of"). */
-export async function readKinds(dir: string): Promise<Set<number>> {
-  const kinds = new Set<number>();
-  for await (const [item] of tsvRows(join(dir, KINDS_FILE))) kinds.add(itemNumberOfIri(item!));
-  return kinds;
+/** The items that are classes, such as dog or chair (they have a P279, "subclass of"). */
+export async function readClassItems(dir: string): Promise<Set<number>> {
+  const classItems = new Set<number>();
+  for await (const [item] of tsvRows(join(dir, CLASS_ITEMS_FILE))) classItems.add(itemNumberOfIri(item!));
+  return classItems;
 }
 
 /** Wikidata's English aliases of these items ("also known as"): curated names, beside Wikipedia's redirects. */
@@ -69,27 +69,27 @@ export async function readBracketLabels(dir: string): Promise<Map<number, string
   return labels;
 }
 
-/** The items that are names, and of those the ones only a proper-name class lets in (a kind or under a denied class). */
+/** The items that are names, and of those the ones only a proper-name class lets in (a class item or under a denied class). */
 export type NameItemsRead = { items: NameItems; byProperNameClass: Set<number> };
 
 /** The items that are names, read from the fetched answers. */
-export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Promise<NameItemsRead> {
+export async function readNameItems(dir: string, classItems: ReadonlySet<number>): Promise<NameItemsRead> {
   const { allowedRoots, denied, properNames } = await readSubclasses(dir);
   const items: NameItems = new Map();
   const deniedItems = new Set<number>();
   const properNameItems = new Set<number>();
-  const kindItems = new Set<number>();
+  const classItemsFound = new Set<number>();
   for await (const [itemIri, classIri] of tsvRows(join(dir, INSTANCES_FILE))) {
     const item = itemNumberOfIri(itemIri!);
     const itemClass = itemNumberOfIri(classIri!);
     if (properNames.has(itemClass)) properNameItems.add(item);
-    if (kinds.has(item)) kindItems.add(item);
+    if (classItems.has(item)) classItemsFound.add(item);
     if (denied.has(itemClass)) deniedItems.add(item);
     const roots = allowedRoots.get(itemClass);
     if (roots) items.set(item, [...new Set([...(items.get(item) ?? []), ...roots])]);
   }
   const byProperNameClass = new Set<number>();
-  for (const item of new Set([...kindItems, ...deniedItems])) {
+  for (const item of new Set([...classItemsFound, ...deniedItems])) {
     if (!properNameItems.has(item)) items.delete(item);
     else if (items.has(item)) byProperNameClass.add(item);
   }
@@ -98,14 +98,14 @@ export async function readNameItems(dir: string, kinds: ReadonlySet<number>): Pr
 
 /**
  * Each allowed class's subclasses (with the allowed classes they belong to), every denied class's, and the classes
- * whose instances are names even when kinds or denied: a proper-name class's subclasses, but those of a denied class
+ * whose instances are names even when class items or denied: a proper-name class's subclasses, but those of a denied class
  * below a proper-name class (an Olympic sporting event is a recurring sporting event, and still denied). A denied
  * class above one (language, above programming language) doesn't take them back.
  */
 async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, number[]>; denied: Set<number>; properNames: Set<number> }> {
-  const allowedIndex = new Map(ALLOWED_CLASSES.map((c, i) => [classNumber(c), i]));
-  const deniedRoots = new Set(DENIED_CLASSES.map(classNumber));
-  const properNameRoots = new Set(PROPER_NAME_CLASSES.map(classNumber));
+  const allowedIndex = new Map(ALLOWED_WIKIDATA_CLASSES.map((c, i) => [classNumber(c), i]));
+  const deniedRoots = new Set(DENIED_WIKIDATA_CLASSES.map(classNumber));
+  const properNameRoots = new Set(PROPER_NAME_WIKIDATA_CLASSES.map(classNumber));
   const allowedRoots = new Map<number, number[]>();
   const deniedBelow = new Map<number, number[]>();
   const properNames = new Set<number>();
@@ -123,7 +123,8 @@ async function readSubclasses(dir: string): Promise<{ allowedRoots: Map<number, 
 }
 
 export const INSTANCES_FILE = "instances.tsv";
-const KINDS_FILE = "kinds.tsv";
+// The cache's name from before entity classes: a new one would fetch it all again.
+const CLASS_ITEMS_FILE = "kinds.tsv";
 const LABELS_FILE = "bracket-labels-en-mul.tsv";
 // An answer of millions of rows is fetched in parts, items by the first digit of their id, so each stays well inside
 // QLever's time per query and its budget, and a part cut short is fetched again alone. The parts compare the id as
@@ -139,7 +140,7 @@ const aliasesFile = (dir: string, part: ItemPart) => join(dir, `aliases-en-mul-$
 export const subclassesFile = (dir: string) => join(dir, `subclasses-${classesHash()}.tsv`);
 const classesHash = () =>
   createHash("sha256")
-    .update(JSON.stringify([ALLOWED_CLASSES, DENIED_CLASSES].map((list: readonly NameClass[]) => list.map((c) => c.id))))
+    .update(JSON.stringify([ALLOWED_WIKIDATA_CLASSES, DENIED_WIKIDATA_CLASSES].map((list: readonly WikidataClass[]) => list.map((c) => c.id))))
     .digest("hex")
     .slice(0, 12);
 
@@ -166,4 +167,4 @@ export async function* tsvRows(file: string): AsyncGenerator<string[]> {
   }
 }
 
-const classNumber = (nameClass: NameClass) => Number(nameClass.id.slice(1));
+const classNumber = (nameClass: WikidataClass) => Number(nameClass.id.slice(1));

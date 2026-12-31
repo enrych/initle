@@ -1,10 +1,9 @@
-// A name's initials and the keys it is matched by, the rows of name_spellings: one owner for the importer, the server
-// and the web.
-import { soundKey } from "./sound-key";
+// A name's initials and the key it is matched by, entity_aliases' initials_id and match_key: one owner for the
+// importer, the server and the web.
 import { isHyphenatedPhrase, splitWords, type Word } from "./words";
 
 /** One accepted way to type a name: its initials ("SM") and its match key ("spiderman"). */
-export type NameSpelling = { initials: string; matchKey: string; soundKey: string };
+export type NameSpelling = { initials: string; matchKey: string };
 
 /** Every accepted initials reading of a name ("Spider-Man": S and SM); none when it has digits or another script. */
 export function initialsReadings(name: string): string[] {
@@ -18,10 +17,10 @@ export function matchKey(text: string): string {
     .join("");
 }
 
-/** A name's rows: one per initials reading, all with the same match key. */
+/** A name's alias rows: one per initials reading, all with the same match key. */
 export function spellingsOf(name: string): NameSpelling[] {
   const key = matchKey(name);
-  return initialsReadings(name).map((initials) => ({ initials, matchKey: key, soundKey: soundKey(key) }));
+  return initialsReadings(name).map((initials) => ({ initials, matchKey: key }));
 }
 
 /** Past this many hyphenated words, a name is read only all joined and all split: each one doubles the readings. */

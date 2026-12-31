@@ -1,18 +1,18 @@
 // review.md of a names build: what the owner reads before publishing. Counts per class, the best known of each, a
-// random sample to eyeball for kinds that slipped in, and which of today's puzzles the index covers.
+// random sample to eyeball for class items that slipped in, and which of today's puzzles the index covers.
 import { matchKey, mulberry32, shuffle } from "@initle/core";
 import type { PuzzleInD1 } from "../d1";
 import type { BuiltName } from "./build";
-import type { NameClass } from "./classes";
+import type { WikidataClass } from "./name-wikidata-classes";
 import type { NamesRun } from "./fetch";
-import type { SpellingVerdicts } from "./indexed-name";
-import { OTHER_KIND } from "./name-kinds";
+import type { SpellingVerdicts } from "./indexed-entity";
+import { OTHER_ENTITY_CLASS } from "./entity-classes";
 
 /** The spelling rules' work, each spelling with its name ("dog (Dog)"), and the names left with no spelling. */
 export type SpellingRulesReport = SpellingVerdicts & { namesLeftOut: number };
 
-/** A spelling a name lost, with the name's fame: "house (House)", 1,592,262. */
-export type LostSpelling = { label: string; fame: number };
+/** A spelling an entity lost, with the entity's views: "house (House)", 1,592,262. */
+export type LostSpelling = { label: string; views: number };
 
 export type BuildReport = {
   run: NamesRun;
@@ -20,7 +20,7 @@ export type BuildReport = {
   redirects: number;
   aliases: number;
   names: readonly BuiltName[];
-  classes: readonly NameClass[];
+  wikidataClasses: readonly WikidataClass[];
   spellingRules: SpellingRulesReport;
   /** Spellings that Wikidata's English aliases add to Wikipedia's ("keanu (Keanu Reeves)"). */
   wikidataAliases: string[];
@@ -28,7 +28,7 @@ export type BuildReport = {
   blockedWords: LostSpelling[];
   /** Aliases left out for being another name's primary title: "southamerica (South Park)". */
   takenByTitles: string[];
-  /** Names only a proper-name class lets in (classes.ts): kinds or under a denied class otherwise. */
+  /** Names only a proper-name class lets in (name-wikidata-classes.ts): class items or under a denied class otherwise. */
   byProperName: readonly BuiltName[];
   puzzles: readonly PuzzleInD1[];
 };
@@ -53,46 +53,46 @@ export function reviewMarkdown(report: BuildReport): string {
 
 function header({ run, articles, redirects, aliases, names, spellingRules }: BuildReport): string {
   const ownNameLeftOut = articles - names.length - spellingRules.namesLeftOut;
-  const spellings = names.reduce((sum, n) => sum + n.spellings.length, 0);
+  const aliasRows = names.reduce((sum, n) => sum + n.aliases.length, 0);
   return [
     `# Names index: English Wikipedia of ${run.dumpDate}, Wikidata of ${run.wikidataDate}`,
     "",
-    `- Fame: English Wikipedia views by people, ${run.months[0]} to ${run.months.at(-1)}.`,
+    `- Views: English Wikipedia views by people, ${run.months[0]} to ${run.months.at(-1)}.`,
     `- ${articles} articles are about an item of an allowed class; ${names.length} are names (${ownNameLeftOut} left out for digits or another script, ${spellingRules.namesLeftOut} for having no spelling the rules let through).`,
-    `- ${spellings} spellings. Of ${redirects} redirects to these articles, ${aliases} are tagged as another name and kept.`,
+    `- ${aliasRows} alias rows. Of ${redirects} redirects to these articles, ${aliases} are tagged as another name and kept.`,
   ].join("\n");
 }
 
-function classTable({ names, classes }: BuildReport): string {
-  const rows = classes.map((nameClass, index) => {
-    const members = names.filter((n) => n.classes.includes(index));
-    const bestKnown = [...members].sort((a, b) => b.fame - a.fame).slice(0, BEST_KNOWN_SHOWN);
-    return `| ${nameClass.label} (${nameClass.id}) | ${members.length} | ${bestKnown.map((n) => n.name).join(", ")} |`;
+function classTable({ names, wikidataClasses }: BuildReport): string {
+  const rows = wikidataClasses.map((wikidataClass, index) => {
+    const members = names.filter((n) => n.wikidataClasses.includes(index));
+    const bestKnown = [...members].sort((a, b) => b.wikipediaViews - a.wikipediaViews).slice(0, BEST_KNOWN_SHOWN);
+    return `| ${wikidataClass.label} (${wikidataClass.id}) | ${members.length} | ${bestKnown.map((n) => n.label).join(", ")} |`;
   });
-  return ["## Per class", "", "A name is counted in every class it's an instance of.", "", "| Class | Names | Best known |", "|---|---|---|", ...rows].join("\n");
+  return ["## Per Wikidata class", "", "A name is counted in every Wikidata class it's an instance of.", "", "| Wikidata class | Names | Best known |", "|---|---|---|", ...rows].join("\n");
 }
 
 function sample(names: readonly BuiltName[]): string {
   const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, SAMPLE_SIZE);
-  return [`## ${SAMPLE_SIZE} names at random`, "", picked.map((n) => `${n.name} (Q${n.wikidataId}, ${n.fame} views)`).join(" · ")].join("\n");
+  return [`## ${SAMPLE_SIZE} names at random`, "", picked.map((n) => `${n.label} (Q${n.wikidataId}, ${n.wikipediaViews} views)`).join(" · ")].join("\n");
 }
 
-/** How many names have each detail, by kind, and some names with all of theirs. */
+/** How many entities have a description and each entity class, and some at random with theirs. */
 function detailsSection(names: readonly BuiltName[]): string {
   const share = (has: (name: BuiltName) => boolean) => `${((100 * names.filter(has).length) / names.length).toFixed(1)}%`;
-  const kinds = new Map<string, number>();
-  for (const name of names) kinds.set(name.details.kind, (kinds.get(name.details.kind) ?? 0) + 1);
+  const entityClasses = new Map<string, number>();
+  for (const name of names) entityClasses.set(name.entityClass, (entityClasses.get(name.entityClass) ?? 0) + 1);
   const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, DETAILS_SAMPLE_SIZE);
   return [
     "## Details for the reveal",
     "",
-    `Names with a description ${share((n) => n.details.description !== null)}, a kind other than other ${share((n) => n.details.kind !== OTHER_KIND)}, a year ${share((n) => n.details.year !== null)}, a country ${share((n) => n.details.country !== null)}.`,
+    `Entities with a description ${share((n) => n.description !== null)}, an entity class other than other ${share((n) => n.entityClass !== OTHER_ENTITY_CLASS)}.`,
     "",
-    `Kinds: ${[...kinds].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${kind} ${count}`).join(" · ")}`,
+    `Entity classes: ${[...entityClasses].sort((a, b) => b[1] - a[1]).map(([entityClass, count]) => `${entityClass} ${count}`).join(" · ")}`,
     "",
     `${DETAILS_SAMPLE_SIZE} at random:`,
     "",
-    ...picked.map((n) => `- ${n.name} (Q${n.wikidataId}): ${n.details.kind}, ${n.details.year ?? "-"}, ${n.details.country ?? "-"}, "${n.details.description ?? "-"}"; spellings ${n.spellings.map((s) => `${s.initials} "${s.spelling}"`).join(", ")}`),
+    ...picked.map((n) => `- ${n.label} (Q${n.wikidataId}): ${n.entityClass}, "${n.description ?? "-"}"; aliases ${n.aliases.map((a) => `${a.initials} "${a.alias}"`).join(", ")}`),
   ].join("\n");
 }
 
@@ -102,13 +102,13 @@ function wikidataAliasSection(added: readonly string[]): string {
 }
 
 function properNameSection(names: readonly BuiltName[]): string {
-  const bestKnown = [...names].sort((a, b) => b.fame - a.fame).slice(0, PROPER_NAME_BEST_KNOWN);
+  const bestKnown = [...names].sort((a, b) => b.wikipediaViews - a.wikipediaViews).slice(0, PROPER_NAME_BEST_KNOWN);
   const picked = shuffle(names, mulberry32(SAMPLE_SEED)).slice(0, PROPER_NAME_SAMPLE_SIZE);
-  const shown = (list: readonly BuiltName[]) => list.map((n) => `${n.name} (Q${n.wikidataId}, ${n.fame})`).join(" · ");
+  const shown = (list: readonly BuiltName[]) => list.map((n) => `${n.label} (Q${n.wikidataId}, ${n.wikipediaViews})`).join(" · ");
   return [
     "## Proper-name classes",
     "",
-    `${names.length} names are in only by a proper-name class (classes.ts): Wikidata also files them as a kind or under a denied class.`,
+    `${names.length} names are in only by a proper-name class (name-wikidata-classes.ts): Wikidata also files them as a class item or under a denied class.`,
     "",
     `${PROPER_NAME_BEST_KNOWN} best known: ${shown(bestKnown)}`,
     "",
@@ -119,7 +119,7 @@ function properNameSection(names: readonly BuiltName[]): string {
 function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: BuildReport): string {
   const { blocked, keptForFame, commonAliases, shortAliases, legalForms, tickers, surnameFirst, speltByInitials, denied, shortNames, namesLeftOut } = spellingRules;
   const pick = (list: readonly string[], size: number) => shuffle(list, mulberry32(SAMPLE_SEED)).slice(0, size).join(" · ");
-  const bestKnownBlocked = [...blockedWords].sort((a, b) => b.fame - a.fame).slice(0, BLOCKED_BEST_KNOWN);
+  const bestKnownBlocked = [...blockedWords].sort((a, b) => b.views - a.views).slice(0, BLOCKED_BEST_KNOWN);
   return [
     "## Spelling rules",
     "",
@@ -131,7 +131,7 @@ function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: Bu
     `- Denied by name (denied-spellings.ts): ${denied.length}${denied.length ? `: ${denied.join(" · ")}` : ""}.`,
     `- ${namesLeftOut} names were left with no spelling and aren't written.`,
     "",
-    `${BLOCKED_BEST_KNOWN} best-known names' common words left out (allowed-words.ts can let one count): ${bestKnownBlocked.map((lost) => `${lost.label} ${lost.fame}`).join(" · ")}`,
+    `${BLOCKED_BEST_KNOWN} best-known names' common words left out (allowed-words.ts can let one count): ${bestKnownBlocked.map((lost) => `${lost.label} ${lost.views}`).join(" · ")}`,
     "",
     `${COMMON_WORD_SAMPLE_SIZE} left out at random: ${pick(blocked, COMMON_WORD_SAMPLE_SIZE)}`,
     "",
@@ -158,7 +158,7 @@ function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: Bu
 /** Today's puzzles the index has, by their Wikidata item or else by their answer's match key. */
 function puzzleCoverage({ names, puzzles }: BuildReport): string {
   const items = new Set(names.map((n) => n.wikidataId));
-  const keys = new Set(names.flatMap((n) => n.spellings.map((s) => s.matchKey)));
+  const keys = new Set(names.flatMap((n) => n.aliases.map((a) => a.matchKey)));
   const missing = puzzles.filter((p) => !isCovered(p, items, keys));
   return [
     "## Today's puzzles",

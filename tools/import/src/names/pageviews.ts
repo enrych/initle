@@ -1,4 +1,4 @@
-// A name's fame: its English Wikipedia views by people (not bots) over the twelve months before the import, from
+// An entity's wikipedia_views: its English Wikipedia views by people (not bots) over the twelve months before the import, from
 // Wikimedia's monthly "pageview complete" dumps (https://dumps.wikimedia.org/other/pageview_complete/readme.html).
 // Each month's file (about 4.5 GB, every wiki) is downloaded, cut to English Wikipedia's views per page id, and
 // dropped: the cut (under 100 MB) is what's cached.

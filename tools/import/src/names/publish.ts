@@ -1,30 +1,31 @@
 // Publish: a names batch written to D1, its SQL files in order, after a typed confirmation. Each file upserts its
-// names by Wikidata item (a name keeps its id across imports) and replaces their spellings, so every file can be
-// applied again; the files applied are recorded in the batch, and a run stopped partway (a lost connection, a daily
+// entities by Wikidata item (an entity keeps its id across imports) and brings their aliases up to date, so every file
+// can be applied again; the files applied are recorded in the batch, and a run stopped partway (a lost connection, a daily
 // limit) carries on from the first file not applied. Without a target it is a dry run: the plan only.
 import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface as createPrompt } from "node:readline/promises";
-import { asc, getTableConfig, gt, names, nameSpellings, QueryBuilder, sql } from "@initle/db";
+import { and, asc, entities, entityAliases, getTableConfig, gt, isNotNull, QueryBuilder } from "@initle/db";
 import { createHash } from "node:crypto";
 import { applySql, type Database, nameOf, readRows } from "../d1";
-import { columnName, statement, tableName } from "../sql-literals";
 import { type BuiltName, readBuiltNames } from "./build";
+import { removedEntitiesSql } from "./entities-sql";
 
 // Under D1's 50 MB result: ids only.
 const IDS_PER_READ = 500_000;
-const IDS_PER_STATEMENT = 5_000;
-const UNLIST_FILE = "unlist.sql";
-const NAMES_SHOWN = 3;
+const REMOVED_ENTITIES_FILE = "removed-entities.sql";
+const ENTITIES_SHOWN = 3;
+// Each alias row also writes the trigram index (entity_aliases_trigram), counted here as one more row.
+const TRIGRAM_WRITES_PER_ALIAS = 1;
 
-type PublishPlan = { files: string[]; names: number; spellings: number; unlisted: number; shown: BuiltName[] };
+type PublishPlan = { files: string[]; entities: number; aliases: number; removed: number; shown: BuiltName[] };
 
 export async function publishStep(dir: string, { db, target }: { db: Database; target: Database | null }): Promise<void> {
-  const unlisted = await unlistedNames(dir, db);
-  await rm(join(dir, UNLIST_FILE), { force: true });
-  // wrangler refuses a file with no statements, so there is no unlist file when nothing is unlisted.
-  if (unlisted.length) await writeFile(join(dir, UNLIST_FILE), unlistSql(unlisted));
-  const plan = await planOf(dir, unlisted.length);
+  const removed = await removedEntities(dir, db);
+  await rm(join(dir, REMOVED_ENTITIES_FILE), { force: true });
+  // wrangler refuses a file with no statements, so there is no such file when no entity is removed.
+  if (removed.length) await writeFile(join(dir, REMOVED_ENTITIES_FILE), removedEntitiesSql(removed).join("\n") + "\n");
+  const plan = await planOf(dir, removed.length);
   printPlan(plan);
   if (!target) {
     console.log("Dry run: nothing applied. To publish: run again with --remote (asks to confirm).");
@@ -47,58 +48,48 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
   }
 }
 
-/**
- * The SQL that takes names the batch no longer has (an article deleted, a class no longer allowed) out of the index:
- * their spellings are deleted, so no lookup finds them, but the name rows stay, because a find or a ruling may refer
- * to one (those references are ON DELETE RESTRICT) and a name's id never changes.
- */
-export function unlistSql(wikidataIds: readonly number[]): string {
-  const statements = [];
-  for (let i = 0; i < wikidataIds.length; i += IDS_PER_STATEMENT) {
-    const ids = sql.raw(wikidataIds.slice(i, i + IDS_PER_STATEMENT).join(", "));
-    const unlistedNames = sql`SELECT ${columnName(names.id)} FROM ${tableName(names)} WHERE ${columnName(names.wikidata_id)} IN (${ids})`;
-    statements.push(statement(sql`DELETE FROM ${tableName(nameSpellings)} WHERE ${columnName(nameSpellings.name_id)} IN (${unlistedNames})`));
-  }
-  return statements.join("\n") + "\n";
-}
-
-/** The Wikidata items D1 has a name for that the batch hasn't. */
-async function unlistedNames(dir: string, db: Database): Promise<number[]> {
+/** The Wikidata items D1 has an entity for that the batch hasn't. */
+async function removedEntities(dir: string, db: Database): Promise<number[]> {
   const batch = new Set<number>();
-  for await (const name of readBuiltNames(dir)) batch.add(name.wikidataId);
-  const unlisted: number[] = [];
+  for await (const entity of readBuiltNames(dir)) batch.add(entity.wikidataId);
+  const removed: number[] = [];
   for (let after = 0; ; ) {
     const rows = await readRows<{ id: number; wikidata_id: number }>(
-      new QueryBuilder().select({ id: names.id, wikidata_id: names.wikidata_id }).from(names).where(gt(names.id, after)).orderBy(asc(names.id)).limit(IDS_PER_READ),
+      new QueryBuilder()
+        .select({ id: entities.id, wikidata_id: entities.wikidata_id })
+        .from(entities)
+        .where(and(gt(entities.id, after), isNotNull(entities.wikidata_id)))
+        .orderBy(asc(entities.id))
+        .limit(IDS_PER_READ),
       db,
     );
-    for (const row of rows) if (!batch.has(row.wikidata_id)) unlisted.push(row.wikidata_id);
-    if (rows.length < IDS_PER_READ) return unlisted;
+    for (const row of rows) if (!batch.has(row.wikidata_id)) removed.push(row.wikidata_id);
+    if (rows.length < IDS_PER_READ) return removed;
     after = rows.at(-1)!.id;
   }
 }
 
-async function planOf(dir: string, unlisted: number): Promise<PublishPlan> {
+async function planOf(dir: string, removed: number): Promise<PublishPlan> {
   const files = (await readdir(dir)).filter((file) => /^names-\d+\.sql$/.test(file)).sort();
-  const plan: PublishPlan = { files: unlisted ? [...files, UNLIST_FILE] : files, names: 0, spellings: 0, unlisted, shown: [] };
-  for await (const name of readBuiltNames(dir)) {
-    plan.names++;
-    plan.spellings += name.spellings.length;
-    if (plan.shown.length < NAMES_SHOWN) plan.shown.push(name);
+  const plan: PublishPlan = { files: removed ? [...files, REMOVED_ENTITIES_FILE] : files, entities: 0, aliases: 0, removed, shown: [] };
+  for await (const entity of readBuiltNames(dir)) {
+    plan.entities++;
+    plan.aliases += entity.aliases.length;
+    if (plan.shown.length < ENTITIES_SHOWN) plan.shown.push(entity);
   }
   return plan;
 }
 
 function printPlan(plan: PublishPlan): void {
-  console.log(`${plan.files.length} files: ${plan.names} names and ${plan.spellings} spellings upserted; ${plan.unlisted} names D1 has that the batch hasn't lose their spellings.`);
-  console.log(`D1 rows written, at most: ${rowsWrittenAtMost(plan)} (each row counts once per index it's in).`);
-  for (const name of plan.shown) console.log(`  Q${name.wikidataId} ${name.name} (fame ${name.fame}): ${name.spellings.map((s) => `${s.initials}:${s.matchKey}`).join(", ")}`);
+  console.log(`${plan.files.length} files: ${plan.entities} entities and ${plan.aliases} aliases upserted; ${plan.removed} entities D1 has that the batch hasn't lose their import aliases.`);
+  console.log(`D1 rows written on a first publish, about: ${rowsWritten(plan)} (each row counts once per index it's in).`);
+  for (const entity of plan.shown) console.log(`  Q${entity.wikidataId} ${entity.label} (${entity.wikipediaViews} views): ${entity.aliases.map((a) => `${a.initials}:${a.matchKey}`).join(", ")}`);
 }
 
-/** D1 counts a row written once for the table and once for each index; an unchanged spelling is still rewritten. */
-function rowsWrittenAtMost(plan: PublishPlan): number {
-  const writesPerRow = (table: typeof names | typeof nameSpellings) => 1 + getTableConfig(table).indexes.length;
-  return plan.names * writesPerRow(names) + plan.spellings * writesPerRow(nameSpellings);
+/** D1 counts a row written once for the table and once for each index; a later publish writes only what changed. */
+function rowsWritten(plan: PublishPlan): number {
+  const writesPerRow = (table: typeof entities | typeof entityAliases) => 1 + getTableConfig(table).indexes.length;
+  return plan.entities * writesPerRow(entities) + plan.aliases * (writesPerRow(entityAliases) + TRIGRAM_WRITES_PER_ALIAS);
 }
 
 async function appliedFiles(dir: string, target: Database): Promise<Set<string>> {

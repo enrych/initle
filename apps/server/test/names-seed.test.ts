@@ -1,5 +1,5 @@
-import { soundKey, spellingsOf } from "@initle/core";
-import { eq, names, nameSpellings } from "@initle/db";
+import { spellingsOf } from "@initle/core";
+import { entities, entityAliases, eq, initials } from "@initle/db";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db, orm } from "./helpers";
@@ -14,36 +14,36 @@ describe("the names seed", () => {
     for (const statement of statements) await db.prepare(statement).run();
   });
 
-  // The import leaves out a one-word spelling that is an ordinary word better known than the name (the moon Titan's
-  // "titan"), so only the longer ones are sure to be there; every name keeps at least one.
-  it("has every name's own spellings of more than one word, as the rules make them, and at least one spelling", async () => {
+  // The import leaves out a one-word alias that is an ordinary word better known than the entity (the moon Titan's
+  // "titan"), so only the longer ones are sure to be there; every entity keeps at least one.
+  it("has every entity's label aliases of more than one word, as the rules make them, and at least one alias", async () => {
     // A spelling of its initials alone ("S.H.I.E.L.D." spelt "shield") is never written: typing a round's initials mustn't score.
     const isInitialsAlone = (s: { initials: string; matchKey: string }) => s.matchKey === s.initials.toLowerCase();
-    const seeded = await orm.select({ id: names.id, name: names.name }).from(names);
-    const rows = await orm.select({ name_id: nameSpellings.name_id, initials: nameSpellings.initials, match_key: nameSpellings.match_key }).from(nameSpellings);
-    const spellingsByName = new Set(rows.map((row) => `${row.name_id}:${row.initials}:${row.match_key}`));
+    const seeded = await orm.select({ id: entities.id, label: entities.label }).from(entities);
+    const rows = await orm
+      .select({ entity_id: entityAliases.entity_id, initials: initials.initials, match_key: entityAliases.match_key })
+      .from(entityAliases)
+      .innerJoin(initials, eq(initials.id, entityAliases.initials_id));
+    const aliasesByEntity = new Set(rows.map((row) => `${row.entity_id}:${row.initials}:${row.match_key}`));
     expect(seeded.length).toBeGreaterThan(1000);
-    const missing = seeded.flatMap((n) =>
-      spellingsOf(n.name)
-        .filter((s) => s.initials.length > 1 && !isInitialsAlone(s) && !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`))
-        .map((s) => `${n.name} ${s.initials}:${s.matchKey}`),
+    const missing = seeded.flatMap((e) =>
+      spellingsOf(e.label)
+        .filter((s) => s.initials.length > 1 && !isInitialsAlone(s) && !aliasesByEntity.has(`${e.id}:${s.initials}:${s.matchKey}`))
+        .map((s) => `${e.label} ${s.initials}:${s.matchKey}`),
     );
     expect(missing).toEqual([]);
-    const namesWithSpellings = new Set(rows.map((row) => row.name_id));
-    expect(seeded.filter((n) => !namesWithSpellings.has(n.id)).map((n) => n.name)).toEqual([]);
+    const entitiesWithAliases = new Set(rows.map((row) => row.entity_id));
+    expect(seeded.filter((e) => !entitiesWithAliases.has(e.id)).map((e) => e.label)).toEqual([]);
   });
 
-  it("has each name's own spelling at its name's fame, and no alias above it", async () => {
-    const rows = await orm
-      .select({ spelling: nameSpellings.spelling, spellingFame: nameSpellings.fame, name: names.name, nameFame: names.fame })
-      .from(nameSpellings)
-      .innerJoin(names, eq(names.id, nameSpellings.name_id));
-    expect(rows.filter((row) => row.spelling === row.name && row.spellingFame !== row.nameFame)).toEqual([]);
-    expect(rows.filter((row) => row.spellingFame > row.nameFame).length).toBeLessThan(rows.length / 100);
+  it("has each alias's key as the rules make it from its text", async () => {
+    const rows = await orm.select({ alias: entityAliases.alias, initials: initials.initials, match_key: entityAliases.match_key }).from(entityAliases).innerJoin(initials, eq(initials.id, entityAliases.initials_id));
+    const unmade = rows.filter((row) => !spellingsOf(row.alias).some((s) => s.initials === row.initials && s.matchKey === row.match_key));
+    expect(unmade).toEqual([]);
   });
 
-  it("has each spelling's sound key as the rules make it", async () => {
-    const rows = await orm.select({ match_key: nameSpellings.match_key, sound_key: nameSpellings.sound_key }).from(nameSpellings);
-    expect(rows.filter((row) => row.sound_key !== soundKey(row.match_key))).toEqual([]);
+  it("is all the import's, live", async () => {
+    const rows = await orm.select({ source: entities.source, deleted_at: entities.deleted_at }).from(entities);
+    expect(rows.filter((row) => row.source !== "wikidata" || row.deleted_at !== null)).toEqual([]);
   });
 });

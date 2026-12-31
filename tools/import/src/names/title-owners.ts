@@ -1,29 +1,32 @@
-// A spelling that is a name's own title, with its article at that title (Wikipedia's primary topic), is that name's:
-// another name that has it only as an alias loses it, however well known. South Park's alias "South America" would
-// otherwise take the continent's own name, South Park being viewed more.
-import { type IndexedName, spellingId } from "./indexed-name";
+// A spelling that is an entity's own title, with its article at that title (Wikipedia's primary topic), is that
+// entity's: another entity that has it only as an alternate name loses it, however well known. South Park's alias
+// "South America" would otherwise take the continent's own name, South Park being viewed more.
+import { type IndexedEntity, spellingId } from "./indexed-entity";
 import { shortNameOf } from "./short-names";
 
 /**
- * The names without the aliases that are another name's primary title, and those aliases: "southamerica (South
- * Park)". A name left with no spelling isn't written, and is counted in `namesLeftOut`.
+ * The entities without the alternate-name aliases that are another entity's primary title, and those aliases:
+ * "southamerica (South Park)". An entity left with no alias isn't written, and is counted in `entitiesLeftOut`.
  */
-export function withoutOthersTitles<Name extends IndexedName>(names: readonly Name[], primaryTitled: ReadonlySet<number>): { names: Name[]; taken: string[]; namesLeftOut: number } {
-  const titles = new Set(names.filter((name) => primaryTitled.has(name.wikidataId)).flatMap((name) => name.spellings.filter((s) => s.spelling === name.name).map(spellingId)));
+export function withoutOthersTitles<Entity extends IndexedEntity>(
+  entities: readonly Entity[],
+  primaryTitled: ReadonlySet<number>,
+): { entities: Entity[]; taken: string[]; entitiesLeftOut: number } {
+  const titles = new Set(entities.filter((entity) => primaryTitled.has(entity.wikidataId)).flatMap((entity) => entity.aliases.filter((a) => a.alias === entity.label).map(spellingId)));
   const taken: string[] = [];
-  const kept = names.map((name) => {
-    const isAlias = aliasTest(name);
-    const spellings = name.spellings.filter((spelling) => !(isAlias(spelling.spelling) && titles.has(spellingId(spelling))));
-    if (spellings.length === name.spellings.length) return name;
-    taken.push(...name.spellings.filter((spelling) => !spellings.includes(spelling)).map((spelling) => `${spelling.matchKey} (${name.name})`));
-    return { ...name, spellings };
+  const kept = entities.map((entity) => {
+    const isAlternate = alternateNameTest(entity);
+    const aliases = entity.aliases.filter((alias) => !(isAlternate(alias.alias) && titles.has(spellingId(alias))));
+    if (aliases.length === entity.aliases.length) return entity;
+    taken.push(...entity.aliases.filter((alias) => !aliases.includes(alias)).map((alias) => `${alias.matchKey} (${entity.label})`));
+    return { ...entity, aliases };
   });
-  const written = kept.filter((name) => name.spellings.length > 0);
-  return { names: written, taken, namesLeftOut: kept.length - written.length };
+  const written = kept.filter((entity) => entity.aliases.length > 0);
+  return { entities: written, taken, entitiesLeftOut: kept.length - written.length };
 }
 
-/** Whether a spelling's text is one of the name's aliases, not its title or short name. */
-function aliasTest(name: IndexedName): (text: string) => boolean {
-  const shortName = shortNameOf(name.name, name.details.kind);
-  return (text) => text !== name.name && text !== shortName;
+/** Whether an alias's text is one of the entity's alternate names, not its label or short name. */
+function alternateNameTest(entity: IndexedEntity): (text: string) => boolean {
+  const shortName = shortNameOf(entity.label, entity.entityClass);
+  return (text) => text !== entity.label && text !== shortName;
 }

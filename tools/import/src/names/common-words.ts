@@ -30,11 +30,11 @@ const WORD_LISTS = [ENABLE, FREQUENT];
 export type CommonWord = { word: string; rank: number };
 
 /**
- * A word's ordinary meaning: the fame of its pages (the most viewed of its title's page, a redirect's target, and that
+ * A word's ordinary meaning: the views of its pages (the most viewed of its title's page, a redirect's target, and that
  * article with its redirects), the Wikidata item of its article (null for a disambiguation page), and whether that
  * item is itself a name (Paris, of "paris").
  */
-export type WordMeaning = { item: number | null; fame: number; isName: boolean };
+export type WordMeaning = { item: number | null; views: number; isName: boolean };
 
 /** The common words' ranks and the ordinary meaning of each that has a page, by match key. */
 export type OrdinaryWords = { common: ReadonlyMap<string, number>; meanings: ReadonlyMap<string, WordMeaning> };

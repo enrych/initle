@@ -166,9 +166,9 @@ describe("soundKey", () => {
   });
 });
 
-describe("spellingsOf: the name_spellings rows of one name", () => {
+describe("spellingsOf: the entity_aliases rows of one name", () => {
   it("is one row for a plain name", () => {
-    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
+    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson" }]);
   });
 
   it("is one row per reading, so a hyphenated name typed any way matches in each round it fits", () => {

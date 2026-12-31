@@ -1,5 +1,5 @@
-// Build: the names index from what fetch cached, as a batch directory: SQL files of at most NAMES_PER_FILE names
-// (publish applies them in order), every name as one JSON line (the seed is picked from them), and review.md.
+// Build: the names data from what fetch cached, as a batch directory: SQL files of at most NAMES_PER_FILE entities
+// (publish applies them in order), every entity as one JSON line (the seed is picked from them), and review.md.
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,16 +12,17 @@ import { ALLOWED_WORDS } from "./allowed-words";
 import { type CommonWord, type OrdinaryWords, readCommonWords, titlesOf, type WordMeaning } from "./common-words";
 import { DENIED_SPELLINGS, type SpellingOfName } from "./denied-spellings";
 import { isAliasRedirect } from "./alias-redirects";
-import { ALLOWED_CLASSES } from "./classes";
+import type { EntityClass } from "./entity-classes";
 import { CACHE_DIR, enwikiDir, type NamesRun, readRun, WORD_LIST_DIR, wikidataDir } from "./fetch";
-import { displayNameOf, emptyVerdicts, type IndexedName, indexName, isPrimaryTitle, type NameSource, type SpellingRules, type SpellingVerdicts } from "./indexed-name";
-import { namesSql } from "./names-sql";
+import { entitiesSql } from "./entities-sql";
+import { emptyVerdicts, type EntityArticle, type IndexedEntity, indexEntity, isPrimaryTitle, type SpellingRules, type SpellingVerdicts } from "./indexed-entity";
+import { readEntityClasses } from "./item-entity-classes";
+import { ALLOWED_WIKIDATA_CLASSES } from "./name-wikidata-classes";
 import { readMonthlyViews, yearlyViews } from "./pageviews";
 import { type BuildReport, reviewMarkdown } from "./review";
 import { readTickers } from "./stock-tickers";
 import { withoutOthersTitles } from "./title-owners";
-import { type ItemFacts, readFacts } from "./wikidata-facts";
-import { readBracketLabels, readKinds, readNameItems, readWikidataAliases } from "./wikidata-classes";
+import { readBracketLabels, readClassItems, readNameItems, readWikidataAliases } from "./wikidata-classes";
 import { type Article, readArticles, readTitlePages, type Redirect, type TitlePages } from "./wikipedia-dump";
 
 // About 30 MB of SQL a file: wrangler uploads each to D1's import, which takes up to 5 GB.
@@ -31,16 +32,16 @@ const SQL_FILE = /^names-\d+\.sql$/;
 // Publish's records of the files applied to each database (publish.ts).
 const APPLIED_FILE = /^applied-.*\.txt$/;
 
-/** A name with the allowed classes its item is an instance of (indexes in ALLOWED_CLASSES). */
-export type BuiltName = IndexedName & { classes: number[] };
+/** An entity with the allowed Wikidata classes its item is an instance of (indexes in ALLOWED_WIKIDATA_CLASSES). */
+export type BuiltName = IndexedEntity & { wikidataClasses: number[] };
 
 export async function buildStep({ out, db }: { out?: string; db: Database }): Promise<void> {
   const run = await readRun();
   announceReads(db);
   const puzzles = await readPuzzles(db);
   const dir = out ?? join(CACHE_DIR, "..", "batches", `names-${run.dumpDate}`);
-  const kinds = await readKinds(wikidataDir(run));
-  const { items: nameItems, byProperNameClass } = await readNameItems(wikidataDir(run), kinds);
+  const classItems = await readClassItems(wikidataDir(run));
+  const { items: nameItems, byProperNameClass } = await readNameItems(wikidataDir(run), classItems);
   const commonWords = await readCommonWords(WORD_LIST_DIR);
   console.log(`${nameItems.size} Wikidata items are names; ${commonWords.size} common words; reading the English Wikipedia dump…`);
   const wordPages = await readWordPages(run, commonWords);
@@ -48,15 +49,15 @@ export async function buildStep({ out, db }: { out?: string; db: Database }): Pr
   const articles = await readArticles(enwikiDir(run), new Set([...nameItems.keys(), ...wordItems]));
   console.log(`${articles.length} articles; reading page views…`);
   const views = await readViews(run, articles);
-  const fameOfItem = new Map(articles.map((article) => [article.item, views.fame.get(article.pageId)!]));
+  const viewsOfItem = new Map(articles.map((article) => [article.item, views.ofArticle.get(article.pageId)!]));
   const nameArticles = articles.filter((article) => nameItems.has(article.item));
-  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordPages, fameOfItem, nameItems));
-  const { built, report } = buildNames(nameArticles, nameItems, views, rules);
+  const rules = await readRules(run, nameArticles, ordinaryWords(commonWords, wordPages, viewsOfItem, nameItems));
+  const { built, report } = buildEntities(nameArticles, nameItems, views, rules);
   const owned = withoutOthersTitles(built, new Set(nameArticles.filter((a) => isPrimaryTitle(a.title, rules.labels.get(a.item) ?? null)).map((a) => a.item)));
-  const byProperName = owned.names.filter((name) => byProperNameClass.has(name.wikidataId));
-  const spellingRules = { ...report.spellingRules, namesLeftOut: report.spellingRules.namesLeftOut + owned.namesLeftOut };
+  const byProperName = owned.entities.filter((entity) => byProperNameClass.has(entity.wikidataId));
+  const spellingRules = { ...report.spellingRules, namesLeftOut: report.spellingRules.namesLeftOut + owned.entitiesLeftOut };
   const extras = { ...report, spellingRules, takenByTitles: owned.taken, byProperName };
-  await writeBatch(dir, owned.names, reviewMarkdown({ ...reportOf(run, nameArticles, owned.names, puzzles), ...extras }));
+  await writeBatch(dir, owned.entities, reviewMarkdown({ ...reportOf(run, nameArticles, owned.entities, puzzles), ...extras }));
 }
 
 /** Every name of a batch, as build wrote it. */
@@ -80,24 +81,24 @@ async function readWordPages(run: NamesRun, commonWords: ReadonlyMap<string, Com
   return { pages, views: new Map(pageIds.map((pageId) => [pageId, yearlyViews([...viewsOf(pageId)])])) };
 }
 
-function ordinaryWords(commonWords: ReadonlyMap<string, CommonWord>, wordPages: WordPages, fameOfItem: ReadonlyMap<number, number>, nameItems: ReadonlyMap<number, unknown>): OrdinaryWords {
+function ordinaryWords(commonWords: ReadonlyMap<string, CommonWord>, wordPages: WordPages, viewsOfItem: ReadonlyMap<number, number>, nameItems: ReadonlyMap<number, unknown>): OrdinaryWords {
   const meanings = new Map<string, WordMeaning>();
   for (const [key, page] of wordPages.pages) {
-    const articleFame = page.item === null ? 0 : (fameOfItem.get(page.item) ?? 0);
-    const fame = Math.max(articleFame, ...page.pageIds.map((pageId) => wordPages.views.get(pageId) ?? 0));
-    meanings.set(key, { item: page.item, fame, isName: page.item !== null && nameItems.has(page.item) });
+    const articleViews = page.item === null ? 0 : (viewsOfItem.get(page.item) ?? 0);
+    const views = Math.max(articleViews, ...page.pageIds.map((pageId) => wordPages.views.get(pageId) ?? 0));
+    meanings.set(key, { item: page.item, views, isName: page.item !== null && nameItems.has(page.item) });
   }
   return { common: new Map([...commonWords].map(([key, common]) => [key, common.rank])), meanings };
 }
 
-/** What decides a name's display and spellings beyond its article. */
-type NameRules = { labels: ReadonlyMap<number, string>; wikidataAliases: ReadonlyMap<number, string[]>; facts: ReadonlyMap<number, ItemFacts>; spellings: SpellingRules };
+/** What decides an entity's label, class and aliases beyond its article. */
+type NameRules = { labels: ReadonlyMap<number, string>; wikidataAliases: ReadonlyMap<number, string[]>; entityClasses: ReadonlyMap<number, EntityClass>; spellings: SpellingRules };
 
 async function readRules(run: NamesRun, nameArticles: readonly Article[], words: OrdinaryWords): Promise<NameRules> {
   return {
     labels: await readBracketLabels(wikidataDir(run)),
     wikidataAliases: await readWikidataAliases(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
-    facts: await readFacts(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
+    entityClasses: await readEntityClasses(wikidataDir(run), new Set(nameArticles.map((article) => article.item))),
     spellings: {
       words,
       denied: byName(DENIED_SPELLINGS),
@@ -114,85 +115,67 @@ function byName(spellings: readonly SpellingOfName[]): Map<number, Set<string>> 
   return keys;
 }
 
-/** Each article's fame, its most viewed redirect, and its alias redirects best known first. */
-type ArticleViews = { fame: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]>; redirectViews: Map<number, ReadonlyMap<string, number>> };
+/** Each article's views over the year, its most viewed redirect, and its alias redirects best known first. */
+type ArticleViews = { ofArticle: Map<number, number>; mainRedirects: Map<number, string>; aliases: Map<number, string[]> };
 
 /** Each article's views over the year, its redirects' views included (a view of a redirect is a view of it). */
 async function readViews(run: NamesRun, articles: readonly Article[]): Promise<ArticleViews> {
   const pagesOf = (article: Article) => [article.pageId, ...article.redirects.map((r) => r.pageId)];
   const viewsOf = await readMonthlyViews(CACHE_DIR, run.months, articles.flatMap(pagesOf));
-  const views: ArticleViews = { fame: new Map(), mainRedirects: new Map(), aliases: new Map(), redirectViews: new Map() };
+  const views: ArticleViews = { ofArticle: new Map(), mainRedirects: new Map(), aliases: new Map() };
   for (const article of articles) {
     const monthly = run.months.map(() => 0);
     for (const pageId of pagesOf(article)) viewsOf(pageId).forEach((pageViews, m) => (monthly[m]! += pageViews));
-    views.fame.set(article.pageId, yearlyViews(monthly));
+    views.ofArticle.set(article.pageId, yearlyViews(monthly));
     const redirects = byViews(article.redirects, (redirect) => yearlyViews([...viewsOf(redirect.pageId)]));
     if (redirects[0] && redirects[0].views > 0) views.mainRedirects.set(article.pageId, redirects[0].redirect.title);
     views.aliases.set(article.pageId, redirects.filter(({ redirect }) => isAliasRedirect(redirect.categories)).map(({ redirect }) => redirect.title));
-    views.redirectViews.set(article.pageId, viewsByMatchKey(redirects));
   }
   return views;
 }
-
-/**
- * Each viewed redirect's views by its match key, the most viewed where two share one. A redirect without views is left
- * out, as a spelling reads a missing key as 0, and an article with none shares one empty map: five million articles'
- * maps otherwise outgrow the build's heap.
- */
-function viewsByMatchKey(redirects: readonly { redirect: Redirect; views: number }[]): ReadonlyMap<string, number> {
-  const byKey = new Map<string, number>();
-  for (const { redirect, views } of redirects) {
-    if (views === 0) break;
-    const key = matchKey(displayNameOf(redirect.title, null));
-    if (!byKey.has(key)) byKey.set(key, views);
-  }
-  return byKey.size ? byKey : NO_REDIRECT_VIEWS;
-}
-
-const NO_REDIRECT_VIEWS: ReadonlyMap<string, number> = new Map();
 
 /** Redirects with their views, most viewed first; equal views keep the dump's order, so every build agrees. */
 function byViews(redirects: readonly Redirect[], viewsOf: (redirect: Redirect) => number): { redirect: Redirect; views: number }[] {
   return redirects.map((redirect) => ({ redirect, views: viewsOf(redirect) })).sort((a, b) => b.views - a.views);
 }
 
-function buildNames(articles: readonly Article[], nameItems: ReadonlyMap<number, number[]>, views: ArticleViews, rules: NameRules) {
+function buildEntities(articles: readonly Article[], nameItems: ReadonlyMap<number, number[]>, views: ArticleViews, rules: NameRules) {
   const built: BuiltName[] = [];
   const report: Pick<BuildReport, "spellingRules" | "wikidataAliases" | "blockedWords"> = { spellingRules: { ...emptyVerdicts(), namesLeftOut: 0 }, wikidataAliases: [], blockedWords: [] };
   for (const article of articles) {
-    const source: NameSource = {
+    const fromWikipedia: EntityArticle = {
       wikidataId: article.item,
       title: article.title,
-      details: { description: article.description, ...rules.facts.get(article.item)! },
-      label: rules.labels.get(article.item) ?? null,
-      aliases: views.aliases.get(article.pageId)!,
+      description: article.description,
+      entityClass: rules.entityClasses.get(article.item)!,
+      wikidataLabel: rules.labels.get(article.item) ?? null,
+      alternateNames: views.aliases.get(article.pageId)!,
       mainRedirect: views.mainRedirects.get(article.pageId) ?? null,
-      fame: views.fame.get(article.pageId)!,
-      redirectViews: views.redirectViews.get(article.pageId)!,
+      wikipediaViews: views.ofArticle.get(article.pageId)!,
     };
-    const result = indexName({ ...source, aliases: [...source.aliases, ...(rules.wikidataAliases.get(article.item) ?? [])] }, rules.spellings);
+    const result = indexEntity({ ...fromWikipedia, alternateNames: [...fromWikipedia.alternateNames, ...(rules.wikidataAliases.get(article.item) ?? [])] }, rules.spellings);
     if (!result) continue;
-    addVerdicts(report.spellingRules, result.verdicts, result.name);
-    report.blockedWords.push(...result.verdicts.blocked.map((key) => ({ label: `${key} (${result.name})`, fame: source.fame })));
+    addVerdicts(report.spellingRules, result.verdicts, result.label);
+    report.blockedWords.push(...result.verdicts.blocked.map((key) => ({ label: `${key} (${result.label})`, views: fromWikipedia.wikipediaViews })));
     if (!result.kept) {
       report.spellingRules.namesLeftOut++;
       continue;
     }
-    report.wikidataAliases.push(...spellingsAddedBy(result.kept, indexName(source, rules.spellings)?.kept ?? null));
-    built.push({ ...result.kept, classes: nameItems.get(article.item)! });
+    report.wikidataAliases.push(...spellingsAddedBy(result.kept, indexEntity(fromWikipedia, rules.spellings)?.kept ?? null));
+    built.push({ ...result.kept, wikidataClasses: nameItems.get(article.item)! });
   }
   return { built: built.sort((a, b) => a.wikidataId - b.wikidataId), report };
 }
 
-/** The spellings Wikidata's aliases add to the name made from Wikipedia alone: "keanu (Keanu Reeves)". */
-function spellingsAddedBy(name: IndexedName, fromWikipedia: IndexedName | null): string[] {
-  const fromWikipediaKeys = new Set(fromWikipedia?.spellings.map((s) => s.matchKey));
-  return name.spellings.filter((s) => !fromWikipediaKeys.has(s.matchKey)).map((s) => `${s.matchKey} (${name.name})`);
+/** The spellings Wikidata's aliases add to the entity made from Wikipedia alone: "keanu (Keanu Reeves)". */
+function spellingsAddedBy(entity: IndexedEntity, fromWikipedia: IndexedEntity | null): string[] {
+  const fromWikipediaKeys = new Set(fromWikipedia?.aliases.map((a) => a.matchKey));
+  return entity.aliases.filter((a) => !fromWikipediaKeys.has(a.matchKey)).map((a) => `${a.matchKey} (${entity.label})`);
 }
 
-/** Adds a name's verdicts to the build's, each spelling with its name: "dog (Dog)". */
-function addVerdicts(all: SpellingVerdicts, verdicts: SpellingVerdicts, name: string): void {
-  for (const key of Object.keys(verdicts) as (keyof SpellingVerdicts)[]) all[key].push(...verdicts[key].map((spelling) => `${spelling} (${name})`));
+/** Adds an entity's verdicts to the build's, each spelling with its label: "dog (Dog)". */
+function addVerdicts(all: SpellingVerdicts, verdicts: SpellingVerdicts, label: string): void {
+  for (const key of Object.keys(verdicts) as (keyof SpellingVerdicts)[]) all[key].push(...verdicts[key].map((spelling) => `${spelling} (${label})`));
 }
 
 function reportOf(run: NamesRun, articles: readonly Article[], built: readonly BuiltName[], puzzles: readonly PuzzleInD1[]) {
@@ -202,7 +185,7 @@ function reportOf(run: NamesRun, articles: readonly Article[], built: readonly B
     redirects: articles.reduce((sum, a) => sum + a.redirects.length, 0),
     aliases: articles.reduce((sum, a) => sum + a.redirects.filter((r) => isAliasRedirect(r.categories)).length, 0),
     names: built,
-    classes: ALLOWED_CLASSES,
+    wikidataClasses: ALLOWED_WIKIDATA_CLASSES,
     puzzles,
   };
 }
@@ -238,7 +221,7 @@ async function writeSqlFiles(dir: string, built: readonly BuiltName[]): Promise<
   let files = 0;
   for (let i = 0; i < built.length; i += NAMES_PER_FILE) {
     files++;
-    await writeFile(join(dir, `names-${String(files).padStart(3, "0")}.sql`), namesSql(built.slice(i, i + NAMES_PER_FILE)).join("\n") + "\n");
+    await writeFile(join(dir, `names-${String(files).padStart(3, "0")}.sql`), entitiesSql(built.slice(i, i + NAMES_PER_FILE)).join("\n") + "\n");
   }
   return files;
 }
