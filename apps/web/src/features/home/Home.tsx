@@ -12,6 +12,7 @@ import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
+import { CTA_WIDTH } from "../../shared/ui/ui";
 import { type StreakStatus, useStreakStatus } from "../daily";
 import { declineInvite, myInvites } from "../invites";
 import { onInviteMessage } from "../notifications";
@@ -21,8 +22,6 @@ import { TopBar } from "./TopBar";
 
 /** How often the time left to the next Daily is redrawn. */
 const DAILY_CLOCK_TICK_MS = 30_000;
-/** The Daily and the tiles under it share one width: fat and central, but never the whole screen's. */
-const WAYS_IN_WIDTH = "mx-auto w-full max-w-80 md:max-w-md";
 
 /**
  * The game at a glance and every way into it, as one centred column at every size: the example initials as the hero,
@@ -39,13 +38,13 @@ export function Home() {
         {invites.length > 0 && <InvitesStrip invites={invites} onDecline={forgetInvite} />}
         <div className="space-y-4 md:space-y-5">
           <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:text-4xl">{GAME_RULE}</h1>
-          <GameExample size="xl" boardClassName="mx-auto max-w-72 md:max-w-none" />
+          <GameExample size="xl" />
         </div>
-        <div className={cn("space-y-2", WAYS_IN_WIDTH)}>
+        <div className={cn("space-y-2", CTA_WIDTH)}>
           <DailyButton />
           <DailyReset />
         </div>
-        <div className={cn("grid grid-cols-2 gap-3 max-[340px]:grid-cols-1 md:gap-4", WAYS_IN_WIDTH)}>
+        <div className={cn("grid grid-cols-2 gap-3 max-[340px]:grid-cols-1 md:gap-4", CTA_WIDTH)}>
           <SoloTile />
           <PlayWithFriendsTile />
         </div>

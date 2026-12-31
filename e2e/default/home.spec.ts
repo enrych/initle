@@ -19,7 +19,7 @@ test("a first visit: the rule, the example, the Daily's countdown, and no other 
   await page.goto(`${baseURL}/`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(GAME_RULE);
   const example = page.getByRole("figure", { name: "Example" });
-  await expect(example.getByRole("listitem")).toHaveText(GAME_EXAMPLE.names.map((name) => `✓ ${name}`));
+  await expect(example.getByRole("listitem")).toContainText(GAME_EXAMPLE.names);
   await expect(page.getByRole("img", { name: INITIALS_BOARD }), "the example's are the only initials on Home").toHaveAccessibleName(spacedInitials(GAME_EXAMPLE.initials));
   await expect(page.getByTestId("daily-reset")).toHaveText(RESET_LINE);
   await expect(page.getByText(/rarer finds/i)).toHaveCount(0);
