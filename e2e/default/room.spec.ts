@@ -41,7 +41,7 @@ test("the host's settings reach every seat and the stage screen; nobody else's d
   expect(shown).toMatchObject({ me: null, phase: "lobby", round: null });
   expect(shown.players.map((player) => player.name)).toEqual(["Ana", "Ben"]);
 
-  const settings = { roundCount: ROUND_COUNT.MAX, roundMs: ROUND_LENGTHS_MS[0] };
+  const settings = { roundCount: ROUND_COUNT.MAX, roundMs: ROUND_LENGTHS_MS[0], letters: { min: 1, max: 2 } };
   ana.send({ type: "settings", ...settings });
   for (const seat of [ana, ben, stage]) await seat.waitForView((view) => view.settings.roundCount === settings.roundCount, `${seat.name}: the host's settings`);
   expect(stage.view().settings).toEqual(settings);

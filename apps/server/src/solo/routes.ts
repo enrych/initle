@@ -15,8 +15,8 @@ export const solo = new Hono<SoloRoutesEnv>()
   .onError(respondToError)
   .use("/api/solo/*", stampReceivedAt)
   .post("/api/solo/games", limit("solo-game"), async (c) => {
-    const { durationMs } = parseBody(SoloStartRequest, await readJson(c.req.raw), SOLO_START_INVALID);
-    return json(await startSoloGame(c.env, durationMs, c.var.receivedAt));
+    const request = parseBody(SoloStartRequest, await readJson(c.req.raw), SOLO_START_INVALID);
+    return json(await startSoloGame(c.env, request, c.var.receivedAt));
   })
   .post("/api/solo/entries", limit("solo-entry"), async (c) => {
     const request = parseBody(SoloEntryRequest, await readJson(c.req.raw), ENTRY_INVALID);

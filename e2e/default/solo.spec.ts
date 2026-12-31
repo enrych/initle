@@ -1,11 +1,11 @@
 // Solo practice (#194): pick a length, play random initials from the dev seed against the clock (a correction
 // accepted with Enter, a name typed again, a non-name), then the reveal (what kind of thing was named, the names) and
-// a report from it. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// a report from it. Picking the letters (#279): a game on one-letter initials, and the pick kept for the next visit. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { classCountLabel } from "../../apps/web/src/shared/play/entity-class-labels";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
+import { NOT_A_NAME, labelsTypedAsShown, pickNames, readPlayableAliases } from "../support/seeded-names";
 
 /** Longer than the sped-up game, with room for a busy machine. */
 const GAME_OVER_TIMEOUT_MS = 40_000;
@@ -66,4 +66,27 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
 
   await page.getByRole("button", { name: "Play again" }).click();
   await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
+});
+
+test("Solo with one letter: a game on one-letter initials, and the pick kept for the next visit", async ({ baseURL, newContext }) => {
+  const aliases = await readPlayableAliases();
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/solo`);
+  const fewest = page.getByRole("radiogroup", { name: "Fewest letters" });
+  const most = page.getByRole("radiogroup", { name: "Most letters" });
+  await most.getByRole("radio", { name: "1", exact: true }).click();
+  await expect(fewest.getByRole("radio", { name: "1", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(most.getByRole("radio", { name: "1", exact: true })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Start" }).click();
+
+  const board = page.getByRole("img", { name: /^[A-Z]$/ });
+  const initials = (await board.getAttribute("aria-label"))!;
+  const [label] = labelsTypedAsShown(aliases, initials);
+  const input = page.getByRole("textbox", { name: `A name that fits ${initials}` });
+  await input.fill(label!);
+  await input.press("Enter");
+  await expect(page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first()).toHaveText(`${label}✓`);
+
+  await page.goto(`${baseURL}/solo`);
+  await expect(most.getByRole("radio", { name: "1", exact: true })).toHaveAttribute("aria-checked", "true");
 });

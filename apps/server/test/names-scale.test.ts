@@ -2,13 +2,14 @@
 // (test/synthetic-entities.ts), beside the dev seed. Every game read (names/entity-queries.ts ENTITY_QUERIES) must
 // seek an index, and a whole check must read only the rows it needs, however crowded the initials. Rows read, not
 // time, is asserted: it is the same on any machine (part of `pnpm test`; alone: `npx vitest run test/names-scale.test.ts`).
-import { ENTRY_MAX_LENGTH, dayDate } from "@initle/core";
+import { ENTRY_MAX_LENGTH, PICKABLE_LETTERS, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type Entry, checkEntry } from "../src/names/entry-check";
 import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
-import { ENTITY_QUERIES } from "../src/names/entity-queries";
+import { ENTITY_QUERIES, initialsByIds, initialsByTexts } from "../src/names/entity-queries";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
+import { findOfferedLetters } from "../src/names/offered-letters";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
 import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
 
@@ -71,9 +72,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials, ["tay", "lorswift"], { min: 9, max: 11 }),
       famousEntities: ENTITY_QUERIES.famousEntities(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
       highestInitialsId: ENTITY_QUERIES.highestInitialsId(orm),
-      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
-      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10, "2027-01-01"),
-      playable: ENTITY_QUERIES.playable(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
+      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
+      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, initialsByTexts(["A", "AB", "ABC"]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10, "2027-01-01"),
+      playable: ENTITY_QUERIES.playable(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
       dailyInitialsOf: ENTITY_QUERIES.dailyInitialsOf(orm, "2027-01-01"),
       addDaily: ENTITY_QUERIES.addDaily(orm, 1, "2027-01-01"),
       entityAbout: ENTITY_QUERIES.entityAbout(orm, taylorSwift.id),
@@ -91,8 +92,10 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // The best-known entities come off entities_wikipedia_views in order, each checked by a seek for an alias under the initials.
     expect(plans.famousEntities).toMatch(/SEARCH entities USING INDEX entities_wikipedia_views/);
     expect(plans.famousEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_entity_spelling \(entity_id=\? AND initials_id=\?\)/);
-    // A draw reads the initials it was given by id, in the order given, and counts each one's well-known entities off its aliases.
+    // A Daily's draw reads the initials it was given by id, a game's by text, in the order given, and counts each one's
+    // well-known entities off its aliases.
     expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    expect(plans.playableNotDailyFrom).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\?\)/);
     expect(plans.playableNotDailyFrom).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\? AND daily_date>\?\)/);
@@ -134,8 +137,14 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     cost.famousMissedSmall = await costOf((on) => famousMissed(on, "ZQ", []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
     // Seeded draws: what a draw reads depends on the order it looks at initials in.
-    expect(await drawInitials(db, 10, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
-    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, drawnAt, seededRandom(DRAW_SEED)));
+    expect(await drawInitials(db, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
+    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED)));
+    for (const letters of [1, 2, 3]) {
+      const range = { min: letters, max: letters };
+      expect(await drawInitials(db, 1, range, drawnAt, seededRandom(DRAW_SEED)), `${letters} letters`).toMatchObject({ result: "drawn" });
+      cost[`drawOf${letters}Letters`] = await costOf((on) => drawInitials(on, 1, range, drawnAt, seededRandom(DRAW_SEED)));
+    }
+    cost.offeredLetters = await costOf((on) => findOfferedLetters(on, seededRandom(DRAW_SEED)));
     expect(await findOrDrawDaily(db, dayDate(20_000), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
     cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001), seededRandom(DRAW_SEED)));
     const playable = await first<{ n: number }>(
@@ -155,7 +164,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       notCountedCrowded: await averageMs(50, () => checkEntry(db, entries.notCountedCrowded)),
       famousMissed: await averageMs(100, () => famousMissed(db, crowded.initials, found)),
       famousMissedSmall: await averageMs(100, () => famousMissed(db, "ZQ", [])),
-      drawOfTen: await averageMs(20, () => drawInitials(db, 10, drawnAt)),
+      drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),
     };
 
     // Printed for the PR: the plans, what each read cost and the timings (local D1, so mostly the per-query overhead).
@@ -177,5 +186,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     for (const name of ["famousMissed", "famousMissedNoneFound", "famousMissedSmall"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 5);
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
+    for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);
+    // One trip for the settings, and one for a probe of each length a pick can have.
+    expect(cost.offeredLetters).toMatchObject({ n: 2, statements: 4 });
+    expect(cost.offeredLetters!.rowsRead).toBeLessThan(fullScan / 100);
   });
 });

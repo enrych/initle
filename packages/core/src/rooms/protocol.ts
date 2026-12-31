@@ -5,6 +5,7 @@ import type { EntryResult } from "../api";
 import { CONFIG } from "../config";
 import { parseJson } from "../json";
 import { EntryReceiptText, EntryText } from "../names/entry";
+import { LettersInput } from "../names/letters-input";
 import { ErrorCode, type KickedEvent } from "./types";
 import { ROUND_COUNT, ROUND_LENGTHS_MS, type RoundsSettings } from "./settings";
 import type { RoundsView } from "./view";
@@ -17,11 +18,12 @@ const TOKEN_MAX = 256;
 
 const SeatId = z.string().min(1).max(SEAT_ID_MAX);
 
-/** The host's settings message on the room socket: either setting, or both. */
+/** The host's settings message on the room socket: any of the settings, alone or together. */
 export const RoundsSettingsMessage = z.strictObject({
   type: z.literal("settings"),
   roundCount: z.number().int().min(ROUND_COUNT.MIN).max(ROUND_COUNT.MAX).optional(),
   roundMs: z.literal(ROUND_LENGTHS_MS).optional(),
+  letters: LettersInput.optional(),
 }) satisfies z.ZodType<{ type: "settings" } & Partial<RoundsSettings>>;
 export type RoundsSettingsMessage = z.infer<typeof RoundsSettingsMessage>;
 

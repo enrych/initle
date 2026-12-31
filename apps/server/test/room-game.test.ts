@@ -1,11 +1,10 @@
 // A game in the Room Durable Object (#193): the host's start draws the initials, entries are checked against the names
 // index and recorded by the engine, and the alarm at a round's deadline is the only thing that ends it.
-import { type ClientMessage, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, ReportRefusalCode, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
+import { type ClientMessage, NO_INITIALS_YET, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, ReportRefusalCode, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BACK_SOON } from "../src/platform/maintenance";
 import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
@@ -220,6 +219,38 @@ describe("starting a game", () => {
       await send(room, ana, { type: "start" });
       expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: NO_INITIALS_YET });
       expect(room.state.phase).toBe("lobby");
+    });
+  });
+});
+
+describe("the letters the host picks", () => {
+  it("are any on offer: from the fewest to the most letters of the playable initials", async () => {
+    await inRoom(async (room, { ana }) => {
+      await send(room, ana, { type: "settings", letters: { min: 2, max: 2 } });
+      expect(room.state.settings.letters).toEqual({ min: 2, max: 2 });
+      await startGame(room, ana);
+      if (room.state.phase !== "round") throw new Error("not started");
+      expect([...room.state.initials].sort()).toEqual(GAME_INITIALS);
+    });
+  });
+
+  it("are refused, and the room's kept, when they go past what is on offer", async () => {
+    await inRoom(async (room, { ana }) => {
+      await send(room, ana, { type: "settings", letters: { min: 2, max: 2 } });
+      for (const letters of [{ min: 1, max: 2 }, { min: 2, max: 3 }, { min: 1, max: 1 }]) {
+        await send(room, ana, { type: "settings", letters });
+        expect(ana.sent.at(-1), JSON.stringify(letters)).toEqual({ type: "error", code: "BAD_MESSAGE", message: "Pick from 2 to 2 letters." });
+        expect(room.state.settings.letters).toEqual({ min: 2, max: 2 });
+      }
+    });
+  });
+
+  it("change with the other settings in one message, or none of them do", async () => {
+    await inRoom(async (room, { ana }) => {
+      await send(room, ana, { type: "settings", roundCount: 4, letters: { min: 1, max: 1 } });
+      expect(room.state.settings.roundCount).toBe(3);
+      await send(room, ana, { type: "settings", roundCount: 4, letters: { min: 2, max: 2 } });
+      expect(room.state.settings).toMatchObject({ roundCount: 4, letters: { min: 2, max: 2 } });
     });
   });
 });

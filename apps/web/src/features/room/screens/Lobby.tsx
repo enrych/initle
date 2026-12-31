@@ -1,4 +1,4 @@
-import { CONFIG, ROUND_COUNT, SECOND_MS, type ViewInvite } from "@initle/core/client";
+import { CONFIG, type LettersRange, ROUND_COUNT, SECOND_MS, type ViewInvite, clampLetters, isSameLetters } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { BuzzNote, useRoomInvite } from "../InviteSheet";
@@ -9,6 +9,8 @@ import { RoomAvatar } from "../Players";
 import { QR } from "../QR";
 import { Button, Card, Segmented } from "../../../shared/ui/ui";
 import { ROUND_LENGTH_BY_SECONDS } from "../../../shared/game/round-lengths";
+import { LettersPicker } from "../../../shared/game/LettersPicker";
+import { saveLastLetters, startingLetters, useOfferedLetters } from "../../../shared/game/letters";
 import { cn } from "../../../shared/ui/cn";
 import { timeLeft } from "../../invites";
 import { useRoom } from "../room";
@@ -97,10 +99,16 @@ export function LobbyScreen() {
 
 const ROUND_COUNTS = Array.from({ length: ROUND_COUNT.MAX - ROUND_COUNT.MIN + 1 }, (_, i) => ROUND_COUNT.MIN + i);
 
-/** How many rounds, and how long each runs: the host picks, everyone sees. */
+/** How many rounds, how long each runs, and how many letters the initials have: the host picks, everyone sees. */
 function GameSettings() {
   const { view, send } = useRoom();
   const isHost = view.hostId === view.me;
+  const offered = useOfferedLetters();
+  useHostsLastLetters(isHost, offered);
+  const pickLetters = (letters: LettersRange) => {
+    saveLastLetters(letters);
+    send({ type: "settings", letters });
+  };
   return (
     <Card className="space-y-3">
       <section>
@@ -117,8 +125,27 @@ function GameSettings() {
           disabled={!isHost}
         />
       </section>
+      {offered && (
+        <section>
+          <h2 className="mb-2 font-display text-xl">Letters</h2>
+          {/* A room's letters may take lengths no playable initials have (its default takes every one): the picker shows the ones that do. */}
+          <LettersPicker letters={clampLetters(view.settings.letters, offered)} offered={offered} onChange={pickLetters} disabled={!isHost} />
+        </section>
+      )}
     </Card>
   );
+}
+
+/** The host's lobby starts on the letters they picked last, in Solo or another room: once, when they first host it here. */
+function useHostsLastLetters(isHost: boolean, offered: LettersRange | null | undefined) {
+  const { view, send } = useRoom();
+  const isApplied = useRef(false);
+  useEffect(() => {
+    if (!isHost || !offered || isApplied.current) return;
+    isApplied.current = true;
+    const letters = startingLetters(offered);
+    if (!isSameLetters(letters, clampLetters(view.settings.letters, offered))) send({ type: "settings", letters });
+  }, [isHost, offered]);
 }
 
 /** The host's Start, once enough players are here; everyone else waits for it. */
