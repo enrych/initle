@@ -363,13 +363,20 @@ export const initials = sqliteTable(
   {
     id: integer().primaryKey(),
     initials: text().notNull().unique(),
-    /** The Daily these initials were drawn for; null while never the Daily. */
-    daily_date: text().unique(),
   },
-  () => [
-    check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
-    check("initials_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
-  ],
+  () => [check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`)],
+);
+
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. Initials may be the Daily of several dates. */
+export const dailies = sqliteTable(
+  "dailies",
+  {
+    daily_date: text().notNull().primaryKey(),
+    initials_id: integer()
+      .notNull()
+      .references(() => initials.id, { onDelete: "restrict" }),
+  },
+  (t) => [check("dailies_daily_date", sql.raw(`daily_date GLOB ${DATE_GLOB}`)), index("dailies_initials_id").on(t.initials_id, t.daily_date)],
 );
 
 /** Migration 0030 also keeps entity_aliases_trigram (FTS5, trigram) in step with this table by triggers. */
@@ -481,7 +488,7 @@ export const dailyGames = sqliteTable(
       .references(() => players.id, { onDelete: "cascade" }),
     daily_date: text()
       .notNull()
-      .references(() => initials.daily_date, { onDelete: "restrict" }),
+      .references(() => dailies.daily_date, { onDelete: "restrict" }),
     started_at: integer().notNull(),
   },
   (t) => [primaryKey({ columns: [t.player_id, t.daily_date] }), index("daily_games_daily_date").on(t.daily_date, t.player_id)],

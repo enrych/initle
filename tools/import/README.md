@@ -134,3 +134,15 @@ write after a typed confirmation:
 
 The change and the decision are one file, each statement guarded by the report being undecided: applied twice, the
 second does nothing.
+
+## Dailies
+
+A date's Daily is drawn by its first request, unless the owner wrote it ahead: hand-picked initials for a theme, a
+birthday or a viral moment, or initials that were the Daily before. The draw never replaces a date's row. Reads
+production unless `--local`:
+
+- `pnpm --filter @initle/import run dailies list`: the Dailies from today (UTC) on.
+- `pnpm --filter @initle/import run dailies set 2027-02-14 RJ [--remote | --local]`: makes RJ the Daily of that date,
+  replacing a drawn one. Only a date no player is on yet (from the day after tomorrow, UTC) and without games, and only initials an
+  alias has. Writes the SQL file and prints its path; applies it with `--remote` (production) or `--local` after you
+  type the confirmation, a dry run without either.

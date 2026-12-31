@@ -70,8 +70,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       highestInitialsId: ENTITY_QUERIES.highestInitialsId(orm),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
       playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10, "2027-01-01"),
+      playable: ENTITY_QUERIES.playable(orm, [1, 2, 3], { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
       dailyInitialsOf: ENTITY_QUERIES.dailyInitialsOf(orm, "2027-01-01"),
-      markDaily: ENTITY_QUERIES.markDaily(orm, 1, "2027-01-01"),
+      addDaily: ENTITY_QUERIES.addDaily(orm, 1, "2027-01-01"),
       entityAbout: ENTITY_QUERIES.entityAbout(orm, taylorSwift.id),
       otherAliasesOf: ENTITY_QUERIES.otherAliasesOf(orm, taylorSwift.id, OTHER_ALIASES_MAX),
     } satisfies Record<keyof typeof ENTITY_QUERIES, unknown>;
@@ -90,7 +91,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // A draw reads the initials it was given by id, in the order given, and counts each one's well-known entities off its aliases.
     expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
-    expect(plans.dailyInitialsOf).toMatch(/SEARCH initials USING INDEX sqlite_autoindex_initials_2 \(daily_date=\?\)/);
+    expect(plans.playableNeverDaily).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\?\)/);
+    expect(plans.playableNotDailyFrom).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\? AND daily_date>\?\)/);
+    expect(plans.dailyInitialsOf).toMatch(/SEARCH dailies USING PRIMARY KEY \(daily_date=\?\)/);
     expect(plans.otherAliasesOf).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_entity_spelling \(entity_id=\?\)/);
 
     // Whole checks, as a game makes them. Each is checked for what it answers, then for what it cost.

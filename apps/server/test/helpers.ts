@@ -78,10 +78,17 @@ export async function setSetting(name: string, value: unknown): Promise<void> {
   await db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(name, JSON.stringify(value)).run();
 }
 
+/** Make `initialsText` the Daily of `date` (the initials made if new), as a draw or the owner would. */
+export async function setDaily(date: string, initialsText: string): Promise<void> {
+  const initialsId = await initialsIdOf(initialsText);
+  await db.prepare("INSERT INTO dailies (daily_date, initials_id) VALUES (?, ?) ON CONFLICT (daily_date) DO UPDATE SET initials_id = excluded.initials_id").bind(date, initialsId).run();
+}
+
 /** Record a game of the Daily of `day` by the player, started at `startedAt` (the initials of that date made if none). */
 export async function addDailyGame(playerId: number, day: number, startedAt = Date.now()): Promise<void> {
   const date = dayDate(day);
-  await db.prepare("INSERT INTO initials (initials, daily_date) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(`ZZ${dailyInitialsSuffix(day)}`, date).run();
+  const initialsId = await initialsIdOf(`ZZ${dailyInitialsSuffix(day)}`);
+  await db.prepare("INSERT INTO dailies (daily_date, initials_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(date, initialsId).run();
   await db.prepare("INSERT INTO daily_games (player_id, daily_date, started_at) VALUES (?, ?, ?)").bind(playerId, date, startedAt).run();
 }
 

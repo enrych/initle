@@ -1,8 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { type EntryReview, acceptedSql, rejectedSql } from "../src/reviews/reviews-sql";
+import { migrated } from "./migrated-db";
 
 const AT = 1_800_000_000_000;
 
@@ -71,17 +70,6 @@ describe("deciding a report", () => {
     expect(() => acceptedSql({ ...review, initials: "R" }, { entityId: 1, alias: "Red Panda" }, AT)).toThrow(/doesn't fit R/);
   });
 });
-
-const MIGRATIONS_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations");
-// From the names data on: 0028 and 0029 make the tables 0030 replaces, 0031 the review queue and the live views.
-const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((file) => file >= "0028" && file < "0032");
-
-function migrated(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  for (const migration of MIGRATIONS) db.exec(readFileSync(join(MIGRATIONS_DIR, migration), "utf8"));
-  db.exec("INSERT INTO entity_classes (name) VALUES ('other')");
-  return db;
-}
 
 const apply = (db: DatabaseSync, statements: readonly string[]) => statements.forEach((statement) => db.exec(statement));
 

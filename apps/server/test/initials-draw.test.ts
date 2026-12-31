@@ -1,9 +1,9 @@
 // Drawing a game's initials (#272): playable by the owner's settings as they are at the draw, at random, and a Daily's
-// drawn once per date and never again.
+// drawn once per date, from initials never a Daily while there are any.
 import { dayDate, dayNumber } from "@initle/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
-import { addEntity, db, initialsIdOf, setSetting } from "./helpers";
+import { addEntity, db, initialsIdOf, setDaily, setSetting } from "./helpers";
 
 const NOW = 1_800_000_000_000;
 const TODAY = dayNumber(NOW);
@@ -19,8 +19,11 @@ async function addEntitiesFitting(initials: string, count: number, views: number
   }
 }
 
-const dailyDateOf = (initials: string) => db.prepare("SELECT daily_date FROM initials WHERE initials = ?").bind(initials).first<{ daily_date: string | null }>().then((r) => r!.daily_date);
-const setDailyDate = (initials: string, date: string | null) => db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(date, initials).run();
+/** The dates `initials` are the Daily of, earliest first. */
+const dailyDatesOf = async (initials: string) =>
+  (await db.prepare("SELECT d.daily_date FROM dailies d JOIN initials i ON i.id = d.initials_id WHERE i.initials = ? ORDER BY d.daily_date").bind(initials).all<{ daily_date: string }>()).results.map(
+    (row) => row.daily_date,
+  );
 /** A random source that returns `values` in turn. */
 const inTurn = (values: number[]) => {
   let k = 0;
@@ -44,7 +47,7 @@ beforeEach(async () => {
 
 // One database for the whole file: each test starts from no names data.
 afterEach(async () => {
-  await db.batch([db.prepare("DELETE FROM entity_aliases"), db.prepare("DELETE FROM entities"), db.prepare("DELETE FROM initials")]);
+  await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("DELETE FROM entity_aliases"), db.prepare("DELETE FROM entities"), db.prepare("DELETE FROM initials")]);
   await setSetting("well_known_min_views", 100_000);
   await setSetting("playable_min_well_known", 15);
 });
@@ -103,10 +106,16 @@ describe("a game's draw", () => {
   });
 
   it("never draws a Daily's initials from the earliest date in use on, but may a Daily long past", async () => {
-    await setDailyDate("AB", dayDate(TODAY + 1));
-    await setDailyDate("CD", dayDate(TODAY - 1));
-    await setDailyDate("EF", dayDate(TODAY - 2));
+    await setDaily(dayDate(TODAY + 1), "AB");
+    await setDaily(dayDate(TODAY - 1), "CD");
+    await setDaily(dayDate(TODAY - 2), "EF");
     for (let game = 0; game < 10; game++) expect((await drawn(2)).sort()).toEqual(["EF", "GH"]);
+  });
+
+  it("never draws initials long past as a Daily that are also a Daily to come", async () => {
+    await setDaily(dayDate(TODAY - 30), "AB");
+    await setDaily(dayDate(TODAY + 30), "AB");
+    for (let game = 0; game < 10; game++) expect(await drawn(3)).not.toContain("AB");
   });
 });
 
@@ -115,43 +124,59 @@ describe("a Daily's draw", () => {
     const date = dayDate(TODAY);
     const drawn = await findOrDrawDaily(db, date);
     expect(PLAYABLE).toContain(drawn);
-    expect(await dailyDateOf(drawn!)).toBe(date);
+    expect(await dailyDatesOf(drawn!)).toEqual([date]);
     for (let ask = 0; ask < 5; ask++) expect(await findOrDrawDaily(db, date)).toBe(drawn);
   });
 
-  it("never draws initials that were a Daily before", async () => {
-    const dates = PLAYABLE.map((_, k) => dayDate(TODAY + k));
+  it("draws initials never a Daily while there are any, then any playable initials", async () => {
     const drawn = [];
-    for (const date of dates) drawn.push(await findOrDrawDaily(db, date));
+    for (let k = 0; k < PLAYABLE.length; k++) drawn.push(await findOrDrawDaily(db, dayDate(TODAY + k)));
     expect(drawn.sort()).toEqual(PLAYABLE);
-    expect(await findOrDrawDaily(db, dayDate(TODAY + PLAYABLE.length))).toBeNull();
+    const again = await findOrDrawDaily(db, dayDate(TODAY + PLAYABLE.length));
+    expect(PLAYABLE).toContain(again);
+    expect(await dailyDatesOf(again!)).toHaveLength(2);
+  });
+
+  it("never draws initials the owner made the Daily of a later date", async () => {
+    for (const [k, initials] of ["AB", "CD", "EF"].entries()) await setDaily(dayDate(TODAY + 10 + k), initials);
+    // In id order: AB, CD and EF come first, and are passed over.
+    expect(await findOrDrawDaily(db, dayDate(TODAY), inTurn([0]))).toBe("GH");
+  });
+
+  it("keeps the owner's initials for a date: a date with its Daily is never drawn, playable initials or not", async () => {
+    await addEntitiesFitting("XY", 1, OBSCURE);
+    await setDaily(dayDate(TODAY), "XY");
+    expect(await findOrDrawDaily(db, dayDate(TODAY))).toBe("XY");
+    expect(await dailyDatesOf("XY")).toEqual([dayDate(TODAY)]);
+  });
+
+  it("may be the same initials on several dates, as the owner wrote them", async () => {
+    await setDaily(dayDate(TODAY), "AB");
+    await setDaily(dayDate(TODAY + 365), "AB");
+    expect(await findOrDrawDaily(db, dayDate(TODAY))).toBe("AB");
+    expect(await findOrDrawDaily(db, dayDate(TODAY + 365))).toBe("AB");
   });
 
   it("keeps the first of two draws of one date made at once", async () => {
     const date = dayDate(TODAY);
     const [first, second] = await Promise.all([findOrDrawDaily(db, date, inTurn([0])), findOrDrawDaily(db, date, inTurn([0.99]))]);
     expect(first).toBe(second);
-    const dailies = await db.prepare("SELECT COUNT(*) AS n FROM initials WHERE daily_date = ?").bind(date).first<{ n: number }>();
+    const dailies = await db.prepare("SELECT COUNT(*) AS n FROM dailies WHERE daily_date = ?").bind(date).first<{ n: number }>();
     expect(dailies!.n).toBe(1);
   });
 
-  it("draws again when another date takes the drawn initials first", async () => {
+  it("answers the date's Daily written by another draw between its read and its write", async () => {
     const date = dayDate(TODAY);
-    const otherDate = dayDate(TODAY + 5);
-    // A D1 on which, just before this draw marks its initials, another date's draw takes them.
-    let batches = 0;
+    // A D1 on which, just before this draw writes the date's Daily, another draw of the date writes GH.
     const racing = {
       prepare: (query: string) => db.prepare(query),
       batch: async (statements: D1PreparedStatement[]) => {
-        if (++batches === 2) await setDailyDate("AB", otherDate);
+        await setDaily(date, "GH");
         return db.batch(statements);
       },
     } as unknown as D1Database;
-    const drawn = await findOrDrawDaily(racing, date, inTurn([0]));
-    expect(drawn).not.toBeNull();
-    expect(drawn).not.toBe("AB");
-    expect(await dailyDateOf(drawn!)).toBe(date);
-    expect(await dailyDateOf("AB")).toBe(otherDate);
+    expect(await findOrDrawDaily(racing, date, inTurn([0]))).toBe("GH");
+    expect(await dailyDatesOf("GH")).toEqual([date]);
   });
 
   it("is none while nothing is playable, and is drawn once something is", async () => {

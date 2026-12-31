@@ -10,7 +10,7 @@ import { BACK_SOON } from "../src/platform/maintenance";
 import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
-import { addEntity, countingDb, db, newToken, setSetting } from "./helpers";
+import { addEntity, countingDb, db, newToken, setDaily, setSetting } from "./helpers";
 
 const START = Date.parse("2026-12-28T10:00:00.000Z");
 const ROUND_MS = 60_000;
@@ -172,7 +172,7 @@ beforeAll(async () => {
   for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000, [], { className: ENTITY_CLASS });
   await setSetting("well_known_min_views", 1);
   await setSetting("playable_min_well_known", 3);
-  await db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS).run();
+  await setDaily(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS);
 });
 
 beforeEach(() => {
