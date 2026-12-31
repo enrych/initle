@@ -18,10 +18,23 @@ type RankedAlias = { alias: string; fit: AliasFit; wordsOfLabel: number; place: 
  * shortest alias that isn't an acronym, else the first acronym. Ties go to the alias added first.
  */
 export function naturalAlias(label: string, aliases: readonly [string, ...string[]]): string {
+  return findMostNatural(label, aliases).alias;
+}
+
+/**
+ * The naturalAlias of `aliases` when it reads as the label (a run of its words, or the label spelt another way), so a
+ * player who knows the entity recognises it; null when only a nickname, a foreign form or an acronym fits.
+ */
+export function recognisableAlias(label: string, aliases: readonly [string, ...string[]]): string | null {
+  const best = findMostNatural(label, aliases);
+  return best.fit === AliasFit.LABEL_WORDS || best.fit === AliasFit.LABEL_FORM ? best.alias : null;
+}
+
+function findMostNatural(label: string, aliases: readonly [string, ...string[]]): RankedAlias {
   const labelWords = wordsOf(label);
   const labelKey = matchKey(label);
   const ranked = aliases.map((alias, place) => rankAlias(alias, place, labelWords, labelKey));
-  return ranked.sort(compareRanked)[0]!.alias;
+  return ranked.sort(compareRanked)[0]!;
 }
 
 function rankAlias(alias: string, place: number, labelWords: readonly string[], labelKey: string): RankedAlias {
