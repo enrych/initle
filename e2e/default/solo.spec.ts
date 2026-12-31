@@ -1,7 +1,8 @@
 // Solo practice (#194): pick a length, play random initials from the dev seed against the clock (a correction
-// accepted with Enter, a name typed again, a non-name), then the reveal and a report from it. The test Workers' game
-// timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// accepted with Enter, a name typed again, a non-name), then the reveal (what kind of thing was named, the names) and
+// a report from it. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
+import { classCountLabel } from "../../apps/web/src/shared/play/entity-class-labels";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
@@ -18,7 +19,7 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
 
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
   const initials = (await board.getAttribute("aria-label"))!.replaceAll(" ", "");
-  const { toFind, misspelt, bestKnownOther } = pickNames(aliases, initials);
+  const { toFind, toFindClass, misspelt, bestKnownOther } = pickNames(aliases, initials);
   const input = page.getByRole("textbox", { name: `A name that fits ${initials.split("").join(" ")}` });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
   const announcement = page.getByRole("main").getByRole("status");
@@ -50,6 +51,7 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   const yourNames = page.getByRole("region", { name: "Your names" });
   await expect(yourNames.getByRole("listitem")).toHaveText([`${toFind}Shouldn't count`], { timeout: GAME_OVER_TIMEOUT_MS });
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "What you named" })).toHaveText(classCountLabel(toFindClass, 1));
   const firstMissed = page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first();
   await expect(firstMissed).toHaveText(bestKnownOther);
   // Its details open from the server when tapped: the dev seed knows only its name and its Wikidata item so far.

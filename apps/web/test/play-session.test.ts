@@ -2,8 +2,8 @@ import type { EntryResult } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
 import { type PlaySession, createPlaySession, foundEntries, notCountedEntries } from "../src/shared/play/play-session";
 
-const PATTINSON = { entityId: 1, label: "Robert Pattinson", alias: "Robert Pattinson" };
-const PLANT = { entityId: 2, label: "Robert Plant", alias: "Robert Plant" };
+const PATTINSON = { entityId: 1, label: "Robert Pattinson", alias: "Robert Pattinson", entityClass: "person" };
+const PLANT = { entityId: 2, label: "Robert Plant", alias: "Robert Plant", entityClass: "person" };
 const ACCEPTED_PATTINSON = { result: "accepted", ...PATTINSON, receipt: "pattinson-receipt" } as const;
 const ACCEPTED_PLANT = { result: "accepted", ...PLANT, receipt: "plant-receipt" } as const;
 const NOT_COUNTED = { result: "not_counted", receipt: "not-counted-receipt" } as const;

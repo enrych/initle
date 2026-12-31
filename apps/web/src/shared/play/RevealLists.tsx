@@ -1,6 +1,7 @@
 import type { FoundEntity, NamedEntity } from "@initle/core/client";
 import { type ReactNode, useState } from "react";
 import { cn } from "../ui/cn";
+import { ClassSummary } from "./ClassSummary";
 import { EntityDetailsPanel } from "./EntityDetailsPanel";
 import { errorMessage } from "../ui/errorMessage";
 import { toast } from "../ui/Toasts";
@@ -19,12 +20,14 @@ type Props = {
 };
 
 /**
- * A finished game's lists: the player's names, their entries that didn't count, and the famous names they missed.
- * Reports are made here and nowhere else: "Shouldn't count" on a name, "Should count" on an entry.
+ * A finished game's lists: what kinds of things the player named, their names, their entries that didn't count, and
+ * the famous names they missed. Reports are made here and nowhere else: "Shouldn't count" on a name, "Should count" on
+ * an entry.
  */
 export function RevealLists({ found, notCounted, missed, onReport }: Props) {
   return (
     <div className="space-y-4">
+      <ClassSummary names={found} />
       <RevealList title="Your names">
         {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
         {found.map((entry) => (

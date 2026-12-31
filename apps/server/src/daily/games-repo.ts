@@ -1,7 +1,8 @@
 // Players' games of the Daily and the entities named in them (daily_games, daily_answers).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailyAnswers, dailyGames, entityAliases, eq, initials, liveEntities, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailyAnswers, dailyGames, entityAliases, entityClasses, eq, initials, liveEntities, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
+import { ENTITY_CLASS_COLUMN } from "../names/entity-queries";
 
 /** A player's game of one Daily, by the Daily's number. */
 export type GameKey = { playerId: number; day: number };
@@ -40,15 +41,22 @@ export const DAILY_GAMES = {
       .onConflictDoNothing()
       .returning({ entity_id: dailyAnswers.entity_id }),
   /**
-   * The live entities the game named, oldest first, each with its alias that matched and the text it was named by: one
-   * deleted since is out of the game entirely.
+   * The live entities the game named, oldest first, each with its class, its alias that matched and the text it was
+   * named by: one deleted since is out of the game entirely.
    */
   answers: (orm: Database, key: GameKey) =>
     orm
-      .select({ entityId: dailyAnswers.entity_id, label: liveEntities.label, alias: entityAliases.alias, entry: dailyAnswers.entry })
+      .select({
+        entityId: dailyAnswers.entity_id,
+        label: liveEntities.label,
+        alias: entityAliases.alias,
+        entityClass: ENTITY_CLASS_COLUMN,
+        entry: dailyAnswers.entry,
+      })
       .from(dailyAnswers)
       .innerJoin(liveEntities, eq(liveEntities.id, dailyAnswers.entity_id))
       .innerJoin(entityAliases, eq(entityAliases.id, dailyAnswers.alias_id))
+      .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
       .where(isGame(dailyAnswers, key))
       .orderBy(dailyAnswers.created_at, dailyAnswers.entity_id),
   /** The Daily's initials of the key's day with when the player started it: a list of 0 rows (no Daily yet) or 1. */

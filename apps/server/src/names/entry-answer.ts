@@ -17,8 +17,7 @@ export const TOO_LATE: EntryResult = { result: "too_late" };
 export async function answerEntry(secret: string, entry: Entry & EntryPlace, check: EntryCheck, creditAnswer: CreditAnswer): Promise<EntryResult> {
   if (check.result === "corrected") return { result: "corrected", name: check.name };
   if (check.result === "not_counted") return { result: "not_counted", receipt: await signReceipt(secret, { ...entry, kind: EntryReportKind.SHOULD_COUNT }) };
-  const { entityId, label, alias } = check.named;
-  const named = { entityId, label, alias };
+  const { aliasId, ...named } = check.named;
   const outcome = await creditAnswer(check.named);
   if (outcome === "already-found") return { result: "already_found", ...named };
   if (outcome !== "counted") return TOO_LATE;

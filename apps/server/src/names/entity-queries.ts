@@ -1,11 +1,15 @@
 // Every game read of the names data (entities, entity_aliases, initials). Aliases are read only through
 // live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts checks the plans.
+import type { NamedEntity } from "@initle/core";
 import { type SQL, and, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import type { GameSettings } from "./game-settings";
 
 /** An entity as an entry names it: the alias it matched, and its entity's label. */
 const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, label: entities.label, alias: liveEntityAliases.alias };
+
+/** An entity's class, by name, for a read that joins entity_classes. Aliased, as entities has a `label` and classes a `name`. */
+export const ENTITY_CLASS_COLUMN = sql<string>`${entityClasses.name}`.as("entity_class");
 
 /**
  * How many of the best-known entities the famous read walks before it reads the initials' aliases instead. On the
@@ -20,13 +24,14 @@ const initialsIdOf = (text: string) => sql`(SELECT ${initials.id} FROM ${initial
 const jsonList = (values: readonly number[]) => sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`;
 
 export const ENTITY_QUERIES = {
-  /** The best-known entity an alias of this match key names under these initials: a list of 0 or 1. */
+  /** The best-known entity an alias of this match key names under these initials, with its class: a list of 0 or 1. */
   entityNamed: (orm: Database, initialsText: string, matchKey: string) =>
     orm
-      .select(NAMED_COLUMNS)
+      .select({ ...NAMED_COLUMNS, entityClass: ENTITY_CLASS_COLUMN })
       .from(liveEntityAliases)
       .innerJoin(initials, eq(initials.id, liveEntityAliases.initials_id))
       .innerJoin(entities, eq(entities.id, liveEntityAliases.entity_id))
+      .innerJoin(entityClasses, eq(entityClasses.id, entities.class_id))
       .where(and(eq(initials.initials, initialsText), eq(liveEntityAliases.match_key, matchKey)))
       .orderBy(desc(entities.wikipedia_views), entities.id)
       .limit(1),
@@ -52,10 +57,10 @@ export const ENTITY_QUERIES = {
   /**
    * The best-known entities with an alias under these initials, most viewed first, at most `limit`: none added by hand
    * (no views), none of `foundEntityIds`, and none an entry of those would also have named (another entity spelt like
-   * one of them there). Each with the alias that fits: its label when that is one, else its first.
+   * one of them there). Each with its class and the alias that fits: its label when that is one, else its first.
    */
   famousEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], limit: number) =>
-    orm.all<{ entityId: number; label: string; alias: string }>(famousEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), limit)),
+    orm.all<NamedEntity>(famousEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), limit)),
   /** The highest initials id: initials are numbered from 1, so a draw picks numbers up to it. */
   highestInitialsId: (orm: Database) => orm.select({ id: sql<number | null>`MAX(${initials.id})` }).from(initials),
   /**
@@ -75,10 +80,10 @@ export const ENTITY_QUERIES = {
       .update(initials)
       .set({ daily_date: date })
       .where(and(eq(initials.id, initialsId), isNull(initials.daily_date), sql`NOT EXISTS (SELECT 1 FROM ${initials} WHERE ${initials.daily_date} = ${date})`)),
-  /** What the entity is: a list of 0 or 1. Its class is aliased, as entities has a `label` and classes a `name`. */
+  /** What the entity is: a list of 0 or 1. */
   entityAbout: (orm: Database, entityId: number) =>
     orm
-      .select({ label: liveEntities.label, entityClass: sql<string>`${entityClasses.name}`.as("entity_class"), description: liveEntities.description, wikidataId: liveEntities.wikidata_id })
+      .select({ label: liveEntities.label, entityClass: ENTITY_CLASS_COLUMN, description: liveEntities.description, wikidataId: liveEntities.wikidata_id })
       .from(liveEntities)
       .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
       .where(eq(liveEntities.id, entityId)),
@@ -120,21 +125,22 @@ function famousEntitiesSql(initialsId: SQL, found: SQL, limit: number): SQL {
   const namedLikeFound = sql`(SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId} AND match_key IN (SELECT match_key FROM ${live} WHERE initials_id = ${initialsId} AND entity_id IN ${found}))`;
   const isMissed = sql`e.id NOT IN ${found} AND e.id NOT IN ${namedLikeFound}`;
   return sql`WITH walked AS MATERIALIZED (
-      SELECT e.id, e.label, e.wikipedia_views
-      FROM (SELECT id, label, wikipedia_views FROM ${entities} INDEXED BY entities_wikipedia_views WHERE wikipedia_views IS NOT NULL ORDER BY wikipedia_views DESC, id DESC LIMIT ${FAMOUS_WALK_DEPTH}) e
+      SELECT e.id, e.label, e.class_id, e.wikipedia_views
+      FROM (SELECT id, label, class_id, wikipedia_views FROM ${entities} INDEXED BY entities_wikipedia_views WHERE wikipedia_views IS NOT NULL ORDER BY wikipedia_views DESC, id DESC LIMIT ${FAMOUS_WALK_DEPTH}) e
       WHERE EXISTS (SELECT 1 FROM ${live} a WHERE a.entity_id = e.id AND a.initials_id = ${initialsId}) AND ${isMissed}
       ORDER BY e.wikipedia_views DESC, e.id DESC LIMIT ${limit}
     ),
     scanned AS (
-      SELECT e.id, e.label, e.wikipedia_views FROM ${entities} e
+      SELECT e.id, e.label, e.class_id, e.wikipedia_views FROM ${entities} e
       WHERE e.id IN (SELECT entity_id FROM ${live} WHERE (SELECT COUNT(*) FROM walked) < ${limit} AND initials_id = ${initialsId})
         AND e.wikipedia_views IS NOT NULL AND ${isMissed}
       ORDER BY e.wikipedia_views DESC, e.id DESC LIMIT ${limit}
     ),
     top AS (SELECT * FROM walked WHERE (SELECT COUNT(*) FROM walked) = ${limit} UNION ALL SELECT * FROM scanned),
     shown AS (
-      SELECT top.id, top.label, top.wikipedia_views, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
+      SELECT top.id, top.label, top.class_id, top.wikipedia_views, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}
     )
-    SELECT id AS entityId, label, alias FROM shown WHERE place = 1 ORDER BY wikipedia_views DESC, id DESC`;
+    SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
+    FROM shown WHERE place = 1 ORDER BY wikipedia_views DESC, id DESC`;
 }

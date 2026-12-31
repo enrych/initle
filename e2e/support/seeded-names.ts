@@ -13,14 +13,14 @@ const PLAYABLE_INITIALS_IDS =
   "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known')";
 
 /** An alias under playable initials in the dev seed, with its entity. `views`: null for an entity added by hand. */
-export type SeededAlias = { initials: string; alias_id: number; alias: string; match_key: string; entity_id: number; label: string; views: number | null };
+export type SeededAlias = { initials: string; alias_id: number; alias: string; match_key: string; entity_id: number; label: string; entity_class: string; views: number | null };
 
 /** Every live alias under the playable initials in the dev seed, with its entity. */
 export async function readPlayableAliases(): Promise<SeededAlias[]> {
   const rows = await queryDatabase(
     "default",
-    "SELECT i.initials, a.id AS alias_id, a.alias, a.match_key, a.entity_id, e.label, e.wikipedia_views AS views " +
-      "FROM live_entity_aliases a JOIN initials i ON i.id = a.initials_id JOIN entities e ON e.id = a.entity_id " +
+    "SELECT i.initials, a.id AS alias_id, a.alias, a.match_key, a.entity_id, e.label, c.name AS entity_class, e.wikipedia_views AS views " +
+      "FROM live_entity_aliases a JOIN initials i ON i.id = a.initials_id JOIN entities e ON e.id = a.entity_id JOIN entity_classes c ON c.id = e.class_id " +
       `WHERE a.initials_id IN (${PLAYABLE_INITIALS_IDS})`,
   );
   return rows as SeededAlias[];
@@ -52,7 +52,12 @@ export function pickNames(aliases: SeededAlias[], initials: string) {
     .sort(byViews)
     .find((alias) => isCorrectedFromSlip(alias, underInitials));
   if (!toFind) throw new Error(`No entity under ${initials} whose slip the server corrects`);
-  return { toFind: toFind.label, misspelt: toFind.label + slipLetter(toFind), bestKnownOther: bestKnownOtherThan(toFind, underInitials) };
+  return {
+    toFind: toFind.label,
+    toFindClass: toFind.entity_class,
+    misspelt: toFind.label + slipLetter(toFind),
+    bestKnownOther: bestKnownOtherThan(toFind, underInitials),
+  };
 }
 
 /** A letter typed twice at the end of a label: the slip the test makes. */

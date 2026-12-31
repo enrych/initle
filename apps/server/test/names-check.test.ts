@@ -14,9 +14,10 @@ const OBSCURE = 5_000;
 const GAME = dailyGame(20_000, 1);
 
 const check = (on: D1Database, initials: string, text: string) => checkEntry(on, { initials, text });
-const accepted = async (entityId: number, label: string, alias = label, initials = "") => ({
+/** `entityClass`: addEntity's unless given. */
+const accepted = async (entityId: number, label: string, alias = label, initials = "", entityClass = "person") => ({
   result: "accepted",
-  named: { entityId, label, alias, aliasId: await aliasIdOf(entityId, alias, initials || initialsOf(alias)) },
+  named: { entityId, label, alias, entityClass, aliasId: await aliasIdOf(entityId, alias, initials || initialsOf(alias)) },
 });
 const initialsOf = (text: string) => text.split(/\s+/).map((word) => word[0]!.toUpperCase()).join("");
 const corrected = (name: string) => ({ result: "corrected", name });
@@ -42,6 +43,11 @@ describe("an entry that spells an alias", () => {
   it("is accepted by an alternate name, as the entity it names", async () => {
     const id = await addEntity("Hippo Quillon", WELL_KNOWN, ["Quintus Xeno"]);
     expect(await check(db, "QX", "quintus xeno")).toEqual(await accepted(id, "Hippo Quillon", "Quintus Xeno"));
+  });
+
+  it("is accepted as the entity with its class", async () => {
+    const id = await addEntity("Quiet Xmas", WELL_KNOWN, [], { className: "film" });
+    expect(await check(db, "QX", "Quiet Xmas")).toEqual(await accepted(id, "Quiet Xmas", "Quiet Xmas", "", "film"));
   });
 
   it("is credited to the best-known entity when several have that alias, one added by hand last", async () => {
@@ -177,7 +183,7 @@ describe("famous ones you missed", () => {
 
   it("are the most viewed entities for the initials, each with the alias that fits", async () => {
     const ids = await addEntitiesUnderQx();
-    expect(await famousMissed(db, "QX", [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], label, alias: label })));
+    expect(await famousMissed(db, "QX", [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], label, alias: label, entityClass: "person" })));
   });
 
   it("are never more than a reveal lists", async () => {
@@ -206,12 +212,12 @@ describe("famous ones you missed", () => {
 
   it("are shown by the alias that fits the initials when the label doesn't, the first of several", async () => {
     const id = await addEntity("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Xeno", "Quill Xephyr"]);
-    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Hippo Augustine", alias: "Quintus Xeno" }]);
+    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Hippo Augustine", alias: "Quintus Xeno", entityClass: "person" }]);
   });
 
   it("list an entity once, whatever aliases it has under the initials, by its label when that fits", async () => {
     const id = await addEntity("Quentin Xabar", WELL_KNOWN + 50, ["Quent Xabar", "Q Xabar"]);
-    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Quentin Xabar", alias: "Quentin Xabar" }]);
+    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Quentin Xabar", alias: "Quentin Xabar", entityClass: "person" }]);
   });
 
   it("are found as well when more than the walked best-known entities are better known than the initials' own", async () => {
