@@ -1,20 +1,20 @@
-import { CONFIG, ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH } from "@initle/core/client";
+import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH } from "@initle/core/client";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { api } from "../../shared/api/api";
 import { saveIdentity } from "../../shared/player/identity";
 import { nameToPlayAs } from "../../shared/player/player";
-import { ROUTES, roomPath } from "../../shared/routing/routes";
+import { roomPath } from "../../shared/routing/routes";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
-import { Button, Spinner } from "../../shared/ui/ui";
+import { Button, Card, Spinner } from "../../shared/ui/ui";
 
 const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
 
 type RoomAction = "create" | "join";
 
-/** A live game with friends: create a room, join one by its code, or pick friends to invite. */
-export function RoomsCard() {
+/** Create a room, or join one by its code. */
+export function RoomEntry() {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<RoomAction | null>(null);
@@ -40,15 +40,9 @@ export function RoomsCard() {
   };
 
   return (
-    <section aria-labelledby="rooms-heading" className="panel space-y-3 p-4">
-      <div>
-        <h2 id="rooms-heading" className="font-display text-2xl text-shadow-hard">
-          Rooms
-        </h2>
-        <p className="text-sm font-bold text-muted">
-          Live with friends, {CONFIG.MIN_PLAYERS} to {CONFIG.MAX_PLAYERS} players.
-        </p>
-      </div>
+    <Card className="space-y-3">
+      <h2 className="font-display text-2xl">Start or join a room</h2>
+      <p className="text-sm font-bold text-muted">Start a room and share its code. Anyone with the code can join, friends list or not.</p>
       <Button size="lg" className="w-full" onClick={() => void create()} disabled={busy !== null}>
         {busy === "create" ? <Spinner /> : "Create a room"}
       </Button>
@@ -67,16 +61,7 @@ export function RoomsCard() {
           {busy === "join" ? <Spinner /> : "Join"}
         </Button>
       </form>
-      <Link to={ROUTES.play} className="flex items-center justify-between gap-3 rounded-2xl bg-bg-deep px-4 py-3 transition hover:-translate-y-0.5">
-        <span>
-          <span className="block font-display text-lg">⚔️ Play with friends</span>
-          <span className="block text-sm font-bold text-muted">Pick friends, start a room. They get a buzz.</span>
-        </span>
-        <span className="text-2xl" aria-hidden>
-          →
-        </span>
-      </Link>
-    </section>
+    </Card>
   );
 }
 

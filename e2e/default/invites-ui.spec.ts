@@ -289,7 +289,7 @@ async function askScreenShows(page: Page, baseURL: string, record: AskRecord | t
   await page.goto(`${baseURL}/about`);
   await page.evaluate(([key, value]) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value))), [ASKED_KEY, record] as const);
   await page.goto(`${baseURL}/play`);
-  await expect(page.getByText("Anyone else")).toBeVisible();
+  await expect(page.getByLabel("Room code")).toBeVisible();
   // The push key arrives, then the screen opens if it is going to: a screen that hasn't within 4 s won't.
   return page
     .getByRole("dialog", { name: "Never miss a challenge" })
@@ -526,7 +526,7 @@ async function inviteFromRoomCode(ada: Page, cy: Page, baseURL: string, code: st
 async function expectAcceptedInviteGoneFromHome(bo: Page, baseURL: string) {
   const invitesLoaded = bo.waitForResponse((res) => new URL(res.url()).pathname === "/api/invites");
   await bo.goto(baseURL);
-  await expect(bo.getByRole("button", { name: "Create a room" })).toBeVisible();
+  await expect(bo.getByRole("link", { name: /^Play today's Daily/ })).toBeVisible();
   await invitesLoaded;
   await expect(bo.getByRole("region", { name: "Invites" })).toHaveCount(0);
 }

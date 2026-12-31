@@ -1,79 +1,64 @@
 import { CONFIG } from "@initle/core/client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { errorMessage } from "../../shared/ui/errorMessage";
 import { FriendPicker } from "../friends";
 import { NotifyPrompt } from "../notifications";
-import { roomPath } from "../../shared/routing/routes";
-import { toast } from "../../shared/ui/Toasts";
-import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
-import { api } from "../../shared/api/api";
+import { ROUTES, roomPath } from "../../shared/routing/routes";
+import { Button, Card, Logo } from "../../shared/ui/ui";
 import { startRoom } from "./invites";
 import { cachedMe } from "../../shared/player/player";
+import { RoomEntry } from "./RoomEntry";
 
 /**
- * /play: pick friends and start a room with them invited (they get a push). `?with=<friend code>` comes
- * from the friends list and ticks that friend. Guests (no player profile yet) have no friends to pick,
- * so they get the share-the-code path only.
+ * /play: every way into a live room. Create one or join by its code; or pick friends and start a room with them
+ * invited (they get a push). `?with=<friend code>` comes from the friends list and ticks that friend. Guests (no
+ * player profile yet) have no friends to pick, so they get the share-the-code path only.
  */
 export function PlayPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const preselect = params.get("with");
   const [player] = useState(() => !!cachedMe());
-  const [busy, setBusy] = useState(false);
-
-  const openHostedRoom = (code: string) => navigate(roomPath(code));
-
-  const plainRoom = async () => {
-    setBusy(true);
-    try {
-      openHostedRoom((await api.createRoom()).code);
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-      setBusy(false);
-    }
-  };
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 py-6 safe-bottom md:max-w-xl">
       <header className="flex items-center justify-between">
-        <Link to="/" aria-label="Home">
+        <Link to={ROUTES.home} aria-label="Home">
           <Logo size="sm" />
         </Link>
-        <Link to="/friends">
+        <Link to={ROUTES.friends}>
           <Button size="sm" variant="secondary">
             Friends
           </Button>
         </Link>
       </header>
 
-      {player && (
+      <div>
+        <h1 className="font-display text-3xl text-shadow-hard">Play with friends</h1>
+        <p className="text-sm font-bold text-muted">
+          A live game, {CONFIG.MIN_PLAYERS} to {CONFIG.MAX_PLAYERS} players. You choose the game in the lobby.
+        </p>
+      </div>
+
+      <RoomEntry />
+
+      {player ? (
         <Card className="space-y-4">
           <div>
-            <h1 className="font-display text-3xl">Play with friends</h1>
-            <p className="text-sm font-bold text-muted">Pick who to invite. They get a buzz; you choose the game in the lobby.</p>
+            <h2 className="font-display text-2xl">Pick friends to play</h2>
+            <p className="text-sm font-bold text-muted">Start a room with them invited. They get a buzz.</p>
           </div>
-          <FriendPicker max={CONFIG.MAX_PLAYERS - 1} initial={preselect ? [preselect] : []} confirmLabel="Start room" onConfirm={async (ids) => openHostedRoom((await startRoom(ids)).code)} />
+          <FriendPicker max={CONFIG.MAX_PLAYERS - 1} initial={preselect ? [preselect] : []} confirmLabel="Start room" onConfirm={async (ids) => navigate(roomPath((await startRoom(ids)).code))} />
         </Card>
+      ) : (
+        <p className="text-center text-sm text-muted">
+          <Link to={ROUTES.friends} className="font-extrabold text-ink underline underline-offset-4">
+            Add friends
+          </Link>{" "}
+          to invite them straight from here.
+        </p>
       )}
       {player && <NotifyPrompt />}
-
-      <Card className="space-y-3">
-        <h2 className="font-display text-2xl">{player ? "Anyone else" : "Play with friends"}</h2>
-        <p className="text-sm font-bold text-muted">Start a room and share its code. Anyone with the code can join, friends list or not.</p>
-        <Button variant={player ? "secondary" : "primary"} className="w-full" onClick={plainRoom} disabled={busy}>
-          {busy ? <Spinner /> : "Create a room"}
-        </Button>
-        {!player && (
-          <p className="text-sm text-muted">
-            <Link to="/friends" className="font-extrabold text-ink underline underline-offset-4">
-              Add friends
-            </Link>{" "}
-            to invite them straight from here.
-          </p>
-        )}
-      </Card>
     </main>
   );
 }

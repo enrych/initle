@@ -13,7 +13,7 @@ import { LAST_ROOM_KEY } from "../../apps/web/src/features/room/lastRoom";
 import { initialsOf } from "../../apps/web/src/shared/ui/initials";
 import { readStored, storedFriendCode, storedMe, storedToken, type StoredIdentity } from "../support/storage";
 import { googleProfileOf } from "../support/stubs/google";
-import { avatarButton, pickName } from "../support/home";
+import { avatarButton, openPlayWithFriends, pickName } from "../support/home";
 
 // One Google stand-in port for the Worker: the sign-in tests take turns on it.
 test.describe.configure({ mode: "default" });
@@ -85,7 +85,7 @@ test("a signed-in player's avatar is their Google photo, to a friend and in a ro
   await shot(friend, "avatar-1-friend-sees-photo");
 
   // In a room, the seat of a signed-in player shows the photo to everyone: here a TV that has no player at all.
-  await ada.goto(`${baseURL}/`);
+  await openPlayWithFriends(ada, baseURL!);
   await ada.getByRole("button", { name: "Create a room" }).click();
   await ada.waitForURL(isRoomUrl);
   await expectPhoto(ada.getByRole("img", { name }), photo);
@@ -177,7 +177,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
   await signInWithGoogle(a);
   const tokenA = await storedToken(a);
   // Something this device keeps besides the player: the room it was last in.
-  await a.goto(`${baseURL}/`);
+  await openPlayWithFriends(a, baseURL!);
   await a.getByRole("button", { name: "Create a room" }).click();
   await a.waitForURL(isRoomUrl);
   await expect(a.getByText("Invite friends")).toBeVisible();
@@ -280,7 +280,7 @@ test("GET /api/me never answers: after a few seconds every screen goes on in qui
   page.on("pageerror", (error) => crashes.push(error.message));
   await page.goto(`${baseURL}/friends`);
   await expect(page.getByText("Can't reach the server right now")).toBeVisible({ timeout: 10_000 });
-  await page.goto(`${baseURL}/`);
+  await openPlayWithFriends(page, baseURL!);
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(isRoomUrl);
   await expect(page.getByText("Invite friends")).toBeVisible();

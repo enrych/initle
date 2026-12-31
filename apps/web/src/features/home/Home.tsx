@@ -9,6 +9,7 @@ import { cachedMe } from "../../shared/player/player";
 import { ROUTES, roomPath } from "../../shared/routing/routes";
 import { useMidnight } from "../../shared/time/time";
 import { Avatar } from "../../shared/ui/Avatar";
+import { cn } from "../../shared/ui/cn";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { type StreakStatus, useStreakStatus } from "../daily";
@@ -16,7 +17,6 @@ import { declineInvite, myInvites } from "../invites";
 import { onInviteMessage } from "../notifications";
 import { findRecentRoom } from "../room";
 import { HomeFooter } from "./HomeFooter";
-import { RoomsCard } from "./Rooms";
 import { TopBar } from "./TopBar";
 
 /** How often the time left to the next Daily is redrawn. */
@@ -46,7 +46,7 @@ export function Home() {
         </div>
         <div className="flex flex-col gap-4">
           <SoloCard />
-          <RoomsCard />
+          <PlayWithFriendsCard />
         </div>
       </main>
       <HomeFooter />
@@ -106,12 +106,21 @@ function dailyNote(streak: StreakStatus): string {
 }
 
 function SoloCard() {
+  return <WayInCard to={ROUTES.solo} title="Solo" subtitle="Random initials against the clock" className="bg-accent" />;
+}
+
+function PlayWithFriendsCard() {
+  return <WayInCard to={ROUTES.play} title="Play with friends" subtitle="Create a room or join one with a code" className="bg-primary text-outline" />;
+}
+
+/** A way into the game after the Daily: its name, a line on what it is, and an arrow. `className`: its colours. */
+function WayInCard({ to, title, subtitle, className }: { to: string; title: string; subtitle: string; className: string }) {
   return (
-    <Link to={ROUTES.solo} className="group block">
-      <motion.span whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between gap-3 bg-accent px-4 py-3 transition group-hover:-translate-y-0.5">
+    <Link to={to} className="group block">
+      <motion.span whileTap={{ scale: 0.98 }} className={cn("panel-sm flex items-center justify-between gap-3 px-4 py-3 transition group-hover:-translate-y-0.5", className)}>
         <span>
-          <span className="block font-display text-2xl text-shadow-hard">Solo</span>
-          <span className="block text-sm font-bold text-white/90">Random initials against the clock</span>
+          <span className="block font-display text-2xl">{title}</span>
+          <span className="block text-sm font-bold opacity-90">{subtitle}</span>
         </span>
         <span className="text-2xl" aria-hidden>
           →

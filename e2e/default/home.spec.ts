@@ -23,6 +23,7 @@ test("a first visit: the rule, the example, the Daily's countdown, and no other 
   await expect(page.getByRole("img", { name: INITIALS_BOARD }), "the example's are the only initials on Home").toHaveAccessibleName(spacedInitials(GAME_EXAMPLE.initials));
   await expect(page.getByTestId("daily-reset")).toHaveText(RESET_LINE);
   await expect(page.getByText(/rarer finds/i)).toHaveCount(0);
+  await expect(page.getByText("Rooms", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Your name"), "the name is picked from the avatar").toHaveCount(0);
   await shot(page, "home-first-visit", 800);
 });

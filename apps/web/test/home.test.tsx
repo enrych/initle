@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Home at a glance (#300): the top bar (the player's initials, opening their name; the leaderboards) and the ways in
-// (the Daily, Solo, creating and joining a room).
+// (the Daily, Solo, playing with friends).
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -12,7 +12,7 @@ import { GAME_EXAMPLE, GAME_RULE } from "../src/shared/game/example";
 import { IDENTITY_KEY, getIdentity } from "../src/shared/player/identity";
 import { toast } from "../src/shared/ui/Toasts";
 
-vi.mock("../src/shared/api/api", () => ({ api: { createRoom: vi.fn(), roomStatus: vi.fn() } }));
+vi.mock("../src/shared/api/api", () => ({ api: { roomStatus: vi.fn() } }));
 vi.mock("../src/shared/ui/Toasts", () => ({ toast: vi.fn() }));
 vi.mock("../src/shared/build/app-version", () => ({ APP_VERSION: "test" }));
 
@@ -27,7 +27,6 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   MotionGlobalConfig.skipAnimations = true;
   localStorage.clear();
-  vi.mocked(api.createRoom).mockReset();
   vi.mocked(api.roomStatus).mockReset();
   vi.mocked(toast).mockReset();
   container = document.body.appendChild(document.createElement("div"));
@@ -95,45 +94,13 @@ describe("Home's ways in", () => {
     expect(container.querySelector("figure")!.textContent).toContain(GAME_EXAMPLE.names.join(" · "));
   });
 
-  it("leads with today's Daily, then Solo", () => {
+  it("leads with today's Daily, then Solo, then Play with friends, and nothing more", () => {
     showHome("Ana Lima");
     expect(link(/^Play today's Daily/).getAttribute("href")).toBe("/daily");
     expect(link(/^Solo/).getAttribute("href")).toBe("/solo");
+    expect(link(/^Play with friends/).getAttribute("href")).toBe("/play");
+    expect(button("Create a room")).toBeUndefined();
+    expect(container.textContent).not.toContain("Rooms");
   });
 
-  it("creates a room and goes into it", async () => {
-    vi.mocked(api.createRoom).mockResolvedValue({ code: ROOM });
-    showHome("Ana Lima");
-    act(() => button("Create a room").click());
-    await settle();
-    expect(path()).toBe(`/r/${ROOM}`);
-  });
-
-  it("seats a player who never picked a name under the name they play as", async () => {
-    vi.mocked(api.createRoom).mockResolvedValue({ code: ROOM });
-    showHome("");
-    act(() => button("Create a room").click());
-    await settle();
-    expect(getIdentity().name).not.toBe("");
-  });
-
-  it("joins a room by its code", async () => {
-    vi.mocked(api.roomStatus).mockResolvedValue({ exists: true, full: false, phase: "lobby" });
-    showHome("Ana Lima");
-    type(container.querySelector<HTMLInputElement>('input[aria-label="Room code"]')!, ROOM.toLowerCase());
-    act(() => button("Join").click());
-    await settle();
-    expect(api.roomStatus).toHaveBeenCalledWith(ROOM);
-    expect(path()).toBe(`/r/${ROOM}`);
-  });
-
-  it("stays on Home and says so when no room has that code", async () => {
-    vi.mocked(api.roomStatus).mockResolvedValue({ exists: false });
-    showHome("Ana Lima");
-    type(container.querySelector<HTMLInputElement>('input[aria-label="Room code"]')!, ROOM);
-    act(() => button("Join").click());
-    await settle();
-    expect(path()).toBe("/");
-    expect(toast).toHaveBeenCalledWith(`No room called ${ROOM}`, "bad");
-  });
 });

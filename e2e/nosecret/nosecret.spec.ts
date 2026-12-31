@@ -6,6 +6,7 @@ import { apiClient, newToken, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
+import { openPlayWithFriends } from "../support/home";
 
 test("without PROGRESS_SECRET, Google sign-in fails closed", async ({ baseURL }) => {
   const device = apiClient(baseURL!, { token: newToken() });
@@ -50,7 +51,7 @@ test("without PROGRESS_SECRET, Solo's Start says it is unavailable and stays rea
 
 test("without PROGRESS_SECRET, a room's Start says rooms are unavailable and the lobby stays", async ({ baseURL, newContext }) => {
   const page = await (await newContext(PHONE)).newPage();
-  await page.goto(baseURL!);
+  await openPlayWithFriends(page, baseURL!);
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
   await expect(page.getByText("👑 Host"), "the first in hosts").toBeVisible();

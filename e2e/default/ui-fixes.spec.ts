@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { createPlayer, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { storedFriendCode } from "../support/storage";
-import { pickName } from "../support/home";
+import { openPlayWithFriends, pickName } from "../support/home";
 import { GAME_EXAMPLE } from "../../apps/web/src/shared/game/example";
 import { spacedInitials } from "../../apps/web/src/shared/game/initials";
 
@@ -51,6 +51,7 @@ test("an open dialog keeps focus while the room updates", async ({ baseURL, newC
   const host = await (await newContext()).newPage();
   await host.goto(baseURL!);
   await pickName(host, "Ana");
+  await openPlayWithFriends(host, baseURL!);
   await host.getByRole("button", { name: "Create a room" }).click();
   await host.waitForURL(/\/r\//);
   const code = host.url().split("/r/")[1]!;
@@ -61,6 +62,7 @@ test("an open dialog keeps focus while the room updates", async ({ baseURL, newC
   const guest = await (await newContext()).newPage();
   await guest.goto(baseURL!);
   await pickName(guest, "Bo");
+  await openPlayWithFriends(guest, baseURL!);
   await guest.getByLabel("Room code").fill(code);
   await guest.getByRole("button", { name: "Join" }).click();
   await expect(host.getByText(`2/${CONFIG.MAX_PLAYERS}`)).toBeAttached();
@@ -86,7 +88,7 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
 
 test("no storage key is written that nothing reads", async ({ baseURL, newContext }) => {
   const page = await (await newContext()).newPage();
-  await page.goto(baseURL!);
+  await openPlayWithFriends(page, baseURL!);
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
   await page.goto(`${baseURL}/friends`);
