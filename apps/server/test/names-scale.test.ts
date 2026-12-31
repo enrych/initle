@@ -10,7 +10,7 @@ import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
-import { seedSyntheticEntities } from "./synthetic-entities";
+import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
 
 const ENTITIES = 1_000_000;
 const ALIASES_AT_LEAST = 1_500_000;
@@ -23,6 +23,7 @@ const FOUND = 400;
 const WELL_KNOWN = 500_000;
 /** The settings the scale data is drawn with: its made-up views are spread thinner than real ones. */
 const SETTINGS = { well_known_min_views: 20_000, playable_min_well_known: 5 };
+const DRAW_SEED = 7;
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
 
@@ -126,10 +127,11 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     cost.famousMissedNoneFound = await costOf((on) => famousMissed(on, crowded.initials, []));
     cost.famousMissedSmall = await costOf((on) => famousMissed(on, "ZQ", []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
-    expect(await drawInitials(db, 10, drawnAt)).toMatchObject({ result: "drawn" });
-    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, drawnAt));
-    expect(await findOrDrawDaily(db, dayDate(20_000))).toEqual(expect.any(String));
-    cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001)));
+    // Seeded draws: what a draw reads depends on the order it looks at initials in.
+    expect(await drawInitials(db, 10, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
+    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, drawnAt, seededRandom(DRAW_SEED)));
+    expect(await findOrDrawDaily(db, dayDate(20_000), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
+    cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001), seededRandom(DRAW_SEED)));
     const playable = await first<{ n: number }>(
       `SELECT COUNT(*) AS n FROM (SELECT a.initials_id FROM entities e JOIN live_entity_aliases a ON a.entity_id = e.id WHERE e.wikipedia_views >= ?
        GROUP BY a.initials_id HAVING COUNT(DISTINCT a.entity_id) >= ?)`,
