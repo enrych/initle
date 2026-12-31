@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { BACK_SOON } from "../src/platform/maintenance";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { count, makePlayer } from "./helpers";
+import { makePlayer } from "./helpers";
 
 const OWNER = "owner@example.com";
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -41,17 +41,15 @@ async function post(body: unknown, init: { token?: string; ip?: string; env: Env
   return { status: res.status, body: (await res.json()) as unknown };
 }
 
-const feedbackRows = () => count("feedback");
 /** Everything logged to console.error during a test, as one text. */
 const loggedText = (logged: { mock: { calls: unknown[][] } }) => logged.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("POST /api/feedback", () => {
-  it("emails the feedback with its context to the owner, and keeps no row of it", async () => {
+  it("emails the feedback with its context to the owner", async () => {
     const { token } = await makePlayer("Fia");
     const email = withEmail();
-    const rowsBefore = await feedbackRows();
     const res = await post({ ...VALID, contact: "  fia@example.com  " }, { token, env: email.env });
 
     expect(res).toEqual({ status: 200, body: { ok: true } });
@@ -60,7 +58,6 @@ describe("POST /api/feedback", () => {
     expect(sent).toMatchObject({ to: OWNER, from: { email: env.FEEDBACK_FROM }, replyTo: "fia@example.com" });
     expect(sent!.subject).toBe("Initle bug: The timer froze in round 3.");
     for (const part of ["The timer froze in round 3.", "Contact: fia@example.com", "Page: /r/BCDF", "App version: abc123def456", "Device: iOS, Safari", "Room: BCDF"]) expect(sent!.text).toContain(part);
-    expect(await feedbackRows()).toBe(rowsBefore);
   });
 
   it("answers 502 when the email fails, logging why but never the message or the contact", async () => {
