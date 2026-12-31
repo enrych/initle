@@ -65,6 +65,9 @@ const NOT_ALIAS_CATEGORIES = new Set([
   "Redirects from .com domain names",
 ]);
 
+/** The categories that decide: only these are read from the dumps. */
+export const REDIRECT_CATEGORIES: ReadonlySet<string> = new Set([...ALIAS_CATEGORIES, ...NOT_ALIAS_CATEGORIES]);
+
 /** Is a redirect with these categories another name for its target? */
 export function isAliasRedirect(categories: readonly string[]): boolean {
   return categories.some((category) => ALIAS_CATEGORIES.has(category)) && !categories.some((category) => NOT_ALIAS_CATEGORIES.has(category));

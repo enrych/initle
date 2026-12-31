@@ -2,7 +2,7 @@
 // one request at a time with a pause between, and Retry-After honoured.
 import { pause } from "./pause";
 
-const USER_AGENT = "Initle importer (https://github.com/enrych/initle)";
+import { USER_AGENT } from "./names/user-agent";
 const ENDPOINT = "https://query.wikidata.org/sparql";
 const PAUSE_MS = 2_000;
 const TIMEOUT_MS = 120_000;

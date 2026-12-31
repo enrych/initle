@@ -1,11 +1,11 @@
-import { soundKey, spellingsOf } from "@initle/core";
-import { names, nameSpellings } from "@initle/db";
+import { spellingsOf } from "@initle/core";
+import { entities, entityAliases, eq, initials } from "@initle/db";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db, orm } from "./helpers";
 
 // The committed seed (seeds/names.sql) must stay what the rules make: this fails when core's rules change and the seed
-// isn't written again (`pnpm --filter @initle/import run names seed`).
+// isn't written again (`pnpm --filter @initle/import run names seed <batch>`).
 const seed = (env as unknown as { TEST_NAMES_SEED: string }).TEST_NAMES_SEED;
 
 describe("the names seed", () => {
@@ -14,17 +14,36 @@ describe("the names seed", () => {
     for (const statement of statements) await db.prepare(statement).run();
   });
 
-  it("has every name's own spellings, as the rules make them", async () => {
-    const seeded = await orm.select({ id: names.id, name: names.name }).from(names);
-    const rows = await orm.select({ name_id: nameSpellings.name_id, initials: nameSpellings.initials, match_key: nameSpellings.match_key }).from(nameSpellings);
-    const spellingsByName = new Set(rows.map((row) => `${row.name_id}:${row.initials}:${row.match_key}`));
+  // The import leaves out a one-word alias that is an ordinary word better known than the entity (the moon Titan's
+  // "titan"), so only the longer ones are sure to be there; every entity keeps at least one.
+  it("has every entity's label aliases of more than one word, as the rules make them, and at least one alias", async () => {
+    // A spelling of its initials alone ("S.H.I.E.L.D." spelt "shield") is never written: typing a round's initials mustn't score.
+    const isInitialsAlone = (s: { initials: string; matchKey: string }) => s.matchKey === s.initials.toLowerCase();
+    const seeded = await orm.select({ id: entities.id, label: entities.label }).from(entities);
+    const rows = await orm
+      .select({ entity_id: entityAliases.entity_id, initials: initials.initials, match_key: entityAliases.match_key })
+      .from(entityAliases)
+      .innerJoin(initials, eq(initials.id, entityAliases.initials_id));
+    const aliasesByEntity = new Set(rows.map((row) => `${row.entity_id}:${row.initials}:${row.match_key}`));
     expect(seeded.length).toBeGreaterThan(1000);
-    const missing = seeded.flatMap((n) => spellingsOf(n.name).filter((s) => !spellingsByName.has(`${n.id}:${s.initials}:${s.matchKey}`)).map((s) => `${n.name} ${s.initials}:${s.matchKey}`));
+    const missing = seeded.flatMap((e) =>
+      spellingsOf(e.label)
+        .filter((s) => s.initials.length > 1 && !isInitialsAlone(s) && !aliasesByEntity.has(`${e.id}:${s.initials}:${s.matchKey}`))
+        .map((s) => `${e.label} ${s.initials}:${s.matchKey}`),
+    );
     expect(missing).toEqual([]);
+    const entitiesWithAliases = new Set(rows.map((row) => row.entity_id));
+    expect(seeded.filter((e) => !entitiesWithAliases.has(e.id)).map((e) => e.label)).toEqual([]);
   });
 
-  it("has each spelling's sound key as the rules make it", async () => {
-    const rows = await orm.select({ match_key: nameSpellings.match_key, sound_key: nameSpellings.sound_key }).from(nameSpellings);
-    expect(rows.filter((row) => row.sound_key !== soundKey(row.match_key))).toEqual([]);
+  it("has each alias's key as the rules make it from its text", async () => {
+    const rows = await orm.select({ alias: entityAliases.alias, initials: initials.initials, match_key: entityAliases.match_key }).from(entityAliases).innerJoin(initials, eq(initials.id, entityAliases.initials_id));
+    const unmade = rows.filter((row) => !spellingsOf(row.alias).some((s) => s.initials === row.initials && s.matchKey === row.match_key));
+    expect(unmade).toEqual([]);
+  });
+
+  it("is all the import's, live", async () => {
+    const rows = await orm.select({ source: entities.source, deleted_at: entities.deleted_at }).from(entities);
+    expect(rows.filter((row) => row.source !== "wikidata" || row.deleted_at !== null)).toEqual([]);
   });
 });

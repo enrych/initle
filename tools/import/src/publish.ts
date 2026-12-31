@@ -11,10 +11,11 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { chunk, initials, phraseKey } from "@initle/core";
-import { type SQL, type SQLiteColumn, SQLiteSyncDialect, getTableName, puzzles, sql } from "@initle/db";
+import { type SQL, puzzles, sql } from "@initle/db";
 import type { Puzzle, Refresh } from "./batch";
 import { readBatch } from "./batch-files";
-import { applySql, readBars, type Database } from "./d1";
+import { columnName, statement, tableName } from "./sql-literals";
+import { applySql, type Database, nameOf, readBars } from "./d1";
 import { findPuzzleProblems } from "./puzzle";
 import { describeFound, recheck } from "./review";
 import { keysOf, titleKey, titleNumber } from "./title";
@@ -37,7 +38,7 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
     console.log("Nothing applied. To publish: run again with --remote (asks to confirm), or apply the files yourself, in order.");
     return;
   }
-  if (!(await confirmed(`publish ${toInsert.length}`, `Apply ${toInsert.length} puzzles to the ${target.toUpperCase()} database?`))) {
+  if (!(await confirmed(`publish ${toInsert.length}`, `Apply ${toInsert.length} puzzles to the ${nameOf(target)} database?`))) {
     console.log("Not confirmed; nothing applied.");
     return;
   }
@@ -111,24 +112,19 @@ export function publishSql(puzzles: readonly Puzzle[], title: string, refresh: r
 /** The puzzle's permanent id: its pack and its title number. */
 export const idOf = (p: Puzzle) => `${p.pack}-${titleNumber(p)}`;
 
-const dialect = new SQLiteSyncDialect();
-/** One statement of the file, its values written in as SQL literals. */
-const statement = (query: SQL) => `${dialect.sqlToQuery(query.inlineParams()).sql};`;
-/** Names as the file writes them: bare, as the migrations do. */
-const PUZZLES = sql.raw(getTableName(puzzles));
-const name = (column: SQLiteColumn) => sql.raw(column.name);
+const PUZZLES = tableName(puzzles);
 const INSERTED_COLUMNS = [puzzles.id, puzzles.pack_id, puzzles.answer, puzzles.hint, puzzles.aliases, puzzles.about, puzzles.source, puzzles.imdb_id, puzzles.popularity, puzzles.initials];
 
 /** The guarded INSERT: skipped when D1 has the source or the IMDb id (an INSERT … SELECT … WHERE NOT EXISTS). */
 function insert(p: Puzzle): string {
   const values = [idOf(p), p.pack, p.answer, p.hint, JSON.stringify(p.aliases), orNull(p.about), orNull(p.source), orNull(p.imdbId ?? null), p.sitelinks, initials(p.answer)];
   const isNew = sql`NOT EXISTS (SELECT 1 FROM ${PUZZLES} WHERE ${inD1Condition(p)})`;
-  return statement(sql`INSERT INTO ${PUZZLES} (${sql.join(INSERTED_COLUMNS.map(name), sql`, `)}) SELECT ${sql.join(values.map((value) => sql`${value}`), sql`, `)} WHERE ${isNew}`);
+  return statement(sql`INSERT INTO ${PUZZLES} (${sql.join(INSERTED_COLUMNS.map(columnName), sql`, `)}) SELECT ${sql.join(values.map((value) => sql`${value}`), sql`, `)} WHERE ${isNew}`);
 }
 
 /** The puzzle's keys as D1 has them: "source = '…'", "imdb_id = '…'", or both joined by OR. */
 function inD1Condition(p: Puzzle): SQL {
-  const conditions = [p.source ? sql`${name(puzzles.source)} = ${p.source}` : null, p.imdbId ? sql`${name(puzzles.imdb_id)} = ${p.imdbId}` : null];
+  const conditions = [p.source ? sql`${columnName(puzzles.source)} = ${p.source}` : null, p.imdbId ? sql`${columnName(puzzles.imdb_id)} = ${p.imdbId}` : null];
   return sql.join(
     conditions.filter((condition) => condition !== null),
     sql` OR `,
@@ -139,7 +135,7 @@ function inD1Condition(p: Puzzle): SQL {
 const orNull = (value: string | null) => (value === null ? sql.raw("NULL") : value);
 
 const update = (r: Refresh) =>
-  statement(sql`UPDATE ${PUZZLES} SET ${name(puzzles.popularity)} = ${r.sitelinks} WHERE ${name(puzzles.id)} = ${r.id} AND ${name(puzzles.popularity)} <> ${r.sitelinks}`);
+  statement(sql`UPDATE ${PUZZLES} SET ${columnName(puzzles.popularity)} = ${r.sitelinks} WHERE ${columnName(puzzles.id)} = ${r.id} AND ${columnName(puzzles.popularity)} <> ${r.sitelinks}`);
 
 /** Every reason the puzzles can't be published (none: they can). Checks again what the owner may have edited by hand. */
 export function batchProblems(puzzles: readonly Puzzle[]): string[] {

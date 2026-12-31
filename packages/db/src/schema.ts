@@ -1,9 +1,9 @@
 // The D1 schema as migrations/ (apps/server) leaves it, column for column: the migrations create it, this file types
 // the queries. apps/server/test/drizzle-schema.test.ts fails when the two differ. Keys are the column names, so a
-// column has one name in SQL and in code. Not here: STRICT and the triggers (Drizzle has no words for them); they
-// live in the migrations only.
+// column has one name in SQL and in code. Not here: STRICT, the triggers and the FTS5 table entity_aliases_trigram
+// (Drizzle has no words for them); they live in the migrations only.
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, sqliteView, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
 
@@ -290,40 +290,100 @@ export const feedback = sqliteTable(
   ],
 );
 
-export const names = sqliteTable(
-  "names",
+/** Who wrote an entity or alias row: the import ('wikidata') or the review tool ('manual'). */
+export const ENTITY_SOURCES = ["wikidata", "manual"] as const;
+export type EntitySource = (typeof ENTITY_SOURCES)[number];
+const SOURCE_CHECK = `source IN (${ENTITY_SOURCES.map((source) => `'${source}'`).join(", ")})`;
+
+/** Our own broad groups of entities ("person", "film"), inspired by Wikidata's classes but not them. */
+export const entityClasses = sqliteTable(
+  "entity_classes",
   {
     id: integer().primaryKey(),
-    wikidata_id: integer().notNull().unique(),
-    name: text().notNull(),
-    fame: integer().notNull(),
+    name: text().notNull().unique(),
+  },
+  () => [check("entity_classes_name", sql`trim(name) <> ''`)],
+);
+
+export const entities = sqliteTable(
+  "entities",
+  {
+    id: integer().primaryKey(),
+    source: text({ enum: ENTITY_SOURCES }).notNull(),
+    /** Its Wikidata item's number (Q42 is 42); set exactly when source is 'wikidata'. */
+    wikidata_id: integer().unique(),
+    label: text().notNull(),
+    description: text(),
+    class_id: integer()
+      .notNull()
+      .references(() => entityClasses.id, { onDelete: "restrict" }),
+    /** English Wikipedia views in the 12 months before the import; set exactly when source is 'wikidata'. */
+    wikipedia_views: integer(),
+    /** When it was taken out (ms); null while live. */
+    deleted_at: integer(),
   },
   () => [
-    check("names_wikidata_id", sql`wikidata_id > 0`),
-    check("names_name", sql`trim(name) <> ''`),
-    check("names_fame", sql`fame >= 0`),
+    check("entities_source", sql.raw(SOURCE_CHECK)),
+    check("entities_wikidata_id", sql`wikidata_id > 0`),
+    check("entities_label", sql`trim(label) <> ''`),
+    check("entities_description", sql`description IS NULL OR trim(description) <> ''`),
+    check("entities_wikipedia_views", sql`wikipedia_views >= 0`),
+    check("entities_wikidata_id_iff_wikidata", sql`(source = 'wikidata') = (wikidata_id IS NOT NULL)`),
+    check("entities_wikipedia_views_iff_wikidata", sql`(source = 'wikidata') = (wikipedia_views IS NOT NULL)`),
   ],
 );
 
-export const nameSpellings = sqliteTable(
-  "name_spellings",
+export const initials = sqliteTable(
+  "initials",
   {
     id: integer().primaryKey(),
-    initials: text().notNull(),
-    match_key: text().notNull(),
-    name_id: integer()
-      .notNull()
-      .references(() => names.id, { onDelete: "cascade" }),
-    sound_key: text().notNull(),
-    fame: integer().notNull().default(0),
+    initials: text().notNull().unique(),
+    /** The Daily these initials were drawn for; null while never the Daily. */
+    daily_date: text().unique(),
   },
-  (t) => [
-    uniqueIndex("name_spellings_spelling").on(t.initials, t.match_key, t.name_id),
-    check("name_spellings_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
-    check("name_spellings_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
-    check("name_spellings_fame", sql`fame >= 0`),
-    index("name_spellings_sound").on(t.initials, t.sound_key, sql`fame DESC`, t.match_key),
-    index("name_spellings_name_id").on(t.name_id),
-    index("name_spellings_fame").on(t.initials, sql`fame DESC`, t.name_id),
+  () => [
+    check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("initials_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
   ],
 );
+
+/** Migration 0030 also keeps entity_aliases_trigram (FTS5, trigram) in step with this table by triggers. */
+export const entityAliases = sqliteTable(
+  "entity_aliases",
+  {
+    id: integer().primaryKey(),
+    entity_id: integer()
+      .notNull()
+      .references(() => entities.id, { onDelete: "restrict" }),
+    /** As written ("Saint Augustine"). */
+    alias: text().notNull(),
+    initials_id: integer()
+      .notNull()
+      .references(() => initials.id, { onDelete: "restrict" }),
+    match_key: text().notNull(),
+    source: text({ enum: ENTITY_SOURCES }).notNull(),
+    /** When it was removed (ms); null while live. */
+    deleted_at: integer(),
+  },
+  (t) => [
+    check("entity_aliases_alias", sql`trim(alias) <> ''`),
+    check("entity_aliases_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
+    check("entity_aliases_source", sql.raw(SOURCE_CHECK)),
+    uniqueIndex("entity_aliases_id_entity_id").on(t.id, t.entity_id),
+    uniqueIndex("entity_aliases_entity_spelling").on(t.entity_id, t.initials_id, t.match_key),
+    index("entity_aliases_live_match").on(t.initials_id, t.match_key).where(sql`deleted_at IS NULL`),
+  ],
+);
+
+/**
+ * The aliases that count: neither the alias nor its entity removed (migration 0030's view, the one definition of
+ * live). Every game read goes through it.
+ */
+export const liveEntityAliases = sqliteView("live_entity_aliases", {
+  id: integer().notNull(),
+  entity_id: integer().notNull(),
+  alias: text().notNull(),
+  initials_id: integer().notNull(),
+  match_key: text().notNull(),
+  source: text({ enum: ENTITY_SOURCES }).notNull(),
+}).existing();

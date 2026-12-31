@@ -72,8 +72,9 @@ function declared(table: SQLiteTable) {
 
 describe("the Drizzle schema matches the migrated D1 schema", () => {
   it("has the same tables", async () => {
+    // Ordinary tables only: Drizzle can't declare the FTS5 table or the shadow tables it keeps.
     const names = await all<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => getTableName(t)).sort()).toEqual(names.map((t) => t.name));
   });

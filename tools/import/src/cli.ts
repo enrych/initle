@@ -2,7 +2,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildStep } from "./build";
-import type { Database } from "./d1";
+import { type Database, DEV_DATABASE, PRODUCTION } from "./d1";
 import { fetchStep } from "./fetch";
 import { findPack, PACKS, type Pack } from "./packs";
 import { publishStep } from "./publish";
@@ -28,7 +28,7 @@ const { positionals, values: flags } = parseArgs({
 });
 const [step, ...args] = positionals;
 /** D1 is read from production unless --local; it's only ever written by publish, after confirmation. */
-const db: Database = flags.local ? "local" : "remote";
+const db: Database = flags.local ? DEV_DATABASE : PRODUCTION;
 
 async function main(): Promise<void> {
   switch (step) {
@@ -54,8 +54,8 @@ function choosePacks(names: readonly string[]): Pack[] {
 /** The database publish applies to after confirmation, or null to write the files only. */
 function publishTarget(): Database | null {
   if (flags.remote && flags.local) throw new Error("Pick --remote or --local, not both.");
-  if (flags.remote) return "remote";
-  if (flags.local) return "local";
+  if (flags.remote) return PRODUCTION;
+  if (flags.local) return DEV_DATABASE;
   return null;
 }
 
