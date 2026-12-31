@@ -10,7 +10,7 @@ const GameSettings = z.strictObject({
   well_known_min_views: z.number().int().min(0),
   /** Initials are drawn only when at least this many well-known entities have an alias under them. */
   playable_min_well_known: z.number().int().min(1),
-  /** Whether an entry that names nothing may be offered a correction (the costliest lookup: it reads a trigram index). */
+  /** Whether an entry that names nothing may be offered a correction (its first miss under some initials reads all their aliases). */
   typo_suggestions_enabled: z.boolean(),
 });
 export type GameSettings = z.infer<typeof GameSettings>;

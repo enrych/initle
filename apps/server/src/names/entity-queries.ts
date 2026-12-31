@@ -1,7 +1,7 @@
 // Every game read of the names data (entities, entity_aliases, initials) and of each date's Daily (dailies). Aliases
 // are read only through live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts
 // checks the plans.
-import type { NamedEntity } from "@initle/core";
+import type { NamedEntity, TypoCandidate } from "@initle/core";
 import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, liveEntities, liveEntityAliases, ne, notExists, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import type { PlayableSettings } from "./game-settings";
@@ -30,24 +30,10 @@ export const ENTITY_QUERIES = {
       .orderBy(desc(entities.wikipedia_views), entities.id)
       .limit(1),
   /**
-   * The aliases under these initials whose match key holds one of `pieces` and whose length is within `lengths`: what a
-   * typo may have been meant as. The trigram index finds the aliases that hold a piece, under any initials.
+   * Every spelling of a live alias under these initials, as what a typo there may have been meant as: each match key
+   * once, with the label and views of its best-known entity (the one an entry spelt so is credited to, as entityNamed).
    */
-  typoCandidates: (orm: Database, initialsText: string, pieces: readonly string[], lengths: { min: number; max: number }) => {
-    const holdsAPiece = pieces.map((piece) => `"${piece}"`).join(" OR ");
-    return orm
-      .select({ ...NAMED_COLUMNS, matchKey: liveEntityAliases.match_key, wikipediaViews: entities.wikipedia_views })
-      .from(sql`entity_aliases_trigram`)
-      .innerJoin(liveEntityAliases, sql`${liveEntityAliases.id} = entity_aliases_trigram.rowid`)
-      .innerJoin(entities, eq(entities.id, liveEntityAliases.entity_id))
-      .where(
-        and(
-          sql`entity_aliases_trigram MATCH ${holdsAPiece}`,
-          sql`${liveEntityAliases.initials_id} = ${initialsIdOf(initialsText)}`,
-          sql`length(${liveEntityAliases.match_key}) BETWEEN ${lengths.min} AND ${lengths.max}`,
-        ),
-      );
-  },
+  typoCandidates: (orm: Database, initialsText: string) => orm.all<LabelledTypoCandidate>(typoCandidatesSql(initialsIdOf(initialsText))),
   /**
    * The best-known entities with an alias under these initials, most viewed first, at most `limit`: none added by hand
    * (no views), none of `foundEntityIds`, and none an entry of those would also have named (another entity spelt like
@@ -91,6 +77,9 @@ export const ENTITY_QUERIES = {
       .limit(max),
 };
 
+/** A spelling a typo may have been meant as, with the label of the entity it would be offered as. */
+export type LabelledTypoCandidate = TypoCandidate & { label: string };
+
 /** The initials a draw reads, in its order: a JSON list of ids or of texts, and the initials column the list holds. */
 export type DrawOrder = { list: string; column: typeof initials.id | typeof initials.initials };
 
@@ -120,6 +109,16 @@ function findPlayableAmong(orm: Database, order: DrawOrder, settings: PlayableSe
     .crossJoin(initials)
     .where(and(sql`${order.column} = drawn.value`, mayBeDrawn, gte(wellKnownUnder, settings.playable_min_well_known)))
     .limit(limit);
+}
+
+/** The initials' live aliases, read off entity_aliases_live_match with each one's entity, best known first per match key. */
+function typoCandidatesSql(initialsId: SQL): SQL {
+  return sql`SELECT matchKey, label, wikipediaViews FROM (
+      SELECT a.match_key AS matchKey, e.label, e.wikipedia_views AS wikipediaViews,
+        ROW_NUMBER() OVER (PARTITION BY a.match_key ORDER BY e.wikipedia_views DESC, e.id) AS place
+      FROM ${sql.raw("live_entity_aliases")} a JOIN ${entities} e ON e.id = a.entity_id
+      WHERE a.initials_id = ${initialsId}
+    ) WHERE place = 1`;
 }
 
 /**
