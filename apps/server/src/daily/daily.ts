@@ -1,7 +1,7 @@
 // The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
 // keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
 // when the server received them until its clock runs out, and its score is the entities it named.
-import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundEntity, phaseClock } from "@initle/core";
+import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundEntity, type NamedEntity, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
@@ -123,7 +123,7 @@ function creditAnswerTo(orm: Database, key: GameKey, text: string, at: number): 
 
 const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.day, game.key.playerId), initials: game.initials });
 
-type SavedAnswer = { entityId: number; label: string; alias: string; entry: string };
+type SavedAnswer = NamedEntity & { entry: string };
 
 async function buildPlayingGame(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<DailyGame> {
   return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game, answers) };
@@ -141,6 +141,6 @@ async function buildResult(db: D1Database, secret: string, game: StartedGame, an
 function withReceipts(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<FoundEntity[]> {
   const place = placeOf(game);
   return Promise.all(
-    answers.map(async ({ entityId, label, alias, entry }) => ({ entityId, label, alias, receipt: await signNamedReceipt(secret, { ...place, text: entry }, entityId) })),
+    answers.map(async ({ entry, ...named }) => ({ ...named, receipt: await signNamedReceipt(secret, { ...place, text: entry }, named.entityId) })),
   );
 }

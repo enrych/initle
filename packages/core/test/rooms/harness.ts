@@ -1,7 +1,7 @@
 import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
 /** An entity as the names data gives it: named by, or shown as, `alias` (its label unless given). */
-export const name = (entityId: number, label: string, alias = label): NamedEntity => ({ entityId, label, alias });
+export const name = (entityId: number, label: string, alias = label): NamedEntity => ({ entityId, label, alias, entityClass: "film" });
 
 /** Ids no timestamp or score in these tests can equal, so a leak shows in a serialised view. */
 export const NAMES = {

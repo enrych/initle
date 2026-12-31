@@ -29,6 +29,9 @@ const NAMES = [
   "Royal Pains",
   "Rajesh Pilot",
 ];
+/** The entity class of each of NAMES that isn't a person. */
+const CLASSES: Record<string, string> = { "Rohtang Pass": "place", "Royal Pains": "tv series" };
+const classOf = (label: string) => CLASSES[label] ?? "person";
 const entityIds: Record<string, number> = {};
 let requests = 0;
 
@@ -50,7 +53,7 @@ async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Prom
 
 const enter = (game: Pick<SoloGame, "token">, text: string, foundEntityIds: number[] = []) => post("/api/solo/entries", { token: game.token, text, foundEntityIds });
 const reveal = (game: Pick<SoloGame, "token">, foundEntityIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundEntityIds });
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: classOf(label) });
 const report = (game: Pick<SoloGame, "token">, receipt: string) => post("/api/solo/reports", { token: game.token, receipt });
 
 /** The receipt an entry is answered with: what a report on it must carry. */
@@ -79,7 +82,7 @@ async function makeInitialsPlayable() {
 const setDailyDate = (date: string | null) => db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(date, INITIALS).run();
 
 beforeAll(async () => {
-  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000);
+  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, [], { className: classOf(label) });
   await makeInitialsPlayable();
 });
 

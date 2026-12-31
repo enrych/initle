@@ -275,7 +275,7 @@ export class Room extends Server<Env> {
   private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
     const check = await checkEntryInTime(this.env.DB, place.initials, entry.text);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ENTRY_NOT_CHECKED });
-    const result = await answerEntry(secret, { ...place, text: entry.text }, check, ({ entityId, label, alias }) => this.recordFind(entry, { entityId, label, alias }));
+    const result = await answerEntry(secret, { ...place, text: entry.text }, check, ({ aliasId, ...named }) => this.recordFind(entry, named));
     this.replyToEntry(conn, entry.entryId, result);
   }
 

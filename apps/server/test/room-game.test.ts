@@ -42,7 +42,9 @@ type RoomInternals = {
 };
 
 const entityIds: Record<string, number> = {};
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
+/** Every entity here is of this class, so a find shows it carries its class through the room. */
+const ENTITY_CLASS = "film";
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: ENTITY_CLASS });
 let rooms = 0;
 
 /** A socket as the Room sees it: what it was sent, and its state (its seat once joined). */
@@ -167,7 +169,7 @@ const nameFor = (room: RoomInternals, rank: number) => NAMES_BY_INITIALS[roundIn
 const reviews = async () => (await db.prepare("SELECT reason, initials, entry, entity_id, occurrences FROM entry_reviews ORDER BY reason, entry").all()).results;
 
 beforeAll(async () => {
-  for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000);
+  for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000, [], { className: ENTITY_CLASS });
   await setSetting("well_known_min_views", 1);
   await setSetting("playable_min_well_known", 3);
   await db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS).run();

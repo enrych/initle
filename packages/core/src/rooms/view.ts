@@ -70,5 +70,5 @@ function findsOf(room: RoundsRoom, playerId: string): NamedEntity[] {
   if (room.phase === "round") return room.round.finds[playerId] ?? [];
   if (room.phase !== "reveal") return [];
   const found = room.round.names.filter((name) => name.finderIds.includes(playerId));
-  return found.map(({ entityId, label, alias }) => ({ entityId, label, alias }));
+  return found.map(({ entityId, label, alias, entityClass }) => ({ entityId, label, alias, entityClass }));
 }

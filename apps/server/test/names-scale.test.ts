@@ -155,8 +155,8 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Printed for the PR: the plans, what each read cost and the timings (local D1, so mostly the per-query overhead).
     console.info(JSON.stringify({ entities: ENTITIES, aliases, initials: initials.n, playable: playable.n, seedMs: Math.round(seedMs), crowded, plans, cost, fullScan, avgMs: ms }, null, 2));
 
-    // An entity is read twice per alias: once by the live filter, once for its label and views.
-    const READS_PER_ALIAS = 2 * READS_PER_ROW;
+    // Three rows per alias: its entity twice (once by the live filter, once for its label and views), and its class.
+    const READS_PER_ALIAS = 3 * READS_PER_ROW;
     expect(cost.accepted).toMatchObject({ n: 1 });
     expect(cost.accepted!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS);
     // Every entity that has the alias is read, to credit the best known.

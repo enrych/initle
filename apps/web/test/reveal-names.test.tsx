@@ -12,9 +12,9 @@ import { RevealLists } from "../src/shared/play/RevealLists";
 
 vi.mock("../src/shared/api/api", () => ({ api: { entityDetails: vi.fn() } }));
 
-const AUGUSTINE = { entityId: 1, label: "Augustine of Hippo", alias: "Saint Augustine" };
-const SPOTIFY = { entityId: 2, label: "Spotify", alias: "Spotify" };
-const AMIDALA = { entityId: 3, label: "Padmé Amidala", alias: "Senator Amidala" };
+const AUGUSTINE = { entityId: 1, label: "Augustine of Hippo", alias: "Saint Augustine", entityClass: "person" };
+const SPOTIFY = { entityId: 2, label: "Spotify", alias: "Spotify", entityClass: "software" };
+const AMIDALA = { entityId: 3, label: "Padmé Amidala", alias: "Senator Amidala", entityClass: "character" };
 const AUGUSTINE_DETAILS: EntityDetails = {
   label: "Augustine of Hippo",
   entityClass: "person",

@@ -22,6 +22,9 @@ const INITIALS = "BB";
 const NAMES = ["Breaking Bad", "Bad Bunny", "Bugs Bunny", "Big Ben", "Boba Brown", "Bjorn Borg", "Brigitte Bardot", "Bilbo Baggins", "Bruce Banner", "Big Brother", "Blue Bell", "Baby Boom"];
 /** Other names some of NAMES go by, as the names data keeps them. */
 const ALTERNATE_NAMES: Record<string, string[]> = { "Bruce Banner": ["Bob Banner"] };
+/** The entity class of each of NAMES that isn't a person. */
+const CLASSES: Record<string, string> = { "Breaking Bad": "tv series", "Bugs Bunny": "character", "Big Ben": "building", "Bilbo Baggins": "character" };
+const classOf = (label: string) => CLASSES[label] ?? "person";
 const SECOND = 1_000;
 
 const entityIds: Record<string, number> = {};
@@ -60,7 +63,7 @@ async function ended(as: Call): Promise<DailyResult> {
 }
 
 const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: classOf(label) });
 const found = (...labels: string[]) => labels.map((label) => ({ ...named(label), receipt: expect.any(String) }));
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
 const answersOf = (id: number) => count("daily_answers", "player_id = ?", id);
@@ -77,7 +80,7 @@ async function setDaily(day: number, initials: string) {
 }
 
 beforeAll(async () => {
-  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[label]);
+  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[label], { className: classOf(label) });
   // BB is the one playable initials, and today's Daily; the days around it have their own, with nothing to name.
   await setSetting("well_known_min_views", 1);
   await setSetting("playable_min_well_known", 10);
@@ -403,7 +406,7 @@ describe("a report", () => {
     const { as } = await newPlayer();
     await started(as);
     const answer = (await enter(as, "bob banner")).body;
-    const bobBanner = { entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner" };
+    const bobBanner = { entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner", entityClass: "person" };
     expect(answer).toEqual({ result: "accepted", ...bobBanner, receipt: expect.any(String) });
     expect((await today(as)).body.game.found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     vi.setSystemTime(endsAt(START));
