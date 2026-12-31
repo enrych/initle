@@ -1,4 +1,4 @@
-import { CONFIG, SOCKET_ROLE_PARAM, type ServerMessage, SocketRole, sha256Hex } from "@initle/core";
+import { CONFIG, SOCKET_ROLE_PARAM, type ServerMessage, SocketRole } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { getServerByName } from "partyserver";
@@ -125,9 +125,9 @@ describe("the limit middleware", { retry: 1 }, () => {
   it("makes no player for a rejected name", async () => {
     const ip = freshIp();
     await leave(ip, 2);
-    const t = newToken();
-    expect((await call("/api/me", { token: t, ip, body: { name: "   " } })).status).toBe(400);
-    expect(await count("devices", "token_hash = ?", await sha256Hex(t))).toBe(0);
+    const players = await count("players");
+    expect((await call("/api/me", { token: newToken(), ip, body: { name: "   " } })).status).toBe(400);
+    expect(await count("players")).toBe(players);
     expect(await remaining(ip)).toBe(2);
   });
 

@@ -1,5 +1,5 @@
 // Deleting an account (#105): one statement removes the player, and the foreign keys remove everything else.
-import { dateDay, dayNumber, sha256Hex } from "@initle/core";
+import { dateDay, dayNumber } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import type { Player } from "../src/players/player";
 import { findPlayerByToken } from "../src/players/player-repo";
 import { readPlayerToken } from "../src/players/player-token";
 import { deleteAccount } from "../src/players/players";
-import { PLAYER_TOKEN_SECRET, addEntity, addStreak, aliasIdOf, count, db, makePlayer, newToken } from "./helpers";
+import { PLAYER_TOKEN_SECRET, addEntity, addStreak, aliasIdOf, count, db, makePlayer } from "./helpers";
 
 const playerOfToken = async (token: string) => findPlayerByToken(db, await readPlayerToken(PLAYER_TOKEN_SECRET, token));
 
@@ -31,7 +31,6 @@ async function call(path: string, init: { method?: string; token?: string; env?:
 async function rowsOf(id: number) {
   return {
     players: await count("players", "id = ?", id),
-    devices: await count("devices", "player_id = ?", id),
     identities: await count("identities", "player_id = ?", id),
     friends: await count("friends", "player_id = ?1 OR friend_id = ?1", id),
     daily_games: await count("daily_games", "player_id = ?", id),
@@ -41,13 +40,11 @@ async function rowsOf(id: number) {
 }
 
 /**
- * A player with something in every table: a device from before signed tokens, a sign-in with its Google profile, a
+ * A player with something in every table: a sign-in with its Google profile, a
  * friend, push, and a streak of Daily games with an entity named.
  */
 async function fullPlayer(pal: Player) {
   const me = await makePlayer("Leaving");
-  const second = newToken();
-  await db.prepare("INSERT INTO devices (token_hash, player_id, created_at) VALUES (?, ?, 0)").bind(await sha256Hex(second), me.player.id).run();
   await signInWith(db, "google", `sub-${me.player.account_id}`, me.player.account_id);
   await saveIdentityProfile(db, "google", `sub-${me.player.account_id}`, { email: "leaving@example.com", name: "Leaving Player", pictureUrl: "https://lh3.googleusercontent.com/a/leaving" });
   await addFriend(db, me.player, pal.friend_code);
@@ -61,7 +58,7 @@ async function fullPlayer(pal: Player) {
   ]);
   const rows = await rowsOf(me.player.id);
   for (const [table, k] of Object.entries(rows)) expect(k, table).toBeGreaterThan(0);
-  return { ...me, second };
+  return me;
 }
 
 describe("deleteAccount", () => {
@@ -69,11 +66,9 @@ describe("deleteAccount", () => {
     const pal = await makePlayer("Pal");
     const me = await fullPlayer(pal.player);
     expect(await deleteAccount(db, me.player)).toBe(true);
-    expect(await rowsOf(me.player.id)).toEqual({ players: 0, devices: 0, identities: 0, friends: 0, daily_games: 0, daily_answers: 0, push_subscriptions: 0 });
+    expect(await rowsOf(me.player.id)).toEqual({ players: 0, identities: 0, friends: 0, daily_games: 0, daily_answers: 0, push_subscriptions: 0 });
     expect(await count("players", "account_id = ?", me.player.account_id)).toBe(0);
-    // Neither device finds it any more.
     expect(await playerOfToken(me.token)).toBeNull();
-    expect(await playerOfToken(me.second)).toBeNull();
   });
 
   it("leaves other players alone, and is gone from friends' boards and the leaderboard", async () => {
@@ -109,13 +104,6 @@ describe("DELETE /api/me", () => {
     // Again: still fine, and no player is made just to be deleted.
     expect(await call("/api/me", { method: "DELETE", token: me.token })).toEqual({ status: 200, body: { ok: true, deleted: false, forgetToken: true } });
     expect(await count("players", "account_id = ?", me.player.account_id)).toBe(0);
-  });
-
-  it("deletes the account of a token from before signed tokens", async () => {
-    const pal = await makePlayer("Pal");
-    const me = await fullPlayer(pal.player);
-    expect(await call("/api/me", { method: "DELETE", token: me.second })).toEqual({ status: 200, body: { ok: true, deleted: true, forgetToken: true } });
-    expect(await rowsOf(me.player.id)).toMatchObject({ players: 0, devices: 0 });
   });
 
   it("needs a token", async () => {

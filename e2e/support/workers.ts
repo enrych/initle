@@ -1,5 +1,6 @@
 // The local Workers the suites run against, one per configuration, and the stand-ins they call.
-import { randomBytes } from "node:crypto";
+import { signJwt } from "@initle/core";
+import { randomBytes, randomUUID } from "node:crypto";
 
 const PORT_BASE = Number(process.env.E2E_PORT_BASE) || 8800;
 
@@ -48,7 +49,16 @@ export const WORKERS_DIR = "e2e/.workers";
 export const workerDir = (name: WorkerName) => `${WORKERS_DIR}/${name}`;
 export const workerUrl = (name: WorkerName) => `http://localhost:${WORKER_PORTS[name]}`;
 
+// Every Worker's PLAYER_TOKEN_SECRET, a throwaway per run. Set in the runner's process, which every test process
+// inherits it from: all of them sign a seeded player's token alike.
+process.env.E2E_PLAYER_TOKEN_SECRET ??= randomBytes(32).toString("hex");
+export const PLAYER_TOKEN_SECRET = process.env.E2E_PLAYER_TOKEN_SECRET;
+
+/** The token the Workers hand the player with this account id: what a seeded player's device holds. */
+export const signedTokenOf = (accountId: string) => signJwt(PLAYER_TOKEN_SECRET, { sub: accountId });
+
 // Global setup seeds the maintenance Worker's one player before the Worker starts (no other process may write a
-// Worker's D1 once it runs). Set in the runner's process, which every test process inherits it from.
-process.env.E2E_MAINT_TOKEN ??= randomBytes(16).toString("hex");
-export const MAINTENANCE_PLAYER_TOKEN = process.env.E2E_MAINT_TOKEN;
+// Worker's D1 once it runs).
+process.env.E2E_MAINT_ACCOUNT ??= randomUUID();
+export const MAINTENANCE_PLAYER_ACCOUNT_ID = process.env.E2E_MAINT_ACCOUNT;
+export const MAINTENANCE_PLAYER_TOKEN = await signedTokenOf(MAINTENANCE_PLAYER_ACCOUNT_ID);

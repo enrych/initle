@@ -1,7 +1,7 @@
 -- #156 part 1: the game before 2.0, gone from the Worker one release earlier, leaves the database. Nothing here reads
 -- or rewrites entities, entity_aliases or initials. The ALTERs rewrite players' rows, one pass each.
 --
--- devices stays: players from before signed tokens (#259) are still found by it until their device swaps its token.
+-- devices goes too (#259): a device still holding a token from before signed tokens starts again as a new player.
 
 -- SQLite refuses to drop a column that a trigger or an index names, and the triggers name daily_results and puzzles.
 DROP TRIGGER players_last_played_date_mirrors_solved;
@@ -34,3 +34,4 @@ DROP TABLE packs;
 DROP TABLE job_cursors;
 DROP TABLE room_invites;
 DROP TABLE feedback;
+DROP TABLE devices;

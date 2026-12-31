@@ -2,12 +2,14 @@
 // write a Worker's D1 once it runs). Each has a streak a test needs that playing can't earn: the Workers' calendar
 // stands still at TEST_NOW, so a Daily played there makes a streak of one day (daily.spec plays for that one).
 import { dayDate, dayNumber } from "@initle/core";
-import { randomBytes } from "node:crypto";
-import { TEST_NOW } from "./workers";
+import { randomUUID } from "node:crypto";
+import { TEST_NOW, signedTokenOf } from "./workers";
 
 type Streak = { days: number; lastDailyDate: string };
 
 export type SeededPlayer = {
+  accountId: string;
+  /** Signed for accountId, as the Worker hands it out. */
   token: string;
   friendCode: string;
   name: string;
@@ -21,12 +23,15 @@ const UTC_TODAY = dayNumber(Date.parse(TEST_NOW));
 /** UTC+13 all year: at TEST_NOW it is already the next date there. */
 export const AHEAD_ZONE = { name: "Pacific/Tongatapu", offset: "+13:00", today: UTC_TODAY + 1 };
 
-// Set in the runner's process, which every test process inherits it from: all of them see the same tokens.
-process.env.E2E_SEEDED_TOKENS ??= Array.from({ length: 5 }, () => randomBytes(16).toString("hex")).join(",");
-const [atRisk, notificationsOff, noStreak, playedYesterday, shown] = process.env.E2E_SEEDED_TOKENS.split(",") as [string, string, string, string, string];
+// Set in the runner's process, which every test process inherits it from: all of them see the same accounts.
+process.env.E2E_SEEDED_ACCOUNTS ??= Array.from({ length: 5 }, () => randomUUID()).join(",");
+const accounts = await Promise.all(process.env.E2E_SEEDED_ACCOUNTS.split(",").map(async (accountId) => ({ accountId, token: await signedTokenOf(accountId) })));
+const [atRisk, notificationsOff, noStreak, playedYesterday, shown] = accounts as [Account, Account, Account, Account, Account];
 
-const inAheadZone = <S extends Streak | null>(token: string, friendCode: string, name: string, streak: S) => ({ token, friendCode, name, timeZone: AHEAD_ZONE.name, streak });
-const inUtc = (token: string, friendCode: string, name: string, days: number, lastDailyDay: number) => ({ token, friendCode, name, timeZone: null, streak: { days, lastDailyDate: dayDate(lastDailyDay) } });
+type Account = Pick<SeededPlayer, "accountId" | "token">;
+
+const inAheadZone = <S extends Streak | null>(account: Account, friendCode: string, name: string, streak: S) => ({ ...account, friendCode, name, timeZone: AHEAD_ZONE.name, streak });
+const inUtc = (account: Account, friendCode: string, name: string, days: number, lastDailyDay: number) => ({ ...account, friendCode, name, timeZone: null, streak: { days, lastDailyDate: dayDate(lastDailyDay) } });
 
 /** Each belongs to one spec, named in its comment: a test may change its own player, never another's. */
 export const SEEDED_PLAYERS = {

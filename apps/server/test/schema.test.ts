@@ -14,7 +14,6 @@ describe("schema (#94)", () => {
       "dailies",
       "daily_answers",
       "daily_games",
-      "devices",
       "entities",
       "entity_aliases",
       "entity_classes",
@@ -35,7 +34,6 @@ describe("schema (#94)", () => {
     );
     expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
       "daily_games.player_id CASCADE",
-      "devices.player_id CASCADE",
       "friends.friend_id CASCADE",
       "friends.player_id CASCADE",
       "identities.player_id CASCADE",

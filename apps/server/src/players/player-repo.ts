@@ -1,5 +1,5 @@
-import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, HOUR_MS, randomString, sha256Hex, uuidv7 } from "@initle/core";
-import { and, devices, eq, lt, players, sql } from "@initle/db";
+import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, HOUR_MS, randomString, uuidv7 } from "@initle/core";
+import { and, eq, lt, players, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { PLAYER_COLUMNS, type Player, playersAsP } from "./player";
 import { type PlayerToken, TokenKind } from "./player-token";
@@ -11,22 +11,14 @@ const CODE_CHECK_MS = HOUR_MS;
 /** Friend-code clashes retried before giving up. */
 const MAX_CREATE_ATTEMPTS = 6;
 
-/** The player `token` names; null for one with none (a new visitor's, an unreadable one, an account since deleted). */
+/** The player `token` names; null for one with none (one the server didn't sign, an account since deleted). */
 export async function findPlayerByToken(db: D1Database, token: PlayerToken): Promise<Player | null> {
   if (token.kind === TokenKind.ACCOUNT) return findPlayerByAccountId(db, token.accountId);
-  if (token.kind === TokenKind.DEVICE) return findPlayerByDeviceToken(db, token.token);
   return null;
 }
 
 export async function findPlayerByAccountId(db: D1Database, accountId: string): Promise<Player | null> {
   return (await database(db).select(PLAYER_COLUMNS).from(playersAsP).where(eq(playersAsP.account_id, accountId)).get()) ?? null;
-}
-
-/** The player of a device token from before signed tokens, stored hashed in `devices` (dropped in #156). */
-async function findPlayerByDeviceToken(db: D1Database, token: string): Promise<Player | null> {
-  const hash = await sha256Hex(token);
-  const found = await database(db).select(PLAYER_COLUMNS).from(devices).innerJoin(playersAsP, eq(playersAsP.id, devices.player_id)).where(eq(devices.token_hash, hash)).get();
-  return found ?? null;
 }
 
 export async function findPlayerByFriendCode(db: D1Database, code: string): Promise<Player | null> {

@@ -23,18 +23,6 @@ export const players = sqliteTable(
   ],
 );
 
-export const devices = sqliteTable(
-  "devices",
-  {
-    token_hash: text().primaryKey(),
-    player_id: integer()
-      .notNull()
-      .references(() => players.id, { onDelete: "cascade" }),
-    created_at: integer().notNull(),
-  },
-  (t) => [index("devices_player_id").on(t.player_id)],
-);
-
 /** The sign-in providers a saved sign-in may be from (the identities_provider check). */
 export const SIGN_IN_PROVIDERS = ["google"] as const;
 

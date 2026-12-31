@@ -1,6 +1,6 @@
 // Migration 0032 drops the game before 2.0 (#156) from a database the size of production's when it ships: 120,567
-// puzzles, 109 players with the old streak columns set (6 pointing at a puzzle), and a few rows in each other old
-// table. It must keep every player and what 2.0 reads, and stay cheap: D1 caps the CPU of the request that applies it.
+// puzzles, 109 players with the old streak columns set (6 pointing at a puzzle), 110 devices from before signed
+// tokens, and a few rows in each other old table. It must keep every player and what 2.0 reads, and stay cheap: D1 caps the CPU of the request that applies it.
 // The rows written and the time are printed for the PR.
 import { type D1Migration, applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,7 +16,7 @@ const PLAYERS_ON_A_PUZZLE = 6;
 /** Each of the 9 players columns dropped rewrites every player (D1 counts under two rows each); the tables go without a row-by-row delete. */
 const ROWS_WRITTEN_MAX = 9 * PLAYERS * 2;
 
-const OLD_TABLES = ["daily_results", "feedback", "job_cursors", "packs", "puzzles", "room_invites", "solo_progress"];
+const OLD_TABLES = ["daily_results", "devices", "feedback", "job_cursors", "packs", "puzzles", "room_invites", "solo_progress"];
 const PLAYER_COLUMNS = ["id", "account_id", "friend_code", "name", "time_zone", "created_at", "last_seen_at"];
 
 const all = async <T>(query: string) => (await migrationDb.prepare(query).all<T>()).results;
@@ -27,7 +27,6 @@ const puzzleOf = (i: string) => `'quotes-' || (100000 + ${i})`;
 /** What 2.0 keeps of the players: the same before and after. */
 const keptRows = async () => ({
   players: await all(`SELECT ${PLAYER_COLUMNS.join(", ")} FROM players ORDER BY id`),
-  devices: await all("SELECT token_hash, player_id FROM devices ORDER BY token_hash"),
   friends: await all("SELECT player_id, friend_id FROM friends ORDER BY 1, 2"),
 });
 
@@ -65,7 +64,7 @@ describe("migration 0032 at production size", () => {
     expect(before.players).toHaveLength(PLAYERS);
   });
 
-  it("drops the old game's tables, with their indexes and triggers", async () => {
+  it("drops the old game's tables and devices, with their indexes and triggers", async () => {
     const left = await all<{ name: string }>(`SELECT name FROM sqlite_master WHERE tbl_name IN (${OLD_TABLES.map((t) => `'${t}'`).join(", ")})`);
     expect(left).toEqual([]);
   });
@@ -78,7 +77,7 @@ describe("migration 0032 at production size", () => {
     await expect(migrationDb.prepare("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = 1").run()).rejects.toThrow(/permanent/);
   });
 
-  it("keeps every player, their devices and friends, with no broken foreign key", async () => {
+  it("keeps every player and their friends, with no broken foreign key", async () => {
     expect(await keptRows()).toEqual(before);
     expect(await all("PRAGMA foreign_key_check")).toEqual([]);
   });
