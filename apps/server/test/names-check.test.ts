@@ -191,6 +191,13 @@ describe("a misspelt entry", () => {
     expect(await check(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
   });
 
+  it("reads the initials' aliases once for misses that arrive together", async () => {
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    const { db: counted, trips } = countingDb(db);
+    await Promise.all([check(counted, "QX", "Quill Xavyer"), check(counted, "QX", "Quil Xavier")]);
+    expect(trips.n).toBe(5);
+  });
+
   it("takes three D1 trips on the initials' first miss (the match, the settings, their aliases), then two that read no alias", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     const first = countingDb(db);
