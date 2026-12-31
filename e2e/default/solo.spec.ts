@@ -116,7 +116,7 @@ test("Solo: End game goes straight to the reveal; leaving a game and coming back
 
   // Long before the 120 s game (24 s here) would end by its clock.
   await page.getByRole("button", { name: "End game" }).click();
-  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([`${label}Shouldn't count`]);
+  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([label!]);
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "End game" })).toHaveCount(0);
