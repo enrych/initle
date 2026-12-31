@@ -1,8 +1,8 @@
-// The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, job_cursors, packs,
-// puzzles, solo_progress) and feedback, now only emailed, stay until one release after the switch (#156): nothing
-// reads or writes them.
+// The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, feedback, job_cursors,
+// packs, puzzles, room_invites, solo_progress) are out of schema.ts and nothing reads or writes them; the next
+// migration drops them (#156).
 import { describe, expect, it } from "vitest";
-import { count, db, makePlayer } from "./helpers";
+import { db, makePlayer } from "./helpers";
 
 const all = async <T>(sql: string) => (await db.prepare(sql).all<T>()).results;
 const refused = async (sql: string, ...binds: unknown[]) => expect(db.prepare(sql).bind(...binds).run()).rejects.toThrow();
@@ -59,20 +59,13 @@ describe("schema (#94)", () => {
 
   it("refuses what the checks forbid", async () => {
     const { player } = await makePlayer();
-    const other = (await makePlayer()).player;
     await refused("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = ?", player.id);
-    await refused("UPDATE players SET show_on_leaderboard = 2 WHERE id = ?", player.id);
-    await refused("UPDATE players SET cur_streak = 'many' WHERE id = ?", player.id); // STRICT: text isn't a number
+    await refused("UPDATE players SET last_seen_at = 'often' WHERE id = ?", player.id); // STRICT: text isn't a number
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, ?, 1)", player.id, player.id);
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, 999999999, 1)", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('email', 'x', ?, 1)", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, picture_url) VALUES ('google', 'x', ?, 1, 'http://lh3.googleusercontent.com/a')", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, email) VALUES ('google', 'x', ?, 1, 'no-at-sign')", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at, name) VALUES ('google', 'x', ?, 1, '')", player.id);
-    await refused("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, status, created_at) VALUES ('x', 'BCDF', ?, ?, 'maybe', 1)", player.id, other.id);
-  });
-
-  it("keeps no compaction cursor: old Daily games keep every guess (#182)", async () => {
-    expect(await count("job_cursors")).toBe(0);
   });
 });

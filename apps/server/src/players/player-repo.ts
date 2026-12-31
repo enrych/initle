@@ -89,7 +89,7 @@ export async function saveLastSeen(db: D1Database, player: Player, zone: string 
 
 /**
  * Delete this player, for good: one statement, and the foreign keys (ON DELETE CASCADE) remove its sign-ins, friends
- * (both ways), push subscriptions and room invites, and what the game kept for it. False when it was already gone.
+ * (both ways), push subscriptions and Daily games. False when it was already gone.
  */
 export async function deletePlayer(db: D1Database, playerId: number): Promise<boolean> {
   const gone = await database(db).delete(players).where(eq(players.id, playerId)).returning({ id: players.id });
