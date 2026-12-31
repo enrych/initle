@@ -131,6 +131,9 @@ write after a typed confirmation:
 - `pnpm --filter @initle/import run reviews accept <id>`: a should_not_count removes the alias its entry counted by
   (`deleted_at`); another entity with that alias, if any, counts instead.
 - `pnpm --filter @initle/import run reviews reject <id>`: nothing changes but the decision.
+- Add `--note "Chemical element: substances aren't proper names."` to `accept` or `reject` to keep why (1 to 500
+  characters). `pnpm --filter @initle/import run reviews decided` lists past decisions with their notes, the latest
+  first: read it before deciding a report like one already decided.
 
 The change and the decision are one file, each statement guarded by the report being undecided: applied twice, the
 second does nothing.

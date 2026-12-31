@@ -3,22 +3,23 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { QueryBuilder, and, desc, entities, entryReviews, eq, isNull, liveEntities } from "@initle/db";
+import { QueryBuilder, and, desc, entities, entryReviews, eq, isNotNull, isNull, liveEntities } from "@initle/db";
 import { confirmed } from "../confirm";
 import { type Database, PRODUCTION, announceReads, applySql, nameOf, readRows } from "../d1";
-import { type EntryReview, type NewAlias, acceptedSql, rejectedSql } from "./reviews-sql";
+import { type Decided, type EntryReview, type NewAlias, acceptedSql, decisionNoteOf, rejectedSql } from "./reviews-sql";
 
 const USAGE = `Usage: pnpm --filter @initle/import run reviews <step> [--local [--persist-to DIR]]
   list                                         the undecided reports, the commonest first
-  accept <id> [--entity <entities.id> --alias "As Written"]
+  decided                                      the decided reports with their notes, the latest first
+  accept <id> [--entity <entities.id> --alias "As Written"] [--note "Why"]
                                                a should_count needs the entity it names and the alias as written
-  reject <id>`;
-/** Reports listed at once: the commonest are decided first. */
+  reject <id> [--note "Why"]`;
+/** Reports listed at once: the commonest undecided, or the latest decided. */
 const LISTED = 50;
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
-  options: { local: { type: "boolean" }, "persist-to": { type: "string" }, entity: { type: "string" }, alias: { type: "string" } },
+  options: { local: { type: "boolean" }, "persist-to": { type: "string" }, entity: { type: "string" }, alias: { type: "string" }, note: { type: "string" } },
 });
 const [step, id] = positionals;
 /** Production unless --local; written only after a typed confirmation. */
@@ -28,10 +29,12 @@ async function main(): Promise<void> {
   switch (step) {
     case "list":
       return listReviews();
+    case "decided":
+      return listDecided();
     case "accept":
-      return decide(acceptedSql(await readReview(), await requireLiveEntity(newAlias()), Date.now()));
+      return decide(acceptedSql(await readReview(), await requireLiveEntity(newAlias()), decidedNow()));
     case "reject":
-      return decide(rejectedSql(await readReview(), Date.now()));
+      return decide(rejectedSql(await readReview(), decidedNow()));
     default:
       throw new Error(USAGE);
   }
@@ -45,6 +48,27 @@ async function listReviews(): Promise<void> {
     .leftJoin(entities, eq(entities.id, entryReviews.entity_id))
     .where(isNull(entryReviews.decision))
     .orderBy(desc(entryReviews.occurrences), entryReviews.id)
+    .limit(LISTED);
+  console.table(await readRows(query, db));
+}
+
+/** Past decisions and why: what keeps the next one consistent. */
+async function listDecided(): Promise<void> {
+  announceReads(db);
+  const query = new QueryBuilder()
+    .select({
+      id: entryReviews.id,
+      initials: entryReviews.initials,
+      entry: entryReviews.entry,
+      reason: entryReviews.reason,
+      label: entities.label,
+      decision: entryReviews.decision,
+      decision_note: entryReviews.decision_note,
+    })
+    .from(entryReviews)
+    .leftJoin(entities, eq(entities.id, entryReviews.entity_id))
+    .where(isNotNull(entryReviews.decision))
+    .orderBy(desc(entryReviews.reviewed_at), desc(entryReviews.id))
     .limit(LISTED);
   console.table(await readRows(query, db));
 }
@@ -85,6 +109,8 @@ function reviewId(): number {
   if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(USAGE);
   return parsed;
 }
+
+const decidedNow = (): Decided => ({ at: Date.now(), note: decisionNoteOf(flags.note) });
 
 /** The entity and alias a should_count is accepted as, when given. */
 function newAlias(): NewAlias | null {

@@ -1,47 +1,49 @@
+import { ENTRY_REVIEW_NOTE_MAX } from "@initle/db";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { type EntryReview, acceptedSql, rejectedSql } from "../src/reviews/reviews-sql";
+import { type EntryReview, acceptedSql, decisionNoteOf, rejectedSql } from "../src/reviews/reviews-sql";
 import { migrated } from "./migrated-db";
 
 const AT = 1_800_000_000_000;
+const DECIDED = { at: AT, note: null };
 
 describe("deciding a report", () => {
   it("accepting a should_count adds the entry as a manual alias of the entity named, and marks it accepted", () => {
     const db = migrated();
     const pandaId = addEntity(db, "Ailurus fulgens");
     const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
-    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT));
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, DECIDED));
     expect(liveAliases(db, "RP")).toEqual([{ entity_id: pandaId, alias: "Red Panda", match_key: "redpanda", source: "manual" }]);
-    expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT });
+    expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT, decision_note: null });
   });
 
   it("accepting a should_not_count removes the alias the entry was credited by, and only that one", () => {
     const db = migrated();
     const plantId = addEntity(db, "Robert Plant", ["Bob Plant"]);
     const review = addReview(db, { initials: "BP", entry: "bob plant", reason: "should_not_count", entity_id: plantId });
-    apply(db, acceptedSql(review, null, AT));
+    apply(db, acceptedSql(review, null, DECIDED));
     expect(liveAliases(db, "BP")).toEqual([]);
     expect(liveAliases(db, "RP").map((row) => row.alias)).toEqual(["Robert Plant"]);
-    expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT });
+    expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT, decision_note: null });
   });
 
   it("rejecting changes no alias", () => {
     const db = migrated();
     const plantId = addEntity(db, "Robert Plant");
     const review = addReview(db, { initials: "RP", entry: "robert plant", reason: "should_not_count", entity_id: plantId });
-    apply(db, rejectedSql(review, AT));
+    apply(db, rejectedSql(review, DECIDED));
     expect(liveAliases(db, "RP").map((row) => row.alias)).toEqual(["Robert Plant"]);
-    expect(decisionOf(db, review.id)).toEqual({ decision: "rejected", reviewed_at: AT });
+    expect(decisionOf(db, review.id)).toEqual({ decision: "rejected", reviewed_at: AT, decision_note: null });
   });
 
   it("applied to a report already decided changes nothing: a second run is safe", () => {
     const db = migrated();
     const pandaId = addEntity(db, "Ailurus fulgens");
     const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
-    apply(db, rejectedSql(review, AT));
-    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT + 1));
+    apply(db, rejectedSql(review, DECIDED));
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, { at: AT + 1, note: null }));
     expect(liveAliases(db, "RP")).toEqual([]);
-    expect(decisionOf(db, review.id)).toEqual({ decision: "rejected", reviewed_at: AT });
+    expect(decisionOf(db, review.id)).toEqual({ decision: "rejected", reviewed_at: AT, decision_note: null });
   });
 
   it("accepting a should_count of a removed alias brings it back as the owner's, so an import can't remove it again", () => {
@@ -49,7 +51,7 @@ describe("deciding a report", () => {
     const pandaId = addEntity(db, "Ailurus fulgens", ["Red Panda"]);
     db.exec("UPDATE entity_aliases SET deleted_at = 1 WHERE alias = 'Red Panda'");
     const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
-    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT));
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, DECIDED));
     expect(liveAliases(db, "RP")).toEqual([{ entity_id: pandaId, alias: "Red Panda", match_key: "redpanda", source: "manual" }]);
   });
 
@@ -58,16 +60,27 @@ describe("deciding a report", () => {
     const pandaId = addEntity(db, "Ailurus fulgens");
     db.prepare("UPDATE entities SET deleted_at = 1 WHERE id = ?").run(pandaId);
     const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
-    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT));
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, DECIDED));
     expect(db.prepare("SELECT COUNT(*) AS n FROM entity_aliases WHERE match_key = 'redpanda'").get()).toEqual({ n: 0 });
-    expect(decisionOf(db, review.id)).toEqual({ decision: null, reviewed_at: null });
+    expect(decisionOf(db, review.id)).toEqual({ decision: null, reviewed_at: null, decision_note: null });
+  });
+
+  it("keeps the note on why, with either decision", () => {
+    const db = migrated();
+    const iodine = addReview(db, { initials: "I", entry: "iodine", reason: "should_count", entity_id: null });
+    const plantId = addEntity(db, "Robert Plant", ["Bob Plant"]);
+    const plant = addReview(db, { initials: "BP", entry: "bob plant", reason: "should_not_count", entity_id: plantId });
+    apply(db, rejectedSql(iodine, { at: AT, note: "Chemical element: substances aren't proper names." }));
+    apply(db, acceptedSql(plant, null, { at: AT, note: "A nickname nobody uses." }));
+    expect(decisionOf(db, iodine.id)).toEqual({ decision: "rejected", reviewed_at: AT, decision_note: "Chemical element: substances aren't proper names." });
+    expect(decisionOf(db, plant.id).decision_note).toBe("A nickname nobody uses.");
   });
 
   it("refuses a should_count without the entity it should count as, or an alias that isn't the entry", () => {
     const review: EntryReview = { id: 1, initials: "RP", entry: "red panda", reason: "should_count", entity_id: null };
-    expect(() => acceptedSql(review, null, AT)).toThrow(/Name the entity/);
-    expect(() => acceptedSql(review, { entityId: 1, alias: "Red Pandas" }, AT)).toThrow(/isn't the entry/);
-    expect(() => acceptedSql({ ...review, initials: "R" }, { entityId: 1, alias: "Red Panda" }, AT)).toThrow(/doesn't fit R/);
+    expect(() => acceptedSql(review, null, DECIDED)).toThrow(/Name the entity/);
+    expect(() => acceptedSql(review, { entityId: 1, alias: "Red Pandas" }, DECIDED)).toThrow(/isn't the entry/);
+    expect(() => acceptedSql({ ...review, initials: "R" }, { entityId: 1, alias: "Red Panda" }, DECIDED)).toThrow(/doesn't fit R/);
   });
 });
 
@@ -106,4 +119,17 @@ const liveAliases = (db: DatabaseSync, initials: string) =>
     .all(initials)
     .map((row) => ({ ...row }));
 
-const decisionOf = (db: DatabaseSync, id: number) => ({ ...(db.prepare("SELECT decision, reviewed_at FROM entry_reviews WHERE id = ?").get(id) as object) });
+const decisionOf = (db: DatabaseSync, id: number) => ({ ...(db.prepare("SELECT decision, reviewed_at, decision_note FROM entry_reviews WHERE id = ?").get(id) as { decision_note: string | null }) });
+
+describe("a decision's note (--note)", () => {
+  it("is the text trimmed, or none when not given", () => {
+    expect(decisionNoteOf("  Chemical element.  ")).toBe("Chemical element.");
+    expect(decisionNoteOf(undefined)).toBeNull();
+  });
+
+  it("refuses an empty note or one longer than the column takes", () => {
+    expect(() => decisionNoteOf("   ")).toThrow(/--note/);
+    expect(() => decisionNoteOf("x".repeat(ENTRY_REVIEW_NOTE_MAX + 1))).toThrow(/--note/);
+    expect(decisionNoteOf("x".repeat(ENTRY_REVIEW_NOTE_MAX))).toHaveLength(ENTRY_REVIEW_NOTE_MAX);
+  });
+});

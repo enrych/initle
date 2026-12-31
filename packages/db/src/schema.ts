@@ -220,6 +220,9 @@ export type EntryReviewReason = (typeof ENTRY_REVIEW_REASONS)[number];
 export const ENTRY_REVIEW_DECISIONS = ["accepted", "rejected"] as const;
 export type EntryReviewDecision = (typeof ENTRY_REVIEW_DECISIONS)[number];
 
+/** The longest note a decision keeps on why (the entry_reviews_decision_note check). */
+export const ENTRY_REVIEW_NOTE_MAX = 500;
+
 /** The report's key (migration 0031's unique index): an upsert's conflict target names exactly this. */
 export const ENTRY_REVIEW_REPORT_KEY = sql`(initials, entry, reason, ifnull(entity_id, 0))`;
 
@@ -235,6 +238,8 @@ export const entryReviews = sqliteTable(
     occurrences: integer().notNull(),
     decision: text({ enum: ENTRY_REVIEW_DECISIONS }),
     reviewed_at: integer(),
+    /** Why the owner decided as they did; set only on a decision. */
+    decision_note: text(),
   },
   (t) => [
     check("entry_reviews_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
@@ -244,6 +249,10 @@ export const entryReviews = sqliteTable(
     check("entry_reviews_decision", isOneOf("decision", ENTRY_REVIEW_DECISIONS)),
     check("entry_reviews_entity_iff_should_not_count", sql`(reason = 'should_not_count') = (entity_id IS NOT NULL)`),
     check("entry_reviews_reviewed_iff_decided", sql`(decision IS NULL) = (reviewed_at IS NULL)`),
+    check(
+      "entry_reviews_decision_note",
+      sql.raw(`decision_note IS NULL OR (decision IS NOT NULL AND length(decision_note) BETWEEN 1 AND ${ENTRY_REVIEW_NOTE_MAX})`),
+    ),
     uniqueIndex("entry_reviews_report").on(t.initials, t.entry, t.reason, sql`ifnull(entity_id, 0)`),
     index("entry_reviews_undecided").on(sql`occurrences DESC`).where(sql`decision IS NULL`),
   ],
