@@ -1,17 +1,16 @@
-// The Daily (#192), through its endpoints: one attempt per player per date on the same initials for everyone, a clock
-// the server keeps (entries count by when it received them), each name once, and an end that counts the date for the
-// streak once, whatever was found.
+// The Daily (#192, #272), through its endpoints: one attempt per player per date on the same initials for everyone, a
+// clock the server keeps (entries count by when it received them), each entity once, a streak that counts a date from
+// the game's start, and a score that is the entities named.
 import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, signJson } from "@initle/core";
-import { database } from "@initle/db/d1";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { forgetBoards } from "../src/daily/boards";
 import { startDailyGame } from "../src/daily/daily";
-import { DAILY_GAMES } from "../src/daily/games-repo";
+import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
-import { addName, count, countingDb, db, makePlayer, newToken, setStreak, tokenOf } from "./helpers";
+import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, setSetting, tokenOf } from "./helpers";
 
 const SECRET = "test-daily-secret";
 const dailyEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -19,14 +18,13 @@ const dailyEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
 const START = Date.parse("2027-03-10T10:00:00.000Z");
 const TODAY = dateDay("2027-03-10");
 const INITIALS = "BB";
-/** Under BB, most famous first: the reveal lists at most 10 missed. */
+/** Under BB, most viewed first: the reveal lists at most 10 missed. */
 const NAMES = ["Breaking Bad", "Bad Bunny", "Bugs Bunny", "Big Ben", "Boba Brown", "Bjorn Borg", "Brigitte Bardot", "Bilbo Baggins", "Bruce Banner", "Big Brother", "Blue Bell", "Baby Boom"];
-/** Other names some of NAMES go by, as the index keeps them. */
+/** Other names some of NAMES go by, as the names data keeps them. */
 const ALTERNATE_NAMES: Record<string, string[]> = { "Bruce Banner": ["Bob Banner"] };
-const FIRST_WIKIDATA_ID = 4_000_000_000;
 const SECOND = 1_000;
 
-let nameIds: Record<string, number> = {};
+const entityIds: Record<string, number> = {};
 let requests = 0;
 
 type Call = { token: string; zone?: string; env?: Env };
@@ -45,8 +43,8 @@ async function call(method: "GET" | "POST", path: string, { token, zone, env: ca
 const today = (as: Call) => call("GET", "/api/daily", as);
 const start = (as: Call) => call("POST", "/api/daily/games", as);
 const enter = (as: Call, text: string, day = TODAY) => call("POST", "/api/daily/entries", as, { day, text });
-const finish = (as: Call, day = TODAY) => call("POST", "/api/daily/results", as, { day });
 const report = (as: Call, receipt: string, day = TODAY) => call("POST", "/api/daily/reports", as, { day, receipt });
+const gameOf = (as: Call, day = TODAY) => call("GET", `/api/daily/games/${day}`, as);
 
 async function started(as: Call): Promise<Extract<DailyToday, { status: "playing" }>> {
   const res = await start(as);
@@ -54,32 +52,37 @@ async function started(as: Call): Promise<Extract<DailyToday, { status: "playing
   return res.body;
 }
 
-async function finished(as: Call, day = TODAY): Promise<DailyResult> {
-  const res = await finish(as, day);
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return res.body;
+/** The result of the player's game of today, once its clock has run out. */
+async function ended(as: Call): Promise<DailyResult> {
+  const res = await today(as);
+  expect(res.body.status, JSON.stringify(res.body)).toBe("ended");
+  return res.body.result;
 }
 
 const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
-const found = (...names: string[]) => names.map((name) => ({ nameId: nameIds[name], name, spelling: name, receipt: expect.any(String) }));
-const playerRow = async (id: number) =>
-  (await db.prepare("SELECT current_streak, best_streak, last_daily_date FROM players WHERE id = ?").bind(id).first<{ current_streak: number; best_streak: number; last_daily_date: string | null }>())!;
-const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at, ended_at, names_found FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
+const found = (...labels: string[]) => labels.map((label) => ({ ...named(label), receipt: expect.any(String) }));
+const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
+const answersOf = (id: number) => count("daily_answers", "player_id = ?", id);
+const meOf = async (as: Call) => (await call("GET", "/api/me", as)).body;
 
 async function newPlayer(name = "Daily player") {
   const { player, token } = await makePlayer(name);
   return { player, as: { token } };
 }
 
-async function scheduleDaily(day: number, initials = INITIALS) {
-  await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(dayDate(day), initials).run();
+/** Make `initials` the Daily of `day`, as a draw would. */
+async function setDaily(day: number, initials: string) {
+  await db.prepare("INSERT INTO initials (initials, daily_date) VALUES (?, ?) ON CONFLICT (initials) DO UPDATE SET daily_date = excluded.daily_date").bind(initials, dayDate(day)).run();
 }
 
 beforeAll(async () => {
-  for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[name]);
-  for (let day = TODAY - 3; day <= TODAY + 2; day++) await scheduleDaily(day);
-  // Every name here is well known: corrections and the reveal's misses use only those.
-  await db.prepare("UPDATE name_settings SET well_known_fame = 1").run();
+  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[label]);
+  // BB is the one playable initials, and today's Daily; the days around it have their own, with nothing to name.
+  await setSetting("well_known_min_views", 1);
+  await setSetting("playable_min_well_known", 10);
+  await setDaily(TODAY, INITIALS);
+  for (const [k, day] of [TODAY - 3, TODAY - 2, TODAY - 1, TODAY + 1, TODAY + 2].entries()) await setDaily(day, `QQ${"ABCDE"[k]}`);
 });
 
 beforeEach(() => {
@@ -93,7 +96,7 @@ afterEach(async () => {
 });
 
 describe("before a game", () => {
-  it("says the Daily isn't ready, and starts nothing, on a date with no initials picked", async () => {
+  it("says the Daily isn't ready, and starts nothing, on a date nothing playable is left for", async () => {
     const { player, as } = await newPlayer();
     vi.setSystemTime(Date.parse("2027-04-20T10:00:00Z"));
     const notReady = { status: 200, body: { status: "not_ready", day: dateDay("2027-04-20") } };
@@ -133,16 +136,19 @@ describe("starting", () => {
   it("starts the clock once the Daily is read, as Solo's starts once its initials are drawn: the server's reads aren't the player's time", async () => {
     const { player } = await makePlayer();
     const readingTakes2s = {
-      prepare: (query: string) => db.prepare(query),
-      batch: async (statements: D1PreparedStatement[]) => {
-        const results = await db.batch(statements);
+      prepare: (query: string) => {
+        const statement = db.prepare(query);
+        if (!query.includes("daily_date")) return statement;
         vi.setSystemTime(Date.now() + 2 * SECOND);
-        return results;
+        return statement;
       },
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
     } as unknown as D1Database;
     const todays = { player, zone: null, today: TODAY };
-    const today = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays, START);
-    expect(today).toMatchObject({ status: "playing", game: { startedAt: START + 2 * SECOND, endsAt: endsAt(START + 2 * SECOND) } });
+    const begun = await startDailyGame({ ...dailyEnv, DB: readingTakes2s }, todays);
+    const startedAt = (await gameRow(player.id))!.started_at as number;
+    expect(startedAt).toBeGreaterThan(START);
+    expect(begun).toMatchObject({ status: "playing", game: { startedAt, endsAt: endsAt(startedAt) } });
   });
 
   it("is one attempt: started again, or after a reload, it resumes the same game without restarting the clock", async () => {
@@ -153,15 +159,15 @@ describe("starting", () => {
     const resumed = { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: found("Breaking Bad") }, serverNow: START + 30 * SECOND };
     expect((await start(as)).body).toEqual(resumed);
     expect((await today(as)).body).toEqual(resumed);
-    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: null, names_found: null });
+    expect(await gameRow(player.id)).toEqual({ started_at: START });
   });
 
-  it("answers an ended game with its result, never a new game", async () => {
+  it("answers a game whose clock ran out with its result, never a new game", async () => {
     const { as } = await newPlayer();
     await started(as);
     await enter(as, "Bugs Bunny");
     vi.setSystemTime(endsAt(START));
-    const result = await finished(as);
+    const result = await ended(as);
     vi.setSystemTime(endsAt(START) + HOUR_MS);
     expect((await start(as)).body).toEqual({ status: "ended", result });
     expect((await enter(as, "Big Ben")).body).toEqual({ result: "too_late" });
@@ -169,26 +175,35 @@ describe("starting", () => {
 });
 
 describe("an entry", () => {
-  it("credits a name once, however it is typed: again it is already found", async () => {
+  it("credits an entity once, however it is typed: again it is already found", async () => {
     const { player, as } = await newPlayer();
     await started(as);
-    expect(await enter(as, "Breaking Bad")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Breaking Bad"], name: "Breaking Bad", spelling: "Breaking Bad", receipt: expect.any(String) } });
-    expect(await enter(as, "  breaking   BAD ")).toEqual({ status: 200, body: { result: "already_found", nameId: nameIds["Breaking Bad"], name: "Breaking Bad", spelling: "Breaking Bad" } });
-    expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
+    expect(await enter(as, "Breaking Bad")).toEqual({ status: 200, body: { result: "accepted", ...named("Breaking Bad"), receipt: expect.any(String) } });
+    expect(await enter(as, "  breaking   BAD ")).toEqual({ status: 200, body: { result: "already_found", ...named("Breaking Bad") } });
+    expect(await answersOf(player.id)).toBe(1);
   });
 
-  it("that is misspelt is offered its correction, and credited when the name is sent", async () => {
+  it("credits an entity once by whichever of its aliases, keeping the alias it was named by", async () => {
+    const { player, as } = await newPlayer();
+    await started(as);
+    expect((await enter(as, "Bob Banner")).body).toMatchObject({ result: "accepted", entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner" });
+    expect((await enter(as, "Bruce Banner")).body).toMatchObject({ result: "already_found", label: "Bruce Banner", alias: "Bruce Banner" });
+    const answer = await db.prepare("SELECT entity_id, alias_id, entry FROM daily_answers WHERE player_id = ?").bind(player.id).first();
+    expect(answer).toEqual({ entity_id: entityIds["Bruce Banner"], alias_id: await aliasIdOf(entityIds["Bruce Banner"]!, "Bob Banner", INITIALS), entry: "Bob Banner" });
+  });
+
+  it("that is misspelt is offered its correction, and credited when the label is sent", async () => {
     const { as } = await newPlayer();
     await started(as);
     expect((await enter(as, "Braking Bad")).body).toEqual({ result: "corrected", name: "Breaking Bad" });
     expect((await enter(as, "Breaking Bad")).body.result).toBe("accepted");
   });
 
-  it("that is no name for the initials is not counted, with a receipt to report it", async () => {
+  it("that is no alias under the initials is not counted, with a receipt to report it", async () => {
     const { player, as } = await newPlayer();
     await started(as);
     expect((await enter(as, "Blue Banana")).body).toEqual({ result: "not_counted", receipt: expect.any(String) });
-    expect(await count("daily_finds", "player_id = ?", player.id)).toBe(0);
+    expect(await answersOf(player.id)).toBe(0);
   });
 
   it("counts until the game's time runs out, by when the server received it", async () => {
@@ -198,7 +213,7 @@ describe("an entry", () => {
     expect((await enter(as, "Bad Bunny")).body.result).toBe("accepted");
     vi.setSystemTime(endsAt(START));
     expect((await enter(as, "Big Ben")).body).toEqual({ result: "too_late" });
-    expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
+    expect(await answersOf(player.id)).toBe(1);
   });
 
   it("is refused for a Daily the player hasn't started", async () => {
@@ -219,63 +234,32 @@ describe("an entry", () => {
 });
 
 describe("the end", () => {
-  it("asked a moment early (the page's clock ran out first), closes the game: nothing more counts, so the reveal lists nothing that could", async () => {
-    const { player, as } = await newPlayer();
+  it("comes on the server's clock only: a moment before it the game is still played, and nothing is revealed", async () => {
+    const { as } = await newPlayer();
     await started(as);
-    await enter(as, "Big Ben");
-    vi.setSystemTime(endsAt(START) - SECOND);
-    expect(await finished(as)).toMatchObject({ found: found("Big Ben"), streak: 1 });
-    expect((await enter(as, "Bad Bunny")).body).toEqual({ result: "too_late" });
-    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START) - SECOND, names_found: 1 });
-    expect(await report(as, (await today(as)).body.result.found[0].receipt)).toEqual({ status: 200, body: { ok: true } });
-    expect(await finish({ token: newToken() })).toEqual({ status: 404, body: { error: "That Daily isn't started." } });
+    vi.setSystemTime(endsAt(START) - 1);
+    expect((await today(as)).body).toMatchObject({ status: "playing", serverNow: endsAt(START) - 1 });
+    expect((await gameOf(as)).body).toMatchObject({ status: "playing", serverNow: endsAt(START) - 1 });
   });
 
-  it("reveals the names found, the best-known ones missed, and the streak", async () => {
-    const { player, as } = await newPlayer();
+  it("reveals the entities named, the best-known ones missed, and the streak", async () => {
+    const { as } = await newPlayer();
     await started(as);
     await enter(as, "Bugs Bunny");
     vi.setSystemTime(START + SECOND);
     await enter(as, "Breaking Bad");
     vi.setSystemTime(endsAt(START));
-    const missed = NAMES.filter((name) => name !== "Bugs Bunny" && name !== "Breaking Bad").slice(0, 10).map((name) => ({ nameId: nameIds[name], name, spelling: name }));
-    expect(await finished(as)).toEqual({ day: TODAY, initials: INITIALS, found: found("Bugs Bunny", "Breaking Bad"), missed, streak: 1, best: 1 });
-    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 2 });
+    const missed = NAMES.filter((label) => label !== "Bugs Bunny" && label !== "Breaking Bad").slice(0, 10).map(named);
+    expect(await ended(as)).toEqual({ day: TODAY, initials: INITIALS, found: found("Bugs Bunny", "Breaking Bad"), missed, streak: 1, best: 1 });
   });
 
-  it("keeps the streak with nothing found, and carries an existing streak on", async () => {
+  it("keeps the streak with nothing named, and carries an existing streak on", async () => {
     const { player, as } = await newPlayer();
-    await setStreak(player.id, 6, 9, TODAY - 1);
+    for (const day of [TODAY - 9, TODAY - 8, TODAY - 7, TODAY - 3, TODAY - 2, TODAY - 1]) await addDailyGame(player.id, day);
     await started(as);
     vi.setSystemTime(endsAt(START));
-    expect(await finished(as)).toMatchObject({ found: [], streak: 7, best: 9 });
-    expect(await playerRow(player.id)).toEqual({ current_streak: 7, best_streak: 9, last_daily_date: dayDate(TODAY) });
-    expect(await gameRow(player.id)).toMatchObject({ names_found: 0 });
-  });
-
-  it("races no entry: a find credited after the game ended (an entry checked as it ended) is not kept, so the count stays true", async () => {
-    const { player, as } = await newPlayer();
-    await started(as);
-    await enter(as, "Big Ben");
-    vi.setSystemTime(START + 10 * SECOND);
-    await finished(as);
-    const key = { playerId: player.id, day: TODAY };
-    expect(await DAILY_GAMES.addFind(database(db), key, { nameId: nameIds["Bad Bunny"]!, text: "Bad Bunny" }, START + 5 * SECOND)).toEqual([]);
-    expect(await gameRow(player.id)).toMatchObject({ names_found: 1 });
-    expect(await count("daily_finds", "player_id = ?", player.id)).toBe(1);
-  });
-
-  it("happens once: ended again, the game and the streak stay as they were, and the result is the same", async () => {
-    const { player, as } = await newPlayer();
-    await setStreak(player.id, 2, 2, TODAY - 1);
-    await started(as);
-    await enter(as, "Big Ben");
-    vi.setSystemTime(endsAt(START));
-    const first = await finished(as);
-    vi.setSystemTime(endsAt(START) + 5 * SECOND);
-    expect(await finished(as)).toEqual(first);
-    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 1 });
-    expect(await playerRow(player.id)).toEqual({ current_streak: 3, best_streak: 3, last_daily_date: dayDate(TODAY) });
+    expect(await ended(as)).toMatchObject({ found: [], streak: 4, best: 4 });
+    expect(await meOf(as)).toMatchObject({ streak: 4, best: 4, lastDailyDay: TODAY });
   });
 
   it("is what another device of the player sees: the same result and streak", async () => {
@@ -283,19 +267,44 @@ describe("the end", () => {
     await started(as);
     await enter(as, "Bad Bunny");
     vi.setSystemTime(endsAt(START));
-    const result = await finished(as);
+    const result = await ended(as);
     // Signed in there, the other device holds the account's token too.
     const secondDevice = await tokenOf(player);
     expect((await today({ token: secondDevice })).body).toEqual({ status: "ended", result });
-    const me = (await call("GET", "/api/me", { token: secondDevice })).body;
-    expect(me).toMatchObject({ streak: 1, lastDailyDay: TODAY });
+    expect(await meOf({ token: secondDevice })).toMatchObject({ streak: 1, lastDailyDay: TODAY });
+  });
+});
+
+describe("the streak", () => {
+  it("counts a date from the moment its game starts, played to the end or not", async () => {
+    const { as } = await newPlayer();
+    expect(await meOf(as)).toMatchObject({ streak: 0, best: 0, lastDailyDay: null });
+    await started(as);
+    expect(await meOf(as)).toMatchObject({ streak: 1, best: 1, lastDailyDay: TODAY });
+  });
+
+  it("lives through the day after its last date, and is gone the day after that, keeping the best", async () => {
+    const { player, as } = await newPlayer();
+    for (const day of [TODAY - 5, TODAY - 4, TODAY - 3, TODAY - 1]) await addDailyGame(player.id, day);
+    expect(await meOf(as)).toMatchObject({ streak: 1, best: 3, lastDailyDay: TODAY - 1 });
+    vi.setSystemTime(START + 24 * HOUR_MS);
+    expect(await meOf(as)).toMatchObject({ streak: 0, best: 3 });
+  });
+
+  it("is a player's own: another's games never count", async () => {
+    const ann = await newPlayer("Ann");
+    const bob = await newPlayer("Bob");
+    await addDailyGame(ann.player.id, TODAY - 1);
+    await started(bob.as);
+    expect(await meOf(bob.as)).toMatchObject({ streak: 1 });
+    expect(await meOf(ann.as)).toMatchObject({ streak: 1, lastDailyDay: TODAY - 1 });
   });
 });
 
 describe("dates", () => {
   it("are the player's own: a game started before local midnight keeps its date, its entries and its streak day after it", async () => {
     const zone = "Asia/Kolkata";
-    const { player, as } = await newPlayer();
+    const { as } = await newPlayer();
     const as_ = { ...as, zone };
     // 23:59:30 IST on the 10th is 18:29:30 UTC.
     const beforeMidnight = Date.parse("2027-03-10T18:29:30Z");
@@ -304,9 +313,15 @@ describe("dates", () => {
     vi.setSystemTime(beforeMidnight + 40 * SECOND);
     expect((await today(as_)).body).toEqual({ status: "not_started", day: TODAY + 1 });
     expect((await enter(as_, "Big Ben")).body.result).toBe("accepted");
+    expect(await meOf(as_)).toMatchObject({ streak: 1, lastDailyDay: TODAY });
     vi.setSystemTime(endsAt(beforeMidnight));
-    expect(await finished(as_)).toMatchObject({ day: TODAY, found: found("Big Ben"), streak: 1 });
-    expect(await playerRow(player.id)).toMatchObject({ current_streak: 1, last_daily_date: dayDate(TODAY) });
+    expect((await gameOf(as_)).body).toMatchObject({ status: "ended", result: { day: TODAY, found: found("Big Ben") } });
+  });
+
+  it("each game is read by its date: one never started is not found, and a date past any Daily is refused", async () => {
+    const { as } = await newPlayer();
+    expect(await gameOf(as)).toEqual({ status: 404, body: { error: "That Daily isn't started." } });
+    for (const day of ["0", "100001", "1.5", "today"]) expect((await call("GET", `/api/daily/games/${day}`, as)).status, day).toBe(400);
   });
 
   it("ahead of UTC, the next date's Daily is today's", async () => {
@@ -319,7 +334,6 @@ describe("dates", () => {
     const { player, as } = await newPlayer();
     await started({ ...as, zone: "UTC" });
     vi.setSystemTime(endsAt(START));
-    await finished({ ...as, zone: "UTC" });
     // 10:01 UTC on the 10th is 22:01 on the 9th in Etc/GMT+12, 00:01 on the 11th in Etc/GMT-14.
     for (const zone of ["Etc/GMT+12", "Etc/GMT-14"]) {
       expect((await today({ ...as, zone })).body).toMatchObject({ status: "ended", result: { day: TODAY } });
@@ -329,14 +343,13 @@ describe("dates", () => {
   });
 
   it("of a traveller (Delhi to New York) come one by one: each played once, in order, none skipped", async () => {
-    const { player, as } = await newPlayer();
+    const { as } = await newPlayer();
     const delhi = { ...as, zone: "Asia/Kolkata" };
     const newYork = { ...as, zone: "America/New_York" };
     const play = async (as_: Call, at: number) => {
       vi.setSystemTime(at);
       const game = (await started(as_)).game;
       vi.setSystemTime(endsAt(at));
-      await finished(as_, game.day);
       return game.day;
     };
     // 19:30 in Delhi on the 10th.
@@ -348,14 +361,12 @@ describe("dates", () => {
     expect((await start(newYork)).body).toMatchObject({ status: "ended", result: { day: TODAY + 1 } });
     // 01:00 on the 12th in New York.
     expect(await play(newYork, START + 44 * HOUR_MS)).toBe(TODAY + 2);
-    expect(await playerRow(player.id)).toMatchObject({ current_streak: 3, last_daily_date: dayDate(TODAY + 2) });
+    expect(await meOf(newYork)).toMatchObject({ streak: 3, lastDailyDay: TODAY + 2 });
   });
 
   it("move to a zone asked for only while both show the same date: until then, the stored zone's Daily stays theirs", async () => {
     const { player, as } = await newPlayer();
     await started({ ...as, zone: "UTC" });
-    vi.setSystemTime(endsAt(START));
-    await finished({ ...as, zone: "UTC" });
     const inKolkata = { ...as, zone: "Asia/Kolkata" };
     const zoneOf = async () => (await db.prepare("SELECT time_zone FROM players WHERE id = ?").bind(player.id).first<{ time_zone: string }>())!.time_zone;
     // 23:00 UTC on the 10th is 04:30 on the 11th in Kolkata: the player's date is still the 10th.
@@ -367,72 +378,38 @@ describe("dates", () => {
     expect((await started(inKolkata)).game.day).toBe(TODAY + 1);
     expect(await zoneOf()).toBe(validZone("Asia/Kolkata"));
   });
-
-  it("a game left before its end is ended by the next day's start, and its date counts for the streak", async () => {
-    const { player, as } = await newPlayer();
-    vi.setSystemTime(START - 24 * HOUR_MS);
-    await started(as);
-    await enter(as, "Bjorn Borg", TODAY - 1);
-    vi.setSystemTime(START);
-    await started(as);
-    expect(await gameRow(player.id, dayDate(TODAY - 1))).toEqual({ started_at: START - 24 * HOUR_MS, ended_at: START, names_found: 1 });
-    vi.setSystemTime(endsAt(START));
-    expect(await finished(as)).toMatchObject({ streak: 2, best: 2 });
-  });
-});
-
-describe("a game left running", () => {
-  const runHourly = (at: number) => worker.scheduled({ scheduledTime: at, cron: "0 * * * *", noRetry() {} } as ScheduledController, dailyEnv);
-
-  it("is ended by the hourly job at its clock's end: its date counts for the streak and it reaches the boards", async () => {
-    const { player, as } = await newPlayer();
-    const still = await newPlayer();
-    await started(as);
-    await enter(as, "Big Ben");
-    vi.setSystemTime(START + 30 * SECOND);
-    await started(still.as);
-    vi.setSystemTime(endsAt(START) + 10 * SECOND);
-    await runHourly(Date.now());
-    expect(await gameRow(player.id)).toEqual({ started_at: START, ended_at: endsAt(START), names_found: 1 });
-    expect(await playerRow(player.id)).toMatchObject({ current_streak: 1, last_daily_date: dayDate(TODAY) });
-    expect(await gameRow(still.player.id)).toMatchObject({ ended_at: null });
-    forgetBoards();
-    expect((await call("GET", "/api/leaderboard", as)).body.me).toMatchObject({ found: 1 });
-    expect((await today(as)).body).toMatchObject({ status: "ended", result: { found: found("Big Ben"), streak: 1 } });
-  });
 });
 
 describe("a report", () => {
   const reportsOf = async () =>
-    (await db.prepare("SELECT kind, initials, text, count FROM entry_reviews WHERE kind LIKE 'should%' ORDER BY kind, text").all<{ kind: string; initials: string; text: string; count: number }>()).results;
+    (await db.prepare("SELECT reason, initials, entry, entity_id, occurrences FROM entry_reviews ORDER BY reason, entry").all()).results;
 
-  it("from the reveal queues a name found as one that shouldn't count, an entry not counted as one that should", async () => {
+  it("from the reveal records an entity named as one that shouldn't count, an entry not counted as one that should", async () => {
     const { as } = await newPlayer();
     await started(as);
     const notCounted = (await enter(as, "Blue Banana")).body.receipt;
     expect(await report(as, notCounted)).toEqual({ status: 409, body: { error: "That game is still being played." } });
     await enter(as, "Big Brother");
     vi.setSystemTime(endsAt(START));
-    const result = await finished(as);
+    const result = await ended(as);
     for (const receipt of [notCounted, result.found[0]!.receipt]) expect(await report(as, receipt)).toEqual({ status: 200, body: { ok: true } });
     expect(await reportsOf()).toEqual([
-      { kind: "should_count", initials: INITIALS, text: "blue banana", count: 1 },
-      { kind: "should_not_count", initials: INITIALS, text: "big brother", count: 1 },
+      { reason: "should_count", initials: INITIALS, entry: "blue banana", entity_id: null, occurrences: 1 },
+      { reason: "should_not_count", initials: INITIALS, entry: "big brother", entity_id: entityIds["Big Brother"], occurrences: 1 },
     ]);
   });
 
-  it("names a name found by the text the player typed, spelt as the alternate name it matched, the same in the answer, the game resumed and its result", async () => {
+  it("names an entity named by the text the player typed, shown as the alias it matched, the same in the answer, the game resumed and its result", async () => {
     const { as } = await newPlayer();
     await started(as);
-    const typed = "bob banner";
-    const answer = (await enter(as, typed)).body;
-    const bobBanner = { nameId: nameIds["Bruce Banner"], name: "Bruce Banner", spelling: "Bob Banner" };
+    const answer = (await enter(as, "bob banner")).body;
+    const bobBanner = { entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner" };
     expect(answer).toEqual({ result: "accepted", ...bobBanner, receipt: expect.any(String) });
     expect((await today(as)).body.game.found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     vi.setSystemTime(endsAt(START));
-    expect((await finished(as)).found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
+    expect((await ended(as)).found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     expect(await report(as, answer.receipt)).toEqual({ status: 200, body: { ok: true } });
-    expect(await reportsOf()).toEqual([{ kind: "should_not_count", initials: INITIALS, text: "bob banner", count: 1 }]);
+    expect(await reportsOf()).toEqual([{ reason: "should_not_count", initials: INITIALS, entry: "bob banner", entity_id: entityIds["Bruce Banner"], occurrences: 1 }]);
   });
 
   it("is taken for an hour after the game ends, and only with a receipt the server signed for the Daily's initials", async () => {
@@ -454,46 +431,83 @@ describe("a report", () => {
     await started(bob.as);
     const annsReceipt = (await enter(ann.as, "Blue Banana")).body.receipt;
     vi.setSystemTime(endsAt(START));
-    await finished(bob.as);
     expect(await report(bob.as, annsReceipt)).toEqual({ status: 400, body: { error: "That entry can't be reported." } });
     expect(await reportsOf()).toEqual([]);
+    expect(await report({ token: newToken() }, annsReceipt)).toEqual({ status: 404, body: { error: "That Daily isn't started." } });
   });
 });
 
 describe("the boards", () => {
-  it("show each friend's count of today's Daily once their game ends, and rank the day's finished games", async () => {
+  it("show each friend's score of today's Daily once their game is over, and rank the day's games that are", async () => {
     const zoe = await newPlayer("Zoe");
     const max = await newPlayer("Max");
     const kim = (await makePlayer("Kim")).token;
     await call("POST", "/api/friends", zoe.as, { code: max.player.friend_code });
-    for (const [as, names] of [[zoe.as, ["Big Ben"]], [max.as, ["Big Ben", "Bad Bunny"]], [{ token: kim }, ["Big Ben", "Bad Bunny", "Bugs Bunny"]]] as const) {
+    for (const [as, labels] of [[zoe.as, ["Big Ben"]], [max.as, ["Big Ben", "Bad Bunny"]], [{ token: kim }, ["Big Ben", "Bad Bunny", "Bugs Bunny"]]] as const) {
       await started(as);
-      for (const name of names) await enter(as, name);
+      for (const label of labels) await enter(as, label);
     }
-    const friends = async () => Object.fromEntries((await call("GET", "/api/friends", zoe.as)).body.players.map((row: { name: string; today: number | null }) => [row.name, row.today]));
+    const friends = async () => Object.fromEntries((await call("GET", "/api/friends", zoe.as)).body.players.map((row: { name: string; score: number | null }) => [row.name, row.score]));
     expect(await friends()).toEqual({ Zoe: null, Max: null });
+    forgetBoards();
+    expect((await call("GET", "/api/leaderboard", zoe.as)).body).toMatchObject({ me: null });
     vi.setSystemTime(endsAt(START));
-    for (const as of [zoe.as, max.as, { token: kim }]) await finished(as);
     expect(await friends()).toEqual({ Zoe: 1, Max: 2 });
     forgetBoards();
     const board = (await call("GET", "/api/leaderboard", zoe.as)).body;
     const ranked = board.top.filter((row: { name: string }) => ["Zoe", "Max", "Kim"].includes(row.name));
     // Everyone is on the boards, friends or not.
-    expect(ranked.map((row: { name: string; found: number; me: boolean }) => [row.name, row.found, row.me])).toEqual([
+    expect(ranked.map((row: { name: string; score: number; me: boolean }) => [row.name, row.score, row.me])).toEqual([
       ["Kim", 3, false],
       ["Max", 2, false],
       ["Zoe", 1, true],
     ]);
-    expect(board).toMatchObject({ day: TODAY, me: { found: 1 } });
+    expect(board).toMatchObject({ day: TODAY, me: { score: 1 } });
     expect(board.me.rank).toBe(board.top.findIndex((row: { me: boolean }) => row.me) + 1);
+  });
+
+  it("leave out an entity deleted since it was named: from the reveal, the score and the boards", async () => {
+    const pia = await newPlayer("Pia");
+    const removed = entityIds["Bugs Bunny"]!;
+    await started(pia.as);
+    await enter(pia.as, "Bugs Bunny");
+    await enter(pia.as, "Breaking Bad");
+    vi.setSystemTime(endsAt(START));
+    await db.prepare("UPDATE entities SET deleted_at = ? WHERE id = ?").bind(START, removed).run();
+    onTestFinished(async () => void (await db.prepare("UPDATE entities SET deleted_at = NULL WHERE id = ?").bind(removed).run()));
+    expect((await ended(pia.as)).found).toEqual(found("Breaking Bad"));
+    expect(Object.fromEntries((await call("GET", "/api/friends", pia.as)).body.players.map((row: { name: string; score: number | null }) => [row.name, row.score]))).toEqual({ Pia: 1 });
+    forgetBoards();
+    expect((await call("GET", "/api/leaderboard", pia.as)).body).toMatchObject({ me: { score: 1 } });
+  });
+
+  it("list the longest streaks alive, each with its best", async () => {
+    const lea = await newPlayer("Lea");
+    for (const day of [TODAY - 6, TODAY - 5, TODAY - 4, TODAY - 3, TODAY - 2, TODAY - 1]) await addDailyGame(lea.player.id, day);
+    const gus = await newPlayer("Gus");
+    for (const day of [TODAY - 9, TODAY - 8, TODAY - 7, TODAY - 6, TODAY - 5, TODAY - 4, TODAY - 3]) await addDailyGame(gus.player.id, day);
+    forgetBoards();
+    const streaks = (await call("GET", "/api/leaderboard", lea.as)).body.streaks.filter((row: { name: string }) => ["Lea", "Gus"].includes(row.name));
+    expect(streaks.map((row: { name: string; streak: number; best: number; me: boolean }) => [row.name, row.streak, row.best, row.me])).toEqual([["Lea", 6, 6, true]]);
+  });
+});
+
+// retry: the limiter counts in fixed windows, so a run that crosses into the next one sees a fresh budget.
+describe("the rate limit", { retry: 1 }, () => {
+  it("holds an account's reads of its Daily and its games to the play budget", async () => {
+    const { as } = await newPlayer();
+    await started(as);
+    for (let sent = 0; sent < BUDGETS.PLAY_LIMITER.limit - 1; sent++) expect((await (sent % 2 ? today(as) : gameOf(as))).status).toBe(200);
+    expect(await today(as)).toEqual({ status: 429, body: { error: "Too many requests. Take a breath and try again in a minute." } });
+    expect((await gameOf(as)).status).toBe(429);
   });
 });
 
 describe("the write budget", () => {
-  it("is a few rows per game: a start, one per name found, and the end with its streak", async () => {
+  it("is a few rows per game: a start, and one per entity named", async () => {
     const { db: counted, trips } = countingDb(db);
     const { player, as } = await newPlayer();
-    // A zone stored already, as a player who has opened the app has: storing a first zone writes 4 rows once.
+    // A zone stored already, as a player who has opened the app has: storing a first zone writes rows once.
     await db.prepare("UPDATE players SET time_zone = 'UTC' WHERE id = ?").bind(player.id).run();
     const as_ = { ...as, env: { ...dailyEnv, DB: counted } as Env };
     const written = async (step: () => Promise<unknown>) => {
@@ -503,17 +517,14 @@ describe("the write budget", () => {
     };
     const cost = {
       start: await written(() => start(as_)),
-      find: await written(() => enter(as_, "Bruce Banner")),
-      foundAgain: await written(() => enter(as_, "Bruce Banner")),
-      end: await written(async () => {
+      named: await written(() => enter(as_, "Bruce Banner")),
+      namedAgain: await written(() => enter(as_, "Bruce Banner")),
+      over: await written(async () => {
         vi.setSystemTime(endsAt(START));
-        await finish(as_);
+        await today(as_);
       }),
     };
-    // The start: the game's row and its entry among the games running (daily_games_unfinished, for the hourly job).
-    // The end: the game's row and its board entry; the player's row with its streak indexes, and the copies the
-    // previous Workers' triggers keep (cur_streak and last_played_date with their indexes, last_solved_date), until
-    // #156 drops them.
-    expect(cost).toEqual({ start: 2, find: 1, foundAgain: 0, end: 10 });
+    // The start: the game's row and its place in daily_games_daily_date. Nothing is written when the game is over.
+    expect(cost).toEqual({ start: 2, named: 1, namedAgain: 0, over: 0 });
   });
 });

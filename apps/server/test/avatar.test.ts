@@ -11,7 +11,7 @@ import { findPlayerByFriendCode, findPlayerByToken } from "../src/players/player
 import { readPlayerToken } from "../src/players/player-token";
 import { publicProfile } from "../src/players/players";
 import { inviteTargets, listInvites } from "../src/rooms/invites";
-import { PLAYER_TOKEN_SECRET, countingDb, db, newToken, setStreak, signInWithGoogle, tokenOf } from "./helpers";
+import { PLAYER_TOKEN_SECRET, addStreak, countingDb, db, newToken, signInWithGoogle, tokenOf } from "./helpers";
 
 const PHOTO = "https://lh3.googleusercontent.com/a/ada=s96-c";
 const OTHER_PHOTO = "https://lh3.googleusercontent.com/a/ada-work=s96-c";
@@ -46,7 +46,7 @@ const saveProfile = async (device: Pick<Device, "name" | "token">): Promise<Me> 
 async function adaAndBo() {
   const [ada, bo] = [await newDevice("Ada"), await newDevice("Bo")];
   await call("/api/friends", { method: "POST", token: bo.token, body: { code: ada.code } });
-  for (const device of [ada, bo]) await setStreak(device.id, 3, 3, dayNumber(Date.now()));
+  for (const device of [ada, bo]) await addStreak(device.id, dayNumber(Date.now()), 3);
   return { ada, bo };
 }
 
@@ -216,11 +216,13 @@ describe("reading avatars", () => {
 
     const adaToken = await readPlayerToken(PLAYER_TOKEN_SECRET, ada.token);
     expect(await tripsOf(() => findPlayerByToken(counted, adaToken))).toBe(1);
-    expect(await tripsOf(() => publicProfile(counted, ada.code))).toBe(1);
-    expect(await tripsOf(() => friendsBoard(counted, boPlayer, dayNumber(Date.now())))).toBe(1);
+    // A profile reads the player, then their streak from their games.
+    expect(await tripsOf(() => publicProfile(counted, ada.code))).toBe(2);
+    expect(await tripsOf(() => friendsBoard(noPush, boPlayer, dayNumber(Date.now())))).toBe(1);
     forgetBoards();
-    // The viewer's own place on the Daily's board is a fresh read of its own: a viewer without one reads only the boards.
-    expect(await tripsOf(() => globalBoard(counted, null, dayNumber(Date.now())))).toBe(1);
+    // The viewer's own place on the Daily's board is a fresh read of its own: a viewer without one reads only the
+    // boards, the day's games and the streaks each kept in their own cache.
+    expect(await tripsOf(() => globalBoard(noPush, null, dayNumber(Date.now())))).toBe(2);
     expect(await tripsOf(() => inviteTargets(noPush, boPlayer, [ada.code]))).toBe(1);
     expect(await tripsOf(() => listInvites(noPush, boPlayer))).toBe(1);
   });

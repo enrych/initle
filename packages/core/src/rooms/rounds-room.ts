@@ -4,18 +4,18 @@ import type { ActionContext } from "./action-handler";
 import type { KickedEvent, ReduceResult, RoomAction, RoomBase, RoomPhase } from "./types";
 import { DEFAULT_ROUNDS_SETTINGS, type RoundsSettings } from "./settings";
 
-/** names.id in D1. */
-export type NameId = number;
+/** entities.id in D1. */
+export type EntityId = number;
 
 /**
- * A name from the names index, as the server looked it up for a round's initials: its id, its own name, and its
- * `spelling`, the way it is written to fit the initials: the alternate name it was found by or is best known by
- * there ("Saint Augustine" under SA), else its own name.
+ * An entity as the game shows it for a round's initials: its id, its label, and the `alias` that fits the initials:
+ * the one it was named by, or for one nobody named, its label when that fits, else its first alias that does
+ * ("Saint Augustine" under SA).
  */
-export type IndexedName = { nameId: NameId; name: string; spelling: string };
+export type NamedEntity = { entityId: EntityId; label: string; alias: string };
 
-/** A name found in a round: who found it, and what it scored for each of them. */
-export type ScoredName = IndexedName & { finderIds: string[]; points: number };
+/** An entity named in a round: who named it, and what it scored for each of them. */
+export type ScoredEntity = NamedEntity & { finderIds: string[]; points: number };
 
 /** A round while it is played. */
 export type OpenRound = {
@@ -25,14 +25,14 @@ export type OpenRound = {
   /** Who plays this round: the game's players who were here when it began, or came back while it ran. */
   playerIds: string[];
   /** What each player has found, in the order they found it. Only players of this round, and only those with a find. */
-  finds: Record<string, IndexedName[]>;
+  finds: Record<string, NamedEntity[]>;
 };
 
 /** A round once its clock has run out and it is scored. */
 export type RevealedRound = Omit<OpenRound, "finds"> & {
-  names: ScoredName[];
+  names: ScoredEntity[];
   /** Well-known names nobody found, as the server picked them. */
-  misses: IndexedName[];
+  misses: NamedEntity[];
 };
 
 /** A game is on. `initials`: its draws, one per round, as the server made them when it started. */
@@ -52,12 +52,12 @@ export type RoundsAction =
   /** `initials`: the server's draw for this game, one per round, none twice. */
   | { type: "start"; playerId: string; initials: string[] }
   /**
-   * Server-only: the player's entry, already checked against the names index. `receivedAt`: when the server got the
+   * Server-only: the player's entry, already checked against the names data. `receivedAt`: when the server got the
    * entry, stamped before that lookup.
    */
-  | ({ type: "find"; playerId: string; receivedAt: number } & IndexedName)
+  | ({ type: "find"; playerId: string; receivedAt: number } & NamedEntity)
   /** Server-only: sent once the round's clock has run out. `misses`: well-known names nobody found. */
-  | { type: "round-end"; misses: IndexedName[] };
+  | { type: "round-end"; misses: NamedEntity[] };
 
 /** What became of a name a player found. */
 export type FindOutcome = "counted" | "already-found" | "too-late" | "paused" | "not-in-round";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
+import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf } from "../src";
 
 describe("initialsReadings: the character rules", () => {
   it("counts every word", () => {
@@ -58,6 +58,20 @@ describe("initialsReadings: the character rules", () => {
     expect(initialsReadings("Mexican–American War")).toEqual(["MAW", "MW"]);
     expect(initialsReadings("Mexican—American War")).toEqual(["MAW", "MW"]);
     expect(initialsReadings("Mexican−American War")).toEqual(["MAW", "MW"]);
+  });
+
+  it("reads a hyphenated phrase, one joined by a small word, only split: every word counts", () => {
+    expect(initialsReadings("Mother-in-Law")).toEqual(["MIL"]);
+    expect(initialsReadings("She-Hulk: Attorney-at-Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Jack-in-the-Box")).toEqual(["JITB"]);
+    expect(initialsReadings("Rock-and-Roll")).toEqual(["RAR"]);
+    expect(initialsReadings("Ab-Cd Ef-Gh Ij-Kl Mn-Op Man-of-War")).toEqual(["ACEGIKMOMOW", "AEIMMOW"]);
+  });
+
+  it("reads a colon as a word break, not part of a word", () => {
+    expect(initialsReadings("She-Hulk: Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("She-Hulk:Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Spider-Man: No Way Home")).toEqual(["SMNWH", "SNWH"]);
   });
 
   it("reads each hyphenated word both ways, independently", () => {
@@ -136,23 +150,13 @@ describe("matchKey", () => {
 
   it("keeps digits, so typed text with digits matches no name in the index", () => {
     expect(matchKey("3 Idiots")).toBe("3idiots");
+    expect(matchKey("3 Idiots")).not.toBe(matchKey("Idiots"));
   });
 });
 
-describe("soundKey", () => {
-  it("is the same for names that sound the same", () => {
-    expect(soundKey(matchKey("Robert Patinson"))).toBe(soundKey(matchKey("Robert Pattinson")));
-    expect(soundKey(matchKey("Shah Rukh Kahn"))).toBe(soundKey(matchKey("Shah Rukh Khan")));
-  });
-
-  it("differs for names that sound different", () => {
-    expect(soundKey(matchKey("Robert Pattinson"))).not.toBe(soundKey(matchKey("Robert Plant")));
-  });
-});
-
-describe("spellingsOf: the name_spellings rows of one name", () => {
+describe("spellingsOf: the entity_aliases rows of one name", () => {
   it("is one row for a plain name", () => {
-    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
+    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson" }]);
   });
 
   it("is one row per reading, so a hyphenated name typed any way matches in each round it fits", () => {

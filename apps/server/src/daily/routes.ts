@@ -10,8 +10,8 @@ import { calendarNow } from "../platform/calendar";
 import { requestZone, today } from "../platform/time-zones";
 import { type PlayerEnv, limit, player, resolvePlayer } from "../players/resolve-player";
 import { friendsBoard, globalBoard } from "./boards";
-import { type DailyPlayer, checkDailyEntry, finishDailyGame, loadDailyToday, reportDailyEntry, startDailyGame } from "./daily";
-import { DailyEntryRequest, DailyReportRequest, DailyResultRequest } from "./requests";
+import { type DailyPlayer, checkDailyEntry, loadDailyGame, loadDailyToday, reportDailyEntry, startDailyGame } from "./daily";
+import { DailyEntryRequest, DailyGamePath, DailyReportRequest } from "./requests";
 
 type DailyRoutesEnv = PlayerEnv & { Variables: ReceivedAtVariables };
 
@@ -24,23 +24,23 @@ function dailyPlayerOf(req: Request, player: Player): DailyPlayer {
 export const daily = new Hono<DailyRoutesEnv>()
   .onError(respondToError)
   .use("/api/daily/*", stampReceivedAt)
-  .get("/api/daily", player, async (c) => json(await loadDailyToday(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
-  .post("/api/daily/games", player, limit("daily-game"), async (c) => json(await startDailyGame(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
+  .get("/api/daily", player, limit("daily-game"), async (c) => json(await loadDailyToday(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
+  .post("/api/daily/games", player, limit("daily-game"), async (c) => json(await startDailyGame(c.env, dailyPlayerOf(c.req.raw, c.var.player))))
+  .get("/api/daily/games/:day", player, limit("daily-game"), async (c) => {
+    const { day } = parseBody(DailyGamePath, c.req.param(), BAD_REQUEST);
+    return json(await loadDailyGame(c.env, { playerId: c.var.player.id, day }, c.var.receivedAt));
+  })
   .post("/api/daily/entries", player, limit("daily-entry"), async (c) => {
     const request = parseBody(DailyEntryRequest, await readJson(c.req.raw), ENTRY_INVALID);
     return json(await checkDailyEntry(c.env, c.var.player, request, c.var.receivedAt));
-  })
-  .post("/api/daily/results", player, limit("daily-game"), async (c) => {
-    const { day } = parseBody(DailyResultRequest, await readJson(c.req.raw), BAD_REQUEST);
-    return json(await finishDailyGame(c.env, dailyPlayerOf(c.req.raw, c.var.player), day, c.var.receivedAt));
   })
   .post("/api/daily/reports", player, limit("daily-report"), async (c) => {
     const request = parseBody(DailyReportRequest, await readJson(c.req.raw), BAD_REQUEST);
     await reportDailyEntry(c.env, c.var.player, request, c.var.receivedAt);
     return json({ ok: true });
   })
-  .get("/api/friends", player, async (c) => json({ players: await friendsBoard(c.env.DB, c.var.player, playerToday(c.req.raw, c.var.player)) }))
+  .get("/api/friends", player, async (c) => json({ players: await friendsBoard(c.env, c.var.player, playerToday(c.req.raw, c.var.player)) }))
   .get("/api/leaderboard", async (c) => {
     const me = await resolvePlayer(c);
-    return json(await globalBoard(c.env.DB, me, playerToday(c.req.raw, me)));
+    return json(await globalBoard(c.env, me, playerToday(c.req.raw, me)));
   });

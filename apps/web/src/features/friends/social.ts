@@ -28,12 +28,12 @@ export function lastSeenLabel(ms: number, now: number): string {
   return `active ${Math.floor(minutes / (24 * 60))}d ago`;
 }
 
-/** Today's Daily among me and my friends: most names first, then those still to finish; by streak, then name, within each. */
+/** Today's Daily among me and my friends: highest score first, then those still to finish; by streak, then name, within each. */
 export function rankFriendsToday(rows: FriendRow[]): FriendRow[] {
-  return [...rows].sort((a, b) => (b.today ?? -1) - (a.today ?? -1) || b.streak - a.streak || a.name.localeCompare(b.name));
+  return [...rows].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.streak - a.streak || a.name.localeCompare(b.name));
 }
 
 /** "14 names" once their game of today's Daily is over; "Not played yet" before. */
-export function todayLabel(today: FriendRow["today"]): string {
-  return today === null ? "Not played yet" : `${today} ${plural(today, "name")}`;
+export function scoreLabel(score: FriendRow["score"]): string {
+  return score === null ? "Not played yet" : `${score} ${plural(score, "name")}`;
 }

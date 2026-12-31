@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayEntry } from "../src/shared/play/play-session";
 import { stubBrowser } from "./browser";
 
-const BIG_BEN = { nameId: 1, name: "Big Ben", spelling: "Big Ben", receipt: "big-ben-receipt" };
-const BAD_BUNNY = { nameId: 2, name: "Bad Bunny", spelling: "Bad Bunny", receipt: "bad-bunny-receipt" };
-const found = (name: typeof BIG_BEN): PlayEntry => ({ text: name.name, result: "accepted", ...name });
+const BIG_BEN = { entityId: 1, label: "Big Ben", alias: "Big Ben", receipt: "big-ben-receipt" };
+const BAD_BUNNY = { entityId: 2, label: "Bad Bunny", alias: "Bad Bunny", receipt: "bad-bunny-receipt" };
+const found = (name: typeof BIG_BEN): PlayEntry => ({ text: name.alias, result: "accepted", ...name });
 const NOT_COUNTED: PlayEntry = { text: "Blue Banana", result: "not_counted", receipt: "banana-receipt" };
-const AGAIN: PlayEntry = { text: "big ben", result: "already_found", nameId: 1, name: "Big Ben", spelling: "Big Ben" };
+const AGAIN: PlayEntry = { text: "big ben", result: "already_found", entityId: 1, label: "Big Ben", alias: "Big Ben" };
 const DAY = 130;
 
 async function load() {
@@ -47,7 +47,7 @@ describe("the entries this device keeps", () => {
 describe("the share text", () => {
   it("is the Daily's number, its initials and the count", async () => {
     const { share } = await load();
-    const names = Array.from({ length: 14 }, (_, i) => ({ ...BIG_BEN, nameId: i }));
+    const names = Array.from({ length: 14 }, (_, i) => ({ ...BIG_BEN, entityId: i }));
     expect(share.dailyShareText({ day: 57, initials: "RP", found: names })).toBe("Initle #57 · R P · 14 names");
     expect(share.dailyShareText({ day: 57, initials: "JRRT", found: [BIG_BEN] })).toBe("Initle #57 · J R R T · 1 name");
     expect(share.dailyShareText({ day: 57, initials: "BB", found: [] })).toBe("Initle #57 · B B · 0 names");

@@ -35,10 +35,10 @@ export class EntryBudgets {
   }
 }
 
-/** The names index's check of an entry, or null when it failed or took longer than ENTRY_CHECK_TIMEOUT_MS. */
-export async function checkEntryInTime(db: D1Database, initials: string, text: string, receivedAt: number): Promise<EntryCheck | null> {
+/** The names data's check of an entry, or null when it failed or took longer than ENTRY_CHECK_TIMEOUT_MS. */
+export async function checkEntryInTime(db: D1Database, initials: string, text: string): Promise<EntryCheck | null> {
   try {
-    return await withTimeout(checkEntry(db, { initials, text }, receivedAt), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
+    return await withTimeout(checkEntry(db, { initials, text }), ENTRY_CHECK_TIMEOUT_MS, "An entry's check");
   } catch (e) {
     logFailure("Checking a room entry failed", e);
     return null;

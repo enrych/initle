@@ -1,85 +1,86 @@
-// The Daily's boards as D1 reads them: a date's finished games in the board's order (the daily_games_board index's),
-// their count, a player's place among them, and the streak board's candidates. Every player is on them.
+// The Daily's boards as D1 reads them: a date's games that are over in the board's order, their count, a player's
+// place among them, and the streak board's candidates. Every player is on them. A game's score is its count of
+// daily_answers, counted per read: nothing about a game but its start is stored.
 import { dayDate } from "@initle/core";
-import { QueryBuilder, alias, and, asc, dailyGames, desc, eq, friends, gt, gte, inArray, isNotNull, lt, or, sql } from "@initle/db";
+import { type SQL, and, dailyGames, eq, friends, liveEntities, lt, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { type PlayerPhoto, photoColumns } from "../players/photo";
 import { playersAsP } from "../players/player";
+import { type StreakColumns, streakColumnsOf, streaksOf } from "./streak";
 
 export const BOARD_SIZE = 50;
 /** Extra streak-board candidates read, for the few whose streak lapsed on their own date but not on UTC's. */
 const STREAK_SLACK = 25;
-/** Streak candidates: last day played on or after this many days before UTC's date (alive on some date somewhere). */
+/** Streak candidates: played on or after this many days before UTC's date (alive on some date somewhere). */
 const STREAK_CANDIDATE_DAYS = 2;
 
 /** How a player shows on a board. */
 const SHOWN_COLUMNS = { friend_code: playersAsP.friend_code, name: playersAsP.name, ...photoColumns(playersAsP) };
-/** What their streak is on their own date. */
-const STREAK_COLUMNS = {
-  current_streak: playersAsP.current_streak,
-  best_streak: playersAsP.best_streak,
-  last_daily_date: playersAsP.last_daily_date,
-  time_zone: playersAsP.time_zone,
-};
 
 type ShownRow = PlayerPhoto & { friend_code: string; name: string };
-export type StreakRow = ShownRow & { current_streak: number; best_streak: number; last_daily_date: string | null; time_zone: string | null };
-export type BoardGameRow = ShownRow & { names_found: number };
+export type StreakRow = ShownRow & StreakColumns & { time_zone: string | null };
+export type BoardGameRow = ShownRow & { score: number };
 
-const games = alias(dailyGames, "g");
-const mine = alias(dailyGames, "m");
+/**
+ * The games of `date` that are over (started before `startedBefore`), each with its score (the live entities it named:
+ * one deleted since no longer counts) and place: most entities first, then who started first; a tie on both by the
+ * player's id, so every game has its own place.
+ */
+function scoredGamesOf(date: string, startedBefore: number): SQL {
+  return sql`(SELECT player_id, score, ROW_NUMBER() OVER (ORDER BY score DESC, started_at, player_id) AS place FROM (
+      SELECT g.player_id, g.started_at, COUNT(e.id) AS score
+      FROM daily_games g
+        LEFT JOIN daily_answers a ON a.player_id = g.player_id AND a.daily_date = g.daily_date
+        LEFT JOIN ${liveEntities} e ON e.id = a.entity_id
+      WHERE g.daily_date = ${date} AND g.started_at < ${startedBefore}
+      GROUP BY g.player_id
+    ))`;
+}
 
-/** The finished games of `date`. */
-const finishedGamesOf = (date: string) => and(eq(games.daily_date, date), isNotNull(games.names_found));
-/** Most names first, then who played first; a tie on both by the player's id, so every game has its own place. */
-const BOARD_ORDER = [desc(games.names_found), asc(games.started_at), asc(games.player_id)];
-/** names_found of a finished game: never null (finishedGamesOf). Named, as batched rows are read by name. */
-const FINISHED_NAMES_FOUND = sql<number>`${games.names_found}`.as("names_found");
+const SCORED = sql.raw("scored");
+const STREAKS = "streaks";
 
 export const DAILY_BOARDS = {
-  /** Me and my friends, with our games of `date` (names_found null until a game ends, or with none). */
-  friendsWithGames: (orm: Database, myId: number, date: string) => {
-    const myFriends = new QueryBuilder().select({ friend_id: friends.friend_id }).from(friends).where(eq(friends.player_id, myId));
+  /** Me and my friends, with the score of our games of `date` once over (null before, or with none), and our streaks. */
+  friendsWithGames: (orm: Database, myId: number, date: string, startedBefore: number) => {
+    const shownIds = sql`(SELECT ${myId} UNION ALL SELECT ${friends.friend_id} FROM ${friends} WHERE ${friends.player_id} = ${myId})`;
     return orm
-      .select({ ...SHOWN_COLUMNS, ...STREAK_COLUMNS, last_seen_at: playersAsP.last_seen_at, names_found: games.names_found })
+      .select({ ...SHOWN_COLUMNS, ...streakColumnsOf(STREAKS), time_zone: playersAsP.time_zone, last_seen_at: playersAsP.last_seen_at, score: sql<number | null>`${SCORED}.score`.as("score") })
       .from(playersAsP)
-      .leftJoin(games, and(eq(games.player_id, playersAsP.id), eq(games.daily_date, date)))
-      .where(or(eq(playersAsP.id, myId), inArray(playersAsP.id, myFriends)));
+      .leftJoin(sql`${streaksOf(shownIds)} ${sql.raw(STREAKS)}`, sql`${sql.raw(STREAKS)}.player_id = ${playersAsP.id}`)
+      .leftJoin(sql`${scoredGamesOf(date, startedBefore)} ${SCORED}`, sql`${SCORED}.player_id = ${playersAsP.id}`)
+      .where(sql`${playersAsP.id} IN ${shownIds}`);
   },
-  /** The date's best BOARD_SIZE games, off the index in its order. */
-  top: (orm: Database, date: string) =>
+  /** The date's best BOARD_SIZE games that are over. Scores every one of them. */
+  top: (orm: Database, date: string, startedBefore: number) =>
     orm
-      .select({ ...SHOWN_COLUMNS, names_found: FINISHED_NAMES_FOUND })
-      .from(games)
-      .innerJoin(playersAsP, eq(playersAsP.id, games.player_id))
-      .where(finishedGamesOf(date))
-      .orderBy(...BOARD_ORDER)
+      .select({ ...SHOWN_COLUMNS, score: sql<number>`${SCORED}.score`.as("score") })
+      .from(sql`${scoredGamesOf(date, startedBefore)} ${SCORED}`)
+      .innerJoin(playersAsP, sql`${playersAsP.id} = ${SCORED}.player_id`)
+      .orderBy(sql`${SCORED}.place`)
       .limit(BOARD_SIZE),
-  /** How many games of the date finished: a list of 1 row. Reads every one of them, so the caller keeps it a while. */
-  total: (orm: Database, date: string) => orm.select({ n: sql<number>`COUNT(*)` }).from(games).where(finishedGamesOf(date)),
-  /**
-   * The player's finished game of `date` and how many games are ahead of it: a list of 0 rows (not finished)
-   * or 1. Only games with as many names or more are looked at, a range of the index, so a place costs about the
-   * games ahead of it.
-   */
-  myPlace: (orm: Database, date: string, playerId: number) => {
-    const isEarlier = or(lt(games.started_at, mine.started_at), and(eq(games.started_at, mine.started_at), lt(games.player_id, mine.player_id)));
-    const aheadOfMine = or(gt(games.names_found, mine.names_found), and(eq(games.names_found, mine.names_found), isEarlier));
-    const ahead = new QueryBuilder()
-      .select({ n: sql<number>`COUNT(*)` })
-      .from(games)
-      .where(and(finishedGamesOf(date), gte(games.names_found, mine.names_found), aheadOfMine));
-    return orm
-      .select({ found: sql<number>`${mine.names_found}`.as("found"), ahead: sql<number>`${ahead}`.as("ahead") })
-      .from(mine)
-      .where(and(eq(mine.player_id, playerId), eq(mine.daily_date, date), isNotNull(mine.names_found)));
-  },
-  /** Every streak alive on some date somewhere, longest first: the streak board keeps those alive on each player's own date. */
-  streakCandidates: (orm: Database, utcDay: number) =>
+  /** How many games of the date are over: a list of 1 row. */
+  total: (orm: Database, date: string, startedBefore: number) =>
     orm
-      .select({ ...SHOWN_COLUMNS, ...STREAK_COLUMNS })
-      .from(playersAsP)
-      .where(and(gt(playersAsP.current_streak, 0), gte(playersAsP.last_daily_date, dayDate(utcDay - STREAK_CANDIDATE_DAYS))))
-      .orderBy(desc(playersAsP.current_streak), desc(playersAsP.last_daily_date))
-      .limit(BOARD_SIZE + STREAK_SLACK),
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(dailyGames)
+      .where(and(eq(dailyGames.daily_date, date), lt(dailyGames.started_at, startedBefore))),
+  /** The player's game of `date` once over, with its score and place: a list of 0 rows (not over) or 1. */
+  myPlace: (orm: Database, date: string, startedBefore: number, playerId: number) =>
+    orm.all<{ score: number; place: number }>(sql`SELECT score, place FROM ${scoredGamesOf(date, startedBefore)} WHERE player_id = ${playerId}`),
+  /**
+   * The longest streaks of the players who played on some date alive somewhere (from STREAK_CANDIDATE_DAYS before
+   * UTC's date): the streak board keeps those alive on each player's own date.
+   */
+  streakCandidates: (orm: Database, utcDay: number) => {
+    // Without the hint SQLite walks every game in player order for the DISTINCT, rather than the last days' dates.
+    const recentPlayers = sql`(SELECT DISTINCT player_id FROM daily_games INDEXED BY daily_games_daily_date WHERE daily_date >= ${dayDate(utcDay - STREAK_CANDIDATE_DAYS)})`;
+    const streaks = sql.raw(STREAKS);
+    return orm
+      .select({ ...SHOWN_COLUMNS, ...streakColumnsOf(STREAKS), time_zone: playersAsP.time_zone })
+      .from(sql`${streaksOf(recentPlayers)} ${streaks}`)
+      .innerJoin(playersAsP, sql`${playersAsP.id} = ${streaks}.player_id`)
+      .orderBy(sql`${streaks}.last_run DESC`, sql`${streaks}.last_daily_date DESC`)
+      .limit(BOARD_SIZE + STREAK_SLACK);
+  },
 };

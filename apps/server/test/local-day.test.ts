@@ -7,7 +7,7 @@ import { validZone } from "../src/platform/time-zones";
 import { addFriend } from "../src/players/friends";
 import { publicProfile } from "../src/players/players";
 import { players } from "../src/players/routes";
-import { db, makePlayer, setStreak } from "./helpers";
+import { addStreak, db, makePlayer } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;
 
@@ -34,7 +34,7 @@ describe("the player's today", () => {
     vi.setSystemTime(Date.parse("2027-08-10T12:00:00Z"));
     const { player, token } = await makePlayer();
     // Played the 9th: alive wherever today is the 9th or the 10th, lapsed where it is already the 11th.
-    await setStreak(player.id, 4, 4, dateDay("2027-08-09"));
+    await addStreak(player.id, dateDay("2027-08-09"), 4);
     expect(await openApp(token)).toMatchObject({ streak: 4, lastDailyDay: dateDay("2027-08-09") });
     expect((await openApp(token, "Mars/Olympus")).streak).toBe(4);
     expect(await zoneOf(player.id)).toBeNull();
@@ -75,7 +75,7 @@ describe("the player's date the app is sent (#238)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse("2027-08-10T23:30:00Z"));
     const { player, token } = await makePlayer();
-    await setStreak(player.id, 4, 4, dateDay("2027-08-10"));
+    await addStreak(player.id, dateDay("2027-08-10"), 4);
     expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-10"), msLeftToday: 30 * MINUTE_MS, streak: 4, lastDailyDay: dateDay("2027-08-10") });
     vi.setSystemTime(Date.parse("2027-08-11T00:00:00Z"));
     expect(await openApp(token, "UTC")).toMatchObject({ today: dateDay("2027-08-11"), msLeftToday: DAY_MS, streak: 4, lastDailyDay: dateDay("2027-08-10") });
@@ -103,16 +103,17 @@ describe("streaks on boards use each player's own date", () => {
     const ahead = (await makePlayer("Ahead")).player;
     const behind = (await makePlayer("Behind")).player;
     for (const [p, zone] of [[ahead, "Pacific/Kiritimati"], [behind, "Etc/GMT+12"]] as const) {
-      await db.prepare("UPDATE players SET time_zone = ?, current_streak = 30, best_streak = 30, last_daily_date = ? WHERE id = ?").bind(zone, "2027-08-09", p.id).run();
+      await db.prepare("UPDATE players SET time_zone = ? WHERE id = ?").bind(zone, p.id).run();
+      await addStreak(p.id, dateDay("2027-08-09"), 30);
       await addFriend(db, viewer, p.friend_code);
     }
     // Both played the 9th: lapsed for Ahead (their yesterday is the 10th), alive for Behind (it's their 10th).
-    const rows = await friendsBoard(db, viewer, dayNumber(now), now);
+    const rows = await friendsBoard(env, viewer, dayNumber(now), now);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.streak]))).toMatchObject({ Ahead: 0, Behind: 30 });
     expect((await publicProfile(db, ahead.friend_code, now))!.streak).toBe(0);
     expect((await publicProfile(db, behind.friend_code, now))!.streak).toBe(30);
     forgetBoards();
-    const names = (await globalBoard(db, null, dayNumber(now), now)).streaks.map((r) => r.name);
+    const names = (await globalBoard(env, null, dayNumber(now), now)).streaks.map((r) => r.name);
     expect(names).toContain("Behind");
     expect(names).not.toContain("Ahead");
   });

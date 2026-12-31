@@ -13,7 +13,7 @@ import {
   toRoundsView,
   type ClientMessage,
   type FindOutcome,
-  type IndexedName,
+  type NamedEntity,
   type InviteTarget,
   type OpenRound,
   type RoomInvite,
@@ -268,19 +268,19 @@ export class Room extends Server<Env> {
   }
 
   /**
-   * Answered as in every mode (answerEntry). A name found is recorded by the engine, which says what became of it. A
+   * Answered as in every mode (answerEntry). An entity named is recorded by the engine, which says what became of it. A
    * correction or an entry that didn't count goes only to the typist and the room keeps nothing of it: saving it would
    * show everyone that someone missed.
    */
   private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
-    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text, entry.receivedAt);
+    const check = await checkEntryInTime(this.env.DB, place.initials, entry.text);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ENTRY_NOT_CHECKED });
-    const result = await answerEntry(secret, { ...place, text: entry.text }, check, (found) => this.recordFind(entry, found));
+    const result = await answerEntry(secret, { ...place, text: entry.text }, check, ({ entityId, label, alias }) => this.recordFind(entry, { entityId, label, alias }));
     this.replyToEntry(conn, entry.entryId, result);
   }
 
-  /** The engine's record of a name found by `entry`: what became of it. */
-  private async recordFind({ playerId, receivedAt }: ReceivedEntry, found: IndexedName): Promise<FindOutcome> {
+  /** The engine's record of an entity named by `entry`: what became of it. */
+  private async recordFind({ playerId, receivedAt }: ReceivedEntry, found: NamedEntity): Promise<FindOutcome> {
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
     return events.find((event) => event.type === "find-result")!.outcome;
   }
@@ -306,7 +306,7 @@ export class Room extends Server<Env> {
     const entry = await readEntryReceipt(secret, receipt, this.placeOfRound(this.state.round));
     if (!entry) return { code: ReportRefusalCode.INVALID_RECEIPT, message: REPORT_NOT_VALID };
     try {
-      await recordReport(this.env.DB, entry.kind, { initials: entry.initials, text: entry.text }, now);
+      await recordReport(this.env.DB, entry);
       return null;
     } catch (e) {
       logFailure("Queueing a room report failed", e);

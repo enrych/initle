@@ -32,7 +32,9 @@ test("friends through an invite link, a friend's streak on both boards", async (
   await expect(friendRow(alice, lena.name)).toContainText(streak);
   await shot(alice, "friends-3-alice-friends");
   await showGlobalBoard(alice);
-  await expect(alice.getByRole("listitem").filter({ hasText: lena.name }).first()).toContainText(streak);
+  // Lena played today too (her streak's last day), so she is on the day's board as well as on the streaks'.
+  const streakBoard = alice.locator("div", { has: alice.getByRole("heading", { name: "Longest streaks" }) }).last();
+  await expect(streakBoard.getByRole("listitem").filter({ hasText: lena.name })).toContainText(streak);
   await shot(alice, "friends-4-alice-global");
 });
 

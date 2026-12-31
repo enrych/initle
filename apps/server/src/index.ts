@@ -2,16 +2,11 @@ import { ROOM_CODE_RE } from "@initle/core";
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
-import { endLeftGames } from "./daily/daily";
 import { daily } from "./daily/routes";
-import { pickDailiesAhead } from "./daily/schedule";
 import { feedback } from "./feedback/routes";
-import { rebuildPlayableInitialsIfAsked } from "./names/playable-initials";
 import { names } from "./names/routes";
-import { pruneReviewQueue } from "./names/review-queue";
 import { d1Session } from "./platform/d1-session";
 import { respondToError } from "./platform/errors";
-import { logFailure } from "./platform/log";
 import { maintenance, writesPaused } from "./platform/maintenance";
 import { limitRequestByIp } from "./platform/rate-limits";
 import { json, notFound } from "./platform/responses";
@@ -44,32 +39,6 @@ const api = new Hono<{ Bindings: Env }>()
   .notFound(() => notFound())
   .onError(respondToError);
 
-/**
- * The hourly job, in order: the playable initials when a rebuild is asked for, then the next Dailies drawn from them (so
- * requests only read), the review queue's old one-offs, the Dailies left running (their dates count before reminders ask), then the streak reminders of the zones where it's evening
- * now. One failing doesn't stop the others.
- */
-const HOURLY_JOBS: { name: string; run: (env: Env, at: number) => Promise<unknown> }[] = [
-  { name: "Rebuilding the playable initials", run: (env, at) => rebuildPlayableInitialsIfAsked(env.DB, at) },
-  { name: "Picking the next Dailies", run: (env, at) => pickDailiesAhead(env.DB, at) },
-  { name: "Pruning the review queue", run: (env, at) => pruneReviewQueue(env.DB, at) },
-  { name: "Ending left Dailies", run: (env, at) => endLeftGames(env, at) },
-  { name: "Queueing streak reminders", run: (env, at) => queueReminders(env, at) },
-];
-
-async function runHourlyJobs(env: Env, at: number): Promise<void> {
-  let firstFailure: unknown = null;
-  for (const job of HOURLY_JOBS) {
-    try {
-      await job.run(env, at);
-    } catch (e) {
-      logFailure(`${job.name} failed`, e);
-      firstFailure ??= e;
-    }
-  }
-  if (firstFailure) throw firstFailure;
-}
-
 const noSuchSocket = () => new Response("Not found", { status: 404 });
 
 async function routeRoomSocket(req: Request, env: Env, pathname: string): Promise<Response> {
@@ -95,12 +64,11 @@ export default {
     return env.ASSETS.fetch(req);
   },
 
-  // The hourly Cron Trigger (wrangler.jsonc).
+  // The hourly Cron Trigger (wrangler.jsonc): the streak reminders of the zones where it's evening now.
   async scheduled(controller, env) {
-    // Writes paused (the database is being copied): skip. Dates are kept picked ahead, so the next run catches up;
-    // the reminders of this hour's zones aren't sent.
-    if (writesPaused(env)) return console.warn("Writes are paused: not picking Dailies, pruning the review queue or queueing streak reminders this run");
-    await runHourlyJobs(env, controller.scheduledTime);
+    // Writes paused (the database is being copied): skip; the reminders of this hour's zones aren't sent.
+    if (writesPaused(env)) return console.warn("Writes are paused: not queueing streak reminders this run");
+    await queueReminders(env, controller.scheduledTime);
   },
 
   // The reminders queue's consumer: sends the pushes the scheduled job queued.

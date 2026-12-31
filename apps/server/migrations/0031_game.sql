@@ -1,0 +1,81 @@
+-- Initle 2.0's game on the names data (#82, #272): the owner's settings, the review queue of players' reports, and
+-- each player's Daily games with the entities they named.
+--
+-- Expand only: new tables, one new index and the live views. The Worker still running during the deploy never names any of them, and
+-- this release never writes the old streak columns of players (#156 drops them): streaks are counted from daily_games.
+
+-- The owner's settings, one row each, edited in the D1 console. The Worker declares every setting with its type and
+-- limits (names/game-settings.ts) and refuses a value outside them.
+CREATE TABLE settings (
+  name TEXT PRIMARY KEY CHECK (trim(name) <> ''),
+  value TEXT NOT NULL CHECK (json_valid(value))
+) STRICT;
+-- An entity is well known from this many English Wikipedia views a year.
+INSERT INTO settings (name, value) VALUES ('well_known_min_views', '100000');
+-- Initials are drawn for a game only when at least this many well-known entities have an alias under them.
+INSERT INTO settings (name, value) VALUES ('playable_min_well_known', '15');
+
+-- Players' reports from a reveal: an entry that should have counted, or an entity credited that shouldn't have. No
+-- player column: it outlives every account. A repeat of the same report adds to occurrences.
+CREATE TABLE entry_reviews (
+  id INTEGER PRIMARY KEY,
+  initials TEXT NOT NULL CHECK (length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'),
+  -- As typed, trimmed, spaces collapsed and A-Z lowercased, so the same text adds to one row. At most core's
+  -- ENTRY_MAX_LENGTH.
+  entry TEXT NOT NULL CHECK (length(entry) BETWEEN 1 AND 80),
+  reason TEXT NOT NULL CHECK (reason IN ('should_count', 'should_not_count')),
+  -- The entity the entry was credited as: what a should_not_count is about.
+  entity_id INTEGER REFERENCES entities(id) ON DELETE RESTRICT,
+  occurrences INTEGER NOT NULL CHECK (occurrences >= 1),
+  decision TEXT CHECK (decision IN ('accepted', 'rejected')),
+  -- When the owner decided (ms).
+  reviewed_at INTEGER,
+  CHECK ((reason = 'should_not_count') = (entity_id IS NOT NULL)),
+  CHECK ((decision IS NULL) = (reviewed_at IS NULL))
+) STRICT;
+-- One row per report: SQLite's UNIQUE counts NULLs as distinct, so a should_count (no entity) is keyed on 0.
+CREATE UNIQUE INDEX entry_reviews_report ON entry_reviews(initials, entry, reason, ifnull(entity_id, 0));
+-- The review screen: the undecided reports, the most reported first.
+CREATE INDEX entry_reviews_undecided ON entry_reviews(occurrences DESC) WHERE decision IS NULL;
+
+-- One player's game of one Daily: one attempt per player per date, so the key is the game. It counts towards the
+-- player's streak from the moment it starts; its entries count until started_at plus the Daily's length (the server's
+-- clock).
+CREATE TABLE daily_games (
+  player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  daily_date TEXT NOT NULL REFERENCES initials(daily_date) ON DELETE RESTRICT,
+  started_at INTEGER NOT NULL,
+  PRIMARY KEY (player_id, daily_date)
+) STRICT, WITHOUT ROWID;
+-- A date's games: its board, and the players a streak reminder may be due to.
+CREATE INDEX daily_games_daily_date ON daily_games(daily_date, player_id);
+
+-- An entity named in a game: the key counts each entity once per game, and a game's score is its count of rows.
+CREATE TABLE daily_answers (
+  player_id INTEGER NOT NULL,
+  daily_date TEXT NOT NULL,
+  entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE RESTRICT,
+  -- The alias the entry matched, which belongs to entity_id (the foreign key below holds the pair together).
+  alias_id INTEGER NOT NULL,
+  -- As the player typed it: what a report of the answer names.
+  entry TEXT NOT NULL CHECK (length(entry) BETWEEN 1 AND 80),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (player_id, daily_date, entity_id),
+  FOREIGN KEY (player_id, daily_date) REFERENCES daily_games(player_id, daily_date) ON DELETE CASCADE,
+  FOREIGN KEY (alias_id, entity_id) REFERENCES entity_aliases(id, entity_id) ON DELETE RESTRICT
+) STRICT, WITHOUT ROWID;
+
+-- The one definition of an entity that counts: not removed. live_entity_aliases (0030) is made again on it, so an
+-- alias counts only while it and its entity are live, and the rule is written once. Views only: the Worker still
+-- running during the deploy reads neither.
+CREATE VIEW live_entities AS
+SELECT id, source, wikidata_id, label, description, class_id, wikipedia_views FROM entities WHERE deleted_at IS NULL;
+DROP VIEW live_entity_aliases;
+CREATE VIEW live_entity_aliases AS
+SELECT entity_aliases.id, entity_aliases.entity_id, entity_aliases.alias, entity_aliases.initials_id, entity_aliases.match_key, entity_aliases.source
+FROM entity_aliases JOIN live_entities ON live_entities.id = entity_aliases.entity_id
+WHERE entity_aliases.deleted_at IS NULL;
+
+-- "Famous ones you missed": the best-known entities of some initials are found by walking entities from the most
+-- viewed down (names/entity-queries.ts).
+CREATE INDEX entities_wikipedia_views ON entities(wikipedia_views);

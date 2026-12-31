@@ -16,7 +16,7 @@ export function RoundNames({ view }: { view: Revealed }) {
     <RevealList title="Names found">
       {names.length === 0 && <p className="text-sm font-bold text-muted">Nobody found a name this time.</p>}
       {names.map((name) => (
-        <RevealNameRow key={name.nameId} name={name} className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}>
+        <RevealNameRow key={name.entityId} name={name} className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}>
           <span className="flex shrink-0 items-center gap-2">
             <span className="flex -space-x-2">
               {name.finderIds.flatMap((finderId) => {
@@ -59,7 +59,7 @@ export function NobodyFound({ view }: { view: Revealed }) {
   return (
     <RevealList title="Famous ones nobody found">
       {view.reveal.misses.map((name) => (
-        <RevealNameRow key={name.nameId} name={name} className="text-2xl" />
+        <RevealNameRow key={name.entityId} name={name} className="text-2xl" />
       ))}
     </RevealList>
   );

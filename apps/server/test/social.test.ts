@@ -1,20 +1,22 @@
 import { UUID_V7_RE, dayDate } from "@initle/core";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { forgetBoards, friendsBoard, globalBoard } from "../src/daily/boards";
 import { addFriend, removeFriend } from "../src/players/friends";
-import { liveStreak } from "../src/players/player";
+import { liveStreak } from "../src/daily/streak";
 import { findPlayerByAccountId } from "../src/players/player-repo";
 import { saveProfile, TOO_MANY } from "../src/players/players";
-import { count, db, makePlayer, newToken, setStreak } from "./helpers";
+import { addStreak, count, db, makePlayer, newToken } from "./helpers";
 
 /** Noon UTC of day `day`: players without a time zone are on that day. */
 const noon = (day: number) => Date.parse(`${dayDate(day)}T12:00:00Z`);
 
 describe("liveStreak", () => {
   it("survives until the day after the last day played ends", () => {
-    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 10)).toBe(4); // played today
-    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 11)).toBe(4); // played yesterday: still alive
-    expect(liveStreak({ current_streak: 4, last_daily_date: dayDate(10) }, 12)).toBe(0); // missed a day
+    const streak = { lastRun: 4, best: 4, lastDailyDate: dayDate(10) };
+    expect(liveStreak(streak, 10)).toBe(4); // played today
+    expect(liveStreak(streak, 11)).toBe(4); // played yesterday: still alive
+    expect(liveStreak(streak, 12)).toBe(0); // missed a day
   });
 });
 
@@ -24,7 +26,6 @@ describe("players", () => {
     expect(player.friend_code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
     expect(player.id).toBeTypeOf("number");
     expect(player.account_id).toMatch(UUID_V7_RE);
-    expect(player.current_streak).toBe(0);
   });
 
   it("finds the player by account id, and updates (not duplicates) on a second save", async () => {
@@ -76,10 +77,10 @@ describe("friendsBoard", () => {
     const pal = (await makePlayer("Pal")).player;
     await makePlayer("Stranger");
     await addFriend(db, me, pal.friend_code);
-    await setStreak(pal.id, 3, 5, 99); // played yesterday (today = 100): alive
-    await setStreak(me.id, 2, 2, 90); // lapsed
+    await addStreak(pal.id, 99, 3, 5); // played yesterday (today = 100): alive
+    await addStreak(me.id, 90, 2); // lapsed
 
-    const friends = await friendsBoard(db, me, 100, noon(100));
+    const friends = await friendsBoard(env, me, 100, noon(100));
     expect(friends.map((r) => r.id).sort()).toEqual([me.friend_code, pal.friend_code].sort());
     expect(friends.find((r) => r.me)).toMatchObject({ id: me.friend_code, streak: 0, best: 2 });
     expect(friends.find((r) => r.id === pal.friend_code)).toMatchObject({ me: false, streak: 3, best: 5 });
@@ -93,13 +94,13 @@ describe("globalBoard", () => {
     const tieOld = (await makePlayer("tieOld")).player;
     const tieNew = (await makePlayer("tieNew")).player;
     const lapsed = (await makePlayer("lapsed")).player;
-    await setStreak(long.id, 9, 9, today);
-    await setStreak(tieOld.id, 4, 4, today - 1);
-    await setStreak(tieNew.id, 4, 6, today);
-    await setStreak(lapsed.id, 20, 20, today - 2);
+    await addStreak(long.id, today, 9);
+    await addStreak(tieOld.id, today - 1, 4);
+    await addStreak(tieNew.id, today, 4, 6);
+    await addStreak(lapsed.id, today - 2, 20);
 
     forgetBoards();
-    const board = await globalBoard(db, tieNew, today, noon(today));
+    const board = await globalBoard(env, tieNew, today, noon(today));
     expect(board.streaks.map((r) => [r.rank, r.name, r.streak, r.best, r.me])).toEqual([
       [1, "long", 9, 9, false],
       [2, "tieNew", 4, 6, true],
@@ -110,13 +111,13 @@ describe("globalBoard", () => {
   it("keeps the board 10 s for every viewer (#93), and drops this isolate's copy when a player is renamed", async () => {
     const today = 900;
     const { player: shy } = await makePlayer("shy");
-    await setStreak(shy.id, 5, 5, today);
+    await addStreak(shy.id, today, 5);
     forgetBoards();
-    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
+    expect((await globalBoard(env, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     const late = (await makePlayer("late")).player;
-    await setStreak(late.id, 8, 8, today);
-    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
+    await addStreak(late.id, today, 8);
+    expect((await globalBoard(env, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["shy"]);
     await saveProfile(db, shy, { name: "bold" }, async () => false);
-    expect((await globalBoard(db, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late", "bold"]);
+    expect((await globalBoard(env, null, today, noon(today))).streaks.map((r) => r.name)).toEqual(["late", "bold"]);
   });
 });

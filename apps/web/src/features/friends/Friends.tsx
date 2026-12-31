@@ -12,7 +12,7 @@ import { Button, Card, Logo, Segmented, Spinner } from "../../shared/ui/ui";
 import { AccountButton, MergeConfirm, type SignedIn, finishGoogle } from "../account";
 import { copyText, shareOrCopy } from "../../shared/share/share";
 import { ensureProfile } from "../../shared/player/player";
-import { friendUrl, lastSeenLabel, social, todayLabel } from "./social";
+import { friendUrl, lastSeenLabel, social, scoreLabel } from "./social";
 import { getIdentity, saveIdentity } from "../../shared/player/identity";
 import { ROUTES } from "../../shared/routing/routes";
 
@@ -301,7 +301,7 @@ function GlobalBoards({ board }: { board: Leaderboard }) {
         ) : (
           <ol className="space-y-2">
             {board.top.map((row) => (
-              <LeaderboardRow key={row.id} rank={row.rank} photoUrl={row.photoUrl} name={row.name} me={row.me} right={todayLabel(row.found)} />
+              <LeaderboardRow key={row.id} rank={row.rank} photoUrl={row.photoUrl} name={row.name} me={row.me} right={scoreLabel(row.score)} />
             ))}
           </ol>
         )}

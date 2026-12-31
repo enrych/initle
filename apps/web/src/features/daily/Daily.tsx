@@ -10,7 +10,7 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
 import { AccountButton } from "../account";
-import { checkDailyEntry, finishDailyGame, loadDailyToday, startDailyGame } from "./daily-api";
+import { checkDailyEntry, loadDailyToday, loadEndedDailyGame, startDailyGame } from "./daily-api";
 import { keepDailyEntries, resumeDailyEntries } from "./daily-entries";
 import { DailyResultView, NextDaily, celebrateStreak } from "./DailyResult";
 import { useStreakStatus } from "./streak";
@@ -71,9 +71,10 @@ function useDaily() {
     start: () => load(startDailyGame).catch((e: unknown) => toast(errorMessage(e, "Couldn't start the Daily. Try again."), "bad")),
     finish: (day: number) =>
       attempt(async () => {
-        const result = await finishDailyGame(day);
-        setLoaded({ today: { status: "ended", result }, clockOffset: 0 });
-        celebrateStreak(result.streak);
+        const game = await loadEndedDailyGame(day);
+        if (game.status !== "ended") throw new Error("The Daily hasn't ended yet. Try again.");
+        setLoaded({ today: game, clockOffset: 0 });
+        celebrateStreak(game.result.streak);
       }),
   };
 }

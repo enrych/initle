@@ -59,7 +59,7 @@ async function insertPlayerRow(db: D1Database, row: { code: string; accountId: s
 }
 
 function newPlayerRow(id: number, accountId: string, code: string, name: string): Player {
-  return { id, account_id: accountId, friend_code: code, name, photo_url: null, current_streak: 0, best_streak: 0, last_daily_date: null, time_zone: null, signed_in: 0 };
+  return { id, account_id: accountId, friend_code: code, name, photo_url: null, time_zone: null, signed_in: 0 };
 }
 
 let codeLength = { length: FRIEND_CODE_SHORT_LENGTH, checkedAt: 0 };

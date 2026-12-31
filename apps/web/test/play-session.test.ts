@@ -2,8 +2,8 @@ import type { EntryResult } from "@initle/core/client";
 import { describe, expect, it } from "vitest";
 import { type PlaySession, createPlaySession, foundEntries, notCountedEntries } from "../src/shared/play/play-session";
 
-const PATTINSON = { nameId: 1, name: "Robert Pattinson", spelling: "Robert Pattinson" };
-const PLANT = { nameId: 2, name: "Robert Plant", spelling: "Robert Plant" };
+const PATTINSON = { entityId: 1, label: "Robert Pattinson", alias: "Robert Pattinson" };
+const PLANT = { entityId: 2, label: "Robert Plant", alias: "Robert Plant" };
 const ACCEPTED_PATTINSON = { result: "accepted", ...PATTINSON, receipt: "pattinson-receipt" } as const;
 const ACCEPTED_PLANT = { result: "accepted", ...PLANT, receipt: "plant-receipt" } as const;
 const NOT_COUNTED = { result: "not_counted", receipt: "not-counted-receipt" } as const;
@@ -220,6 +220,6 @@ describe("a game picked up again", () => {
     const session = createPlaySession(async () => ACCEPTED_PATTINSON, before);
     expect(session.state.get().entries).toEqual(before);
     await enter(session, "Robert Pattinson");
-    expect(foundEntries(session.state.get().entries).map((entry) => entry.name)).toEqual(["Robert Pattinson", "Robert Plant"]);
+    expect(foundEntries(session.state.get().entries).map((entry) => entry.label)).toEqual(["Robert Pattinson", "Robert Plant"]);
   });
 });

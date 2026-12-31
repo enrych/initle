@@ -1,11 +1,11 @@
 // Streak reminders (#91): who is due, and what is sent, through the whole chain of queue messages.
-import type { PushMessage } from "@initle/core";
+import { type PushMessage, dateDay } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { allZones, validZone } from "../src/platform/time-zones";
 import type { Subscription } from "../src/push/push";
 import { deliverReminders, dueZones, findDuePlayers, handleReminder, PER_MESSAGE, queueReminders, type ReminderMessage, SUBS_PER_PLAYER, ZONES_PER_MESSAGE, zonesWithStreaks } from "../src/reminders/reminders";
-import { db, explain, makePlayer, orm, sqlOf } from "./helpers";
+import { addDailyGame, addStreak, db, explain, makePlayer, orm, sqlOf } from "./helpers";
 
 const INDIA = validZone("Asia/Kolkata")!;
 const H = 3_600_000;
@@ -13,7 +13,8 @@ const H = 3_600_000;
 /** A player in `zone` whose streak of `streak` last played the Daily of `lastPlayed`, with `subs` push subscriptions. */
 async function streaker(zone: string, streak: number, lastPlayed: string, opts: { subs?: number } = {}) {
   const { player } = await makePlayer();
-  await db.prepare("UPDATE players SET time_zone = ?, current_streak = ?, best_streak = ?, last_daily_date = ? WHERE id = ?").bind(zone, streak, streak, lastPlayed, player.id).run();
+  await db.prepare("UPDATE players SET time_zone = ? WHERE id = ?").bind(zone, player.id).run();
+  await addStreak(player.id, dateDay(lastPlayed), streak);
   for (let i = 0; i < (opts.subs ?? 1); i++) {
     await db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES (?, ?, 'k', 'a', ?)").bind(`https://fcm.googleapis.com/${player.account_id}/${i}`, player.id, i).run();
   }
@@ -77,7 +78,7 @@ describe("streak reminders", () => {
     // The next hour, the zone is no longer due.
     expect((await run(now + H)).sent).toEqual([]);
     // The next day (played the 10th, not yet the 11th) it goes out again, and to who had played on the 10th.
-    await db.prepare("UPDATE players SET last_daily_date = ?, current_streak = 7 WHERE id = ?").bind("2027-06-10", due).run();
+    await addDailyGame(due, dateDay("2027-06-10"));
     expect((await run(now + 24 * H)).players).toEqual([due, playedToday]);
   });
 
@@ -85,7 +86,7 @@ describe("streak reminders", () => {
     const at = Date.parse("2027-07-01T15:00:00Z");
     const a = await streaker(INDIA, 6, "2027-06-30");
     const playedSince = await streaker(INDIA, 3, "2027-06-30");
-    await db.prepare("UPDATE players SET last_daily_date = ?, current_streak = 4 WHERE id = ?").bind("2027-07-01", playedSince).run();
+    await addDailyGame(playedSince, dateDay("2027-07-01"));
     const sent: Sent[] = [];
     const acks: string[] = [];
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -123,11 +124,13 @@ describe("streak reminders", () => {
     expect((await findDuePlayers(orm, page, 2)).map((r) => r.id)).toEqual(ids.slice(2, 4));
   });
 
-  it("read one range of players_last_daily_zone per page, never a scan", async () => {
+  it("read the date's games from the page's cursor on, never a scan of the games or the players", async () => {
     const page = { type: "page", at: 0, zone: INDIA, date: "2027-06-19", after: 0 } as const;
     const plan = (await explain(sqlOf(findDuePlayers(orm, page, 40)))).join("\n");
-    expect(plan).toMatch(/SEARCH q USING (COVERING )?INDEX players_last_daily_zone \(last_daily_date=\? AND time_zone=\? AND rowid>\?\)/);
-    expect(plan).not.toMatch(/SCAN q/);
-    expect((await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n")).toMatch(/SEARCH q (EXISTS )?USING COVERING INDEX players_last_daily_zone \(last_daily_date=\? AND time_zone=\?\)/);
+    expect(plan).toMatch(/SEARCH g USING COVERING INDEX daily_games_daily_date \(daily_date=\? AND player_id>\?\)/);
+    expect(plan).not.toMatch(/SCAN/);
+    const zonesPlan = (await explain(sqlOf(zonesWithStreaks(orm, [INDIA], "2027-06-19")))).join("\n");
+    expect(zonesPlan).toMatch(/SEARCH g USING COVERING INDEX daily_games_daily_date \(daily_date=\?\)/);
+    expect(zonesPlan).not.toMatch(/SCAN players/);
   });
 });

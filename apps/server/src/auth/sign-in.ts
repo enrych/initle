@@ -4,11 +4,11 @@
 // Each provider lives in its own module and only has to turn a login into a stable account id (`subject`);
 // everything after that is shared here.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER, type PendingSignIn, type SignInProvider } from "@initle/core";
-import { QueryBuilder, type SQLiteColumn, alias, and, eq, exists, friends, identities, isNotNull, notExists, or, players, sql } from "@initle/db";
+import { QueryBuilder, type SQLiteColumn, alias, and, dailyGames, eq, exists, friends, identities, notExists, or, players, sql } from "@initle/db";
 import { type Database, database } from "@initle/db/d1";
 import { photoColumns } from "../players/photo";
 import { carriedFriendCount, moveFriends } from "../players/friends";
-import { streakOnOwnDate } from "../players/player";
+import { loadStreak, streakOnOwnDate } from "../daily/streak";
 import type { Player } from "../players/player";
 /** A guest account folded into a signed-in one (analytics aliases `from` to `into`). Account ids, not friend codes. */
 export type Merge = { from: string; into: string };
@@ -122,7 +122,8 @@ function hasNoSignIn(guestId: number | SQLiteColumn) {
 /** The `players` row being read has friends, or has played a Daily (a streak, alive or not). */
 function hasProgress() {
   const friend = new QueryBuilder().select({ one: sql`1` }).from(friends).where(eq(friends.player_id, players.id));
-  return or(exists(friend), isNotNull(players.last_daily_date))!;
+  const game = new QueryBuilder().select({ one: sql`1` }).from(dailyGames).where(eq(dailyGames.player_id, players.id));
+  return or(exists(friend), exists(game))!;
 }
 
 /** Delete the guest player `guestId` unless it has a saved sign-in. Checked again here, in the batch: a sign-in saved to the guest since it was read keeps it. */
@@ -132,14 +133,14 @@ const deleteGuestWithoutSignIn = (orm: Database, guestId: number) => orm.delete(
 export async function describePendingSignIn(db: D1Database, provider: SignInProvider, subject: string, guestId: number): Promise<PendingSignIn | null> {
   const orm = database(db);
   const account = await orm
-    .select({ id: players.id, name: players.name, ...photoColumns(players), current_streak: players.current_streak, last_daily_date: players.last_daily_date, time_zone: players.time_zone })
+    .select({ id: players.id, name: players.name, ...photoColumns(players), time_zone: players.time_zone })
     .from(identities)
     .innerJoin(players, eq(players.id, identities.player_id))
     .where(and(eq(identities.provider, provider), eq(identities.subject, subject)))
     .get();
   if (!account) return null;
-  const [carried] = await carriedFriendCount(orm, guestId, account.id);
-  return { account: { name: account.name, photoUrl: account.photo_url, streak: streakOnOwnDate(account, Date.now()) }, friends: carried?.n ?? 0 };
+  const [[carried], streak] = await Promise.all([carriedFriendCount(orm, guestId, account.id), loadStreak(orm, account.id)]);
+  return { account: { name: account.name, photoUrl: account.photo_url, streak: streakOnOwnDate(streak, account.time_zone, Date.now()) }, friends: carried?.n ?? 0 };
 }
 
 const findIdentityOwner = (orm: Database, provider: SignInProvider, subject: string): Promise<Account | undefined> =>

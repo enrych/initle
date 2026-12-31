@@ -8,7 +8,7 @@ import { PHONE, TV } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { type RoomBot, joinRoom, seatBots } from "../support/room-bot";
 import { newToken } from "../support/api";
-import { type SeededName, namesTypedAsShown, readPlayableNames } from "../support/seeded-names";
+import { type SeededAlias, labelsTypedAsShown, readPlayableAliases } from "../support/seeded-names";
 
 /** Longer than a sped-up round and its reveal, with room for a busy machine. */
 const PHASE_TIMEOUT_MS = 30_000;
@@ -42,13 +42,13 @@ const roundOf = (view: RoundsView) => view.round!;
 const scores = (view: RoundsView) => Object.fromEntries(view.players.map((player) => [player.name, player.score]));
 
 /** Two different names typed as shown for the round's initials. */
-function namesFor(names: SeededName[], initials: string): [string, string] {
-  const [first, second] = namesTypedAsShown(names, initials).map((name) => name.name);
+function namesFor(aliases: SeededAlias[], initials: string): [string, string] {
+  const [first, second] = labelsTypedAsShown(aliases, initials);
   return [first!, second!];
 }
 
 test("a room game: two rounds scored 1 + the players who missed each name, the stage screen showing no answers until the reveal", async ({ baseURL, newContext, shot }) => {
-  const names = await readPlayableNames();
+  const names = await readPlayableAliases();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(baseURL!);
   await page.getByLabel("Your name").fill("Ana");
@@ -71,8 +71,8 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   const first = roundOf(await ben.waitForView((view) => view.phase === "round", "round 1"));
   const [shared, bensOwn] = namesFor(names, first.initials);
   await browserFinds(page, first.initials, shared);
-  expect(await botEnters(ben, shared)).toMatchObject({ result: "accepted", name: shared });
-  expect(await botEnters(ben, bensOwn)).toMatchObject({ result: "accepted", name: bensOwn });
+  expect(await botEnters(ben, shared)).toMatchObject({ result: "accepted", label: shared });
+  expect(await botEnters(ben, bensOwn)).toMatchObject({ result: "accepted", label: bensOwn });
   expect(await botEnters(cy, "Zq Xvkjqwzp")).toMatchObject({ result: "not_counted" });
   await expect(page.getByRole("listitem", { name: "Ben: 2" })).toBeVisible();
   await expect(tv.getByRole("listitem", { name: "Ben: 2" }), "the TV shows each player's count").toBeVisible();
@@ -86,7 +86,7 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   await expect(namesFound, "round 1's reveal").toBeVisible({ timeout: PHASE_TIMEOUT_MS });
   await page.getByRole("button", { name: "Pause game" }).click();
   const firstReveal = await ben.waitForView((view) => view.phase === "reveal" && view.paused !== null, "round 1's reveal, paused");
-  expect(firstReveal.reveal!.names.map(({ name, points }) => [name, points]).sort()).toEqual([[bensOwn, 3], [shared, 2]].sort());
+  expect(firstReveal.reveal!.names.map(({ label, points }) => [label, points]).sort()).toEqual([[bensOwn, 3], [shared, 2]].sort());
   expect(scores(firstReveal)).toEqual({ Ana: 2, Ben: 5, Cy: 0 });
   await expect(namesFound.getByRole("listitem")).toHaveCount(2);
   await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([`${shared}Shouldn't count`]);

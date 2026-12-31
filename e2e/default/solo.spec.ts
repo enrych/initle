@@ -4,13 +4,13 @@
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableSpellings } from "../support/seeded-names";
+import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
 
 /** Longer than the sped-up game, with room for a busy machine. */
 const GAME_OVER_TIMEOUT_MS = 40_000;
 
 test("Solo: a timed game on random initials, then the reveal and a report from it", async ({ baseURL, newContext, shot }) => {
-  const spellings = await readPlayableSpellings();
+  const aliases = await readPlayableAliases();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/solo`);
   await page.getByRole("radio", { name: "60" }).click();
@@ -18,7 +18,7 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
 
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
   const initials = (await board.getAttribute("aria-label"))!.replaceAll(" ", "");
-  const { toFind, misspelt, bestKnownOther } = pickNames(spellings, initials);
+  const { toFind, misspelt, bestKnownOther } = pickNames(aliases, initials);
   const input = page.getByRole("textbox", { name: `A name that fits ${initials.split("").join(" ")}` });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
   const announcement = page.getByRole("main").getByRole("status");

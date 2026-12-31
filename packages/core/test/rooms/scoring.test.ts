@@ -45,7 +45,7 @@ describe("a name scores 1 + the players in the round who didn't find it", () => 
   it("a player is credited once per name in a round, and again in a later round", () => {
     const sim = playing();
     sim.find("p1", NAMES.breakingBad);
-    sim.find("p1", { ...NAMES.breakingBad, name: "breaking bad" });
+    sim.find("p1", { ...NAMES.breakingBad, alias: "breaking bad" });
     expect(sim.round.finds.p1).toEqual([NAMES.breakingBad]);
     sim.endRound();
     sim.endReveal();
