@@ -23,12 +23,22 @@ export const maxTypoEdits = (typedKey: string) => (typedKey.length >= TWO_EDITS_
  * of the same match key are one spelling, whose best-known entity is the one offered.
  */
 export function correctionOf<T extends TypoCandidate>(typedKey: string, candidates: readonly T[]): T | null {
-  const close = candidates.map((candidate) => ({ candidate, edits: editsBetween(typedKey, candidate.matchKey) })).filter(({ candidate, edits }) => isCloseEnough(typedKey, candidate.matchKey, edits));
-  const ranked = close.sort((a, b) => a.edits - b.edits || (b.candidate.wikipediaViews ?? -1) - (a.candidate.wikipediaViews ?? -1));
+  const ranked = closeCandidates(typedKey, candidates).sort((a, b) => a.edits - b.edits || (b.candidate.wikipediaViews ?? -1) - (a.candidate.wikipediaViews ?? -1));
   const [closest] = ranked;
   if (!closest) return null;
   const isTied = ranked.some(({ candidate, edits }) => edits === closest.edits && candidate.matchKey !== closest.candidate.matchKey);
   return isTied ? null : closest.candidate;
+}
+
+/** The candidates close enough to be what `typedKey` was meant as, with their edits: an initials may have 100,000. */
+function closeCandidates<T extends TypoCandidate>(typedKey: string, candidates: readonly T[]): { candidate: T; edits: number }[] {
+  const maxEdits = maxTypoEdits(typedKey);
+  const close: { candidate: T; edits: number }[] = [];
+  for (const candidate of candidates) {
+    const edits = editsBetween(typedKey, candidate.matchKey, maxEdits);
+    if (isCloseEnough(typedKey, candidate.matchKey, edits)) close.push({ candidate, edits });
+  }
+  return close;
 }
 
 function isCloseEnough(typedKey: string, aliasKey: string, edits: number): boolean {
@@ -39,20 +49,33 @@ function isCloseEnough(typedKey: string, aliasKey: string, edits: number): boole
   return edits >= 1 && edits <= maxTypoEdits(typedKey);
 }
 
-/** How many edits turn `from` into `to`: a letter dropped, added or replaced, or two neighbours swapped (optimal string alignment). */
-export function editsBetween(from: string, to: string): number {
+/**
+ * How many edits turn `from` into `to`: a letter dropped, added or replaced, or two neighbours swapped (optimal string
+ * alignment). Past `max` it stops counting and returns some number above `max`: a typo check needs no more.
+ */
+export function editsBetween(from: string, to: string, max = Infinity): number {
+  const lengthApart = Math.abs(from.length - to.length);
+  if (lengthApart > max) return lengthApart;
   let twoBack: number[] = [];
   let previous = Array.from({ length: to.length + 1 }, (_, column) => column);
+  let previousLeast = 0;
   for (let row = 1; row <= from.length; row++) {
     const current = [row];
+    let least = row;
     for (let column = 1; column <= to.length; column++) {
       const isSame = from[row - 1] === to[column - 1];
       const isSwap = row > 1 && column > 1 && from[row - 1] === to[column - 2] && from[row - 2] === to[column - 1];
       const edited = Math.min(previous[column]! + 1, current[column - 1]! + 1, previous[column - 1]! + (isSame ? 0 : 1));
-      current.push(isSwap ? Math.min(edited, twoBack[column - 2]! + 1) : edited);
+      const edits = isSwap ? Math.min(edited, twoBack[column - 2]! + 1) : edited;
+      current.push(edits);
+      least = Math.min(least, edits);
     }
+    // Every later cell builds on this row or, by a swap, on the one before it plus an edit: none can come back within max.
+    const leastAhead = Math.min(least, previousLeast + 1);
+    if (leastAhead > max) return leastAhead;
     twoBack = previous;
     previous = current;
+    previousLeast = least;
   }
   return previous[to.length]!;
 }

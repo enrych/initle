@@ -24,6 +24,21 @@ describe("TtlCache", () => {
     expect([cache.get("a"), cache.get("b"), cache.get("c")]).toEqual([1, undefined, 3]);
   });
 
+  it("keeps the values' total weight within its limit, dropping the least recently used, and never keeps one heavier than that", () => {
+    const cache = new TtlCache<string, string>({ ttlMs: 60_000, maxEntries: 10, weight: { of: (value) => value.length, max: 5 } });
+    cache.set("a", "aa");
+    cache.set("b", "bb");
+    cache.get("a");
+    cache.set("c", "cc");
+    expect([cache.get("a"), cache.get("b"), cache.get("c")]).toEqual(["aa", undefined, "cc"]);
+    cache.set("a", "a");
+    cache.set("d", "dd");
+    expect([cache.get("a"), cache.get("c"), cache.get("d")]).toEqual(["a", "cc", "dd"]);
+    cache.set("e", "eeeeee");
+    expect(cache.has("e")).toBe(false);
+    expect(cache.size).toBe(3);
+  });
+
   it("loads a miss once for concurrent callers, stores it, and reloads on request", async () => {
     const cache = new TtlCache<string, number>({ ttlMs: 60_000, maxEntries: 2 });
     let loads = 0;

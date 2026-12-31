@@ -10,6 +10,7 @@ import { ENTITY_QUERIES, initialsByIds, initialsByTexts } from "../src/names/ent
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { findOfferedLetters } from "../src/names/offered-letters";
+import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
 import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
 
@@ -71,7 +72,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const plans: Record<string, string> = {};
     const queries = {
       entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift"),
-      typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials, ["tay", "lorswift"], { min: 9, max: 11 }),
+      typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
       famousEntities: ENTITY_QUERIES.famousEntities(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
       highestInitialsId: ENTITY_QUERIES.highestInitialsId(orm),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
@@ -88,9 +89,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       for (const step of plan) expect(`${name}: ${step}`).not.toMatch(/SCAN (entities|entity_aliases|initials)\b/);
     }
     expect(plans.entityNamed).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\? AND match_key=\?\)/);
-    // Typo candidates come off the trigram index, each alias then read by its id.
-    expect(plans.typoCandidates).toMatch(/SCAN entity_aliases_trigram VIRTUAL TABLE INDEX/);
-    expect(plans.typoCandidates).toMatch(/SEARCH entity_aliases USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    // Typo candidates are the initials' aliases off their index, each one's entity by its id.
+    expect(plans.typoCandidates).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
+    expect(plans.typoCandidates).toMatch(/SEARCH e USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // The famous read takes the initials' aliases off their index, and each one's entity by its id.
     expect(plans.famousEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.famousEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
@@ -117,10 +118,14 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     } satisfies Record<string, Entry>;
     const results: Record<string, string> = {};
     const cost: Record<string, Awaited<ReturnType<typeof costOf>>> = {};
+    // A miss's first check under its initials reads their aliases (cold); the next reads none of them (warm).
     for (const [name, entry] of Object.entries(entries)) {
+      forgetTypoCandidates();
+      cost[`${name}Cold`] = await costOf((on) => checkEntry(on, entry));
       results[name] = (await checkEntry(db, entry)).result;
       cost[name] = await costOf((on) => checkEntry(on, entry));
     }
+    const crowdedCandidates = await ENTITY_QUERIES.typoCandidates(orm, crowded.initials);
     const { notCountedCrowded, ...others } = results;
     // In initials this crowded, a made-up entry may well be a slip of some alias.
     expect(notCountedCrowded).not.toBe("accepted");
@@ -160,18 +165,22 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // For comparison only: what one scan of the aliases costs.
     const fullScan = (await db.prepare("SELECT COUNT(*) FROM entity_aliases WHERE alias LIKE '%zz%'").all()).meta.rows_read;
 
+    const coldMs = (entry: Entry) => averageMs(5, () => (forgetTypoCandidates(), checkEntry(db, entry)));
     const ms = {
       accepted: await averageMs(200, () => checkEntry(db, entries.accepted)),
+      correctedCold: await coldMs(entries.corrected),
       corrected: await averageMs(200, () => checkEntry(db, entries.corrected)),
       notCounted: await averageMs(200, () => checkEntry(db, entries.notCountedNothingNear)),
-      notCountedCrowded: await averageMs(50, () => checkEntry(db, entries.notCountedCrowded)),
+      notCountedCrowdedCold: await coldMs(entries.notCountedCrowded),
+      notCountedCrowded: await averageMs(200, () => checkEntry(db, entries.notCountedCrowded)),
       famousMissed: await averageMs(100, () => famousMissed(db, crowded.initials, found)),
       famousMissedSmall: await averageMs(100, () => famousMissed(db, NAMESAKE_INITIALS, [])),
       drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),
     };
 
     // Printed for the PR: the plans, what each read cost and the timings (local D1, so mostly the per-query overhead).
-    console.info(JSON.stringify({ entities: ENTITIES, aliases, initials: initials.n, playable: playable.n, seedMs: Math.round(seedMs), crowded, plans, cost, fullScan, avgMs: ms }, null, 2));
+    const crowdedSpellings = { count: crowdedCandidates.length, chars: crowdedCandidates.reduce((sum, c) => sum + c.matchKey.length + c.label.length, 0) };
+    console.info(JSON.stringify({ entities: ENTITIES, aliases, initials: initials.n, playable: playable.n, seedMs: Math.round(seedMs), crowded, crowdedSpellings, plans, cost, fullScan, avgMs: ms }, null, 2));
 
     // Three rows per alias: its entity twice (once by the live filter, once for its label and views), and its class.
     const READS_PER_ALIAS = 3 * READS_PER_ROW;
@@ -180,11 +189,14 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Every entity that has the alias is read, to credit the best known.
     expect(cost.acceptedAmongNamesakes!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * (NAMESAKES + 1));
     // An entry that can't be a name, or whose pieces no alias has, costs the exact check alone.
-    for (const name of ["notCountedNothingNear", "notCountedLongestSearched", "notCountedLongestEntry"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW + SETTINGS_READS);
-    for (const name of ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedLongestSearched"]) expect(cost[name], name).toMatchObject({ n: 3 });
-    // The trigram index can't tell initials apart: every alias holding a piece of the entry is read and then dropped
-    // unless it is under the round's initials. Bounded by the pieces' commonness, never a scan of the aliases.
-    for (const name of ["corrected", "notCountedCrowded"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 4);
+    expect(cost.notCountedLongestEntry!.rowsRead).toBeLessThanOrEqual(READS_PER_ROW);
+    // A miss that could be a typo reads the initials' aliases on its first check, and their entities: never more.
+    const MISSES = ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedCrowded", "notCountedLongestSearched"];
+    for (const name of MISSES) expect(cost[`${name}Cold`], name).toMatchObject({ n: 3 });
+    expect(cost.notCountedCrowdedCold!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * crowded.aliases);
+    // Then only the exact check and the settings: the typo is ranked in memory.
+    for (const name of MISSES) expect(cost[name], name).toMatchObject({ n: 2 });
+    for (const name of MISSES) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW + SETTINGS_READS);
     // The famous read reads every alias under the initials with its entity, whatever was found: never the whole table.
     for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ALIAS * crowded.aliases);
     expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * smallAliases.n);

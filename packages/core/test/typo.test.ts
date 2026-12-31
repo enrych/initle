@@ -12,6 +12,18 @@ describe("editsBetween", () => {
     expect(editsBetween("pattinson", "pattinson")).toBe(0);
     expect(editsBetween("schwarzenegger", "shwarzeneger")).toBe(2);
   });
+
+  it("counts exactly up to a most, and past it says only that it is more", () => {
+    const pairs = [["pattinson", "pattinosn"], ["schwarzenegger", "shwarzeneger"], ["stallone", "stlaone"], ["maria", "dunes"], ["abcdef", "badcfe"], ["paris", "parisian"]];
+    for (const [from, to] of pairs) {
+      const edits = editsBetween(from!, to!);
+      for (const max of [0, 1, 2, 3]) {
+        const bounded = editsBetween(from!, to!, max);
+        if (edits <= max) expect(bounded, `${from} ${to} ${max}`).toBe(edits);
+        else expect(bounded, `${from} ${to} ${max}`).toBeGreaterThan(max);
+      }
+    }
+  });
 });
 
 describe("a typo's length", () => {

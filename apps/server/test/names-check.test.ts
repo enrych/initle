@@ -1,8 +1,9 @@
 // Answer checking, famous missed and the review queue (#272), through the names feature's public functions, on
 // made-up entities under initials no seeded entity has.
 import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
+import { TYPO_CANDIDATES_TTL_MS, forgetTypoCandidates } from "../src/names/typo-candidates";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { dailyGame } from "../src/names/entry-receipt";
 import { recordReport } from "../src/names/review-queue";
@@ -24,8 +25,10 @@ const corrected = (name: string) => ({ result: "corrected", name });
 
 const reviews = () => db.prepare("SELECT initials, entry, reason, entity_id, occurrences, decision FROM entry_reviews ORDER BY reason, initials, entry, entity_id").all().then((r) => r.results);
 
-// One database for the whole file: each test removes what it added.
+// One database for the whole file: each test removes what it added, and what this isolate kept of it.
 afterEach(async () => {
+  forgetTypoCandidates();
+  vi.useRealTimers();
   await db.batch([
     db.prepare("DELETE FROM entry_reviews"),
     db.prepare("DELETE FROM entity_aliases WHERE initials_id IN (SELECT id FROM initials WHERE initials GLOB 'Q*' OR initials GLOB 'X*')"),
@@ -92,7 +95,7 @@ describe("an entry that spells an alias", () => {
 });
 
 describe("a misspelt entry, typo suggestions off", () => {
-  it("is not counted, and the trigram index is never read", async () => {
+  it("is not counted, and the initials' aliases are never read", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     const { db: counted, trips } = countingDb(db);
     expect(await check(counted, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
@@ -148,6 +151,24 @@ describe("a misspelt entry", () => {
     expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
   });
 
+  it("is corrected to a spelling's entity with views over one added by hand", async () => {
+    await addEntity("Qarla Xentek", null);
+    await addEntity("Qarla-Xentek", OBSCURE);
+    expect(await check(db, "QX", "Qarla Xentec")).toEqual(corrected("Qarla-Xentek"));
+  });
+
+  it("is not corrected when the best-known entity spelt so has the spelling as an alternate name, though a lesser one has it as its label", async () => {
+    await addEntity("Hippo Quillon", WELL_KNOWN, ["Qarla Xentek"]);
+    await addEntity("Qarla Xentek", OBSCURE);
+    expect(await check(db, "QX", "Qarla Xentec")).toEqual(NOT_COUNTED);
+  });
+
+  it("is not corrected when an alternate name is as close as a label", async () => {
+    await addEntity("Qarla Xentek", WELL_KNOWN);
+    await addEntity("Hippo Quillon", OBSCURE, ["Qarlo Xentek"]);
+    expect(await check(db, "QX", "Qarle Xentek")).toEqual(NOT_COUNTED);
+  });
+
   it("is never corrected from the start of a name, nor to or from four letters or fewer", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     await addEntity("Qxyz", WELL_KNOWN);
@@ -168,11 +189,28 @@ describe("a misspelt entry", () => {
     expect(await check(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
   });
 
-  it("takes three D1 trips when nothing matched exactly: the match, the settings, the typo lookup", async () => {
+  it("takes three D1 trips on the initials' first miss (the match, the settings, their aliases), then two that read no alias", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
-    const { db: counted, trips } = countingDb(db);
-    await check(counted, "QX", "Quill Xavyer");
-    expect(trips.n).toBe(3);
+    const first = countingDb(db);
+    await check(first.db, "QX", "Quill Xavyer");
+    expect(first.trips.n).toBe(3);
+    const next = countingDb(db);
+    expect(await check(next.db, "QX", "Quil Xavier")).toEqual(corrected("Quill Xavier"));
+    expect(next.trips.n).toBe(2);
+    expect(next.trips.rowsRead).toBeLessThan(20);
+  });
+
+  it("keeps the initials' aliases for a while: a change to them is offered once that is up", async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    const id = await addEntity("Quill Xavier", WELL_KNOWN);
+    expect(await check(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
+    await db.prepare("UPDATE entity_aliases SET deleted_at = 1 WHERE id = ?").bind(await aliasIdOf(id, "Quill Xavier", "QX")).run();
+    await addEntity("Quintus Xeno", WELL_KNOWN);
+    vi.setSystemTime(Date.now() + TYPO_CANDIDATES_TTL_MS - 1);
+    expect(await check(db, "QX", "Quintus Xemo")).toEqual(NOT_COUNTED);
+    vi.setSystemTime(Date.now() + 1);
+    expect(await check(db, "QX", "Quintus Xemo")).toEqual(corrected("Quintus Xeno"));
+    expect(await check(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
   });
 
   it("is looked up only from 5 to 40 letters", async () => {

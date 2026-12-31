@@ -1,14 +1,21 @@
 // The per-isolate caches: each entry is fresh for `ttlMs`, at most `maxEntries` are kept, and the least recently used
 // goes first. Per isolate only: every Worker instance keeps its own copy.
-import { setBounded } from "@initle/core";
 
-type Entry<V> = { value: V; at: number };
+type Entry<V> = { value: V; at: number; weight: number };
+
+type CacheOptions<V> = {
+  ttlMs: number;
+  maxEntries: number;
+  /** Also keep the values' total weight (`of` each) at most `max`: for values whose size varies by far. */
+  weight?: { of: (value: V) => number; max: number };
+};
 
 export class TtlCache<K, V> {
   private readonly entries = new Map<K, Entry<V>>();
   private readonly loading = new Map<K, Promise<V>>();
+  private totalWeight = 0;
 
-  constructor(private readonly options: { ttlMs: number; maxEntries: number }) {}
+  constructor(private readonly options: CacheOptions<V>) {}
 
   /** The value if it is fresh (and it becomes the most recently used), else undefined. */
   get(key: K): V | undefined {
@@ -24,8 +31,15 @@ export class TtlCache<K, V> {
     return this.entries.get(key)?.value;
   }
 
+  /** Store `value` as the most recently used, dropping the least recently used beyond the limits; one heavier than its limit alone is not kept. */
   set(key: K, value: V): void {
-    setBounded(this.entries, key, { value, at: Date.now() }, this.options.maxEntries);
+    this.delete(key);
+    const weight = this.options.weight?.of(value) ?? 0;
+    const maxWeight = this.options.weight?.max ?? Infinity;
+    if (weight > maxWeight) return;
+    this.entries.set(key, { value, at: Date.now(), weight });
+    this.totalWeight += weight;
+    while (this.entries.size > this.options.maxEntries || this.totalWeight > maxWeight) this.delete(this.entries.keys().next().value!);
   }
 
   /**
@@ -45,16 +59,18 @@ export class TtlCache<K, V> {
   }
 
   delete(key: K): void {
+    this.totalWeight -= this.entries.get(key)?.weight ?? 0;
     this.entries.delete(key);
   }
 
   /** Remove every entry whose value matches. */
   deleteWhere(matches: (value: V) => boolean): void {
-    for (const [key, entry] of this.entries) if (matches(entry.value)) this.entries.delete(key);
+    for (const [key, entry] of this.entries) if (matches(entry.value)) this.delete(key);
   }
 
   clear(): void {
     this.entries.clear();
+    this.totalWeight = 0;
   }
 
   /** Whether `key` has an entry, fresh or not. */
