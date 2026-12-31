@@ -13,10 +13,7 @@ import { LAST_ROOM_KEY } from "../../apps/web/src/features/room/lastRoom";
 import { initialsOf } from "../../apps/web/src/shared/ui/initials";
 import { readStored, storedFriendCode, storedMe, storedToken, type StoredIdentity } from "../support/storage";
 import { googleProfileOf } from "../support/stubs/google";
-
-const GUEST_LINE = "Guest · sign in to play on any device";
-
-const RESET_LINE = /^New initials at midnight · in (\d+ h )?\d+ m$|under a minute$/;
+import { avatarButton, openPlayWithFriends, pickName } from "../support/home";
 
 // One Google stand-in port for the Worker: the sign-in tests take turns on it.
 test.describe.configure({ mode: "default" });
@@ -44,40 +41,6 @@ async function openAsGuest(page: Page, baseURL: string) {
   return (await storedFriendCode(page))!;
 }
 
-test("Home: sign-in sits under the name field, below the logo; the Daily says when it resets", async ({ baseURL, newContext, shot }) => {
-  const page = await newDevice(newContext);
-  await page.goto(`${baseURL}/`);
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
-  await shot(page, "account-0-home");
-  const logo = page.getByRole("img", { name: "Initle" }).first();
-  await waitUntilStill(logo);
-  const button = (await page.getByRole("button", { name: "Sign in" }).boundingBox())!;
-  const logoBox = (await logo.boundingBox())!;
-  const nameField = (await page.getByRole("textbox").first().boundingBox())!;
-  expect(button.y).toBeGreaterThanOrEqual(logoBox.y + logoBox.height);
-  expect(button.y).toBeGreaterThanOrEqual(nameField.y + nameField.height);
-  await expect(page.getByText(GUEST_LINE)).toBeVisible();
-  await expect(page.getByText("How it works")).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "How it works" })).toHaveCount(0);
-  await expect(page.getByTestId("daily-reset")).toHaveText(RESET_LINE);
-});
-
-/** Waits until `element` stops moving: the logo drops in. */
-async function waitUntilStill(element: Locator) {
-  let lastY: number | undefined;
-  await expect
-    .poll(
-      async () => {
-        const y = (await element.boundingBox())?.y;
-        const isStill = y !== undefined && y === lastY;
-        lastY = y;
-        return isStill;
-      },
-      { intervals: [200] },
-    )
-    .toBe(true);
-}
-
 test("Google sign-in keeps the device's player; a second device switches to it", async ({ baseURL, newContext, shot, google: _google }) => {
   const a = await newDevice(newContext);
   const codeA = await openAsGuest(a, baseURL!);
@@ -89,7 +52,7 @@ test("Google sign-in keeps the device's player; a second device switches to it",
   await shot(a, "account-2-signed-in");
   await a.keyboard.press("Escape");
   await a.goto(`${baseURL}/`);
-  await expect(a.getByText("✓ Saved with Google")).toBeVisible();
+  await expect(a.getByRole("button", { name: "Your account" })).toBeVisible();
   await shot(a, "account-2b-home-signed-in", 800);
 
   const b = await newDevice(newContext);
@@ -122,7 +85,7 @@ test("a signed-in player's avatar is their Google photo, to a friend and in a ro
   await shot(friend, "avatar-1-friend-sees-photo");
 
   // In a room, the seat of a signed-in player shows the photo to everyone: here a TV that has no player at all.
-  await ada.goto(`${baseURL}/`);
+  await openPlayWithFriends(ada, baseURL!);
   await ada.getByRole("button", { name: "Create a room" }).click();
   await ada.waitForURL(isRoomUrl);
   await expectPhoto(ada.getByRole("img", { name }), photo);
@@ -214,7 +177,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
   await signInWithGoogle(a);
   const tokenA = await storedToken(a);
   // Something this device keeps besides the player: the room it was last in.
-  await a.goto(`${baseURL}/`);
+  await openPlayWithFriends(a, baseURL!);
   await a.getByRole("button", { name: "Create a room" }).click();
   await a.waitForURL(isRoomUrl);
   await expect(a.getByText("Invite friends")).toBeVisible();
@@ -239,7 +202,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
   await a.getByRole("button", { name: "Delete forever" }).click();
   expect((await deleted).status()).toBe(200);
   // The page starts again as a brand-new guest: new token, new player, nothing of A left on this device.
-  await expect(a.getByText(GUEST_LINE)).toBeVisible();
+  await expect(a.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect.poll(() => storedFriendCode(a), { message: "the device's new guest" }).not.toBe(codeA);
   expect((await readStored<StoredIdentity>(a, IDENTITY_KEY))!.token).not.toBe(tokenA);
   expect(await readStored(a, LAST_ROOM_KEY)).toBeNull();
@@ -256,8 +219,7 @@ test("deleting the account: confirmed, gone for everyone, and the device starts 
 
 test("over the new-player limit, a visitor quietly plays on as a guest without a player", async ({ baseURL, newContext }) => {
   const { page, problems } = await visitFromCappedIp(newContext, baseURL!);
-  await page.getByLabel("Your name").fill("Capped");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await pickName(page, "Capped");
   await page.goto(`${baseURL}/play`);
   await expect(page.getByRole("button", { name: "Create a room" })).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -280,7 +242,7 @@ async function visitFromCappedIp(newContext: NewContext, baseURL: string) {
     const problems = collectProblems(page);
     const firstMe = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/me" && res.request().method() === "GET");
     await page.goto(`${baseURL}/`);
-    await expect(page.getByLabel("Your name")).toBeVisible();
+    await expect(avatarButton(page)).toBeVisible();
     if ((await (await firstMe).json()) === null) return { page, problems };
     expect(minute(cappedAt), "the capped visitor's first visit made a player").not.toBe(minute(Date.now()));
     expect(attempt, "the limiter's minute ended before the first visit, every time").toBeLessThan(3);
@@ -318,8 +280,7 @@ test("GET /api/me never answers: after a few seconds every screen goes on in qui
   page.on("pageerror", (error) => crashes.push(error.message));
   await page.goto(`${baseURL}/friends`);
   await expect(page.getByText("Can't reach the server right now")).toBeVisible({ timeout: 10_000 });
-  await page.goto(`${baseURL}/`);
-  await page.getByLabel("Your name").fill("Slow");
+  await openPlayWithFriends(page, baseURL!);
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(isRoomUrl);
   await expect(page.getByText("Invite friends")).toBeVisible();

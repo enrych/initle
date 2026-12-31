@@ -25,7 +25,7 @@ export function DailyPage() {
   const daily = useDaily();
   const day = daily.loaded ? dayOf(daily.loaded.today) : null;
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6">
       <DailyHeader day={day} />
       {daily.error && <LoadFailed message={daily.error} onRetry={daily.retry} />}
       {!daily.error && !daily.loaded && (
@@ -101,7 +101,7 @@ function DailyHeader({ day }: { day: number | null }) {
           </span>
         )}
         <span className="whitespace-nowrap font-display text-2xl text-shadow-hard">{day === null ? "Daily" : `Daily #${day}`}</span>
-        <AccountButton compact className="ml-1" screen={day === null ? undefined : { dailyDate: dayDate(day) }} />
+        <AccountButton className="ml-1" screen={day === null ? undefined : { dailyDate: dayDate(day) }} />
       </div>
     </header>
   );

@@ -37,6 +37,9 @@ export const cachedMe = () => player.get();
 /** cachedMe, re-rendering when the server sends the player again. */
 export const useCachedMe = () => useExternalStore(player);
 
+/** The name this device plays under: the one picked here, else the server's for its player, else a suggested one. */
+export const nameToPlayAs = (): string => getIdentity().name || cachedMe()?.name || suggestName();
+
 /** This device now plays as `me`. */
 export function rememberPlayer(me: Me) {
   store.set(ME_KEY, me);

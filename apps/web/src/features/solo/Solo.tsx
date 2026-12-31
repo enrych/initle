@@ -46,7 +46,7 @@ export function SoloPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6">
       <SoloHeader />
       {stage.name === "setup" && (
         <SoloSetup

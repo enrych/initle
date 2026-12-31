@@ -33,7 +33,7 @@ const ANSWER_LABELS: Record<Exclude<EntryResult["result"], "corrected">, string>
 export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) {
   useFoundSound(foundEntries(play.entries).length);
   return (
-    <div className="flex flex-1 flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3">
       <Card className="space-y-3">
         {header}
         <Board initials={initials} />

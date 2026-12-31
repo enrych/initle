@@ -1,154 +1,132 @@
-import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetText, streakAtRiskText, type MyInvite } from "@initle/core/client";
+import { resetText, streakAtRiskText, type MyInvite } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { AccountLine } from "../account";
-import { FeedbackSheet } from "../feedback";
-import { Avatar } from "../../shared/ui/Avatar";
-import { errorMessage } from "../../shared/ui/errorMessage";
-import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
-import { roomPath, stagePath } from "../../shared/routing/routes";
-import { HowToPlay } from "../../shared/game/HowToPlay";
-import { toast } from "../../shared/ui/Toasts";
-import { Button, Logo, Modal, Spinner } from "../../shared/ui/ui";
+import { Link } from "react-router";
 import { api } from "../../shared/api/api";
+import { GAME_RULE } from "../../shared/game/example";
+import { GameExample } from "../../shared/game/GameExample";
+import { cachedMe } from "../../shared/player/player";
+import { ROUTES, roomPath } from "../../shared/routing/routes";
+import { useMidnight } from "../../shared/time/time";
+import { Avatar } from "../../shared/ui/Avatar";
+import { cn } from "../../shared/ui/cn";
+import { errorMessage } from "../../shared/ui/errorMessage";
+import { toast } from "../../shared/ui/Toasts";
+import { type StreakStatus, useStreakStatus } from "../daily";
 import { declineInvite, myInvites } from "../invites";
 import { onInviteMessage } from "../notifications";
-import { cachedMe, ensureProfile } from "../../shared/player/player";
-import { useInstall } from "../../shared/pwa/pwa";
-import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
-import { useStreakStatus } from "../daily";
-import { useMidnight } from "../../shared/time/time";
 import { findRecentRoom } from "../room";
+import { HomeFooter } from "./HomeFooter";
+import { TopBar } from "./TopBar";
 
-const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
+/** How often the time left to the next Daily is redrawn. */
+const DAILY_CLOCK_TICK_MS = 30_000;
 
+/**
+ * The game at a glance and every way into it. One column on phones; from tablets up, the rule, the example and the
+ * Daily on the left, the other ways to play on the right.
+ */
 export function Home() {
-  const navigate = useNavigate();
-  const initial = getIdentity();
-  const [name, setName] = useState(initial.name || cachedMe()?.name || suggestName());
-  const [savedName, setSavedName] = useState(initial.name);
-  const [saving, setSaving] = useState(false);
-  const dirty = name.trim() !== savedName;
+  const lastRoom = useRoomToRejoin();
+  const { invites, forgetInvite } = useInvites();
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 pt-3 safe-bottom md:max-w-4xl md:gap-8 md:px-8 md:pt-6">
+      <TopBar />
+      <main className="grid gap-5 md:grid-cols-2 md:gap-8">
+        {(lastRoom || invites.length > 0) && (
+          <div className="space-y-3 md:col-span-2">
+            {lastRoom && <RejoinCard code={lastRoom} />}
+            {invites.length > 0 && <InvitesStrip invites={invites} onDecline={forgetInvite} />}
+          </div>
+        )}
+        <div className="flex flex-col gap-4">
+          <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:text-left md:text-3xl">{GAME_RULE}</h1>
+          <GameExample />
+          <DailyButton />
+        </div>
+        <div className="flex flex-col gap-4">
+          <SoloCard />
+          <PlayWithFriendsCard />
+        </div>
+      </main>
+      <HomeFooter />
+    </div>
+  );
+}
 
-  /** Save on this device and, for players with a profile (friends, leaderboards), on the server. */
-  async function saveName() {
-    const clean = name.trim();
-    if (!clean) return toast(NAME_MISSING, "bad");
-    const before = getIdentity();
-    saveIdentity({ name: clean });
-    setSaving(true);
-    try {
-      if (cachedMe()) await ensureProfile();
-      setName(clean);
-      setSavedName(clean);
-      toast("Saved", "good");
-    } catch (e) {
-      saveIdentity({ name: before.name });
-      toast(errorMessage(e), "bad");
-    } finally {
-      setSaving(false);
-    }
-  }
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState<"create" | "join" | null>(null);
-  const [lastRoom, setLastRoom] = useState<string | null>(null);
+/** A room you were recently in that is still being played (closed tab, phone locked, crash), to go back to. */
+function useRoomToRejoin(): string | null {
+  const [room, setRoom] = useState<string | null>(null);
+  useEffect(() => {
+    const recent = findRecentRoom();
+    if (!recent) return;
+    api
+      .roomStatus(recent)
+      .then((status) => status.exists && status.phase !== "lobby" && setRoom(recent))
+      .catch(() => {});
+  }, []);
+  return room;
+}
+
+/** Open invites from friends: the fallback for devices without push (and a reminder for those with it). */
+function useInvites() {
   const [invites, setInvites] = useState<MyInvite[]>([]);
-
-  // Open invites from friends: the fallback for devices without push (and a reminder for those with it).
   useEffect(() => {
     if (!cachedMe()) return;
     const load = () => myInvites().then(setInvites).catch(() => {});
     load();
     return onInviteMessage(load);
   }, []);
+  const forgetInvite = (id: string) => setInvites((list) => list.filter((invite) => invite.id !== id));
+  return { invites, forgetInvite };
+}
 
-  // Offer to rejoin a room you were recently in (closed tab, phone locked, crash).
-  useEffect(() => {
-    const recent = findRecentRoom();
-    if (!recent) return;
-    api
-      .roomStatus(recent)
-      .then((s) => s.exists && s.phase !== "lobby" && setLastRoom(recent))
-      .catch(() => {});
-  }, []);
-
-  const persist = () => saveIdentity({ name: name.trim() });
-  const needName = () => {
-    if (name.trim()) return false;
-    toast(NAME_MISSING, "bad");
-    return true;
-  };
-
-  async function create() {
-    if (needName()) return;
-    persist();
-    setBusy("create");
-    try {
-      const { code } = await api.createRoom();
-      navigate(roomPath(code));
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function join(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (needName()) return;
-    if (code.length < ROOM_CODE_MIN_LENGTH) return toast(`Room codes are ${ROOM_CODE_MIN_LENGTH} letters or more`, "bad");
-    persist();
-    setBusy("join");
-    try {
-      const status = await api.roomStatus(code);
-      if (!status.exists) return toast(`No room called ${code}`, "bad");
-      if (status.full) return toast("That room is full", "bad");
-      navigate(roomPath(code));
-    } catch (err) {
-      toast(errorMessage(err), "bad");
-    } finally {
-      setBusy(null);
-    }
-  }
-
+/** The main way in: today's Daily, your streak, and when new initials come. */
+function DailyButton() {
+  const msToMidnight = useMidnight(DAILY_CLOCK_TICK_MS);
+  const streak = useStreakStatus();
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-8 safe-bottom">
-      <header className="flex flex-col items-center gap-3 pt-4 text-center">
-        <Logo size="lg" />
-      </header>
+    <Link to={ROUTES.daily} className="btn3d flex flex-col gap-1 rounded-3xl bg-play px-5 py-4 text-white">
+      <span className="flex items-center justify-between gap-3">
+        <span className="font-display text-3xl text-shadow-hard">{streak.playedToday ? "See today's Daily" : "Play today's Daily"}</span>
+        {streak.streak > 0 && <span className="shrink-0 rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-base text-outline">🔥 {streak.streak}</span>}
+      </span>
+      <span className="text-sm font-bold text-white/90">{dailyNote(streak)}</span>
+      <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
+        {resetText(msToMidnight)}
+      </span>
+    </Link>
+  );
+}
 
-      <section className="space-y-3">
-        <NamePicker name={name} onName={setName} onSave={dirty ? () => void saveName() : undefined} saving={saving} />
-        <AccountLine />
-        <Button size="lg" className="w-full" onClick={create} disabled={busy !== null}>
-          {busy === "create" ? <Spinner /> : "Create a room"}
-        </Button>
-        <form onSubmit={join} className="flex gap-2">
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(NOT_ROOM_CODE_CHARS, "").slice(0, ROOM_CODE_MAX_LENGTH))}
-            placeholder="CODE"
-            aria-label="Room code"
-            inputMode="text"
-            autoCapitalize="characters"
-            autoComplete="off"
-            className="h-14 w-full rounded-2xl field px-4 text-center font-display text-2xl font-bold tracking-[0.4em] placeholder:tracking-[0.3em]"
-          />
-          <Button type="submit" variant="secondary" size="lg" disabled={busy !== null || code.length < ROOM_CODE_MIN_LENGTH}>
-            {busy === "join" ? <Spinner /> : "Join"}
-          </Button>
-        </form>
-      </section>
+function dailyNote(streak: StreakStatus): string {
+  if (streak.playedToday) return "Done today. See you tomorrow!";
+  if (streak.atRisk) return `${streakAtRiskText(streak.streak)}!`;
+  return "New initials every day. Start a streak!";
+}
 
-      {lastRoom && <RejoinCard code={lastRoom} />}
+function SoloCard() {
+  return <WayInCard to={ROUTES.solo} title="Solo" subtitle="Random initials against the clock" className="bg-accent" />;
+}
 
-      {invites.length > 0 && <InvitesStrip invites={invites} onDecline={(id) => setInvites((l) => l.filter((i) => i.id !== id))} />}
+function PlayWithFriendsCard() {
+  return <WayInCard to={ROUTES.play} title="Play with friends" subtitle="Create a room or join one with a code" className="bg-primary text-outline" />;
+}
 
-      <PlayModes />
-
-      <HomeFooter />
-    </main>
+/** A way into the game after the Daily: its name, a line on what it is, and an arrow. `className`: its colours. */
+function WayInCard({ to, title, subtitle, className }: { to: string; title: string; subtitle: string; className: string }) {
+  return (
+    <Link to={to} className="group block">
+      <motion.span whileTap={{ scale: 0.98 }} className={cn("panel-sm flex items-center justify-between gap-3 px-4 py-3 transition group-hover:-translate-y-0.5", className)}>
+        <span>
+          <span className="block font-display text-2xl">{title}</span>
+          <span className="block text-sm font-bold opacity-90">{subtitle}</span>
+        </span>
+        <span className="text-2xl" aria-hidden>
+          →
+        </span>
+      </motion.span>
+    </Link>
   );
 }
 
@@ -188,7 +166,7 @@ function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: 
 
 function RejoinCard({ code }: { code: string }) {
   return (
-    <Link to={roomPath(code)}>
+    <Link to={roomPath(code)} className="block">
       <div className="panel flex items-center justify-between bg-good p-5 text-outline transition hover:-translate-y-0.5">
         <div>
           <div className="font-display text-2xl">Game in progress!</div>
@@ -199,121 +177,5 @@ function RejoinCard({ code }: { code: string }) {
         </span>
       </div>
     </Link>
-  );
-}
-
-/** Daily, Solo, playing with friends and the leaderboards: one card each. */
-function PlayModes() {
-  // Re-rendered every 30 s: the time left to the next Daily.
-  const midnight = useMidnight(30_000);
-  const streak = useStreakStatus();
-  return (
-    <>
-      <div className="grid grid-cols-2 gap-3">
-        <Link to="/daily" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-play p-4 transition group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <span className="font-display text-2xl text-shadow-hard">Daily</span>
-              {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
-            </div>
-            <span className="text-sm font-bold text-white/90">
-              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "New initials every day. Start a streak!"}
-            </span>
-            <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
-              {resetText(midnight)}
-            </span>
-          </motion.div>
-        </Link>
-        <Link to="/solo" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-accent p-4 transition group-hover:-translate-y-0.5">
-            <span className="font-display text-2xl text-shadow-hard">Solo</span>
-            <span className="text-sm font-bold text-white/90">Random initials against the clock</span>
-          </motion.div>
-        </Link>
-      </div>
-
-      <Link to="/play" className="group -mt-3">
-        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-primary px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
-          <span>
-            <span className="block font-display text-xl">⚔️ Play with friends</span>
-            <span className="block text-sm font-bold opacity-75">Pick friends, start a room. They get a buzz.</span>
-          </span>
-          <span className="text-2xl" aria-hidden>
-            →
-          </span>
-        </motion.div>
-      </Link>
-
-      <Link to="/friends" className="group -mt-3">
-        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-surface-2 px-4 py-3 transition group-hover:-translate-y-0.5">
-          <span>
-            <span className="block font-display text-xl">🏆 Friends &amp; leaderboards</span>
-            <span className="block text-sm font-bold text-muted">See your friends and the longest streaks</span>
-          </span>
-          <span className="text-2xl" aria-hidden>
-            →
-          </span>
-        </motion.div>
-      </Link>
-    </>
-  );
-}
-
-/** How to play, hosting on a TV, installing, privacy, about. */
-function HomeFooter() {
-  const navigate = useNavigate();
-  const [howTo, setHowTo] = useState(false);
-  const install = useInstall();
-  const [installHelp, setInstallHelp] = useState(false);
-  const [feedback, setFeedback] = useState(false);
-  return (
-    <>
-      <nav className="mt-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-extrabold text-muted">
-        <button onClick={() => setHowTo(true)} className="underline-offset-4 hover:text-ink hover:underline">
-          How to play
-        </button>
-        <button
-          onClick={async () => {
-            try {
-              const { code } = await api.createRoom();
-              navigate(stagePath(code));
-            } catch (e) {
-              toast(errorMessage(e), "bad");
-            }
-          }}
-          className="underline-offset-4 hover:text-ink hover:underline"
-        >
-          Host on a TV
-        </button>
-        {install.available && (
-          <button onClick={async () => (await install.prompt()) || setInstallHelp(true)} className="underline-offset-4 hover:text-ink hover:underline">
-            Install the app
-          </button>
-        )}
-        <button onClick={() => setFeedback(true)} className="underline-offset-4 hover:text-ink hover:underline">
-          Send feedback
-        </button>
-        <Link to="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
-          Privacy
-        </Link>
-        <Link to="/about" className="underline-offset-4 hover:text-ink hover:underline">
-          About
-        </Link>
-      </nav>
-      <Modal open={installHelp} onClose={() => setInstallHelp(false)} title="Install Initle">
-        <ol className="list-decimal space-y-2 pl-6 text-left">
-          {install.steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-        <p className="mt-3 text-sm text-muted">Initle then opens full screen from its own icon, like any other app. It's free and takes almost no space.</p>
-      </Modal>
-
-      <FeedbackSheet open={feedback} onClose={() => setFeedback(false)} />
-
-      <Modal open={howTo} onClose={() => setHowTo(false)} title="How to play">
-        <HowToPlay />
-      </Modal>
-    </>
   );
 }

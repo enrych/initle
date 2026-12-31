@@ -22,19 +22,23 @@ export function RevealScreen({ entries }: { entries: PlayEntry[] }) {
   useEffect(() => sfx.reveal(), []);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-col items-center gap-2">
-        <p className="font-display text-lg text-muted">{roundLabel(round)}</p>
-        <Board initials={round.initials} size="sm" />
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 flex-col gap-4 md:grid md:grid-cols-2 md:items-start md:gap-6">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col items-center gap-2">
+          <p className="font-display text-lg text-muted">{roundLabel(round)}</p>
+          <Board initials={round.initials} size="sm" />
+        </div>
+        <RoundStandings view={{ ...view, reveal }} />
+        {isHost && (
+          <Button size="lg" className="w-full" onClick={() => send({ type: "next" })}>
+            {isLastRound ? "Final scores" : "Next round"}
+          </Button>
+        )}
       </div>
-      <RoundStandings view={{ ...view, reveal }} />
-      {isHost && (
-        <Button size="lg" className="w-full" onClick={() => send({ type: "next" })}>
-          {isLastRound ? "Final scores" : "Next round"}
-        </Button>
-      )}
-      <RoundNames view={{ ...view, reveal }} />
-      <RevealLists found={foundEntries(entries)} notCounted={notCountedEntries(entries)} missed={reveal.misses} onReport={reportEntry} />
+      <div className="flex flex-col gap-4">
+        <RoundNames view={{ ...view, reveal }} />
+        <RevealLists found={foundEntries(entries)} notCounted={notCountedEntries(entries)} missed={reveal.misses} onReport={reportEntry} />
+      </div>
     </motion.div>
   );
 }

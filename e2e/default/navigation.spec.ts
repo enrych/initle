@@ -3,7 +3,7 @@ import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 
 const ENTRIES = [
-  { link: /^Daily/, path: "/daily", heading: "The Daily" },
+  { link: /^Play today's Daily/, path: "/daily", heading: "The Daily" },
   { link: /^Solo/, path: "/solo", heading: "Solo practice" },
   { link: /Play with friends/, path: "/play", heading: "Play with friends" },
   { link: /Friends & leaderboards/, path: "/friends", heading: "Friends" },

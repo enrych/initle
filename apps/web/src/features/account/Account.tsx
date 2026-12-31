@@ -10,6 +10,7 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal, Spinner, Toggle } from "../../shared/ui/ui";
 import { FeedbackSheet, type ScreenContext } from "../feedback";
+import { NameEditor } from "./NameEditor";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
@@ -103,16 +104,20 @@ export function AccountSheet({ open, onClose, screen }: { open: boolean; onClose
   );
 }
 
+/** Your avatar, your name to edit, and your friend code. */
 function WhoYouAre() {
   const me = useCachedMe();
   const player = useShownPlayer();
   return (
-    <div className="flex items-center justify-center gap-3">
-      <Avatar name={player.name} photoUrl={player.photoUrl} className="size-10 text-base" />
-      <div className="text-left">
-        <p className="font-display text-xl">{player.name}</p>
-        {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
+    <div className="space-y-2 text-left">
+      <div className="flex items-center gap-3">
+        <Avatar name={player.name} photoUrl={player.photoUrl} className="size-10 text-base" />
+        <div className="min-w-0">
+          <p className="truncate font-display text-xl">{player.name}</p>
+          {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
+        </div>
       </div>
+      <NameEditor />
     </div>
   );
 }
@@ -225,11 +230,10 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
 }
 
 /**
- * Your avatar in the corner of the main screens. Opens the account sheet.
- * `compact` drops the "Sign in" text for crowded headers; a dot still shows whether you're signed in. `screen`: as
- * AccountSheet's.
+ * Your avatar in the corner of the main screens: your initials, or your Google photo once signed in, and a dot for
+ * whether you are. Opens the account sheet. `screen`: as AccountSheet's.
  */
-export function AccountButton({ className, compact, screen }: { className?: string; compact?: boolean; screen?: ScreenContext }) {
+export function AccountButton({ className, screen }: { className?: string; screen?: ScreenContext }) {
   const [open, setOpen] = useState(false);
   const account = useAccount();
   const signedIn = isSignedIn(account);
@@ -240,46 +244,16 @@ export function AccountButton({ className, compact, screen }: { className?: stri
         type="button"
         onClick={() => setOpen(true)}
         aria-label={signedIn ? "Your account" : "Sign in"}
+        aria-haspopup="dialog"
         className={cn(
-          "relative flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border-[3px] border-outline bg-surface-2 font-extrabold transition hover:-translate-y-0.5",
-          compact ? "w-11 justify-center" : "pl-1.5 pr-2.5",
+          "relative flex size-11 shrink-0 items-center justify-center rounded-2xl border-[3px] border-outline bg-surface-2 transition hover:-translate-y-0.5",
           className,
         )}
       >
         <Avatar name={player.name} photoUrl={player.photoUrl} className="size-7 text-xs" />
-        {!signedIn && !compact && <span className="text-sm">Sign in</span>}
-        {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-primary")} aria-hidden />}
+        <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-primary")} aria-hidden />
       </button>
       <AccountSheet open={open} onClose={() => setOpen(false)} screen={screen} />
     </>
-  );
-}
-
-/**
- * Home's version: a slim line under the name and avatar (which already are "you"), so the big logo stays clean.
- * Guests are told signing in takes their scores to other devices (the server keeps them either way); once signed in
- * it confirms how.
- */
-export function AccountLine() {
-  const [open, setOpen] = useState(false);
-  const account = useAccount();
-  if (!account) return null;
-  const signedIn = isSignedIn(account);
-  if (!signedIn && account.available.length === 0) return null;
-  return (
-    <div className="flex items-center justify-between gap-3 px-1">
-      <p className="text-sm font-bold text-muted">
-        {signedIn ? `✓ Saved with ${providerNames(account.providers)}` : "Guest · sign in to play on any device"}
-      </p>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={signedIn ? "Your account" : "Sign in"}
-        className="shrink-0 whitespace-nowrap rounded-xl border-[3px] border-outline bg-surface-2 px-3 py-1.5 text-sm font-extrabold transition hover:-translate-y-0.5"
-      >
-        {signedIn ? "Account" : "Sign in"}
-      </button>
-      <AccountSheet open={open} onClose={() => setOpen(false)} />
-    </div>
   );
 }

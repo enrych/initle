@@ -25,6 +25,7 @@ import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/features/noti
 import { readStored, storedFriendCode, storedToken } from "../support/storage";
 import type { PushStub } from "../support/stubs/push";
 import { newSubscription, openPush, type PushPayload, type Subscription } from "../support/webpush-receiver";
+import { pickName } from "../support/home";
 
 const SCREENSHOT_SETTLE_MS = 600;
 const INVITE_TTL_SECONDS = INVITE_TTL_MS / SECOND_MS;
@@ -235,9 +236,7 @@ async function savedEndpoints(api: ApiClient): Promise<string[]> {
 async function openPlayOnIphone(newContext: NewContext, baseURL: string) {
   const page = await (await newContext({ ...PHONE, userAgent: IPHONE_SAFARI_UA })).newPage();
   await page.goto(baseURL);
-  await page.getByLabel("Your name").fill("Ivy");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved")).toBeVisible();
+  await pickName(page, "Ivy");
   return page;
 }
 
@@ -290,7 +289,7 @@ async function askScreenShows(page: Page, baseURL: string, record: AskRecord | t
   await page.goto(`${baseURL}/about`);
   await page.evaluate(([key, value]) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value))), [ASKED_KEY, record] as const);
   await page.goto(`${baseURL}/play`);
-  await expect(page.getByText("Anyone else")).toBeVisible();
+  await expect(page.getByLabel("Room code")).toBeVisible();
   // The push key arrives, then the screen opens if it is going to: a screen that hasn't within 4 s won't.
   return page
     .getByRole("dialog", { name: "Never miss a challenge" })
@@ -437,9 +436,7 @@ test("play with friends: picker, invite, accept from Home, a second invite from 
 /** Saves the player's name from Home: their friend code. */
 async function saveName(page: Page, baseURL: string, name: string) {
   await page.goto(baseURL);
-  await page.getByLabel("Your name").fill(name);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved")).toBeVisible();
+  await pickName(page, name);
   await page.goto(`${baseURL}/friends`);
   await expect(page.getByText("Your friend code")).toBeVisible();
   return (await storedFriendCode(page))!;
@@ -529,7 +526,7 @@ async function inviteFromRoomCode(ada: Page, cy: Page, baseURL: string, code: st
 async function expectAcceptedInviteGoneFromHome(bo: Page, baseURL: string) {
   const invitesLoaded = bo.waitForResponse((res) => new URL(res.url()).pathname === "/api/invites");
   await bo.goto(baseURL);
-  await expect(bo.getByRole("button", { name: "Create a room" })).toBeVisible();
+  await expect(bo.getByRole("link", { name: /^Play today's Daily/ })).toBeVisible();
   await invitesLoaded;
   await expect(bo.getByRole("region", { name: "Invites" })).toHaveCount(0);
 }

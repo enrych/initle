@@ -36,61 +36,65 @@ export function LobbyScreen() {
   }, [view.players.length]);
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <RoomCodeCard onInvite={invite} />
+    <div className="flex flex-1 flex-col gap-4 md:grid md:grid-cols-2 md:items-start md:gap-6">
+      <div className="flex flex-col gap-4">
+        <RoomCodeCard onInvite={invite} />
+        <section aria-labelledby="players-h">
+          <h2 id="players-h" className="mb-2 flex items-baseline justify-between px-1 font-display text-lg font-bold">
+            Players{" "}
+            <span className="text-sm font-normal text-muted">
+              {view.players.length + openInvites.length}/{CONFIG.MAX_PLAYERS}
+            </span>
+          </h2>
+          <ul className="grid grid-cols-2 gap-2">
+            {view.players.map((p) => (
+              <motion.li
+                layout
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                key={p.id}
+                className={cn("panel-sm flex items-center gap-2 p-2.5", p.id === view.me && "bg-surface-2")}
+              >
+                <RoomAvatar player={p} dim={!p.connected} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{p.name}</div>
+                  <div className="text-xs text-muted">{p.host ? "👑 Host" : p.id === view.me ? "You" : p.connected ? "Ready" : "Away"}</div>
+                </div>
+                {isHost && p.id !== view.me && (
+                  <button
+                    onClick={() => confirm(`Remove ${p.name} from the room?`) && send({ type: "kick", target: p.id })}
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-bad/20 hover:text-bad"
+                    aria-label={`Remove ${p.name}`}
+                  >
+                    ×
+                  </button>
+                )}
+              </motion.li>
+            ))}
+            {view.invites.map((i) => (
+              <li key={i.id} className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5">
+                <RoomAvatar player={i} dim />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{i.name}</div>
+                  <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
+                  {isInviteLive(i, now) && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
+                </div>
+              </li>
+            ))}
+            {Array.from({ length: Math.max(0, missing - openInvites.length) }, (_, i) => (
+              <li key={`empty${i}`} className="flex items-center justify-center rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5 text-sm font-bold text-muted">
+                Waiting…
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
-      <section aria-labelledby="players-h">
-        <h2 id="players-h" className="mb-2 flex items-baseline justify-between px-1 font-display text-lg font-bold">
-          Players{" "}
-          <span className="text-sm font-normal text-muted">
-            {view.players.length + openInvites.length}/{CONFIG.MAX_PLAYERS}
-          </span>
-        </h2>
-        <ul className="grid grid-cols-2 gap-2">
-          {view.players.map((p) => (
-            <motion.li
-              layout
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              key={p.id}
-              className={cn("panel-sm flex items-center gap-2 p-2.5", p.id === view.me && "bg-surface-2")}
-            >
-              <RoomAvatar player={p} dim={!p.connected} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{p.name}</div>
-                <div className="text-xs text-muted">{p.host ? "👑 Host" : p.id === view.me ? "You" : p.connected ? "Ready" : "Away"}</div>
-              </div>
-              {isHost && p.id !== view.me && (
-                <button
-                  onClick={() => confirm(`Remove ${p.name} from the room?`) && send({ type: "kick", target: p.id })}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-bad/20 hover:text-bad"
-                  aria-label={`Remove ${p.name}`}
-                >
-                  ×
-                </button>
-              )}
-            </motion.li>
-          ))}
-          {view.invites.map((i) => (
-            <li key={i.id} className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5">
-              <RoomAvatar player={i} dim />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{i.name}</div>
-                <div className={cn("text-xs", i.status === "declined" ? "text-bad" : "text-muted")}>{inviteLabel(i, now)}</div>
-                {isInviteLive(i, now) && i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}
-              </div>
-            </li>
-          ))}
-          {Array.from({ length: Math.max(0, missing - openInvites.length) }, (_, i) => (
-            <li key={`empty${i}`} className="flex items-center justify-center rounded-[1.1rem] border-[3px] border-dashed border-cream/25 p-2.5 text-sm font-bold text-muted">
-              Waiting…
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <GameSettings />
-      <StartGame missing={missing} />
+      <div className="flex flex-1 flex-col gap-4">
+        <GameSettings />
+        <p className="px-1 text-center text-sm font-bold text-muted">Rarer finds score more: the fewer players find a name, the more it scores.</p>
+        <StartGame missing={missing} />
+      </div>
 
       {sheet}
     </div>

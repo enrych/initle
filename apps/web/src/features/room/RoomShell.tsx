@@ -26,11 +26,11 @@ export function RoomShell() {
   useLeaveWarning(inGame);
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4 md:max-w-4xl md:px-8">
       <RoomHeader onInvite={invite} onMenu={() => setMenu(true)} />
       {room.status !== "open" && <div className="panel-sm mt-2 bg-primary px-3 py-2 text-center text-sm font-extrabold text-outline">Connection lost. Reconnecting…</div>}
 
-      <main className="flex flex-1 flex-col py-4">
+      <main className="flex flex-1 flex-col py-4 safe-bottom md:py-6">
         <PhaseScreen view={view} />
       </main>
 
@@ -75,8 +75,8 @@ function PhaseScreen({ view }: { view: RoundsView }) {
 function RoomHeader({ onInvite, onMenu }: { onInvite: () => void; onMenu: () => void }) {
   const { view, offset } = useRoom();
   return (
-    <header className="sticky top-0 z-30 -mx-4 border-b-[3px] border-outline bg-bg/90 backdrop-blur">
-      <div className="flex items-center gap-2 px-4 py-2">
+    <header className="sticky-under-notch sticky top-0 z-30 -mx-4 border-b-[3px] border-outline bg-bg/90 backdrop-blur md:-mx-8">
+      <div className="flex items-center gap-2 px-4 py-2 md:px-8">
         <button
           onClick={onInvite}
           className="btn3d rounded-xl bg-cream px-3 py-1 font-display text-xl tracking-[0.2em] text-outline"
