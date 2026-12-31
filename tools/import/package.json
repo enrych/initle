@@ -5,6 +5,7 @@
   "scripts": {
     "names": "node --max-old-space-size=16000 --import tsx src/names/cli.ts",
     "reviews": "node --import tsx src/reviews/cli.ts",
+    "dailies": "node --import tsx src/dailies/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc"
   },

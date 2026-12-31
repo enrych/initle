@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished,
 import worker from "../src/index";
 import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { addEntity, db, makePlayer, setSetting } from "./helpers";
+import { addEntity, db, makePlayer, setDaily, setSetting } from "./helpers";
 
 const SECRET = "test-solo-secret";
 const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -79,7 +79,12 @@ async function makeInitialsPlayable() {
   await setSetting("playable_min_well_known", NAMES.length);
 }
 
-const setDailyDate = (date: string | null) => db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(date, INITIALS).run();
+const clearDailies = () => db.prepare("DELETE FROM dailies").run();
+/** Make INITIALS the Daily of `date`, and no other date's. */
+async function setOnlyDaily(date: string) {
+  await clearDailies();
+  await setDaily(date, INITIALS);
+}
 
 beforeAll(async () => {
   for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, [], { className: classOf(label) });
@@ -121,13 +126,13 @@ describe("starting a game", () => {
   });
 
   it("never gets a Daily's initials, today's or a later one, so its reveal can't show a Daily's entities early", async () => {
-    onTestFinished(async () => void (await setDailyDate(null)));
+    onTestFinished(async () => void (await clearDailies()));
     const noInitials = { status: 503, body: { error: NO_INITIALS_YET } };
     for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
-      await setDailyDate(dailyDate);
+      await setOnlyDaily(dailyDate);
       expect(await post("/api/solo/games", { durationMs: MINUTE }), dailyDate).toEqual(noInitials);
     }
-    await setDailyDate("2026-12-25");
+    await setOnlyDaily("2026-12-25");
     expect((await startGame()).initials).toBe(INITIALS);
   });
 

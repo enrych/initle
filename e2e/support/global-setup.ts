@@ -124,14 +124,14 @@ function datesPlayed({ streak }: SeededPlayer): string[] {
 const streakDates = (players: SeededPlayer[]) => [...new Set(players.flatMap(datesPlayed))];
 
 /**
- * The Daily of `date`, as the Worker's draw would mark it: playable initials (enough well-known entities, by the
+ * The Daily of `date`, as the Worker's draw would write it: playable initials (enough well-known entities, by the
  * settings) not yet a Daily, the first by id so every run plays the same.
  */
 const dailySeed = (date: string) =>
-  `UPDATE initials SET daily_date = '${date}' WHERE id = (SELECT i.id FROM initials i WHERE i.daily_date IS NULL AND ` +
+  `INSERT INTO dailies (daily_date, initials_id) SELECT '${date}', i.id FROM initials i WHERE NOT EXISTS (SELECT 1 FROM dailies d WHERE d.initials_id = i.id) AND ` +
   "(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id WHERE a.initials_id = i.id " +
   "AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
-  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known') ORDER BY i.id LIMIT 1);";
+  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known') ORDER BY i.id LIMIT 1;";
 
 const exec = promisify(execFile);
 

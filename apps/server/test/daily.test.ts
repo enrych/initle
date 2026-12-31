@@ -10,7 +10,7 @@ import { startDailyGame } from "../src/daily/daily";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
-import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, setSetting, tokenOf } from "./helpers";
+import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, setDaily, setSetting, tokenOf } from "./helpers";
 
 const SECRET = "test-daily-secret";
 const dailyEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -74,18 +74,13 @@ async function newPlayer(name = "Daily player") {
   return { player, as: { token } };
 }
 
-/** Make `initials` the Daily of `day`, as a draw would. */
-async function setDaily(day: number, initials: string) {
-  await db.prepare("INSERT INTO initials (initials, daily_date) VALUES (?, ?) ON CONFLICT (initials) DO UPDATE SET daily_date = excluded.daily_date").bind(initials, dayDate(day)).run();
-}
-
 beforeAll(async () => {
   for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[label], { className: classOf(label) });
   // BB is the one playable initials, and today's Daily; the days around it have their own, with nothing to name.
   await setSetting("well_known_min_views", 1);
   await setSetting("playable_min_well_known", 10);
-  await setDaily(TODAY, INITIALS);
-  for (const [k, day] of [TODAY - 3, TODAY - 2, TODAY - 1, TODAY + 1, TODAY + 2].entries()) await setDaily(day, `QQ${"ABCDE"[k]}`);
+  await setDaily(dayDate(TODAY), INITIALS);
+  for (const [k, day] of [TODAY - 3, TODAY - 2, TODAY - 1, TODAY + 1, TODAY + 2].entries()) await setDaily(dayDate(day), `QQ${"ABCDE"[k]}`);
 });
 
 beforeEach(() => {
@@ -99,13 +94,21 @@ afterEach(async () => {
 });
 
 describe("before a game", () => {
-  it("says the Daily isn't ready, and starts nothing, on a date nothing playable is left for", async () => {
+  it("says the Daily isn't ready, and starts nothing, on a new date while no initials are playable", async () => {
     const { player, as } = await newPlayer();
+    await setSetting("playable_min_well_known", NAMES.length + 1);
+    onTestFinished(() => setSetting("playable_min_well_known", 10));
     vi.setSystemTime(Date.parse("2027-04-20T10:00:00Z"));
     const notReady = { status: 200, body: { status: "not_ready", day: dateDay("2027-04-20") } };
     expect(await today(as)).toEqual(notReady);
     expect(await start(as)).toEqual(notReady);
     expect(await count("daily_games", "player_id = ?", player.id)).toBe(0);
+  });
+
+  it("deals initials that were a Daily before on a new date, once every playable initials have been", async () => {
+    const { as } = await newPlayer();
+    vi.setSystemTime(Date.parse("2027-04-21T10:00:00Z"));
+    expect(await start(as)).toMatchObject({ status: 200, body: { status: "playing", game: { day: dateDay("2027-04-21"), initials: INITIALS } } });
   });
 
   it("shows today's Daily as not started, without its initials", async () => {

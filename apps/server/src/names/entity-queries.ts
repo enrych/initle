@@ -1,7 +1,8 @@
-// Every game read of the names data (entities, entity_aliases, initials). Aliases are read only through
-// live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts checks the plans.
+// Every game read of the names data (entities, entity_aliases, initials) and of each date's Daily (dailies). Aliases
+// are read only through live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts
+// checks the plans.
 import type { NamedEntity } from "@initle/core";
-import { type SQL, and, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, or, sql } from "@initle/db";
+import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, liveEntities, liveEntityAliases, ne, notExists, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import type { GameSettings } from "./game-settings";
 
@@ -68,18 +69,17 @@ export const ENTITY_QUERIES = {
    * The order of `ids` is the draw: json_each is read first (CROSS JOIN), so the reads stop at the limit.
    */
   playableNeverDaily: (orm: Database, ids: readonly number[], settings: GameSettings, limit: number) =>
-    findPlayableAmong(orm, ids, settings, limit, isNull(initials.daily_date)),
-  /** As playableNeverDaily, but also a Daily's initials from before `dailiesFrom`: a Daily already played. */
+    findPlayableAmong(orm, ids, settings, limit, notExists(dailiesOfInitials())),
+  /** As playableNeverDaily, but also the initials of Dailies before `dailiesFrom`: Dailies already played. */
   playableNotDailyFrom: (orm: Database, ids: readonly number[], settings: GameSettings, limit: number, dailiesFrom: string) =>
-    findPlayableAmong(orm, ids, settings, limit, or(isNull(initials.daily_date), sql`${initials.daily_date} < ${dailiesFrom}`)!),
+    findPlayableAmong(orm, ids, settings, limit, notExists(dailiesOfInitials(gte(dailies.daily_date, dailiesFrom)))),
+  /** As playableNeverDaily, whether a Daily before or not. */
+  playable: (orm: Database, ids: readonly number[], settings: GameSettings, limit: number) => findPlayableAmong(orm, ids, settings, limit),
   /** The Daily's initials of `date`: a list of 0 or 1. */
-  dailyInitialsOf: (orm: Database, date: string) => orm.select({ initials: initials.initials }).from(initials).where(eq(initials.daily_date, date)),
-  /** Make `initialsId` the Daily of `date`, unless it has been a Daily or `date` has one: the first draw of a date wins. */
-  markDaily: (orm: Database, initialsId: number, date: string) =>
-    orm
-      .update(initials)
-      .set({ daily_date: date })
-      .where(and(eq(initials.id, initialsId), isNull(initials.daily_date), sql`NOT EXISTS (SELECT 1 FROM ${initials} WHERE ${initials.daily_date} = ${date})`)),
+  dailyInitialsOf: (orm: Database, date: string) =>
+    orm.select({ initials: initials.initials }).from(dailies).innerJoin(initials, eq(initials.id, dailies.initials_id)).where(eq(dailies.daily_date, date)),
+  /** Make `initialsId` the Daily of `date`, unless `date` has one: the first draw of a date wins. */
+  addDaily: (orm: Database, initialsId: number, date: string) => orm.insert(dailies).values({ daily_date: date, initials_id: initialsId }).onConflictDoNothing(),
   /** What the entity is: a list of 0 or 1. */
   entityAbout: (orm: Database, entityId: number) =>
     orm
@@ -99,11 +99,18 @@ export const ENTITY_QUERIES = {
       .limit(max),
 };
 
+/** The Dailies of the initials a draw is reading, those matching `andAlso` if given. */
+const dailiesOfInitials = (andAlso?: SQL) =>
+  new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(dailies)
+    .where(and(eq(dailies.initials_id, initials.id), andAlso));
+
 /**
  * Playable initials have at least playable_min_well_known entities with a live alias under them and
  * well_known_min_views or more. The count stops at that many, so initials with many aliases cost no more than that.
  */
-function findPlayableAmong(orm: Database, ids: readonly number[], settings: GameSettings, limit: number, mayBeDrawn: SQL) {
+function findPlayableAmong(orm: Database, ids: readonly number[], settings: GameSettings, limit: number, mayBeDrawn?: SQL) {
   const wellKnownUnder = sql`(SELECT COUNT(*) FROM (SELECT DISTINCT a.entity_id FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
       WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${settings.well_known_min_views} LIMIT ${settings.playable_min_well_known}))`;
   return orm

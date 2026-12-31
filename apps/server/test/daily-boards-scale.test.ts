@@ -46,7 +46,7 @@ beforeAll(async () => {
   const codeChar = (i: number) => `substr('${FRIEND_CODE_ALPHABET}', ((k >> ${5 * i}) & 31) + 1, 1)`;
   const seq = `WITH RECURSIVE seq(k) AS (SELECT 0 UNION ALL SELECT k + 1 FROM seq WHERE k + 1 < ${GAMES})`;
   await db.batch([
-    db.prepare("UPDATE initials SET daily_date = ? WHERE initials = 'BB'").bind(DATE),
+    db.prepare("INSERT INTO dailies (daily_date, initials_id) SELECT ?, id FROM initials WHERE initials = 'BB'").bind(DATE),
     db.prepare(
       `${seq} INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at)
        SELECT ${FIRST_ID} + k, printf('%036d', k), 'Q' || ${[0, 1, 2, 3, 4].map(codeChar).join(" || ")}, 'Player ' || k, 'fox', 0, 0 FROM seq`,

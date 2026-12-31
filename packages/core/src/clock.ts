@@ -60,6 +60,9 @@ export function localDay(zone: string | null | undefined, now = Date.now()): num
 /** The earliest Daily number some player is on at `now`: a local date is never more than a day behind UTC's. */
 export const earliestDayInUse = (now: number) => dayNumber(now) - 1;
 
+/** The latest Daily number some player is on at `now`: a local date is never more than a day ahead of UTC's. */
+export const latestDayInUse = (now: number) => dayNumber(now) + 1;
+
 /** The Daily number of the date `date` (YYYY-MM-DD). */
 export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
 

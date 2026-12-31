@@ -1,6 +1,6 @@
 // Players' games of the Daily and the entities named in them (daily_games, daily_answers).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailyAnswers, dailyGames, entityAliases, entityClasses, eq, initials, liveEntities, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailies, dailyAnswers, dailyGames, entityAliases, entityClasses, eq, initials, liveEntities, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { ENTITY_CLASS_COLUMN } from "../names/entity-queries";
 
@@ -63,7 +63,8 @@ export const DAILY_GAMES = {
   withDaily: (orm: Database, key: GameKey) =>
     orm
       .select({ initials: initials.initials, started_at: dailyGames.started_at })
-      .from(initials)
-      .leftJoin(dailyGames, and(eq(dailyGames.daily_date, initials.daily_date), eq(dailyGames.player_id, key.playerId)))
-      .where(eq(initials.daily_date, dayDate(key.day))),
+      .from(dailies)
+      .innerJoin(initials, eq(initials.id, dailies.initials_id))
+      .leftJoin(dailyGames, and(eq(dailyGames.daily_date, dailies.daily_date), eq(dailyGames.player_id, key.playerId)))
+      .where(eq(dailies.daily_date, dayDate(key.day))),
 };

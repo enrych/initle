@@ -13,6 +13,7 @@ describe("schema (#94)", () => {
       "SELECT name, sql FROM sqlite_master WHERE name IN (SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
     expect(tables.map((t) => t.name)).toEqual([
+      "dailies",
       "daily_answers",
       "daily_games",
       "daily_results",
