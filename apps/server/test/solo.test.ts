@@ -64,6 +64,7 @@ const enter = (game: Pick<SoloGame, "token">, text: string, foundEntityIds: numb
 const reveal = (game: Pick<SoloGame, "token">, foundEntityIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundEntityIds });
 const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: classOf(label) });
 const report = (game: Pick<SoloGame, "token">, receipt: string) => post("/api/solo/reports", { token: game.token, receipt });
+const endEarly = (game: Pick<SoloGame, "token">) => post("/api/solo/endings", { token: game.token });
 
 /** The receipt an entry is answered with: what a report on it must carry. */
 async function receiptFor(game: Pick<SoloGame, "token">, text: string): Promise<string> {
@@ -287,6 +288,30 @@ describe("the reveal", () => {
     const revealed = await reveal(game, found.map((label) => entityIds[label]!));
     const missed = NAMES.filter((label) => !found.includes(label)).slice(0, 10);
     expect(revealed).toEqual({ status: 200, body: { missed: missed.map(named) } });
+  });
+});
+
+describe("ending a game early", () => {
+  it("stops its clock when asked: the game it answers takes no more entries, and opens its reveal and reports", async () => {
+    const game = await startGame();
+    const receipt = await receiptFor(game, "Red Panda");
+    vi.setSystemTime(START + 10_000);
+    const ended = await endEarly(game);
+    expect(ended.status).toBe(200);
+    expect(ended.body).toMatchObject({ initials: game.initials, startedAt: game.startedAt, endsAt: START + 10_000 });
+    expect((await enter(ended.body, "Robert Plant")).body).toEqual({ result: "too_late" });
+    expect((await reveal(ended.body)).status).toBe(200);
+    expect(await report(ended.body, receipt)).toEqual({ status: 200, body: { ok: true } });
+  });
+
+  it("leaves a game whose time has already run out as it ended", async () => {
+    const game = await startGame();
+    vi.setSystemTime(game.endsAt + 5_000);
+    expect((await endEarly(game)).body).toEqual(game);
+  });
+
+  it("is refused for a token the server didn't sign", async () => {
+    expect((await endEarly({ token: "not-a-token" })).status).toBe(400);
   });
 });
 

@@ -172,6 +172,12 @@ export type OfferedLetters = { offered: LettersRange | null };
  */
 export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
 
+/**
+ * POST /api/solo/endings: the player ends the game early. Answered with the game ended at the request (a SoloGame
+ * whose `endsAt` is then, or as it was if its time had already run out): its token then opens the reveal and reports.
+ */
+export type SoloEndRequest = { token: string };
+
 /** POST /api/solo/entries, answered with an EntryResult. `foundEntityIds`: the names the player has found in this game. */
 export type SoloEntryRequest = { token: string; text: string; foundEntityIds: EntityId[] };
 
