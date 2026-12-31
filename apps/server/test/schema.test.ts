@@ -1,6 +1,4 @@
-// The schema as the migrations leave it. The tables of the game before 2.0 (daily_results, feedback, job_cursors,
-// packs, puzzles, room_invites, solo_progress) are out of schema.ts and nothing reads or writes them; the next
-// migration drops them (#156).
+// The schema as the migrations leave it.
 import { describe, expect, it } from "vitest";
 import { db, makePlayer } from "./helpers";
 
@@ -16,44 +14,30 @@ describe("schema (#94)", () => {
       "dailies",
       "daily_answers",
       "daily_games",
-      "daily_results",
-      "devices",
       "entities",
       "entity_aliases",
       "entity_classes",
       "entry_reviews",
-      "feedback",
       "friends",
       "identities",
       "initials",
-      "job_cursors",
-      "packs",
       "players",
       "push_subscriptions",
-      "puzzles",
-      "room_invites",
       "settings",
-      "solo_progress",
     ]);
     for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT(, WITHOUT ROWID)?$/);
   });
 
-  it("links every player column with a cascading foreign key, but feedback's, which outlives the player", async () => {
+  it("links every player column with a cascading foreign key", async () => {
     const links = await all<{ t: string; from: string; table: string; on_delete: string }>(
       `SELECT m.name AS t, f."from", f."table", f.on_delete FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'players' ORDER BY 1, 2`,
     );
     expect(links.map((l) => `${l.t}.${l.from} ${l.on_delete}`)).toEqual([
       "daily_games.player_id CASCADE",
-      "daily_results.player_id CASCADE",
-      "devices.player_id CASCADE",
-      "feedback.player_id SET NULL",
       "friends.friend_id CASCADE",
       "friends.player_id CASCADE",
       "identities.player_id CASCADE",
       "push_subscriptions.player_id CASCADE",
-      "room_invites.invitee_id CASCADE",
-      "room_invites.inviter_id CASCADE",
-      "solo_progress.player_id CASCADE",
     ]);
   });
 

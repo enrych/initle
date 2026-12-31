@@ -35,7 +35,7 @@ describe("the owner's Daily for a date", () => {
     db.exec(setDailySql({ date: FIRST_SETTABLE, initials: "XYZ" }));
     expect(dailiesOf(db)).toEqual([]);
     db.exec(`INSERT INTO dailies (daily_date, initials_id) VALUES ('${FIRST_SETTABLE}', ${srk})`);
-    db.exec("INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at) VALUES (1, '01890000-0000-7000-8000-000000000001', 'QBCDFG', 'P', '', 0, 0)");
+    db.exec("INSERT INTO players (id, account_id, friend_code, name, created_at, last_seen_at) VALUES (1, '01890000-0000-7000-8000-000000000001', 'QBCDFG', 'P', 0, 0)");
     db.exec(`INSERT INTO daily_games (player_id, daily_date, started_at) VALUES (1, '${FIRST_SETTABLE}', 0)`);
     db.exec(setDailySql({ date: FIRST_SETTABLE, initials: "SM" }));
     expect(dailiesOf(db)).toEqual([{ daily_date: FIRST_SETTABLE, initials_id: srk }]);

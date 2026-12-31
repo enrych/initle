@@ -1,15 +1,15 @@
 // Runs once before the projects' webServers start their Workers: builds the web app, and gives every Worker
 // configuration a fresh local D1 (migrated, seeded) and its settings file. Returns the teardown that fails the run on
 // any 5xx in the Workers' logs.
-import { dateDay, dayDate, uuidv7 } from "@initle/core";
+import { dateDay, dayDate } from "@initle/core";
 import { execFile } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
 import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
-import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
+import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_ACCOUNT_ID, MAINTENANCE_PLAYER_TOKEN, PLAYER_TOKEN_SECRET, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
 
@@ -36,7 +36,7 @@ function buildSettings(): Record<WorkerName, Settings> {
   // PLAYER_TOKEN_SECRET and PROGRESS_SECRET secrets). Every Worker needs the first: without it no request is anyone.
   // TEST_TIME_SCALE divides every game timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
-  const players = { PLAYER_TOKEN_SECRET: newSecret() };
+  const players = { PLAYER_TOKEN_SECRET };
   const testing = { ...players, PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
   return {
@@ -91,26 +91,21 @@ const localState = (name: WorkerName) => ["--local", "--persist-to", localStateD
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
 
 /** The maintenance Worker's one existing player, named "Known". */
-const maintenancePlayerSeed = () => playerSeed({ token: MAINTENANCE_PLAYER_TOKEN, friendCode: "MANTAB", name: "Known", timeZone: null, streak: null });
+const maintenancePlayerSeed = () => playerSeed({ accountId: MAINTENANCE_PLAYER_ACCOUNT_ID, token: MAINTENANCE_PLAYER_TOKEN, friendCode: "MANTAB", name: "Known", timeZone: null, streak: null });
 
 /**
- * A player and their device, as SQL: a device from before signed tokens, its random token stored hashed in `devices`,
- * so the suites play through handing such a device its signed token. `wrangler d1 execute` takes no bound parameters: every value here is made by the
- * suites (hex, a UUID, a number, a constant of theirs), never read from outside.
+ * A player, as SQL, whose device holds the token the Worker signed for it. `wrangler d1 execute` takes no bound
+ * parameters: every value here is made by the suites (a UUID, a number, a constant of theirs), never read from outside.
  */
 function playerSeed(player: SeededPlayer) {
-  const tokenHash = createHash("sha256").update(player.token).digest("hex");
   const now = Date.now();
-  const accountId = uuidv7(now);
   const text = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
   const games = datesPlayed(player).map(
-    (date) => `INSERT INTO daily_games (player_id, daily_date, started_at) SELECT id, '${date}', ${Date.parse(`${date}T00:00:00Z`)} FROM players WHERE account_id = '${accountId}';`,
+    (date) => `INSERT INTO daily_games (player_id, daily_date, started_at) SELECT id, '${date}', ${Date.parse(`${date}T00:00:00Z`)} FROM players WHERE account_id = '${player.accountId}';`,
   );
-  // players.avatar is NOT NULL until #156 drops it; nothing reads it.
   return (
-    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, created_at, last_seen_at) " +
-    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${now}, ${now}); ` +
-    `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}'; ` +
+    "INSERT INTO players (account_id, friend_code, name, time_zone, created_at, last_seen_at) " +
+    `VALUES ('${player.accountId}', '${player.friendCode}', '${player.name}', ${text(player.timeZone)}, ${now}, ${now}); ` +
     games.join(" ")
   );
 }

@@ -1,5 +1,5 @@
 // The Room Durable Object: what it saves, who it seats, and which messages it takes.
-import { PICKABLE_LETTERS, type RoundsRoom, initialRoundsRoom, sha256Hex, toRoundsView } from "@initle/core";
+import { PICKABLE_LETTERS, type RoundsRoom, initialRoundsRoom, toRoundsView } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -79,7 +79,6 @@ describe("Room join (#72)", () => {
       expect(room.state.players[ada.seatId()]).toMatchObject({ accountId: known.player.account_id, friendId: known.player.friend_code });
     });
     expect(await count("players")).toBe(players);
-    expect(await count("devices", "token_hash = ?", await sha256Hex(fresh))).toBe(0);
   });
 });
 

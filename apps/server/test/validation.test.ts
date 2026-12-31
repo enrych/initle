@@ -1,5 +1,4 @@
 // Every request body is checked against a strict schema at the route: known fields only, bounded.
-import { sha256Hex } from "@initle/core";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -20,13 +19,14 @@ async function call(path: string, init: { method?: string; token?: string; body?
 describe("request bodies", () => {
   it("POST /api/me: a bounded name, no other fields", async () => {
     const token = newToken();
+    const players = await count("players");
     expect(await call("/api/me", { token, body: { name: "Ann", avatar: "🦊" } })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await call("/api/me", { token, body: { name: "x".repeat(200) } })).toEqual({ status: 400, body: { error: "Pick a name." } });
     expect(await call("/api/me", { token, body: { name: "Ann", admin: true } })).toEqual({ status: 400, body: { error: "Bad request." } });
     for (const gone of [{ hidden: true }, { showPhoto: false }, { reminders: false }]) {
       expect(await call("/api/me", { token, body: { name: "Ann", ...gone } })).toEqual({ status: 400, body: { error: "Bad request." } });
     }
-    expect(await count("devices", "token_hash = ?", await sha256Hex(token))).toBe(0);
+    expect(await count("players")).toBe(players);
     const ok = await call("/api/me", { token, body: { name: "Ann" } });
     expect(ok).toEqual({ status: 200, body: expect.objectContaining({ name: "Ann", photoUrl: null }) });
     expect(Object.keys(ok.body).sort()).toEqual(["best", "id", "lastDailyDay", "msLeftToday", "name", "photoUrl", "streak", "today"]);

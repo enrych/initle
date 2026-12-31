@@ -97,8 +97,6 @@ Which initials are dealt is decided at the draw, from the settings: initials wit
 
 No cron runs locally but the reminders'; the Worker runs with `--test-scheduled`, so `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the hourly job once.
 
-The game before 2.0's tables (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`, `room_invites`, `feedback`) and `players` columns (the stored streaks, `last_solved_*`, `last_played_date`, `show_on_leaderboard`, `streak_reminders`, `streak_reminded_at`) are out of `schema.ts`, and no code reads or writes them; the next migration drops them ([#156](https://github.com/enrych/initle/issues/156)). `players.avatar` stays in `schema.ts` until that migration: it is NOT NULL with no default, and Drizzle names every column in an insert.
-
 ### Browsing the database
 
 `pnpm db:studio` opens Drizzle Studio on the production D1 in your browser (https://local.drizzle.studio). D1 has no wire protocol, so it goes through Cloudflare's HTTP API with an API token:
