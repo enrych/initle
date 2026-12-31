@@ -31,7 +31,7 @@ async function spend(binding: LimiterBinding, key: string, max: number) {
   return ok;
 }
 
-const IP_ACTIONS: string[] = ["account", "feedback-ip", "room-lookup", "player-lookup", "entity-lookup"] satisfies IpAction[];
+const IP_ACTIONS: string[] = ["account", "feedback-ip", "room-lookup", "player-lookup", "entity-lookup", "letters-lookup"] satisfies IpAction[];
 
 // retry: the limiter counts in fixed windows, so a test that crosses into the next one sees a fresh budget (fresh keys per try).
 describe("the limits table", { retry: 1 }, () => {

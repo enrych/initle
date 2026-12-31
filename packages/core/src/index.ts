@@ -17,6 +17,8 @@ export * from "./avatar";
 export * from "./rooms/types";
 export { ENTRY_MAX_LENGTH } from "./names/entry-length";
 export { EntryReceiptText, EntryText } from "./names/entry";
+export * from "./names/letters";
+export { LettersInput } from "./names/letters-input";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
 export { canBeTypo, correctionOf, editsBetween, maxTypoEdits, type TypoCandidate } from "./names/typo";
 export { reduceRounds } from "./rooms/reducer";

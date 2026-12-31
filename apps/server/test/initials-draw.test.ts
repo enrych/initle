@@ -1,9 +1,12 @@
 // Drawing a game's initials (#272): playable by the owner's settings as they are at the draw, at random, and a Daily's
-// drawn once per date, from initials never a Daily while there are any.
-import { dayDate, dayNumber } from "@initle/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// drawn once per date, from initials never a Daily while there are any. A room's or Solo's within the letters picked,
+// from the letters offered (#279).
+import { type LettersRange, PICKABLE_LETTERS, dayDate, dayNumber } from "@initle/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
-import { addEntity, db, initialsIdOf, setDaily, setSetting } from "./helpers";
+import { OFFERED_LETTERS_TTL_MS, findOfferedLetters } from "../src/names/offered-letters";
+import { addEntity, db, setDaily, setSetting } from "./helpers";
+import { seededRandom } from "./synthetic-entities";
 
 const NOW = 1_800_000_000_000;
 const TODAY = dayNumber(NOW);
@@ -33,8 +36,8 @@ const inTurn = (values: number[]) => {
 const PLAYABLE = ["AB", "CD", "EF", "GH"];
 
 /** The initials a draw of `count` drew, failing the test when it drew none. */
-async function drawn(count: number, random?: () => number): Promise<string[]> {
-  const draw = await drawInitials(db, count, NOW, random);
+async function drawn(count: number, random?: () => number, letters: LettersRange = PICKABLE_LETTERS): Promise<string[]> {
+  const draw = await drawInitials(db, count, letters, NOW, random);
   if (draw.result !== "drawn") throw new Error("Nothing was drawn");
   return draw.initials;
 }
@@ -63,46 +66,63 @@ describe("a game's draw", () => {
     await addEntitiesFitting("IJ", MIN_WELL_KNOWN - 1, WELL_KNOWN);
     await addEntitiesFitting("IJ", 5, OBSCURE);
     await addEntitiesFitting("KL", 5, null);
-    for (let game = 0; game < 10; game++) expect(await drawInitials(db, PLAYABLE.length, NOW)).toMatchObject({ result: "drawn", initials: expect.not.arrayContaining(["IJ", "KL"]) });
-    expect(await drawInitials(db, PLAYABLE.length + 1, NOW)).toEqual({ result: "not-ready" });
+    for (let game = 0; game < 10; game++) expect(await drawInitials(db, PLAYABLE.length, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn", initials: expect.not.arrayContaining(["IJ", "KL"]) });
+    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
   });
 
   it("counts an entity once however many of its aliases fit", async () => {
     await addEntity("Mno Pqr", WELL_KNOWN, ["Mnop Pqrs", "Mn Pq"]);
     await addEntity("Mnx Pqx", WELL_KNOWN);
-    expect(await drawInitials(db, PLAYABLE.length + 1, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
     await addEntity("Mny Pqy", WELL_KNOWN);
-    expect(await drawInitials(db, PLAYABLE.length + 1, NOW)).toMatchObject({ result: "drawn", initials: expect.arrayContaining(["MP"]) });
+    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn", initials: expect.arrayContaining(["MP"]) });
   });
 
   it("follows the settings as they are at the draw", async () => {
     await addEntitiesFitting("IJ", MIN_WELL_KNOWN, OBSCURE);
-    expect(await drawInitials(db, PLAYABLE.length + 1, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
     await setSetting("well_known_min_views", OBSCURE);
-    expect(await drawInitials(db, PLAYABLE.length + 1, NOW)).toMatchObject({ result: "drawn" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn" });
     await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
-    expect(await drawInitials(db, 1, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
   });
 
   it("refuses a setting outside its limits instead of drawing", async () => {
     await setSetting("playable_min_well_known", 0);
-    await expect(drawInitials(db, 1, NOW)).rejects.toThrow(/playable_min_well_known/);
+    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/playable_min_well_known/);
     await setSetting("playable_min_well_known", "15");
-    await expect(drawInitials(db, 1, NOW)).rejects.toThrow(/playable_min_well_known/);
+    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/playable_min_well_known/);
     await setSetting("playable_min_well_known", MIN_WELL_KNOWN);
     await setSetting("well_known_min_views", -1);
-    await expect(drawInitials(db, 1, NOW)).rejects.toThrow(/well_known_min_views/);
+    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/well_known_min_views/);
   });
 
   it("is not ready when nothing is playable", async () => {
     await db.batch([db.prepare("DELETE FROM entity_aliases"), db.prepare("DELETE FROM entities"), db.prepare("DELETE FROM initials")]);
-    expect(await drawInitials(db, 1, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
   });
 
   it("draws in the order the random source decides: any playable initials can come first", async () => {
-    const ids = await Promise.all(PLAYABLE.map((initials) => initialsIdOf(initials)));
-    const highest = Math.max(...ids);
-    for (const [k, initials] of PLAYABLE.entries()) expect(await drawn(1, inTurn([(ids[k]! - 0.5) / highest]))).toEqual([initials]);
+    const firsts = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) firsts.add((await drawn(1, seededRandom(seed)))[0]!);
+    expect([...firsts].sort()).toEqual(PLAYABLE);
+  });
+
+  it("draws only initials with as many letters as picked", async () => {
+    for (const initials of ["A", "B", "XYZ", "WXYZ"]) await addEntitiesFitting(initials, MIN_WELL_KNOWN, WELL_KNOWN);
+    for (let game = 0; game < 5; game++) {
+      expect((await drawn(2, undefined, { min: 1, max: 1 })).sort()).toEqual(["A", "B"]);
+      expect(await drawn(1, undefined, { min: 3, max: 3 })).toEqual(["XYZ"]);
+      expect((await drawn(5, undefined, { min: 2, max: 3 })).sort()).toEqual([...PLAYABLE, "XYZ"]);
+      expect((await drawn(7, undefined, PICKABLE_LETTERS)).sort()).toEqual(["A", "B", ...PLAYABLE, "XYZ"].sort());
+    }
+  });
+
+  it("is not ready when the letters picked have too few playable initials", async () => {
+    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
+    expect(await drawInitials(db, 1, { min: 1, max: 1 }, NOW)).toEqual({ result: "drawn", initials: ["A"] });
+    expect(await drawInitials(db, 2, { min: 1, max: 1 }, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 1, { min: 3, max: 3 }, NOW)).toEqual({ result: "not-ready" });
   });
 
   it("never draws a Daily's initials from the earliest date in use on, but may a Daily long past", async () => {
@@ -190,5 +210,60 @@ describe("a Daily's draw", () => {
     const today = await findOrDrawDaily(db, dayDate(TODAY));
     const later = await findOrDrawDaily(db, dayDate(TODAY + 2));
     expect(later).not.toBe(today);
+  });
+});
+
+describe("the letters offered", () => {
+  /** A clock that only moves on, from test to test: an answer kept by an earlier test is never fresh again. */
+  let clock = NOW;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The letters offered once any earlier answer has expired: what the names data and settings offer now. */
+  async function offeredNow() {
+    clock += OFFERED_LETTERS_TTL_MS;
+    vi.setSystemTime(clock);
+    return findOfferedLetters(db);
+  }
+
+  it("range from the fewest to the most letters any playable initials have", async () => {
+    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
+    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, WELL_KNOWN);
+    expect(await offeredNow()).toEqual({ min: 2, max: 3 });
+    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
+    expect(await offeredNow()).toEqual({ min: 1, max: 3 });
+  });
+
+  it("never range past the letters a pick can have, nor count initials that aren't playable", async () => {
+    await addEntitiesFitting("WXYZ", MIN_WELL_KNOWN, WELL_KNOWN);
+    await addEntitiesFitting("A", MIN_WELL_KNOWN - 1, WELL_KNOWN);
+    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, OBSCURE);
+    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
+  });
+
+  it("are none while nothing is playable", async () => {
+    await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
+    expect(await offeredNow()).toBeNull();
+  });
+
+  it("follow the settings as soon as they change", async () => {
+    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, OBSCURE);
+    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
+    await setSetting("well_known_min_views", OBSCURE);
+    expect(await findOfferedLetters(db)).toEqual({ min: 2, max: 3 });
+  });
+
+  it("are kept a while: a change to the names data shows once they expire", async () => {
+    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
+    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
+    expect(await findOfferedLetters(db)).toEqual({ min: 2, max: 2 });
+    expect(await offeredNow()).toEqual({ min: 1, max: 2 });
   });
 });

@@ -1,7 +1,7 @@
 // A Worker without PROGRESS_SECRET fails closed: a sign-in, a Solo game, the Daily or a room game can't start, with a
 // clear message, and every screen offers to try again rather than crashing. It has no POSTHOG_KEY either (POSTHOG_HOST
 // points at the `posthog` stand-in): analytics sends nothing.
-import { ROUND_LENGTHS_MS } from "@initle/core";
+import { PICKABLE_LETTERS, ROUND_LENGTHS_MS } from "@initle/core";
 import { apiClient, newToken, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
@@ -16,7 +16,7 @@ test("without PROGRESS_SECRET, Google sign-in fails closed", async ({ baseURL })
 });
 
 test("without PROGRESS_SECRET, Solo fails closed", async ({ baseURL }) => {
-  const start = await apiClient(baseURL!, { token: newToken() }).post("/api/solo/games", { durationMs: ROUND_LENGTHS_MS[0] });
+  const start = await apiClient(baseURL!, { token: newToken() }).post("/api/solo/games", { durationMs: ROUND_LENGTHS_MS[0], letters: PICKABLE_LETTERS });
   expect(start.status).toBe(503);
   expect(start.body.error).toMatch(/Solo is unavailable/);
 });

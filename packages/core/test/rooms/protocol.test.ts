@@ -15,8 +15,15 @@ describe("the host's settings message", () => {
     for (const roundMs of [0, 60, 75_000, 180_000, "90000"]) expect(accepts({ type: "settings", roundMs })).toBe(false);
   });
 
-  it("takes either setting alone or both, and no field it doesn't know", () => {
-    expect(RoundsSettingsMessage.parse({ type: "settings", roundCount: 7, roundMs: 120_000 })).toEqual({ type: "settings", roundCount: 7, roundMs: 120_000 });
+  it("takes the fewest and most letters of the initials: 1 to 3, the fewest no more than the most", () => {
+    for (const letters of [{ min: 1, max: 1 }, { min: 1, max: 3 }, { min: 2, max: 3 }, { min: 3, max: 3 }]) expect(accepts({ type: "settings", letters }), JSON.stringify(letters)).toBe(true);
+    const refused = [{ min: 0, max: 2 }, { min: 1, max: 4 }, { min: 3, max: 2 }, { min: 1.5, max: 2 }, { min: "1", max: 2 }, { min: 1 }, { min: 1, max: 2, exact: 2 }, null];
+    for (const letters of refused) expect(accepts({ type: "settings", letters }), JSON.stringify(letters)).toBe(false);
+  });
+
+  it("takes any setting alone or together, and no field it doesn't know", () => {
+    const all = { type: "settings", roundCount: 7, roundMs: 120_000, letters: { min: 1, max: 2 } };
+    expect(RoundsSettingsMessage.parse(all)).toEqual(all);
     expect(accepts({ type: "settings" })).toBe(true);
     expect(accepts({ type: "settings", roundCount: 7, packs: ["movies"] })).toBe(false);
     expect(accepts({ type: "settings", roundCount: 7, playerId: "p1" })).toBe(false);
