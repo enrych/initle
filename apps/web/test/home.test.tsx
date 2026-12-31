@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Home at a glance (#300): the top bar (the player's initials, opening their name; the leaderboards) and the ways in
+// Home at a glance (#300, #307): the top bar (the player's initials, opening their name; the leaderboards) and the ways in
 // (the Daily, Solo, playing with friends).
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
@@ -46,7 +46,13 @@ function showHome(name: string) {
 }
 
 const button = (name: string) => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
-const link = (name: string | RegExp) => [...container.querySelectorAll("a")].find((a) => (typeof name === "string" ? a.getAttribute("aria-label") === name : name.test(a.textContent!)))!;
+/** An element's text as a screen reader reads it: without the parts hidden from it (the ways in's icons). */
+function readText(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll("[aria-hidden]").forEach((hidden) => hidden.remove());
+  return copy.textContent!;
+}
+const link = (name: string | RegExp) => [...container.querySelectorAll("a")].find((a) => (typeof name === "string" ? a.getAttribute("aria-label") === name : name.test(readText(a))))!;
 const path = () => router.state.location.pathname;
 const settle = () => act(async () => {});
 
@@ -91,7 +97,13 @@ describe("Home's ways in", () => {
   it("states the rule and the example", () => {
     showHome("Ana Lima");
     expect(container.querySelector("h1")!.textContent).toBe(GAME_RULE);
-    expect(container.querySelector("figure")!.textContent).toContain(GAME_EXAMPLE.names.join(" · "));
+    const names = [...container.querySelectorAll("figure li")].map(readText);
+    expect(names).toEqual(GAME_EXAMPLE.names);
+  });
+
+  it("shows when the next Daily's initials come, under the Daily", () => {
+    showHome("Ana Lima");
+    expect(container.querySelector('[data-testid="daily-reset"]')!.textContent).toMatch(/^New initials at midnight/);
   });
 
   it("leads with today's Daily, then Solo, then Play with friends, and nothing more", () => {

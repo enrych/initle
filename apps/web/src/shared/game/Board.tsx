@@ -2,10 +2,10 @@ import { motion } from "motion/react";
 import { cn } from "../ui/cn";
 import { spacedInitials } from "./initials";
 
-type Size = "sm" | "md" | "lg";
+type Size = "sm" | "md" | "lg" | "xl";
 
-const MAX_CELL_REM: Record<Size, number> = { sm: 1.5, md: 2.5, lg: 6.5 };
-const GAP_PX: Record<Size, number> = { sm: 6, md: 8, lg: 16 };
+const MAX_CELL_REM: Record<Size, number> = { sm: 1.5, md: 2.5, lg: 6.5, xl: 8 };
+const GAP_PX: Record<Size, number> = { sm: 6, md: 8, lg: 16, xl: 16 };
 /** The fewest tiles a row is sized for, so one or two initials don't fill the whole width. */
 const MIN_TILES_PER_ROW = 3;
 

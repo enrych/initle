@@ -1,6 +1,6 @@
-// Home at a glance (#300): the rule and an example of what counts, the top bar (logo; the leaderboards and the
+// Home at a glance (#300, #307): the rule and an example of what counts, the top bar (logo; the leaderboards and the
 // player's avatar, which opens their name and signing in), the Daily with the time to new initials, then Solo and rooms.
-import { GAME_EXAMPLE, GAME_RULE } from "../../apps/web/src/shared/game/example";
+import { GAME_EXAMPLE, GAME_RULE, WORKED_EXAMPLES } from "../../apps/web/src/shared/game/example";
 import { spacedInitials } from "../../apps/web/src/shared/game/initials";
 import { initialsOf } from "../../apps/web/src/shared/ui/initials";
 import { PHONE } from "../support/devices";
@@ -19,7 +19,7 @@ test("a first visit: the rule, the example, the Daily's countdown, and no other 
   await page.goto(`${baseURL}/`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(GAME_RULE);
   const example = page.getByRole("figure", { name: "Example" });
-  await expect(example).toContainText(GAME_EXAMPLE.names.join(" · "));
+  await expect(example.getByRole("listitem")).toHaveText(GAME_EXAMPLE.names.map((name) => `✓ ${name}`));
   await expect(page.getByRole("img", { name: INITIALS_BOARD }), "the example's are the only initials on Home").toHaveAccessibleName(spacedInitials(GAME_EXAMPLE.initials));
   await expect(page.getByTestId("daily-reset")).toHaveText(RESET_LINE);
   await expect(page.getByText(/rarer finds/i)).toHaveCount(0);
@@ -30,6 +30,10 @@ test("a first visit: the rule, the example, the Daily's countdown, and no other 
 
 test("the example's initials are never dealt: they aren't playable", async () => {
   expect(await isPlayable(GAME_EXAMPLE.initials)).toBe(false);
+});
+
+test("How to play's worked examples are never dealt: their initials aren't playable", async () => {
+  for (const { initials } of WORKED_EXAMPLES) expect(await isPlayable(initials), initials).toBe(false);
 });
 
 test("the top bar: the avatar shows the player's initials and opens their name; the trophy opens the leaderboards", async ({ baseURL, newContext }) => {

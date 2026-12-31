@@ -81,8 +81,8 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
   await expect(dialog).toContainText("Proper names only");
   await expect(dialog).toContainText("If you can say “a ___” or “my ___” about it");
   const examples = dialog.getByRole("list", { name: "Examples" });
-  await expect(examples).toContainText("Red Panda ✗");
-  await expect(examples).toContainText("Rocky II ✓");
+  await expect(examples).toContainText("Korean Fried Chicken ✗");
+  await expect(examples).toContainText("Grand Theft Auto V ✓");
   await expect(dialog).toContainText("Playing keeps your streak, even if you find none");
   await expect(dialog).toContainText("A name scores 1 point, plus 1 for every player in the round who missed it");
 });
