@@ -297,7 +297,7 @@ describe("the review queue", () => {
 
   it("has no column that could name a player", async () => {
     const columns = await db.prepare("SELECT name FROM pragma_table_info('entry_reviews')").all<{ name: string }>();
-    expect(columns.results.map((c) => c.name)).toEqual(["id", "initials", "entry", "reason", "entity_id", "occurrences", "decision", "reviewed_at"]);
+    expect(columns.results.map((c) => c.name)).toEqual(["id", "initials", "entry", "reason", "entity_id", "occurrences", "decision", "reviewed_at", "decision_note"]);
   });
 
   it("refuses a should_count with an entity, or a should_not_count without one", async () => {
