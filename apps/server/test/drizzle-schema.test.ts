@@ -20,13 +20,6 @@ type ColumnInfo = { name: string; type: string; notnull: number; dflt_value: str
 type ForeignKeyInfo = { id: number; table: string; from: string; to: string; on_update: string; on_delete: string };
 type IndexInfo = { name: string; unique: number; origin: string };
 
-/** Still in the database but out of the schema: the game before 2.0's, until the next migration drops them (#156). */
-const LEGACY_TABLES = ["daily_results", "feedback", "job_cursors", "packs", "puzzles", "room_invites", "solo_progress"];
-/** The same for columns, by table; their indexes, foreign keys and CHECKs are left out with them. */
-const LEGACY_COLUMNS: Record<string, string[]> = {
-  players: ["show_on_leaderboard", "cur_streak", "best_streak", "last_solved_puzzle_id", "streak_reminders", "streak_reminded_at", "last_solved_date", "last_played_date"],
-};
-
 const literal = (value: unknown) => (typeof value === "string" ? `'${value.replaceAll("'", "''")}'` : String(value));
 
 /** What the database says of a table, in the shape the schema is read into below. */
@@ -38,15 +31,13 @@ async function migrated(table: string) {
   const foreignKeys = await all<ForeignKeyInfo>(`SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq`, table);
   const created = await all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table);
   const [ddl] = await all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", table);
-  const legacy = LEGACY_COLUMNS[table] ?? [];
-  const isLegacy = (text: string) => legacy.some((column) => text.includes(column));
   return {
-    columns: columns.filter((c) => !legacy.includes(c.name)).map((c) => ({ name: c.name, type: c.type.toLowerCase(), notNull: c.notnull === 1, default: c.dflt_value })),
+    columns: columns.map((c) => ({ name: c.name, type: c.type.toLowerCase(), notNull: c.notnull === 1, default: c.dflt_value })),
     primaryKey: columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name),
     uniques: uniques.map((u) => u.join(",")).sort(),
-    foreignKeys: foreignKeysOf(foreignKeys.filter((fk) => !legacy.includes(fk.from))),
-    indexes: created.map((i) => normalize(i.sql)).filter((i) => !isLegacy(i)).sort(),
-    checks: checksOf(normalize(ddl!.sql)).filter((c) => !isLegacy(c)).length,
+    foreignKeys: foreignKeysOf(foreignKeys),
+    indexes: created.map((i) => normalize(i.sql)).sort(),
+    checks: normalize(ddl!.sql).split("check(").length - 1,
     ddl: normalize(ddl!.sql),
   };
 }
@@ -63,21 +54,6 @@ function foreignKeysOf(rows: ForeignKeyInfo[]): string[] {
       return `${from} -> ${first.table}.${to} on update ${first.on_update.toLowerCase()} on delete ${first.on_delete.toLowerCase()}`;
     })
     .sort();
-}
-
-/** The body of each CHECK in a normalized CREATE TABLE: what follows "check(" up to its closing parenthesis. */
-function checksOf(ddl: string): string[] {
-  return ddl
-    .split("check(")
-    .slice(1)
-    .map((rest) => {
-      let depth = 1;
-      for (let i = 0; i < rest.length; i++) {
-        if (rest[i] === "(") depth++;
-        if (rest[i] === ")" && --depth === 0) return rest.slice(0, i);
-      }
-      return rest;
-    });
 }
 
 /** The same, from the schema. */
@@ -114,7 +90,7 @@ describe("the Drizzle schema matches the migrated D1 schema", () => {
     const names = await all<{ name: string }>(
       "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
     );
-    expect(tables.map((t) => getTableName(t)).sort()).toEqual(names.map((t) => t.name).filter((name) => !LEGACY_TABLES.includes(name)));
+    expect(tables.map((t) => getTableName(t)).sort()).toEqual(names.map((t) => t.name));
   });
 
   for (const table of tables) {

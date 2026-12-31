@@ -106,10 +106,9 @@ function playerSeed(player: SeededPlayer) {
   const games = datesPlayed(player).map(
     (date) => `INSERT INTO daily_games (player_id, daily_date, started_at) SELECT id, '${date}', ${Date.parse(`${date}T00:00:00Z`)} FROM players WHERE account_id = '${accountId}';`,
   );
-  // players.avatar is NOT NULL until #156 drops it; nothing reads it.
   return (
-    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, created_at, last_seen_at) " +
-    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${now}, ${now}); ` +
+    "INSERT INTO players (account_id, friend_code, name, time_zone, created_at, last_seen_at) " +
+    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', ${text(player.timeZone)}, ${now}, ${now}); ` +
     `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}'; ` +
     games.join(" ")
   );

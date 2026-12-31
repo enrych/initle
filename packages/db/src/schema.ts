@@ -6,9 +6,6 @@ import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, primaryKey, sqliteTable, sqliteView, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
-/** What the Worker before 2.0 showed as a player's emoji: players.avatar still needs a value until #156 drops it. */
-const UNUSED_AVATAR = "🦊";
-
 export const players = sqliteTable(
   "players",
   {
@@ -16,10 +13,6 @@ export const players = sqliteTable(
     account_id: text().notNull().unique(),
     friend_code: text().notNull().unique(),
     name: text().notNull(),
-    /** Unused, until #156 drops it. Inserts name every column, and it is NOT NULL with no default. */
-    avatar: text()
-      .notNull()
-      .$defaultFn(() => UNUSED_AVATAR),
     time_zone: text(),
     created_at: integer().notNull(),
     last_seen_at: integer().notNull(),

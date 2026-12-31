@@ -48,8 +48,8 @@ beforeAll(async () => {
   await db.batch([
     db.prepare("INSERT INTO dailies (daily_date, initials_id) SELECT ?, id FROM initials WHERE initials = 'BB'").bind(DATE),
     db.prepare(
-      `${seq} INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at)
-       SELECT ${FIRST_ID} + k, printf('%036d', k), 'Q' || ${[0, 1, 2, 3, 4].map(codeChar).join(" || ")}, 'Player ' || k, 'fox', 0, 0 FROM seq`,
+      `${seq} INSERT INTO players (id, account_id, friend_code, name, created_at, last_seen_at)
+       SELECT ${FIRST_ID} + k, printf('%036d', k), 'Q' || ${[0, 1, 2, 3, 4].map(codeChar).join(" || ")}, 'Player ' || k, 0, 0 FROM seq`,
     ),
     db.prepare(`${seq} INSERT INTO daily_games (player_id, daily_date, started_at) SELECT ${FIRST_ID} + k, ?, ${MIDNIGHT} + k FROM seq`).bind(DATE),
     db
