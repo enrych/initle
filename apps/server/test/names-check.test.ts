@@ -344,20 +344,17 @@ describe("famous ones you missed", () => {
     expect(await aliasesMissed("QX", [namesake])).toEqual(QX_LABELS.slice(1));
   });
 
-  it("are shown by the alias that fits the initials when the label doesn't, the first of several", async () => {
-    const id = await addEntity("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Xeno", "Quill Xephyr"]);
-    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, alias: "Quintus Xeno", entityClass: "person" }]);
+  it("are shown by a run of the label's words when the label doesn't fit", async () => {
+    const quixell = await addEntity("Quinn Quixell", WELL_KNOWN + 50, ["Quixie", "Quixell"]);
+    expect(await famousMissed(db, placeAt("Q"), [])).toEqual([{ entityId: quixell, alias: "Quixell", entityClass: "person" }]);
   });
 
-  it("are shown by their natural spelling: a run of the label's words over a nickname, an acronym only when nothing else fits", async () => {
-    const quixell = await addEntity("Quinn Quixell", WELL_KNOWN + 50, ["Quixie", "Quixell"]);
-    const quest = await addEntity("Quark Xenon Quest", WELL_KNOWN + 40, ["QXQB", "Questy"]);
-    const acronymOnly = await addEntity("Quiet Xylo Quarry", WELL_KNOWN + 30, ["QXQC"]);
-    expect(await famousMissed(db, placeAt("Q"), [])).toEqual([
-      { entityId: quixell, alias: "Quixell", entityClass: "person" },
-      { entityId: quest, alias: "Questy", entityClass: "person" },
-      { entityId: acronymOnly, alias: "QXQC", entityClass: "person" },
-    ]);
+  it("skip an entity only a nickname or an acronym fits, the next well-known one taking its place", async () => {
+    const ids = await addEntitiesUnderQx();
+    await addEntity("Hippo Augustine", WELL_KNOWN * 2, ["Quintus Xeno"]);
+    await addEntity("Quark Xenon Quest", WELL_KNOWN * 2, ["Q.X."]);
+    const extra = await addEntity("Quell Xamber", WELL_KNOWN - 1_000);
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([...QX_LABELS.map((label, k) => ({ entityId: ids[k], alias: label, entityClass: "person" })), { entityId: extra, alias: "Quell Xamber", entityClass: "person" }]);
   });
 
   it("list an entity once, whatever aliases it has under the initials, by its label when that fits", async () => {

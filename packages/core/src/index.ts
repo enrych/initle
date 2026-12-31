@@ -20,7 +20,7 @@ export { EntryReceiptText, EntryText } from "./names/entry";
 export * from "./names/letters";
 export { LettersInput } from "./names/letters-input";
 export { initialsReadings, matchKey, spellingsOf, type NameSpelling } from "./names/spellings";
-export { naturalAlias } from "./names/natural-alias";
+export { naturalAlias, recognisableAlias } from "./names/natural-alias";
 export { canBeTypo, correctionOf, editsBetween, maxTypoEdits, type TypoCandidate } from "./names/typo";
 export { reduceRounds } from "./rooms/reducer";
 export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type NamedEntity, type EntityId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsResult, type RoundsRoom, type ScoredEntity } from "./rooms/rounds-room";

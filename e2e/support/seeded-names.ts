@@ -1,6 +1,6 @@
 // The dev seed's entities, read before a game's clock starts, so a spec can type names that fit the initials it is
 // dealt. Read from the default Worker, which serves the games: no spec changes its entities or settings.
-import { canBeTypo, correctionOf, naturalAlias, spellingsOf } from "@initle/core";
+import { canBeTypo, correctionOf, recognisableAlias, spellingsOf } from "@initle/core";
 import { queryDatabase } from "./database";
 
 /**
@@ -91,17 +91,20 @@ function isCorrectedFromSlip(alias: SeededAlias, underInitials: SeededAlias[]): 
 }
 
 /**
- * The alias the reveal shows first once `found` is found: the most viewed other entity (ties to the higher id) not
- * named by any of `found`'s aliases, shown by its natural alias there, as the server picks it.
+ * The alias the reveal shows first once `found` is found: of the other entities (most viewed first, ties to the higher
+ * id) not named by any of `found`'s aliases, the first a player would recognise, by its recognisable alias there.
  */
 function bestKnownOtherThan(found: SeededAlias, underInitials: SeededAlias[]): string {
   const foundKeys = new Set(underInitials.filter((alias) => alias.entity_id === found.entity_id).map((alias) => alias.match_key));
   const namedLikeFound = new Set(underInitials.filter((alias) => foundKeys.has(alias.match_key)).map((alias) => alias.entity_id));
   const others = underInitials.filter((alias) => alias.views !== null && !namedLikeFound.has(alias.entity_id));
-  const [best] = others.sort((a, b) => byViews(a, b) || b.entity_id - a.entity_id);
-  if (!best) throw new Error(`No other entity under ${found.initials}`);
-  const itsAliases = others.filter((alias) => alias.entity_id === best.entity_id).sort((a, b) => a.alias_id - b.alias_id);
-  return naturalAlias(best.label, itsAliases.map((alias) => alias.alias) as [string, ...string[]]);
+  const byFame = [...new Set(others.sort((a, b) => byViews(a, b) || b.entity_id - a.entity_id).map((alias) => alias.entity_id))];
+  for (const entityId of byFame) {
+    const itsAliases = others.filter((alias) => alias.entity_id === entityId).sort((a, b) => a.alias_id - b.alias_id);
+    const shown = recognisableAlias(itsAliases[0]!.label, itsAliases.map((alias) => alias.alias) as [string, ...string[]]);
+    if (shown !== null) return shown;
+  }
+  throw new Error(`No other recognisable entity under ${found.initials}`);
 }
 
 /** Letters no alias is spelt with. */

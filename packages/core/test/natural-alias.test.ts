@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { naturalAlias } from "../src";
+import { naturalAlias, recognisableAlias } from "../src";
 
 describe("naturalAlias: the spelling a reveal shows an entity by", () => {
   it("prefers an alias that is a run of the label's words", () => {
@@ -33,5 +33,20 @@ describe("naturalAlias: the spelling a reveal shows an entity by", () => {
     expect(naturalAlias("Spider-Man: Brand New Day", ["SMBND"])).toBe("SMBND");
     expect(naturalAlias("San Diego", ["Sandi", "SD"])).toBe("Sandi");
     expect(naturalAlias("Soviet Union", ["SU"])).toBe("SU");
+  });
+});
+
+describe("recognisableAlias: the natural alias, when it reads as the label", () => {
+  it("is a run of the label's words, or the label spelt another way", () => {
+    expect(recognisableAlias("Arnold Schwarzenegger", ["Arnie", "Schwarzenegger"])).toBe("Schwarzenegger");
+    expect(recognisableAlias("Taylor Swift", ["Taylor Swift"])).toBe("Taylor Swift");
+    expect(recognisableAlias("Spider-Man", ["Spidey", "Spiderman"])).toBe("Spiderman");
+  });
+
+  it("is none when only a nickname, a foreign form or an acronym fits", () => {
+    expect(recognisableAlias("Scarlett Johansson", ["ScarJo"])).toBeNull();
+    expect(recognisableAlias("Australia", ["Stralia", "'Straya", "Stria"])).toBeNull();
+    expect(recognisableAlias("Paul the Apostle", ["Scha’ul", "Saulus"])).toBeNull();
+    expect(recognisableAlias("Spider-Man: Brand New Day", ["SMBND"])).toBeNull();
   });
 });
