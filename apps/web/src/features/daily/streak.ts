@@ -1,39 +1,31 @@
-// The Daily streak and totals belong to the player, signed in or not: the server keeps them, and this device shows the
-// copy it was last sent (with the player, and with the guess that finishes a Daily).
-import { CONFIG, localDay, type DailyRecord } from "@initle/core/client";
-import { useCachedMe } from "../../shared/player/player";
+// The Daily streak belongs to the player, signed in or not: the server keeps it and decides the player's today, and
+// this device shows the copy it was last sent with the player (asked again when that date ends: shared/player).
+import type { DailyResult, Me } from "@initle/core/client";
+import { cachedMe, rememberPlayer, useCachedMe } from "../../shared/player/player";
 import { store } from "../../shared/storage/storage";
-import { browserTimeZone } from "../../shared/time/time";
 
-export type StreakStatus = { streak: number; best: number; playedToday: boolean; atRisk: boolean };
+export type StreakStatus = { streak: number; playedToday: boolean; atRisk: boolean };
 
 /** Where builds before the server owned the streak kept a device copy of it. */
 const DEVICE_RECORD_KEY = "initle:daily:record";
 
-export const STREAK_MILESTONES = [3, 7, 14, 30, 50, 100, 365];
-
-const emptyRecord = (): DailyRecord => ({ played: 0, wins: 0, streak: 0, best: 0, lastDay: 0, dist: Array(CONFIG.STAGES).fill(0) });
-
-/** Today's Daily number on this device's local date (the Daily resets at local midnight). */
-export function todayNumber(now = Date.now()): number {
-  return localDay(browserTimeZone(), now);
+/** Where the player's streak stands today, re-rendering when the server sends the player again. */
+export function useStreakStatus(): StreakStatus {
+  return streakStatusOf(useCachedMe());
 }
 
-/** The player's record as last sent by the server, re-rendering when a new one arrives; empty without a player. */
-export function useDailyRecord(): DailyRecord {
-  return useCachedMe()?.daily ?? emptyRecord();
+/** The server's streak on its today for the player, at risk until that day's Daily is played. No player: none. */
+export function streakStatusOf(me: Pick<Me, "today" | "streak" | "lastDailyDay"> | null): StreakStatus {
+  if (!me) return { streak: 0, playedToday: false, atRisk: false };
+  const playedToday = me.lastDailyDay !== null && me.lastDailyDay >= me.today;
+  return { streak: me.streak, playedToday, atRisk: me.streak > 0 && !playedToday };
 }
 
-/** Where the player's streak stands today, re-rendering when a new record arrives. */
-export function useStreakStatus(now = Date.now()): StreakStatus {
-  return streakStatusOf(useDailyRecord(), todayNumber(now));
-}
-
-/** A streak survives if yesterday's (or today's) Daily was played, solved or not. */
-export function streakStatusOf(record: DailyRecord, today: number): StreakStatus {
-  const alive = record.lastDay >= today - 1 && record.streak > 0;
-  const playedToday = record.lastDay >= today;
-  return { streak: alive ? record.streak : 0, best: record.best, playedToday, atRisk: alive && !playedToday };
+/** A Daily just ended: the player's streak as the server counted it, on this device until the server sends the player again. */
+export function rememberDailyPlayed({ day, streak, best }: Pick<DailyResult, "day" | "streak" | "best">) {
+  const me = cachedMe();
+  if (!me) return;
+  rememberPlayer({ ...me, streak, best, lastDailyDay: Math.max(me.lastDailyDay ?? day, day) });
 }
 
 /**

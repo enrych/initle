@@ -2,7 +2,7 @@
 // push to an absent inviter), decline, a push service answering 410, at most one invite push per inviter and friend
 // in 10 minutes, and the lobby's "notified" flag for each invite. The `push` stand-in plays the push service; the
 // tests decrypt what the Worker sends. The Worker runs with PUSH_ALLOW_HTTP=1 and a fresh VAPID key pair.
-import { CONFIG, INVITE_TTL_MS, ROOM_CODE_RE, SECOND_MS, type View } from "@initle/core";
+import { INVITE_TTL_MS, ROOM_CODE_RE, type RoundsView, SECOND_MS } from "@initle/core";
 import { apiClient, createPlayer, okBody, type ApiPlayer } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
@@ -34,14 +34,14 @@ async function subscribe(player: ApiPlayer, push: PushStub, path: string) {
 }
 
 /** `player` takes a seat in `code`, reads the room's view once and leaves. */
-async function seatView(baseURL: string, player: ApiPlayer, code: string): Promise<View> {
+async function seatView(baseURL: string, player: ApiPlayer, code: string): Promise<RoundsView> {
   const bot = await joinRoom(baseURL, code, { name: player.name, token: player.token });
   const view = bot.view();
   bot.close();
   return view;
 }
 
-const inviteOf = (view: View, name: string) => view.invites.find((invite) => invite.name === name);
+const inviteOf = (view: RoundsView, name: string) => view.invites.find((invite) => invite.name === name);
 
 test("push subscriptions: a public key, real push services only, an endpoint belongs to its last saver", async ({ baseURL, push }) => {
   const key = await apiClient(baseURL!).get("/api/push/key");
@@ -97,7 +97,7 @@ test("an invite on room create: pushed, listed for the friend only, and acceptin
     room: created.code,
     inviteId: expect.any(String),
     title: "Ada invited you to play Initle",
-    body: `Classic · ${CONFIG.DEFAULT_ROUNDS} rounds`,
+    body: "Tap to join the game.",
   });
 
   const listed = okBody(await bo.api.get("/api/invites"), "Bo's invites").invites;
@@ -112,8 +112,8 @@ test("an invite on room create: pushed, listed for the friend only, and acceptin
   expect(joined).toMatchObject({ kind: "joined", room: created.code, inviteId: invite.inviteId, title: "Bo is in! Join now" });
   const stillListed = okBody(await bo.api.get("/api/invites"), "Bo's invites").invites;
   expect(stillListed.map((i: { id: string }) => i.id)).not.toContain(invite.inviteId);
-  // Accepting again still answers (the code works anyway), but doesn't buzz Ada twice.
-  expect((await bo.api.post(`/api/invites/${invite.inviteId}/accept`)).status).toBe(200);
+  // The invite left Bo's inbox: accepting again finds nothing, and doesn't buzz Ada twice.
+  expect((await bo.api.post(`/api/invites/${invite.inviteId}/accept`)).status).toBe(404);
   await push.waitForStrayPushes();
   expect(push.hits("/ada")).toHaveLength(1);
 });

@@ -58,8 +58,11 @@ describe("readGoogleIdToken", () => {
     expect(profileOf({ name: "Ada\nLovelace" })?.name).toBeNull();
   });
 
-  it("keeps the photo URL only over https on Google's photo host", () => {
-    expect(profileOf({ picture: "https://googleusercontent.com/x" })?.pictureUrl).toBe("https://googleusercontent.com/x");
+  it("keeps the photo URL only over https on Google's photo host, lh3.googleusercontent.com: no other host of that domain", () => {
+    expect(profileOf({ picture: PICTURE })?.pictureUrl).toBe(PICTURE);
+    expect(profileOf({ picture: "https://googleusercontent.com/x" })?.pictureUrl).toBeNull();
+    expect(profileOf({ picture: "https://sites.googleusercontent.com/a/x" })?.pictureUrl).toBeNull();
+    expect(profileOf({ picture: "https://evil.lh3.googleusercontent.com/a/x" })?.pictureUrl).toBeNull();
     expect(profileOf({ picture: "http://lh3.googleusercontent.com/a/x" })?.pictureUrl).toBeNull();
     expect(profileOf({ picture: "https://evil.example/a.png" })?.pictureUrl).toBeNull();
     expect(profileOf({ picture: "https://evilgoogleusercontent.com/a.png" })?.pictureUrl).toBeNull();

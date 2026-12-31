@@ -1,24 +1,24 @@
-// A Worker without PROGRESS_SECRET fails closed: Daily and Solo guesses answer 503 with a clear message. It has no
-// POSTHOG_KEY either (POSTHOG_HOST points at the `posthog` stand-in): analytics sends nothing.
-import { apiClient, newToken, okBody, WRONG_GUESS } from "../support/api";
+// A Worker without PROGRESS_SECRET fails closed: a sign-in, a Solo game, the Daily or a room game can't start, with a
+// clear message, and every screen offers to try again rather than crashing. It has no POSTHOG_KEY either (POSTHOG_HOST
+// points at the `posthog` stand-in): analytics sends nothing.
+import { ROUND_LENGTHS_MS } from "@initle/core";
+import { apiClient, newToken, okBody } from "../support/api";
+import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
+import { joinRoom } from "../support/room-bot";
 
-test("without PROGRESS_SECRET, Daily and Solo guesses fail closed", async ({ baseURL }) => {
-  const api = apiClient(baseURL!);
-  const { day } = okBody(await api.get("/api/daily"), "the Daily puzzle itself");
-  const daily = await api.post("/api/daily/guess", { day, guess: WRONG_GUESS });
-  expect(daily.status).toBe(503);
-  expect(daily.body.error).toMatch(/Daily is unavailable/);
+test("without PROGRESS_SECRET, Google sign-in fails closed", async ({ baseURL }) => {
+  const device = apiClient(baseURL!, { token: newToken() });
+  expect(okBody(await device.get("/api/account"), "the sign-ins on offer").available).toEqual(["google"]);
+  const start = await device.post("/api/auth/google/start");
+  expect(start.status).toBe(503);
+  expect(start.body.error).toMatch(/Sign-in is unavailable/);
+});
 
-  const { id } = okBody(await api.post("/api/solo/next", { packs: ["idioms"] }), "solo next");
-  for (const [path, body] of [
-    ["/api/solo/guess", { id, guess: WRONG_GUESS }],
-    ["/api/solo/giveup", { id }],
-  ] as const) {
-    const res = await api.post(path, body);
-    expect(res.status, path).toBe(503);
-    expect(res.body.error, path).toMatch(/Solo is unavailable/);
-  }
+test("without PROGRESS_SECRET, Solo fails closed", async ({ baseURL }) => {
+  const start = await apiClient(baseURL!, { token: newToken() }).post("/api/solo/games", { durationMs: ROUND_LENGTHS_MS[0] });
+  expect(start.status).toBe(503);
+  expect(start.body.error).toMatch(/Solo is unavailable/);
 });
 
 test("without POSTHOG_KEY, opening the app sends no analytics", async ({ baseURL, posthog }) => {
@@ -27,4 +27,39 @@ test("without POSTHOG_KEY, opening the app sends no analytics", async ({ baseURL
   for (let open = 0; open < 2; open++) expect(okBody(await device.get("/api/me"), "GET /api/me").id).toEqual(expect.any(String));
   await posthog.waitForStrayEvents();
   expect(posthog.events).toEqual([]);
+});
+
+test("without PROGRESS_SECRET, the Daily says it is unavailable and offers Try again", async ({ baseURL, newContext }) => {
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/daily`);
+  await expect(page.getByText("The Daily is unavailable right now. Try again soon.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("The Daily is unavailable right now. Try again soon.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Something broke" })).toHaveCount(0);
+});
+
+test("without PROGRESS_SECRET, Solo's Start says it is unavailable and stays ready to try again", async ({ baseURL, newContext }) => {
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/solo`);
+  const start = page.getByRole("button", { name: "Start" });
+  await start.click();
+  await expect(page.getByTestId("toast")).toHaveText("Solo is unavailable right now. Try again soon.");
+  await expect(start).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Something broke" })).toHaveCount(0);
+});
+
+test("without PROGRESS_SECRET, a room's Start says rooms are unavailable and the lobby stays", async ({ baseURL, newContext }) => {
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(baseURL!);
+  await page.getByLabel("Your name").fill("Ana");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\//);
+  await expect(page.getByText("👑 Host"), "Ana, first in, hosts").toBeVisible();
+  const ben = await joinRoom(baseURL!, page.url().split("/r/")[1]!, { name: "Ben", token: newToken() });
+  const start = page.getByRole("button", { name: "Start" });
+  await start.click();
+  await expect(page.getByTestId("toast")).toHaveText("Rooms are unavailable right now. Try again soon.");
+  await expect(start).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Something broke" })).toHaveCount(0);
+  ben.close();
 });

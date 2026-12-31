@@ -5,8 +5,9 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true, "issues": { "enabled": true } },
   "preview_urls": false,
-  // Hourly: keep yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts pickAhead), before any
-  // time zone reaches them (UTC+14 starts a date at 10:00 UTC the day before), and queue the streak reminders of the
+  // Hourly (src/index.ts HOURLY_JOBS): rebuild the playable initials when asked (src/names/playable-initials.ts), keep
+  // yesterday's (UTC) Daily, today's and the next 2 dates picked (src/daily/schedule.ts) before any time zone reaches
+  // them, prune the review queue's old one-offs (src/names/review-queue.ts), and queue the streak reminders of the
   // zones where it's 20:00 now (src/reminders/reminders.ts).
   "triggers": { "crons": ["0 * * * *"] },
   // Streak reminders: the hourly job queues due players, the consumer (this Worker's queue handler) sends the
@@ -24,18 +25,22 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/parties/*"]
   },
+  // Room: one per room code. InviteInbox: one per player (players.account_id), their open room invites.
   "durable_objects": {
     "bindings": [
-      { "name": "Room", "class_name": "Room" }
+      { "name": "Room", "class_name": "Room" },
+      { "name": "InviteInbox", "class_name": "InviteInbox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Hub"] },
-    { "tag": "v3", "deleted_classes": ["Hub"] }
+    { "tag": "v3", "deleted_classes": ["Hub"] },
+    { "tag": "v4", "new_sqlite_classes": ["InviteInbox"] }
   ],
   // Rate limit budgets (Workers Rate Limiting binding). Which action uses which, and why these numbers: src/platform/rate-limits.ts.
-  // Room sockets are limited inside the Room. New namespace ids: 1001/1002 were per-IP budgets, retired.
+  // A room socket's connects are limited here, per IP; its messages inside the Room. New namespace ids: 1001/1002 were
+  // per-IP budgets, retired.
   "ratelimits": [
     { "name": "IP_LIMITER", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } },
     { "name": "PLAY_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
@@ -44,8 +49,8 @@
     { "name": "FEEDBACK_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
   // In-app feedback (src/feedback/), emailed to the owner through Cloudflare Email Sending. The recipient is the
-  // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback is only
-  // stored. The sender is FEEDBACK_FROM (vars), an address on the onboarded sending domain.
+  // secret FEEDBACK_TO (a verified destination address; kept out of this public file); without it feedback can't
+  // be sent. The sender is FEEDBACK_FROM (vars), an address on the onboarded sending domain.
   "send_email": [{ "name": "FEEDBACK_EMAIL" }],
   // Web Push (room invites). The private key is the secret VAPID_PRIVATE_KEY (never in this file).
   "vars": {

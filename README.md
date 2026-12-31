@@ -2,7 +2,7 @@
   <a href="https://initle.enry.ch"><img src="apps/web/public/og.png" alt="Initle" width="600"></a>
 </p>
 
-<h3 align="center">Crack movies, songs and sayings from just their first letters. Solo, daily, or against your friends.</h3>
+<h3 align="center">Name as many proper names as you can for the initials. Solo, daily, or with your friends.</h3>
 
 <p align="center">
   <a href="https://initle.enry.ch"><strong>Play now</strong></a>
@@ -21,29 +21,31 @@ From there it grew into a party game for game nights, where half the evening use
 
 ## How it plays
 
-Every puzzle is a phrase you already know (an idiom, a film, a song, a quote), shown only as its first letters. The longer you wait, the more is revealed; solve early to score more.
+Every game shows a set of initials, like **B B**. Name as many proper names as you can that fit them before the time runs out: Breaking Bad, Big Ben, Bugs Bunny.
 
-- **Daily** (`/daily`): one puzzle a day, the same for everyone, five guesses. Share an emoji grid, keep a streak, compare with friends.
-- **Solo** (`/solo`): endless puzzles from the packs you choose.
-- **Rooms**: 2 to 10 players join with a 4-letter code or a link.
-  - **Classic** mixes two round types. **Crack it**: race to guess while hints appear; correct words lock in green. **Fake it**: everyone writes a believable fake that fits the letters, then votes for the real one.
-  - **Race**: everyone gets the same puzzles against one clock; most solved wins.
-- **Stage screen** (`/stage/CODE`): a big read-only board for a TV or laptop while phones act as controllers.
+A name counts when it is one specific person, place or thing (a film, song, book, show, game, character, place, brand or product, company, team or event) and not a kind of thing: if you can say "a ___" about it, it doesn't count. Every word counts toward the initials (*The Dark Knight* is T D K), accents are plain letters, `&` is "and", a hyphenated word fits both ways (*Spider-Man* is S M or S), dotted letters are words (*J.K. Rowling* is J K R), Roman numerals are letters (*Rocky II* is R I) and names with digits are left out. The full rules, with worked examples, are the app's How to play (`apps/web/src/shared/game/HowToPlay.tsx`); the character rules are code in `packages/core/src/names`.
+
+Initle 2.0 ([#135](https://github.com/enrych/initle/issues/135)) replaces the game before it (Crack it, Fake it, Race, hints and packs):
+
+- **Rooms**: 2 to 10 players join with a 4-letter code or a link. The host picks 3 to 10 rounds of 60, 90 or 120 s; each round deals random playable initials, everyone types names at once, and nobody sees another's names until the round ends. Each name scores 1, plus 1 for every player in the round who missed it. A reveal after each round shows who found what, then a leaderboard; a stage screen (TV) shows the game, never the names during a round. A newcomer waits for the next game; a player who drops keeps their seat. The rules are in `packages/core/src/rounds`; the Room Durable Object (`apps/server/src/rooms/room.ts`) checks each entry against the names index and ends a round only at its alarm.
+- **Daily** (`/daily`): the same initials for everyone each day, one go of 90 seconds, then the reveal (your names, what didn't count, famous ones you missed) and the share text ("Initle #N · R P · 14 names", N counting from 1 November 2026). The server keeps each player's game (`daily_games`, `daily_answers`), so a reload or another device picks it up; starting it counts the day for the streak, whatever is found. A game's score is the entities it named; friends and the global board show the day's scores, and streaks are counted from the games, never stored.
+- **Solo** (`/solo`): practice on random initials for 60, 90 or 120 seconds, then the reveal: your names, what didn't count, and famous ones you missed. No streak and nothing kept: the game is a token the server signs (`PROGRESS_SECRET`) and the browser holds.
+- **Stage screen** (`/stage/CODE`): a big read-only screen for a TV or laptop while phones act as controllers.
 
 ## Architecture
 
-A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative game state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so answers never reach the client early. D1 (SQLite) holds players, friends, Daily results and the puzzle catalogue. A daily cron picks upcoming Dailies.
+A single Cloudflare Worker serves the React app as static assets and the API (Hono) under `/api`. Each room is a Durable Object that owns the authoritative room state: it runs the pure reducer from `packages/core`, saves after every action, drives timers with alarms, and sends each player only their own view over WebSocket, so what others found never reaches a client early. D1 (SQLite) holds players, friends and the names index; each player's open room invites live in their own invite inbox, a Durable Object that empties as invites are answered or their rooms end. An hourly cron queues the streak reminders; nothing else runs on a schedule (a date's Daily is drawn by its first request).
 
 ```mermaid
 flowchart LR
   B["Browser / PWA<br/>React app"] --> W["Worker<br/>Hono API on /api<br/>static assets"]
   W -->|"WebSocket"| R["Room Durable Object<br/>one per room code"]
-  W --> D[("D1<br/>players, results, puzzles")]
+  W --> D[("D1<br/>players, friends, names")]
   R --> D
-  C["Cron, 18:00 UTC<br/>picks Dailies"] --> D
+  C["Cron, hourly<br/>streak reminders"] --> Q["Queue"] --> W
 ```
 
-Full design, request flows, schema and decisions: [#82](https://github.com/enrych/initle/issues/82).
+The design of the app's foundations (players, devices, rooms, the database): [#82](https://github.com/enrych/initle/issues/82). The design of 2.0: [#135](https://github.com/enrych/initle/issues/135).
 
 ## Getting started
 
@@ -51,28 +53,22 @@ Requirements: Node 22+, pnpm 10 (pinned in `packageManager`; `corepack enable` p
 
 ```bash
 pnpm install
-pnpm dev     # applies migrations and the names seed to the local D1, then runs the Worker (:8787) and Vite (:5173)
+pnpm dev     # first run: writes apps/server/.dev.vars; applies migrations and the names seed to the local D1, then runs the Worker (:8787) and Vite (:5173)
 ```
 
-Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173.
+Open http://localhost:5173. Vite proxies `/api` and `/parties` to the Worker; on your phone, use your machine's LAN IP with port 5173. In dev the Worker serves no app of its own: `pnpm dev` empties `apps/web/dist` (an old build there would crash against the current API), and a page on :8787 sends you to the same page on :5173.
 
-Daily and Solo need a signing key locally. Create `apps/server/.dev.vars` (git-ignored):
-
-```
-PROGRESS_SECRET=<any long random string, e.g. openssl rand -hex 32>
-```
-
-Optional features stay off without their secrets: Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), push (`VAPID_PRIVATE_KEY`) and feedback emails (`FEEDBACK_TO`; feedback is still stored). See `apps/server/src/env.d.ts`.
+The Worker needs `PLAYER_TOKEN_SECRET`: it signs every player's token, so without it no request can be told who it is (503). Changing it signs everyone out: each device starts again as a new guest. Features stay off without their secrets: Solo, the Daily, rooms and Google sign-in need `PROGRESS_SECRET` (it signs a Solo game, the receipts a reveal's reports carry, and a sign-in's cookies; sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`), push needs `VAPID_PRIVATE_KEY`, and feedback needs `FEEDBACK_TO` (it is only emailed, never stored). Both signing secrets are any long random string, set in production with `wrangler secret put`; `pnpm dev` adds a random one for each that `apps/server/.dev.vars` (gitignored) lacks, and never changes one already there. See `apps/server/src/env.d.ts`.
 
 ### Tests
 
 ```bash
 pnpm typecheck   # all packages and the e2e tests
-pnpm test        # unit tests: engine (packages/core) and Worker with a real local D1 (apps/server)
+pnpm test        # unit tests: engine and rules (packages/core), Worker with a real local D1 (apps/server), web, import tool
 pnpm e2e         # Playwright Test: builds once, starts local Workers, runs every e2e test in parallel
 ```
 
-`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`, and have Google Chrome installed for the push subscribe test. It takes the usual Playwright arguments: `pnpm e2e party friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, novapid) with a fresh local D1 and its specs in `e2e/<name>/`; shared helpers are in `e2e/support/`. The Workers' calendar is pinned to `TEST_NOW` (`e2e/support/workers.ts`), so a run never crosses midnight. Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. There are no retries: a flaky test fails. Failures keep a trace and screenshots: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build; `SHOTS=1` attaches review screenshots to the report; `E2E_PORT_BASE` moves every port.
+`pnpm e2e` is `playwright test` (config: `playwright.config.ts`); install Chromium once with `pnpm exec playwright install chromium`, and have Google Chrome installed for the push subscribe test. It takes the usual Playwright arguments: `pnpm e2e room friends` (files), `pnpm e2e -g "capped"` (titles), `pnpm e2e --project=nosecret` (one Worker configuration; only its Worker starts), `--ui`, `--debug`. Each project is a Worker configuration (default, analytics, nosecret, maintenance, novapid) with a fresh local D1 and its specs in `e2e/<name>/`; shared helpers are in `e2e/support/`. The Workers' calendar is pinned to `TEST_NOW` (`e2e/support/workers.ts`), so a run never crosses midnight. Worker logs are in `e2e/.workers/<name>/worker.log`, and any 5xx in them fails the run. There are no retries: a flaky test fails. Failures keep a trace and screenshots: `pnpm exec playwright show-report`. `E2E_SKIP_BUILD=1` reuses the last build (`pnpm dev` deletes it); `SHOTS=1` attaches review screenshots to the report; `E2E_PORT_BASE` moves every port.
 
 ### Scripts
 
@@ -92,9 +88,16 @@ Queries are written with Drizzle ORM on the TypeScript schema in `packages/db/sr
 
 The names data (`entity_classes`, `entities`, `entity_aliases`, `initials`; migration `0030_entities.sql`) is filled in production by the yearly import (`tools/import`), which writes the rows of source `wikidata`; the review tool writes `manual` rows and `deleted_at`. Game reads go through the view `live_entity_aliases`, the one definition of an alias that counts (neither it nor its entity removed). Local dev and the e2e Workers load a small seed of real entities instead, `apps/server/seeds/names.sql` (the best-known entities of each Wikidata class, picked from a build by `pnpm --filter @initle/import run names seed <batch>`; see tools/import/README.md, "Names index"); it is never applied to production.
 
-Puzzles are edited in the D1 console. A puzzle's optional `about` is the "About this" blurb shown under the answer once the puzzle ends (never before): a line or two in our own words, at most 200 characters (the database refuses longer). Never paste text from Wikipedia or elsewhere, which needs attribution. Leave it NULL rather than empty: a puzzle without one shows nothing.
+Answers are checked by `apps/server/src/names/`, the only reader of the names data in the Worker. `checkEntry` accepts an alias typed right under the round's initials, however obscure, as its best-known entity; each entity counts once per game. A typo is offered its correction only when one label is clearly the closest (by edits, then views), from the trigram index `entity_aliases_trigram`. Two tables are the owner's, and the import never writes them:
 
-Solo, rooms and the Daily draw only a pack's titles at its bar: `popularity >= packs.min_popularity` (#144). Moving the bar is one edit (`UPDATE packs SET min_popularity = … WHERE id = …`); lowering it far writes a row per title newly in. Leave `seq` and `initials` out of an insert: the database numbers the titles at the bar, and the scheduled job computes initials (within the hour).
+- `settings` holds the game's settings, one JSON value per `name`, declared with their limits in `apps/server/src/names/game-settings.ts` (a value outside them stops the game's draws with an error, rather than playing on a typo). `well_known_min_views` is the English Wikipedia views a year from which an entity is well known; `playable_min_well_known` is how many well-known entities initials need to be dealt: `UPDATE settings SET value = '200000' WHERE name = 'well_known_min_views'`. Both apply at the next draw: nothing is rebuilt. `typo_suggestions_enabled` (`false` at launch) switches "did you mean" on: it is the costliest lookup (an entry that matches nothing reads the trigram index), and while it is off such an entry is simply not counted. Flip it with `UPDATE settings SET value = 'true' WHERE name = 'typo_suggestions_enabled'`; it applies at the next entry.
+- `entry_reviews` is the queue of players' reports from a reveal ("Should count" on an entry, "Shouldn't count" on an entity named), counted per initials, entry, reason and entity, with no player. Decide them with `pnpm --filter @initle/import run reviews` (see tools/import/README.md): accepting a "should count" adds a `manual` alias to the entity you name, accepting a "shouldn't count" removes the alias (`deleted_at`), in the same statement as the decision.
+
+Which initials are dealt is decided at the draw, from the settings: initials with at least `playable_min_well_known` live entities of at least `well_known_min_views`. A date's Daily is a row of `dailies`, drawn by the date's first request from playable initials that were never a Daily (once none is left, from any playable initials) and kept. The owner can write a date's Daily ahead (a theme, a birthday) with `pnpm --filter @initle/import run dailies` (see tools/import/README.md); the draw never replaces a date's row, and initials may be the Daily of several dates. A game's draw (rooms, Solo) never takes a Daily's initials from the earliest date a player is on (yesterday, UTC) onwards, so no reveal shows a Daily's entities before it is played. Until initials are playable, a draw answers "not ready" instead of failing.
+
+No cron runs locally but the reminders'; the Worker runs with `--test-scheduled`, so `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the hourly job once.
+
+The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: they stay for one release after 2.0, so a rollback to the game before it still runs, and are dropped in the next ([#156](https://github.com/enrych/initle/issues/156)). No code reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
 
 ### Browsing the database
 
@@ -114,20 +117,24 @@ The production PostHog key (`POSTHOG_KEY` secret) lives only on the production W
 
 ```
 apps/
-  web/        React 19 + Vite + Tailwind 4 app: phones, stage screen, Daily, Solo
-    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications, privacy)
-    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, routing, ...)
+  web/        React 19 + Vite + Tailwind 4 app: phones and the stage screen
+    src/features/  one folder per feature (home, daily, solo, room, friends, invites, account, notifications,
+                   feedback, privacy, about)
+    src/shared/    what several features use, by concern (api, player, storage, time, ui, game, play, routing, ...);
+                   play/ is the screen of a timed game, which Solo, the Daily and rooms share
   server/     Cloudflare Worker: Hono API, Room Durable Object, D1 access, cron
-    src/           one folder per feature (daily, solo, rooms, players, auth, push, reminders, catalogue,
-                   analytics), platform/ for what they share
+    src/           one folder per feature (daily, solo, rooms, names, players, auth, push, reminders, feedback, analytics),
+                   platform/ for what they share
     migrations/   D1 schema, applied in order
+    seeds/        the names seed for local dev and tests
     test/         Worker tests (Vitest in workerd)
 packages/
-  core/       Pure TypeScript game engine shared by both: reducer, views, matching, protocol, and the HTTP API's
-              contract (src/api.ts: headers, error codes, response types)
+  core/       Pure TypeScript shared by both: the room's mechanics (src/room), the game of rounds (src/rounds:
+              reducer, views, socket protocol), the names rules (src/names), and the HTTP API's contract
+              (src/api.ts: headers, error codes, response types)
   db/         The D1 schema in TypeScript and Drizzle ORM, for the Worker and the import tool
 tools/
-  import/     Wikidata → puzzles import tool: fetch, build, review, publish (see its README)
+  import/     The names index's import, and the D1 client and chunked apply it is built on (see its README)
 e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP); config in playwright.config.ts
 ```
 
@@ -140,7 +147,7 @@ e2e/          End-to-end tests (Playwright Test: browsers, WebSocket bots, HTTP)
 
 ## Privacy
 
-No account needed: a random device token identifies you, and sign-in with Google is optional. Initle shows no ads. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
+No account needed: a token the server signs for your player identifies you, and sign-in with Google is optional. Initle shows no ads. Details: [initle.enry.ch/privacy](https://initle.enry.ch/privacy).
 
 ## License
 

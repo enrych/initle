@@ -1,14 +1,14 @@
 // Runs once before the projects' webServers start their Workers: builds the web app, and gives every Worker
 // configuration a fresh local D1 (migrated, seeded) and its settings file. Returns the teardown that fails the run on
 // any 5xx in the Workers' logs.
-import { AVATARS, uuidv7 } from "@initle/core";
+import { dateDay, dayDate, uuidv7 } from "@initle/core";
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { KNOWN_ANSWERS_FILE, KNOWN_PACK } from "./catalogue";
 import { googleSettings } from "./stubs/google";
 import { POSTHOG_KEY } from "./stubs/posthog";
+import { SEEDED_PLAYERS, type SeededPlayer } from "./seeded-players";
 import { FEEDBACK_RECIPIENT, MAINTENANCE_PLAYER_TOKEN, STUB_PORTS, TEST_NOW, TIME_SCALE, WORKER_NAMES, WORKERS_DIR, workerDir, type WorkerName } from "./workers";
 
 type Settings = Record<string, string>;
@@ -32,18 +32,20 @@ export default async function globalSetup() {
 
 /** Each Worker's settings (wrangler --env-file: values stay out of the command line and the log). */
 function buildSettings(): Record<WorkerName, Settings> {
-  // Daily/Solo progress tokens are HMAC-signed: a throwaway key per run (production sets the PROGRESS_SECRET secret).
-  // TEST_TIME_SCALE divides every room timer and TEST_NOW pins the calendar; both exist only here, never in
+  // Players' tokens and a sign-in's cookies are HMAC-signed: throwaway keys per run (production sets the
+  // PLAYER_TOKEN_SECRET and PROGRESS_SECRET secrets). Every Worker needs the first: without it no request is anyone.
+  // TEST_TIME_SCALE divides every game timer and TEST_NOW pins the calendar; both exist only here, never in
   // wrangler.jsonc.
-  const testing = { PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
+  const players = { PLAYER_TOKEN_SECRET: newSecret() };
+  const testing = { ...players, PROGRESS_SECRET: newSecret(), PUSH_ALLOW_HTTP: "1", TEST_TIME_SCALE: String(TIME_SCALE), TEST_NOW, FEEDBACK_TO: FEEDBACK_RECIPIENT };
   const full = { ...newVapidKeys(), ...testing };
   return {
     default: { ...full, ...googleSettings(STUB_PORTS.google) },
     analytics: { ...full, ...googleSettings(STUB_PORTS.analyticsGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.posthog}`, POSTHOG_KEY },
-    // Fail closed: no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't supply one). No POSTHOG_KEY
-    // either, but a PostHog host: analytics must send nothing.
-    nosecret: { POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
-    maintenance: { MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
+    // Fail closed: Google sign-in configured, but no PROGRESS_SECRET (a file of its own, so a local .dev.vars can't
+    // supply one). No POSTHOG_KEY either, but a PostHog host: analytics must send nothing.
+    nosecret: { ...players, ...googleSettings(STUB_PORTS.noSecretGoogle), POSTHOG_HOST: `http://localhost:${STUB_PORTS.noKeyPosthog}`, TEST_NOW },
+    maintenance: { ...players, MAINTENANCE: "writes", PROGRESS_SECRET: newSecret(), TEST_NOW },
     // wrangler.jsonc sets the production public key: blanked, the Worker serves none.
     novapid: { ...testing, VAPID_PUBLIC_KEY: "" },
   };
@@ -60,22 +62,19 @@ function newVapidKeys() {
 
 const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 
-/** Each Worker's settings file and local state: the schema as the deploy creates it, migrated once and copied. */
+/**
+ * Each Worker's settings file and local state: the schema as the deploy creates it and the names seed, migrated once
+ * and copied. The default Worker's seeded players come with the Dailies their streaks were played on.
+ */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
-  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", ABOUT_SEED]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", "UPDATE settings SET value = 'true' WHERE name = 'typo_suggestions_enabled'"]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
-  await saveKnownAnswers();
-}
-
-/** KNOWN_PACK's answers, for the bots that know them (catalogue.ts). */
-async function saveKnownAnswers() {
-  const output = await wrangler(["d1", "execute", "DB", ...localState("default"), "--json", "--command", `SELECT answer FROM puzzles WHERE pack_id = '${KNOWN_PACK}'`]);
-  const [{ results }] = JSON.parse(output) as [{ results: { answer: string }[] }];
-  writeFileSync(KNOWN_ANSWERS_FILE, JSON.stringify(results.map((row) => row.answer)));
+  const players = Object.values(SEEDED_PLAYERS);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", [...streakDates(players).map(dailySeed), ...players.map(playerSeed)].join(" ")]);
 }
 
 function writeSettingsFile(name: WorkerName, settings: Settings) {
@@ -86,31 +85,54 @@ function writeSettingsFile(name: WorkerName, settings: Settings) {
 /** The names index's seed, as `pnpm dev` loads it; relative to apps/server, where wrangler runs. */
 const NAMES_SEED = "seeds/names.sql";
 
-const localState = (name: WorkerName) => ["--local", "--persist-to", `../../${workerDir(name)}/state`];
+/** A Worker's local state, relative to apps/server. */
+const localStateDirectory = (name: WorkerName) => `../../${workerDir(name)}/state`;
+const localState = (name: WorkerName) => ["--local", "--persist-to", localStateDirectory(name)];
 const wrangler = (args: string[]) => run("apps/server", ["exec", "wrangler", ...args]);
 
-/**
- * "About this" blurbs (the seed has none): every puzzle gets one, long enough to fold ("More") in Movies, except
- * Idioms, which keeps none (about.spec.ts plays both), bar any Idioms puzzle that is the Daily of TEST_NOW's date or a
- * day either side (every zone's today): every Daily has one.
- */
-const ABOUT_SEED =
-  "UPDATE puzzles SET about = CASE pack_id " +
-  "WHEN 'movies' THEN 'Test blurb for ' || id || '. Written in our own words, it tells you a little more about the film once the round is over, folded to two lines on a phone until you tap More.' " +
-  "ELSE 'Test blurb for ' || id || '. Shown under the answer once the puzzle ends.' END " +
-  `WHERE pack_id <> 'idioms' OR daily_date BETWEEN date('${TEST_NOW}', '-1 day') AND date('${TEST_NOW}', '+1 day');`;
+/** The maintenance Worker's one existing player, named "Known". */
+const maintenancePlayerSeed = () => playerSeed({ token: MAINTENANCE_PLAYER_TOKEN, friendCode: "MANTAB", name: "Known", timeZone: null, streak: null });
 
-/** The maintenance Worker's one existing player, named "Known". `wrangler d1 execute` takes no bound parameters: every
- * value here is made by this function (hex, a UUID, a number), never read from outside. */
-function maintenancePlayerSeed() {
-  const tokenHash = createHash("sha256").update(MAINTENANCE_PLAYER_TOKEN).digest("hex");
+/**
+ * A player and their device, as SQL: a device from before signed tokens, its random token stored hashed in `devices`,
+ * so the suites play through handing such a device its signed token. `wrangler d1 execute` takes no bound parameters: every value here is made by the
+ * suites (hex, a UUID, a number, a constant of theirs), never read from outside.
+ */
+function playerSeed(player: SeededPlayer) {
+  const tokenHash = createHash("sha256").update(player.token).digest("hex");
   const now = Date.now();
+  const accountId = uuidv7(now);
+  const text = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
+  const games = datesPlayed(player).map(
+    (date) => `INSERT INTO daily_games (player_id, daily_date, started_at) SELECT id, '${date}', ${Date.parse(`${date}T00:00:00Z`)} FROM players WHERE account_id = '${accountId}';`,
+  );
+  // players.avatar is NOT NULL until #156 drops it; nothing reads it.
   return (
-    "INSERT INTO players (id, account_id, friend_code, name, avatar, created_at, last_seen_at) " +
-    `VALUES (1, '${uuidv7(now)}', 'MANTAB', 'Known', '${AVATARS[0]}', ${now}, ${now}); ` +
-    `INSERT INTO devices (token_hash, player_id, created_at) VALUES ('${tokenHash}', 1, ${now});`
+    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, created_at, last_seen_at) " +
+    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${now}, ${now}); ` +
+    `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}'; ` +
+    games.join(" ")
   );
 }
+
+/** The dates of a seeded player's streak: its days, up to the last. */
+function datesPlayed({ streak }: SeededPlayer): string[] {
+  if (streak === null) return [];
+  const lastDay = dateDay(streak.lastDailyDate);
+  return Array.from({ length: streak.days }, (_, k) => dayDate(lastDay - streak.days + 1 + k));
+}
+
+const streakDates = (players: SeededPlayer[]) => [...new Set(players.flatMap(datesPlayed))];
+
+/**
+ * The Daily of `date`, as the Worker's draw would write it: playable initials (enough well-known entities, by the
+ * settings) not yet a Daily, the first by id so every run plays the same.
+ */
+const dailySeed = (date: string) =>
+  `INSERT INTO dailies (daily_date, initials_id) SELECT '${date}', i.id FROM initials i WHERE NOT EXISTS (SELECT 1 FROM dailies d WHERE d.initials_id = i.id) AND ` +
+  "(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id WHERE a.initials_id = i.id " +
+  "AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
+  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known') ORDER BY i.id LIMIT 1;";
 
 const exec = promisify(execFile);
 

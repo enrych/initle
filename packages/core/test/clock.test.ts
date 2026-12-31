@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { dateDay, dayNumber, localDay, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
+import { dateDay, dayDate, dayNumber, localDay, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
 
 const at = (iso: string) => Date.parse(iso);
 const H = 3_600_000;
+
+describe("the Daily's calendar", () => {
+  it("day 1 is 2026-11-01 (UTC)", () => {
+    expect(dayNumber(Date.UTC(2026, 10, 1, 12))).toBe(1);
+    expect(dayDate(1)).toBe("2026-11-01");
+    expect(dayDate(dayNumber(Date.UTC(2026, 11, 20, 23, 59)))).toBe("2026-12-20");
+  });
+});
 
 describe("localDay", () => {
   it("is the player's local date, not UTC's", () => {
@@ -53,7 +61,7 @@ describe("msToMidnight", () => {
 
 describe("UI text", () => {
   it("says when the Daily resets and what's at stake", () => {
-    expect(resetText(3 * H + 12 * 60_000 + 59_000)).toBe("New puzzle at midnight · in 3 h 12 m");
+    expect(resetText(3 * H + 12 * 60_000 + 59_000)).toBe("New initials at midnight · in 3 h 12 m");
     expect(untilText(45 * 60_000)).toBe("45 m");
     expect(untilText(10_000)).toBe("under a minute");
     expect(streakAtRiskText(6)).toBe("Play today to keep your 6-day streak");

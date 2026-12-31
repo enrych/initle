@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 import { IDENTITY_KEY } from "../../apps/web/src/shared/player/identity";
 import { ME_KEY } from "../../apps/web/src/shared/player/player";
 
-export type StoredIdentity = { token: string; name?: string; avatar?: string };
-export type StoredMe = { id: string; name: string; avatar: string };
+export type StoredIdentity = { token: string; name?: string };
+export type StoredMe = { id: string; name: string; photoUrl: string | null };
 
 export const readStored = <T>(page: Page, key: string): Promise<T | null> => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null"), key);
 /** The page's player, as the app cached it (friend code, name). */

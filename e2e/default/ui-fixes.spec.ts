@@ -13,28 +13,9 @@ const acceptDialogs = (page: Page) => page.on("dialog", (dialog) => dialog.accep
 async function befriend(page: Page, baseURL: string, friendCode: string, name: string) {
   await page.goto(`${baseURL}/f/${friendCode}`);
   await page.getByLabel("Your name").fill(name);
-  await page.getByRole("button", { name: "Add friend & play" }).click();
-  await page.waitForURL(/\/daily/);
+  await page.getByRole("button", { name: "Add friend" }).click();
+  await page.waitForURL(/\/friends$/);
 }
-
-test("Solo: End run while a guess is on its way ends the run", async ({ baseURL, newContext }) => {
-  const page = await (await newContext()).newPage();
-  await page.goto(`${baseURL}/solo`);
-  await page.getByRole("button", { name: "Start playing" }).click();
-  const input = page.getByRole("textbox", { name: "Your guess" });
-  await input.waitFor();
-  await page.route("**/api/solo/guess", async (route) => {
-    await page.waitForTimeout(1500);
-    await route.continue();
-  });
-  const answered = page.waitForResponse("**/api/solo/guess");
-  await input.fill("qzxjv wkqz");
-  await input.press("Enter");
-  await page.getByRole("button", { name: "End run" }).click();
-  await answered;
-  await page.waitForTimeout(SETTLE_MS);
-  await expect(page.getByRole("button", { name: "Start playing" })).toBeVisible();
-});
 
 test("a friend removal the server refuses keeps the friend and says so", async ({ baseURL, newContext }) => {
   const alice = await createPlayer(baseURL!, "Alice");
@@ -89,8 +70,15 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
   await page.goto(baseURL!);
   await page.getByRole("button", { name: "How to play" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText(`A Classic game is ${CONFIG.ROUNDS_MIN}–${CONFIG.ROUNDS_MAX} rounds of two kinds`);
-  await expect(dialog).toContainText(`${CONFIG.STAGE_POINTS[0]} → ${CONFIG.STAGE_POINTS.at(-1)} points by hint`);
+  await expect(dialog).toContainText("Name as many proper names as you can that fit them");
+  await expect(dialog.getByRole("img", { name: "B B" })).toBeVisible();
+  await expect(dialog).toContainText("Proper names only");
+  await expect(dialog).toContainText("If you can say “a ___” or “my ___” about it");
+  const examples = dialog.getByRole("list", { name: "Examples" });
+  await expect(examples).toContainText("Red Panda ✗");
+  await expect(examples).toContainText("Rocky II ✓");
+  await expect(dialog).toContainText("Playing keeps your streak, even if you find none");
+  await expect(dialog).toContainText("A name scores 1 point, plus 1 for every player in the round who missed it");
 });
 
 test("no storage key is written that nothing reads", async ({ baseURL, newContext }) => {
@@ -99,8 +87,8 @@ test("no storage key is written that nothing reads", async ({ baseURL, newContex
   await page.getByLabel("Your name").fill("Ana");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
-  await page.goto(`${baseURL}/daily`);
-  await page.getByRole("textbox", { name: "Your guess" }).waitFor();
+  await page.goto(`${baseURL}/friends`);
+  await page.getByText("Your friend code").waitFor();
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys).not.toContain("initle:hosting");
   expect(keys).not.toContain("initle:daily:last");

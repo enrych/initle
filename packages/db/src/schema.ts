@@ -3,9 +3,11 @@
 // column has one name in SQL and in code. Not here: STRICT, the triggers and the FTS5 table entity_aliases_trigram
 // (Drizzle has no words for them); they live in the migrations only.
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, sqliteView, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, sqliteView, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const DATE_GLOB = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+/** What the previous Worker shows as the emoji of a player this release creates, during its deploy. */
+const PREVIOUS_WORKER_AVATAR = "🦊";
 
 export const packs = sqliteTable(
   "packs",
@@ -71,6 +73,8 @@ export const puzzles = sqliteTable(
   ],
 );
 
+// Columns marked unused are no longer read or written: the Worker before this release still uses them during its
+// deploy, so they stay until a later migration drops them (#156). Streaks are counted from daily_games, never stored.
 export const players = sqliteTable(
   "players",
   {
@@ -78,17 +82,28 @@ export const players = sqliteTable(
     account_id: text().notNull().unique(),
     friend_code: text().notNull().unique(),
     name: text().notNull(),
-    avatar: text().notNull(),
+    /** Unused: kept for the previous Worker until #156 drops it. Inserts name every column, and it has no default. */
+    avatar: text()
+      .notNull()
+      .$defaultFn(() => PREVIOUS_WORKER_AVATAR),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     show_on_leaderboard: integer().notNull().default(1),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     cur_streak: integer().notNull().default(0),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     best_streak: integer().notNull().default(0),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_solved_puzzle_id: text().references(() => puzzles.id),
     time_zone: text(),
     created_at: integer().notNull(),
     last_seen_at: integer().notNull(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     streak_reminders: integer().notNull().default(1),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     streak_reminded_at: integer(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_solved_date: text(),
+    /** Unused: kept for the previous Worker until #156 drops it. */
     last_played_date: text(),
   },
   (t) => [
@@ -100,6 +115,7 @@ export const players = sqliteTable(
     check("players_streak_reminders", sql`streak_reminders IN (0, 1)`),
     check("players_last_solved_date", sql.raw(`last_solved_date IS NULL OR last_solved_date GLOB ${DATE_GLOB}`)),
     check("players_last_played_date", sql.raw(`last_played_date IS NULL OR last_played_date GLOB ${DATE_GLOB}`)),
+    // Unused: the previous Worker's.
     index("players_streak").on(t.show_on_leaderboard, t.cur_streak),
     index("players_streak_due").on(t.last_solved_puzzle_id, t.time_zone),
     index("players_streak_due_by_date").on(t.last_solved_date, t.time_zone),
@@ -119,10 +135,13 @@ export const devices = sqliteTable(
   (t) => [index("devices_player_id").on(t.player_id)],
 );
 
+/** The sign-in providers a saved sign-in may be from (the identities_provider check). */
+export const SIGN_IN_PROVIDERS = ["google"] as const;
+
 export const identities = sqliteTable(
   "identities",
   {
-    provider: text().notNull(),
+    provider: text({ enum: SIGN_IN_PROVIDERS }).notNull(),
     subject: text().notNull(),
     player_id: integer()
       .notNull()
@@ -173,6 +192,7 @@ export const pushSubscriptions = sqliteTable(
 /** The answers an invite can hold; "open" until the invitee answers. */
 export const INVITE_STATUSES = ["open", "accepted", "declined"] as const;
 
+/** Neither read nor written: a player's invites live in their inbox (apps/server/src/rooms/invite-inbox.ts) until the table is dropped. */
 export const roomInvites = sqliteTable(
   "room_invites",
   {
@@ -260,6 +280,7 @@ export const dailyResults = sqliteTable(
 /** What a piece of feedback is about (@initle/core FeedbackKind). */
 export const FEEDBACK_KINDS = ["bug", "idea", "other"] as const;
 
+/** Nothing reads or writes it since feedback is only emailed: it stays until one release after the switch, as the tables of the game before 2.0 do. */
 export const feedback = sqliteTable(
   "feedback",
   {
@@ -291,9 +312,12 @@ export const feedback = sqliteTable(
 );
 
 /** Who wrote an entity or alias row: the import ('wikidata') or the review tool ('manual'). */
-export const ENTITY_SOURCES = ["wikidata", "manual"] as const;
-export type EntitySource = (typeof ENTITY_SOURCES)[number];
-const SOURCE_CHECK = `source IN (${ENTITY_SOURCES.map((source) => `'${source}'`).join(", ")})`;
+export const EntitySource = { WIKIDATA: "wikidata", MANUAL: "manual" } as const;
+export type EntitySource = (typeof EntitySource)[keyof typeof EntitySource];
+export const ENTITY_SOURCES = [EntitySource.WIKIDATA, EntitySource.MANUAL] as const;
+/** A CHECK that `column` holds one of `values`. */
+const isOneOf = (column: string, values: readonly string[]) => sql.raw(`${column} IN (${values.map((value) => `'${value}'`).join(", ")})`);
+const SOURCE_CHECK = isOneOf("source", ENTITY_SOURCES);
 
 /** Our own broad groups of entities ("person", "film"), inspired by Wikidata's classes but not them. */
 export const entityClasses = sqliteTable(
@@ -322,14 +346,15 @@ export const entities = sqliteTable(
     /** When it was taken out (ms); null while live. */
     deleted_at: integer(),
   },
-  () => [
-    check("entities_source", sql.raw(SOURCE_CHECK)),
+  (t) => [
+    check("entities_source", SOURCE_CHECK),
     check("entities_wikidata_id", sql`wikidata_id > 0`),
     check("entities_label", sql`trim(label) <> ''`),
     check("entities_description", sql`description IS NULL OR trim(description) <> ''`),
     check("entities_wikipedia_views", sql`wikipedia_views >= 0`),
     check("entities_wikidata_id_iff_wikidata", sql`(source = 'wikidata') = (wikidata_id IS NOT NULL)`),
     check("entities_wikipedia_views_iff_wikidata", sql`(source = 'wikidata') = (wikipedia_views IS NOT NULL)`),
+    index("entities_wikipedia_views").on(t.wikipedia_views),
   ],
 );
 
@@ -338,13 +363,20 @@ export const initials = sqliteTable(
   {
     id: integer().primaryKey(),
     initials: text().notNull().unique(),
-    /** The Daily these initials were drawn for; null while never the Daily. */
-    daily_date: text().unique(),
   },
-  () => [
-    check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
-    check("initials_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
-  ],
+  () => [check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`)],
+);
+
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. Initials may be the Daily of several dates. */
+export const dailies = sqliteTable(
+  "dailies",
+  {
+    daily_date: text().notNull().primaryKey(),
+    initials_id: integer()
+      .notNull()
+      .references(() => initials.id, { onDelete: "restrict" }),
+  },
+  (t) => [check("dailies_daily_date", sql.raw(`daily_date GLOB ${DATE_GLOB}`)), index("dailies_initials_id").on(t.initials_id, t.daily_date)],
 );
 
 /** Migration 0030 also keeps entity_aliases_trigram (FTS5, trigram) in step with this table by triggers. */
@@ -368,16 +400,27 @@ export const entityAliases = sqliteTable(
   (t) => [
     check("entity_aliases_alias", sql`trim(alias) <> ''`),
     check("entity_aliases_match_key", sql`length(match_key) >= 1 AND match_key NOT GLOB '*[^a-z]*'`),
-    check("entity_aliases_source", sql.raw(SOURCE_CHECK)),
+    check("entity_aliases_source", SOURCE_CHECK),
     uniqueIndex("entity_aliases_id_entity_id").on(t.id, t.entity_id),
     uniqueIndex("entity_aliases_entity_spelling").on(t.entity_id, t.initials_id, t.match_key),
     index("entity_aliases_live_match").on(t.initials_id, t.match_key).where(sql`deleted_at IS NULL`),
   ],
 );
 
+/** The entities that count: not removed (migration 0031's view, the one definition of a live entity). */
+export const liveEntities = sqliteView("live_entities", {
+  id: integer().notNull(),
+  source: text({ enum: ENTITY_SOURCES }).notNull(),
+  wikidata_id: integer(),
+  label: text().notNull(),
+  description: text(),
+  class_id: integer().notNull(),
+  wikipedia_views: integer(),
+}).existing();
+
 /**
- * The aliases that count: neither the alias nor its entity removed (migration 0030's view, the one definition of
- * live). Every game read goes through it.
+ * The aliases that count: neither the alias nor its entity removed (migration 0031's view, built on live_entities).
+ * Every game read goes through it.
  */
 export const liveEntityAliases = sqliteView("live_entity_aliases", {
   id: integer().notNull(),
@@ -387,3 +430,88 @@ export const liveEntityAliases = sqliteView("live_entity_aliases", {
   match_key: text().notNull(),
   source: text({ enum: ENTITY_SOURCES }).notNull(),
 }).existing();
+
+/** The owner's settings (migration 0031), one row each: the Worker declares each one's type and limits. */
+export const settings = sqliteTable(
+  "settings",
+  {
+    name: text().primaryKey(),
+    /** JSON. */
+    value: text().notNull(),
+  },
+  () => [check("settings_name", sql`trim(name) <> ''`), check("settings_value", sql`json_valid(value)`)],
+);
+
+/** What a player reports of an entry from a reveal. */
+export const ENTRY_REVIEW_REASONS = ["should_count", "should_not_count"] as const;
+export type EntryReviewReason = (typeof ENTRY_REVIEW_REASONS)[number];
+
+/** What the owner decided of a report; null while undecided. */
+export const ENTRY_REVIEW_DECISIONS = ["accepted", "rejected"] as const;
+export type EntryReviewDecision = (typeof ENTRY_REVIEW_DECISIONS)[number];
+
+/** The report's key (migration 0031's unique index): an upsert's conflict target names exactly this. */
+export const ENTRY_REVIEW_REPORT_KEY = sql`(initials, entry, reason, ifnull(entity_id, 0))`;
+
+export const entryReviews = sqliteTable(
+  "entry_reviews",
+  {
+    id: integer().primaryKey(),
+    initials: text().notNull(),
+    entry: text().notNull(),
+    reason: text({ enum: ENTRY_REVIEW_REASONS }).notNull(),
+    /** The entity a should_not_count was credited as; null for a should_count. */
+    entity_id: integer().references(() => entities.id, { onDelete: "restrict" }),
+    occurrences: integer().notNull(),
+    decision: text({ enum: ENTRY_REVIEW_DECISIONS }),
+    reviewed_at: integer(),
+  },
+  (t) => [
+    check("entry_reviews_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("entry_reviews_entry", sql`length(entry) BETWEEN 1 AND 80`),
+    check("entry_reviews_reason", isOneOf("reason", ENTRY_REVIEW_REASONS)),
+    check("entry_reviews_occurrences", sql`occurrences >= 1`),
+    check("entry_reviews_decision", isOneOf("decision", ENTRY_REVIEW_DECISIONS)),
+    check("entry_reviews_entity_iff_should_not_count", sql`(reason = 'should_not_count') = (entity_id IS NOT NULL)`),
+    check("entry_reviews_reviewed_iff_decided", sql`(decision IS NULL) = (reviewed_at IS NULL)`),
+    uniqueIndex("entry_reviews_report").on(t.initials, t.entry, t.reason, sql`ifnull(entity_id, 0)`),
+    index("entry_reviews_undecided").on(sql`occurrences DESC`).where(sql`decision IS NULL`),
+  ],
+);
+
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. A game counts towards a streak once it starts. */
+export const dailyGames = sqliteTable(
+  "daily_games",
+  {
+    player_id: integer()
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    daily_date: text()
+      .notNull()
+      .references(() => dailies.daily_date, { onDelete: "restrict" }),
+    started_at: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.player_id, t.daily_date] }), index("daily_games_daily_date").on(t.daily_date, t.player_id)],
+);
+
+/** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. A game's score is its count of rows. */
+export const dailyAnswers = sqliteTable(
+  "daily_answers",
+  {
+    player_id: integer().notNull(),
+    daily_date: text().notNull(),
+    entity_id: integer()
+      .notNull()
+      .references(() => entities.id, { onDelete: "restrict" }),
+    alias_id: integer().notNull(),
+    /** As the player typed it. */
+    entry: text().notNull(),
+    created_at: integer().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.player_id, t.daily_date, t.entity_id] }),
+    check("daily_answers_entry", sql`length(entry) BETWEEN 1 AND 80`),
+    foreignKey({ columns: [t.player_id, t.daily_date], foreignColumns: [dailyGames.player_id, dailyGames.daily_date] }).onDelete("cascade"),
+    foreignKey({ columns: [t.alias_id, t.entity_id], foreignColumns: [entityAliases.id, entityAliases.entity_id] }).onDelete("restrict"),
+  ],
+);

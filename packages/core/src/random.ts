@@ -1,28 +1,5 @@
-// Randomness. Seeded (mulberry32, shuffle with a given source): reproducible, for the reducer and race order.
-// Crypto (randomBytes and the rest): unpredictable, for tokens, ids, codes and server-side draws.
+// Randomness from WebCrypto: unpredictable, for tokens, ids and codes. `pick` alone takes any source.
 import { toHex } from "./bytes";
-
-/** Small seeded PRNG (mulberry32). Deterministic so reducer output is reproducible. */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** A shuffled copy of `arr` (Fisher-Yates), drawing from `random` (a number in [0, 1)). */
-export function shuffle<T>(arr: readonly T[], random: () => number): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  return a;
-}
 
 /** One element of a non-empty `list`, drawn from `random` (Math.random by default: not for secrets). */
 export const pick = <T,>(list: readonly T[], random: () => number = Math.random): T => list[Math.floor(random() * list.length)]!;
@@ -39,8 +16,8 @@ export const randomHex = (bytes: number): string => toHex(randomBytes(bytes));
  */
 export const randomString = (alphabet: string, length: number): string => [...randomBytes(length)].map((b) => alphabet[b % alphabet.length]).join("");
 
-/** A cryptographically random 32-bit unsigned integer. */
-export const randomUint32 = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
+/** A source of numbers in [0, 1): what a draw takes, so a test can give it a fixed one. */
+export type RandomSource = () => number;
 
-/** A cryptographically random number in [0, 1) (32 bits of it). */
-export const cryptoRandom = (): number => randomUint32() / 2 ** 32;
+/** A cryptographically random number in [0, 1), 32 bits of it: for server-side draws. */
+export const cryptoRandom: RandomSource = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;

@@ -8,7 +8,7 @@ export const WORKER_PORTS = {
   default: PORT_BASE,
   /** PostHog on (stand-in): the analytics suites, one at a time, since they count every event it receives. */
   analytics: PORT_BASE + 1,
-  /** No PROGRESS_SECRET: Daily and Solo fail closed. */
+  /** No PROGRESS_SECRET: sign-in fails closed. */
   nosecret: PORT_BASE + 2,
   /** MAINTENANCE=writes. */
   maintenance: PORT_BASE + 3,
@@ -26,18 +26,19 @@ export const STUB_PORTS = {
   deadPush: PORT_BASE + 14,
   /** The no-secret Worker's PostHog host: it has no POSTHOG_KEY, so this must hear nothing. */
   noKeyPosthog: PORT_BASE + 15,
+  /** The no-secret Worker's Google: its sign-in never gets as far as asking it. */
+  noSecretGoogle: PORT_BASE + 16,
 } as const;
 
 export const INSPECTOR_PORT_BASE = PORT_BASE + 100;
 
 /**
  * The instant the test Workers' calendar stands still at (TEST_NOW): every date they compute (today's Daily, streaks,
- * boards) is this one's, however long the run takes. Noon UTC, so every time zone is within a day of it, on a date
- * the migrations already scheduled a Daily for, after the first Daily (archive days exist).
+ * boards) is this one's, however long the run takes. Noon UTC, so every time zone is within a day of it.
  */
 export const TEST_NOW = "2026-12-15T12:00:00.000Z";
 
-/** Room timers on the test Workers run this many times faster (TEST_TIME_SCALE). */
+/** Game timers on the test Workers (a room's, a Solo game's) run this many times faster (TEST_TIME_SCALE). */
 export const TIME_SCALE = 5;
 
 /** Where the test Workers email feedback (FEEDBACK_TO). wrangler dev's local email binding only logs what it is sent. */

@@ -1,6 +1,7 @@
 // review.md of a names build: what the owner reads before publishing. Counts per class, the best known of each, a
 // random sample to eyeball for class items that slipped in, and which of today's puzzles the index covers.
-import { matchKey, mulberry32, shuffle } from "@initle/core";
+import { matchKey } from "@initle/core";
+import { mulberry32, shuffle } from "./seeded-shuffle";
 import type { PuzzleInD1 } from "../d1";
 import type { BuiltName } from "./build";
 import type { WikidataClass } from "./name-wikidata-classes";

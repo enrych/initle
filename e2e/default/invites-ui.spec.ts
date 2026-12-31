@@ -6,11 +6,8 @@
 //   service worker, shows up in the open page. A subscription the browser rotates while the app is closed is saved
 //   by the service worker for the same player, in place of the old one.
 // - Play with friends: Ada picks Bo on /play and starts a room, the lobby shows Bo invited, Bo plays the invite from
-//   Home's Invites strip and lands in the room, Ada's lobby lists Bo. Guests get no picker. An invite to a room that
-//   has ended says so and never makes a room.
-// - Race: in that lobby Ada switches to Race · 1 min (TEST_TIME_SCALE runs that clock faster) and starts; both see
-//   the same first board, Ada skips and reads the answer, Bo solves with it, time runs out, results rank Bo first (the
-//   TV stage shows the live scoreboard), and Play again returns to the lobby. Then a Classic game for the mid-game invite.
+//   Home's Invites strip and lands in the room, Ada's lobby lists Bo, and Ada invites Cy from the room code in the
+//   header. Guests get no picker. An invite to a room that has ended says so and never makes a room.
 // - The ask screen's wording and when it asks again, "Turn on" in the in-app invite pop-up, the unblock steps when the
 //   browser blocks notifications, and the lobby's "Notified ✓" / "Won't get a buzz" per invite.
 // - On an iPhone outside the Home Screen, install steps show only when the Worker has a VAPID key.
@@ -28,9 +25,7 @@ import { ASK_GAP_MS, ASK_MAX, ASKED_KEY } from "../../apps/web/src/features/noti
 import { readStored, storedFriendCode, storedToken } from "../support/storage";
 import type { PushStub } from "../support/stubs/push";
 import { newSubscription, openPush, type PushPayload, type Subscription } from "../support/webpush-receiver";
-import { TIME_SCALE } from "../support/workers";
 
-const RACE_MS = 60_000;
 const SCREENSHOT_SETTLE_MS = 600;
 const INVITE_TTL_SECONDS = INVITE_TTL_MS / SECOND_MS;
 /** Notifications granted, as on a phone where the player allowed them: otherwise a new context says "denied". */
@@ -51,7 +46,7 @@ async function expectPushKey(baseURL: string): Promise<string> {
 
 const notificationsSwitch = (page: Page, checked: boolean) => page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true, checked });
 
-test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, streak reminders, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
+test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
   const vapidKey = await expectPushKey(baseURL!);
   const subscription = await newSubscription(`${push.url}/browser`);
   const { context, page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
@@ -62,7 +57,7 @@ test("push: subscribe at the push stand-in, reload, an invite delivered and show
     expect(await turnNotificationsOn(page)).toBe(subscription.endpoint);
     expect(await subscribedServerKey(page), "the browser subscribed with the Worker's key").toBe(vapidKey);
     await expectStillOnAfterReload(page);
-    await turnStreakRemindersOff(page);
+    await page.keyboard.press("Escape");
     const invite = await expectInviteDelivered(baseURL!, page, push, subscription, vapidKey);
     await expectPushPassedToPage(context, page, baseURL!, invite);
     await turnNotificationsOff(page, subscription.endpoint);
@@ -110,18 +105,6 @@ async function expectStillOnAfterReload(page: Page) {
   expect(saves).toBe(0);
 }
 
-/** With notifications on, the streak reminder can be turned off for the player, and the server keeps it off. */
-async function turnStreakRemindersOff(page: Page) {
-  const reminders = page.getByRole("dialog").getByRole("switch", { name: "Streak reminders" });
-  await expect(reminders).toHaveAttribute("aria-checked", "true");
-  const saved = page.waitForResponse((res) => res.url().endsWith("/api/me") && res.request().method() === "POST");
-  await reminders.click();
-  expect(JSON.parse((await saved).request().postData()!).reminders).toBe(false);
-  await expect(reminders).toHaveAttribute("aria-checked", "false");
-  const me = okBody(await apiClient(new URL(page.url()).origin, { token: await storedToken(page) }).get("/api/me"), "the profile");
-  expect(me.reminders).toBe(false);
-  await page.keyboard.press("Escape");
-}
 
 /** A friend invites the page's player: the Worker's push reaches the stand-in at this browser's endpoint, signed with its
  * VAPID key and decrypted with the subscription's keys. The invite it carries. */
@@ -277,7 +260,7 @@ test("iPhone outside the Home Screen without a VAPID key: no steps, no row, no a
   await page.waitForLoadState("networkidle");
   await expect(homeScreenSteps(page)).toHaveCount(0);
   expect(await readStored(page, ASKED_KEY)).toBeNull();
-  await page.goto(`${baseURL}/daily`);
+  await page.goto(`${baseURL}/friends`);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -295,7 +278,7 @@ async function openPhoneAs(newContext: NewContext, player: ApiPlayer, { blocked 
       }
       if (isBlocked) Object.defineProperty(Notification, "permission", { get: () => "denied" });
     },
-    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name, avatar: player.me.avatar }, player.me, blocked] as const,
+    [{ identity: IDENTITY_KEY, me: ME_KEY }, { token: player.token, name: player.name }, player.me, blocked] as const,
   );
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
@@ -304,7 +287,7 @@ async function openPhoneAs(newContext: NewContext, player: ApiPlayer, { blocked 
 
 /** Opens /play with the stored ask record set to `record` (null: never asked). Whether the ask screen shows. */
 async function askScreenShows(page: Page, baseURL: string, record: AskRecord | true | null) {
-  await page.goto(`${baseURL}/daily`);
+  await page.goto(`${baseURL}/about`);
   await page.evaluate(([key, value]) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value))), [ASKED_KEY, record] as const);
   await page.goto(`${baseURL}/play`);
   await expect(page.getByText("Anyone else")).toBeVisible();
@@ -323,7 +306,7 @@ const askRecord = (page: Page) => readStored<AskRecord>(page, ASKED_KEY);
 /** An invite pushed while the app is open, as the service worker hands it over. */
 const showInvitePopup = (page: Page) =>
   page.evaluate(() => {
-    const msg = { kind: "invite", room: "BCDF", inviteId: "0123456789abcdef0123", title: "Bo invited you to play Initle", body: "Classic · 8 rounds" };
+    const msg = { kind: "invite", room: "BCDF", inviteId: "0123456789abcdef0123", title: "Bo invited you to play Initle", body: "Tap to join the game." };
     navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "push", msg } }));
   });
 
@@ -368,7 +351,7 @@ test("the invite pop-up offers Turn on; blocked, it shows how to unblock and nev
   const errors: string[] = [];
   const ada = await createPlayer(baseURL!, "Ada");
   const page = await openPhoneAs(newContext, ada, { blocked: false }, errors);
-  await page.goto(`${baseURL}/daily`);
+  await page.goto(`${baseURL}/friends`);
   await showInvitePopup(page);
   const notice = page.getByRole("dialog", { name: "Invite" });
   await expect(notice.getByText("Get these even when Initle is closed")).toBeVisible();
@@ -377,7 +360,7 @@ test("the invite pop-up offers Turn on; blocked, it shows how to unblock and nev
 
   const blocked = await openPhoneAs(newContext, ada, { blocked: true }, errors);
   expect(await askScreenShows(blocked, baseURL!, null)).toBe(false);
-  await blocked.goto(`${baseURL}/daily`);
+  await blocked.goto(`${baseURL}/friends`);
   await blocked.getByRole("button", { name: "Sign in" }).click();
   const account = blocked.getByRole("dialog");
   await expect(account.getByText("Blocked on this browser")).toBeVisible();
@@ -425,7 +408,7 @@ test("a new visitor gets a player silently, but no friends picker and no nicknam
   expect((await readStored<{ name?: string }>(page, IDENTITY_KEY))?.name ?? "").toBe("");
 });
 
-test("play with friends: picker, invite, accept from Home, race, mid-game invite, ended room", async ({ baseURL, newContext, shot }) => {
+test("play with friends: picker, invite, accept from Home, a second invite from the lobby, ended room", async ({ baseURL, newContext, shot }) => {
   await expectPushKey(baseURL!);
   const errors: string[] = [];
   const newPhone = async (name: string) => {
@@ -445,8 +428,7 @@ test("play with friends: picker, invite, accept from Home, race, mid-game invite
   await expect(invitedRow(ada, "Bo")).toHaveCount(0);
   await shot(ada, "invites-6-lobby-joined", SCREENSHOT_SETTLE_MS);
 
-  await test.step("race", () => playRace(ada, bo, baseURL!, code, newContext, shot));
-  await inviteMidGame(ada, cy, baseURL!, code, shot);
+  await inviteFromRoomCode(ada, cy, baseURL!, code, shot);
   await expectAcceptedInviteGoneFromHome(bo, baseURL!);
   await expectEndedRoomSaysSo(bo, baseURL!, shot);
   expect(errors).toEqual([]);
@@ -468,8 +450,8 @@ async function befriendByLink(page: Page, baseURL: string, friendCode: string, n
   await page.goto(`${baseURL}/f/${friendCode}`);
   await expect(page.getByText("wants to be friends")).toBeVisible();
   await page.getByLabel("Your name").fill(name);
-  await page.getByRole("button", { name: /Add friend/ }).click();
-  await page.waitForURL(/\/daily/);
+  await page.getByRole("button", { name: "Add friend" }).click();
+  await page.waitForURL(/\/friends$/);
   return (await storedFriendCode(page))!;
 }
 
@@ -527,76 +509,15 @@ async function acceptFromHome(bo: Page, baseURL: string, code: string, shot: (pa
   expect((await accepted).status()).toBe(200);
   expect(acceptedBeforeSeated).toBe(false);
   await bo.waitForURL(inRoom(code));
-  await expect(bo.getByText(/Waiting for Ada/)).toBeVisible();
+  await expect(bo.locator("#players-h + ul").getByText("Ada")).toBeVisible();
 }
 
-/** Race · 1 min: the same first board, Ada skips and reads the answer, Bo solves with it, Bo ranks first. */
-async function playRace(ada: Page, bo: Page, baseURL: string, code: string, newContext: NewContext, shot: (page: Page, name: string, settleMs?: number) => Promise<void>) {
-  await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Race/ }).click();
-  await ada.getByRole("radiogroup", { name: "Race time" }).getByRole("radio", { name: "1 min" }).click();
-  // Bo's summary shows the length the room actually took.
-  const summary = bo.locator("dl");
-  await expect(summary.getByText("Race", { exact: true })).toBeVisible();
-  await expect(summary.getByText("1 min", { exact: true })).toBeVisible();
-  await expect(ada.getByRole("heading", { name: "Rounds" })).toHaveCount(0);
-  await shot(ada, "invites-9-race-lobby", SCREENSHOT_SETTLE_MS);
-  await shot(bo, "invites-9-race-lobby-guest", SCREENSHOT_SETTLE_MS);
-
-  const tv = await (await newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-  await tv.goto(`${baseURL}/stage/${code}`);
-  await expect(tv.getByText(code).first()).toBeVisible();
-
-  await ada.getByRole("button", { name: "Start race" }).click();
-  const guess = (page: Page) => page.getByRole("textbox", { name: "Your guess" });
-  for (const page of [ada, bo]) await expect(guess(page)).toBeVisible();
-  const board = (page: Page) => page.getByRole("img").first().getAttribute("aria-label");
-  const firstBoard = await board(ada);
-  expect(firstBoard).toBeTruthy();
-  expect(await board(bo)).toBe(firstBoard);
-
-  await ada.getByRole("button", { name: "Skip ▸" }).click();
-  const flash = ada.getByRole("status").filter({ hasText: "Skipped" });
-  await expect(flash).toBeVisible();
-  const answer = (await flash.locator("[data-answer]").innerText()).trim();
-  await expect(ada.getByText(/^#2 ·/)).toBeVisible();
-
-  await guess(bo).fill(answer);
-  await guess(bo).press("Enter");
-  await expect(bo.getByText("Cracked! +500")).toBeVisible();
-  await expect(bo.getByRole("list", { name: "Scores" }).getByText(/You\s*1/)).toBeVisible();
-  await shot(bo, "invites-10-racing");
-  await shot(ada, "invites-10-racing-host");
-  await expect(tv.getByRole("heading", { name: "Race!" })).toBeVisible();
-  await expect(tv.getByRole("list", { name: "Race results" }).getByText("Bo")).toBeVisible();
-  await shot(tv, "invites-10-tv-race");
-
-  for (const [page, top] of [
-    [ada, "Bo"],
-    [bo, "You"],
-  ] as const) {
-    await expect(page.getByRole("heading", { name: "Time's up!" })).toBeVisible({ timeout: RACE_MS / TIME_SCALE + 10_000 });
-    const first = page.getByRole("list", { name: "Race results" }).getByRole("listitem").first();
-    await expect(first).toHaveText(new RegExp(`^1[\\s\\S]*${top}`));
-  }
-  await shot(bo, "invites-11-race-results", SCREENSHOT_SETTLE_MS);
-  await shot(ada, "invites-11-race-results-host", SCREENSHOT_SETTLE_MS);
-  await tv.close();
-
-  await ada.getByRole("button", { name: "Play again" }).click();
-  await expect(ada.locator("#players-h")).toBeVisible();
-  await expect(bo.getByText(/Waiting for Ada/)).toBeVisible();
-}
-
-/** Mid-game, a seated player invites another friend from the room code in the header. */
-async function inviteMidGame(ada: Page, cy: Page, baseURL: string, code: string, shot: (page: Page, name: string, settleMs?: number) => Promise<void>) {
-  await ada.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: /Classic/ }).click();
-  await ada.getByRole("button", { name: "Start game" }).click();
-  await expect(ada.locator("#players-h")).toHaveCount(0);
+/** A seated player invites another friend from the room code in the header. */
+async function inviteFromRoomCode(ada: Page, cy: Page, baseURL: string, code: string, shot: (page: Page, name: string, settleMs?: number) => Promise<void>) {
   await ada.getByRole("button", { name: /Tap to invite friends/ }).click();
   const sheet = ada.getByRole("dialog", { name: "Invite friends" });
-  await expect(sheet.getByText("They'll join in from the next round.")).toBeVisible();
   await sheet.getByRole("checkbox", { name: /Cy/ }).click();
-  await shot(ada, "invites-8-midgame-sheet", SCREENSHOT_SETTLE_MS);
+  await shot(ada, "invites-8-header-sheet", SCREENSHOT_SETTLE_MS);
   await sheet.getByRole("button", { name: "Invite" }).click();
   await expect(ada.getByText("Invited 1 friend")).toBeVisible();
   await cy.goto(baseURL);

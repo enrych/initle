@@ -1,15 +1,33 @@
+// Solo practice (#194). No player is needed: the limits count per account, or per IP without one.
 import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
-import { getPacks, packSummaries } from "../catalogue/puzzles";
-import { readJson } from "../platform/request";
+import { type ReceivedAtVariables, stampReceivedAt } from "../platform/received-at";
+import { BAD_REQUEST, parseBody, readJson } from "../platform/request";
+import { ENTRY_INVALID } from "../names/entry-invalid";
 import { json } from "../platform/responses";
-import { readToken } from "../players/player";
 import { type PlayerEnv, limit } from "../players/resolve-player";
-import { giveUpSolo, guessSolo, nextSolo } from "./solo";
+import { SOLO_START_INVALID, SoloEntryRequest, SoloReportRequest, SoloRevealRequest, SoloStartRequest } from "./requests";
+import { checkSoloEntry, reportSoloEntry, revealSoloGame, startSoloGame } from "./solo";
 
-export const solo = new Hono<PlayerEnv>()
+type SoloRoutesEnv = PlayerEnv & { Variables: ReceivedAtVariables };
+
+export const solo = new Hono<SoloRoutesEnv>()
   .onError(respondToError)
-  .get("/api/packs", async (c) => json({ packs: packSummaries(await getPacks(c.env.DB)) }))
-  .post("/api/solo/next", limit("solo"), async (c) => json(await nextSolo(c.env, { token: readToken(c.req.raw), known: c.var.player }, await readJson(c.req.raw))))
-  .post("/api/solo/guess", limit("solo"), async (c) => json(await guessSolo(c.env, await readJson(c.req.raw))))
-  .post("/api/solo/giveup", limit("solo"), async (c) => json(await giveUpSolo(c.env, await readJson(c.req.raw))));
+  .use("/api/solo/*", stampReceivedAt)
+  .post("/api/solo/games", limit("solo-game"), async (c) => {
+    const { durationMs } = parseBody(SoloStartRequest, await readJson(c.req.raw), SOLO_START_INVALID);
+    return json(await startSoloGame(c.env, durationMs, c.var.receivedAt));
+  })
+  .post("/api/solo/entries", limit("solo-entry"), async (c) => {
+    const request = parseBody(SoloEntryRequest, await readJson(c.req.raw), ENTRY_INVALID);
+    return json(await checkSoloEntry(c.env, request, c.var.receivedAt));
+  })
+  .post("/api/solo/reveal", limit("solo-game"), async (c) => {
+    const request = parseBody(SoloRevealRequest, await readJson(c.req.raw), BAD_REQUEST);
+    return json(await revealSoloGame(c.env, request, c.var.receivedAt));
+  })
+  .post("/api/solo/reports", limit("solo-report"), async (c) => {
+    const request = parseBody(SoloReportRequest, await readJson(c.req.raw), BAD_REQUEST);
+    await reportSoloEntry(c.env, request, c.var.receivedAt);
+    return json({ ok: true });
+  });

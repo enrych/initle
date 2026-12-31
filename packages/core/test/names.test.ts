@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
+import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf } from "../src";
 
 describe("initialsReadings: the character rules", () => {
   it("counts every word", () => {
@@ -151,18 +151,6 @@ describe("matchKey", () => {
   it("keeps digits, so typed text with digits matches no name in the index", () => {
     expect(matchKey("3 Idiots")).toBe("3idiots");
     expect(matchKey("3 Idiots")).not.toBe(matchKey("Idiots"));
-    expect(soundKey(matchKey("3 Idiots"))).not.toBe(soundKey(matchKey("Idiots")));
-  });
-});
-
-describe("soundKey", () => {
-  it("is the same for names that sound the same", () => {
-    expect(soundKey(matchKey("Robert Patinson"))).toBe(soundKey(matchKey("Robert Pattinson")));
-    expect(soundKey(matchKey("Shah Rukh Kahn"))).toBe(soundKey(matchKey("Shah Rukh Khan")));
-  });
-
-  it("differs for names that sound different", () => {
-    expect(soundKey(matchKey("Robert Pattinson"))).not.toBe(soundKey(matchKey("Robert Plant")));
   });
 });
 
@@ -186,5 +174,17 @@ describe("spellingsOf: the entity_aliases rows of one name", () => {
     expect(typed("tom and jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TAJ")).toBe(true);
     expect(typed("Tom & Jerry", "TJ")).toBe(false);
+  });
+});
+
+describe("EntryText: what an entry may be", () => {
+  it("is trimmed text of 1 to ENTRY_MAX_LENGTH characters", () => {
+    expect(EntryText.parse("  Taylor Swift ")).toBe("Taylor Swift");
+    expect(EntryText.safeParse("t".repeat(ENTRY_MAX_LENGTH)).success).toBe(true);
+    expect(EntryText.safeParse(` ${"t".repeat(ENTRY_MAX_LENGTH)} `).success).toBe(true);
+  });
+
+  it("refuses blank text, text that is too long, and anything but text", () => {
+    for (const refused of ["", "   ", "t".repeat(ENTRY_MAX_LENGTH + 1), 7, null, undefined]) expect(EntryText.safeParse(refused).success, String(refused)).toBe(false);
   });
 });

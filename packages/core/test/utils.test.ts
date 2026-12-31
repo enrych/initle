@@ -9,22 +9,19 @@ import {
   b64url,
   chunk,
   concat,
-  cryptoRandom,
   fromB64url,
   fromUtf8,
   hmacSign,
   hmacVerify,
-  ownerTag,
   parseJson,
   pick,
   randomBytes,
   randomHex,
   randomString,
-  randomUint32,
+  readSignedJson,
   setBounded,
   sha256Hex,
   signJson,
-  signProgress,
   timingSafeEqual,
   toHex,
   utf8,
@@ -83,15 +80,21 @@ describe("crypto", () => {
     expect(await hmacVerify("jefe", mac, utf8("what do ya want for nothing?"))).toBe(false);
   });
 
-  it("signed values keep their exact format (pinned: progress tokens, owner tags, the Google state cookie)", async () => {
-    // The body is as before; the MAC covers the "progress" purpose since purposes became required.
-    expect(await signProgress("test-secret", "daily:5", { stage: 3, locked: [0, 2] })).toBe(
-      "eyJ2IjoxLCJwIjoiZGFpbHk6NSIsInMiOjMsImwiOlswLDJdfQ.d-x5z7O1Z1R05LLrt9kCoryeVPCpYsUuzpbj_ePLw0g",
-    );
-    expect(await ownerTag("test-secret", "01890000-0000-7000-8000-000000000001")).toBe("j-qcPGikLUolbwb4");
+  it("a signed value keeps its exact format (pinned: the Google state cookie)", async () => {
     expect(await signJson("test-secret", { g: 1, h: "ab", n: "cd", o: "http://localhost", e: 1 }, "google-state")).toBe(
       "eyJnIjoxLCJoIjoiYWIiLCJuIjoiY2QiLCJvIjoiaHR0cDovL2xvY2FsaG9zdCIsImUiOjF9.G6q8d-OCSanzSbPzP-Dt-e8QGw9pKpkBNRRksaGArbM",
     );
+  });
+
+  it("a signed value is read back only with its secret and purpose, and never once edited", async () => {
+    const signed = await signJson("test-secret", { n: 1 }, "google-state");
+    expect(await readSignedJson("test-secret", signed, "google-state")).toEqual({ n: 1 });
+    expect(await readSignedJson("other-secret", signed, "google-state")).toBeUndefined();
+    expect(await readSignedJson("test-secret", signed, "google-pending")).toBeUndefined();
+    expect(await readSignedJson(undefined, signed, "google-state")).toBeUndefined();
+    const [body, mac] = signed.split(".");
+    expect(await readSignedJson("test-secret", `${b64url(utf8('{"n":2}'))}.${mac}`, "google-state")).toBeUndefined();
+    for (const malformed of [body, `${signed}.x`, "", 5, null]) expect(await readSignedJson("test-secret", malformed, "google-state")).toBeUndefined();
   });
 
   it("timingSafeEqual is plain equality", () => {
@@ -108,12 +111,6 @@ describe("random", () => {
     expect(randomHex(16)).toMatch(/^[0-9a-f]{32}$/);
     expect(randomHex(10)).toMatch(/^[0-9a-f]{20}$/);
     expect(randomString("ABC", 50)).toMatch(/^[ABC]{50}$/);
-    const u = randomUint32();
-    expect(Number.isInteger(u) && u >= 0 && u < 2 ** 32).toBe(true);
-    for (let i = 0; i < 100; i++) {
-      const r = cryptoRandom();
-      expect(r >= 0 && r < 1).toBe(true);
-    }
   });
 
   it("the same bytes give the same ids as the copies they replaced (pinned: tokens, invite ids, codes, UUIDv7)", () => {
@@ -123,7 +120,6 @@ describe("random", () => {
     // The old inline form: [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("").
     expect(randomString("BCDFGHJKLMNPQRSTVWXZ", 4)).toBe("PLHD");
     expect(uuidv7(1_700_000_000_000)).toBe("018bcfe5-6800-790e-b358-7da2c7ec1136");
-    expect(randomUint32()).toBe(0x7a55300b);
   });
 
   it("pick draws from the source it's given", () => {

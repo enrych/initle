@@ -1,9 +1,9 @@
 // Google sign-in over plain HTTP (no browser, no real Google), against the `google` stand-in. Runs on the analytics
-// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias, and the
-// Google profile stored on the sign-in must never reach the app or PostHog.
+// Worker: a guest who signs in to an existing account must be merged into it in PostHog with one $create_alias, and of
+// the Google profile stored on the sign-in only the photo may reach the app, as the avatar, and nothing PostHog.
 import { PAGE_HOST_HEADER, PAGE_PROTO_HEADER } from "@initle/core";
 import { randomBytes } from "node:crypto";
-import { AVATAR, apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
+import { apiClient, newToken, okBody, UUID_V7_RE, type ApiClient } from "../support/api";
 import { queryDatabase } from "../support/database";
 import { expect, test } from "../support/fixtures";
 import { GOOGLE_CLIENT_ID, OTHER_APP_CODE, REJECTED_CODE, googleProfileOf } from "../support/stubs/google";
@@ -11,6 +11,8 @@ import { COMMON_PROPERTIES, GAME_OPENED, type PostHogStub } from "../support/stu
 
 const PRODUCTION_ORIGIN = "https://initle.enry.ch";
 const STATE_COOKIE = "initle_g";
+/** Where the callback leaves the token of the player signed into, for the page to take. */
+const SIGNED_IN_COOKIE = "initle_gt";
 /** The cookie's name over https, where the __Host- prefix applies. */
 const SECURE_STATE_COOKIE = `__Host-${STATE_COOKIE}`;
 const ALIAS_EVENT = "$create_alias";
@@ -24,7 +26,7 @@ const newGoogleUser = (name: string) => `${name}-${randomBytes(4).toString("hex"
 /** A device with a new player, as the app sends its requests: with the page's host and protocol. */
 async function newDevice(baseURL: string, name: string, headers: Record<string, string> = {}): Promise<Device> {
   const api = apiClient(baseURL, { token: newToken(), headers: { [PAGE_HOST_HEADER]: new URL(baseURL).host, [PAGE_PROTO_HEADER]: "http:", ...headers } });
-  const me = okBody(await api.post("/api/me", { name, avatar: AVATAR }), `create ${name}`);
+  const me = okBody(await api.post("/api/me", { name }), `create ${name}`);
   return { api, id: me.id };
 }
 
@@ -40,19 +42,24 @@ async function startSignIn(device: Device): Promise<SignInStart> {
   return { url, state: url.searchParams.get("state")!, cookie };
 }
 
-/** What the browser does when Google sends it back: the `google` result the app is shown. */
-async function finishSignIn(baseURL: string, params: Record<string, string>, cookie: string | null) {
+/**
+ * What the browser of `device` does when Google sends it back: the `google` result the app is shown. Signed in, the
+ * page then takes the token of the player it is now from the cookie the callback left, as the app does.
+ */
+async function finishSignIn(baseURL: string, device: Device, params: Record<string, string>, cookie: string | null) {
   const res = await fetch(`${baseURL}/api/auth/google/callback?${new URLSearchParams(params)}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
   expect(res.status).toBe(302);
   const back = new URL(res.headers.get("location")!);
   expect(back.pathname).toBe("/friends");
+  const signedIn = res.headers.getSetCookie().find((c) => c.startsWith(`${SIGNED_IN_COOKIE}=`));
+  if (signedIn) okBody(await device.api.post("/api/auth/google/finish", {}, { headers: { cookie: signedIn.split(";")[0]! } }), "taking the token");
   return back.searchParams.get("google");
 }
 
 /** Continue with Google as `googleUser`, start to finish. */
 async function signIn(baseURL: string, device: Device, googleUser: string) {
   const start = await startSignIn(device);
-  return finishSignIn(baseURL, { code: googleUser, state: start.state }, start.cookie);
+  return finishSignIn(baseURL, device, { code: googleUser, state: start.state }, start.cookie);
 }
 
 /**
@@ -105,11 +112,11 @@ test("a new account: saved to the device's player, each state works once, only i
   const device = await newDevice(baseURL!, "Tester A");
   const start = await startSignIn(device);
   // Someone else's browser (no cookie) opening the link links nothing, and doesn't spoil it for this browser.
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, null)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, null)).toBe("expired");
   expect(await isSignedIn(device)).toBe(false);
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, start.cookie)).toBe("ok");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, start.cookie)).toBe("ok");
   expect(await isSignedIn(device)).toBe(true);
-  expect(await finishSignIn(baseURL!, { code: alice, state: start.state }, start.cookie)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: alice, state: start.state }, start.cookie)).toBe("expired");
   expect(await playerOf(device)).toBe(device.id);
   expect(await signIn(baseURL!, device, alice)).toBe("ok");
 });
@@ -142,8 +149,7 @@ test("signing out: the device forgets the player, which stays and can be signed 
   expect(await signIn(baseURL!, a, alice)).toBe("ok");
   expect(await signIn(baseURL!, b, alice)).toBe("ok");
   expect((await signOut(b)).status).toBe(200);
-  // The app starts a new guest with a new token; the old token alone just gets a new guest player.
-  expect(await playerOf(b)).not.toBe(a.id);
+  // The app drops the token and starts again as a new guest; the player stays and can be signed back into.
   expect((await apiClient(baseURL!).get(`/api/players/${a.id}`)).status).toBe(200);
   expect(await playerOf(a)).toBe(a.id);
   const fresh = await newDevice(baseURL!, "Tester B2");
@@ -154,10 +160,10 @@ test("signing out: the device forgets the player, which stays and can be signed 
 test("failures at Google: cancelled, a rejected code, another app's token, an unknown state", async ({ baseURL, google: _google }) => {
   const device = await newDevice(baseURL!, "Tester C");
   const cancelled = await startSignIn(device);
-  expect(await finishSignIn(baseURL!, { error: "access_denied", state: cancelled.state }, cancelled.cookie)).toBe("denied");
+  expect(await finishSignIn(baseURL!, device, { error: "access_denied", state: cancelled.state }, cancelled.cookie)).toBe("denied");
   expect(await signIn(baseURL!, device, REJECTED_CODE)).toBe("failed");
   expect(await signIn(baseURL!, device, OTHER_APP_CODE)).toBe("failed");
-  expect(await finishSignIn(baseURL!, { code: newGoogleUser("carol"), state: "0".repeat(32) }, `${STATE_COOKIE}=abc`)).toBe("expired");
+  expect(await finishSignIn(baseURL!, device, { code: newGoogleUser("carol"), state: "0".repeat(32) }, `${STATE_COOKIE}=abc`)).toBe("expired");
   expect(await isSignedIn(device)).toBe(false);
 });
 
@@ -175,7 +181,7 @@ test("a saved player isn't dropped, nor merged, when its device switches to anot
   expect((await apiClient(baseURL!).get(`/api/players/${c.id}`)).status).toBe(200);
 });
 
-test("the Google name, email and photo are stored on the sign-in, and never reach the app or PostHog", async ({ baseURL, google: _google, posthog }) => {
+test("the Google name, email and photo are stored on the sign-in; the app gets only the photo, as the avatar, and PostHog none of them", async ({ baseURL, google: _google, posthog }) => {
   const ada = newGoogleUser("ada");
   const { email, name, picture } = googleProfileOf(ada);
   const profile = [email, name, picture];
@@ -184,8 +190,13 @@ test("the Google name, email and photo are stored on the sign-in, and never reac
   expect(await signIn(baseURL!, device, ada)).toBe("ok");
   expect(await storedProfile(ada)).toEqual([{ email, name, picture_url: picture }]);
 
-  const responses = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
-  for (const res of responses) for (const value of profile) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
+  const [me, account, publicProfile] = [await device.api.get("/api/me"), await device.api.get("/api/account"), await apiClient(baseURL!).get(`/api/players/${device.id}`)];
+  for (const res of [me, account, publicProfile]) for (const value of [email, name]) expect(res.text, `${res.status} ${res.text}`).not.toContain(value);
+  expect(account.text).not.toContain(picture);
+  for (const res of [me, publicProfile]) {
+    expect(res.body.photoUrl).toBe(picture);
+    expect(JSON.stringify({ ...res.body, photoUrl: null }), "the photo outside photoUrl").not.toContain(picture);
+  }
   const accountId = await accountIdOf(posthog, device, true);
   const opened = posthog.events.filter((event) => event.event === GAME_OPENED && event.properties.distinct_id === accountId);
   for (const event of opened) expect(Object.keys(event.properties).sort()).toEqual(COMMON_PROPERTIES);

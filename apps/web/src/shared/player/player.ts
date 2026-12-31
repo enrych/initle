@@ -1,15 +1,16 @@
-// This device's player on the server. The player is identified by the device token in lib/identity (sent as a
+// This device's player on the server. The player is identified by the token in shared/player/identity (sent as a
 // header, never shown).
-import { type DailyRecord, type Me, ApiErrorCode } from "@initle/core/client";
+import { type Me, type ProfileRequest, ApiErrorCode } from "@initle/core/client";
 import { createExternalStore, useExternalStore } from "../storage/external-store";
 import { ApiError, call, callWithBody } from "../api/http";
 import { isReturningFromGoogle } from "./google-return";
 import { getIdentity, saveIdentity, suggestName } from "./identity";
 import { store } from "../storage/storage";
 
-export type PlayerSettings = { hidden?: boolean; reminders?: boolean };
-
-export const ME_KEY = "initle:me";
+/** `:3`: the saved player has a photo or none, and no settings. */
+export const ME_KEY = "initle:me:3";
+/** Where earlier builds kept the player, in shapes this build can't show. */
+const EARLIER_ME_KEYS = ["initle:me", "initle:me:2"];
 
 /** How long anything waits for the startup check before going on in quiet guest mode. */
 const READY_MS = 3000;
@@ -42,7 +43,26 @@ export function rememberPlayer(me: Me) {
   player.set(me);
 }
 
+let playerDateEnd: ReturnType<typeof setTimeout> | undefined;
+
+/** The server sent the player: this device plays as them, and asks again once their date ends there (a new day's streak). */
+export function rememberPlayerFromServer(me: Me) {
+  rememberPlayer(me);
+  clearTimeout(playerDateEnd);
+  playerDateEnd = setTimeout(() => void reloadPlayer(), me.msLeftToday);
+}
+
+async function reloadPlayer() {
+  try {
+    const me = await call<Me | null>("/api/me");
+    if (me) rememberPlayerFromServer(me);
+  } catch {
+    // Unreachable: the device shows the last day's streak until the app is next opened, which asks again.
+  }
+}
+
 export function forgetPlayer() {
+  clearTimeout(playerDateEnd);
   store.remove(ME_KEY);
   player.set(null);
 }
@@ -54,10 +74,12 @@ function followOtherTabs() {
   });
 }
 
-/** The account's Daily record the server sent after a finish: the copy kept with the player. */
-export function rememberDailyRecord(record: DailyRecord) {
-  const me = cachedMe();
-  if (me) rememberPlayer({ ...me, streak: record.streak, best: record.best, daily: record });
+/**
+ * At startup: drop the player earlier builds saved under their own keys. Nothing reads them (the startup check saves
+ * the player again under ME_KEY); this can go once every device has opened a build that has it.
+ */
+export function forgetPlayerSavedByEarlierBuilds() {
+  for (const key of EARLIER_ME_KEYS) store.remove(key);
 }
 
 /**
@@ -67,25 +89,22 @@ export function rememberDailyRecord(record: DailyRecord) {
 export const playerReady = () => ready;
 
 /**
- * Make sure the server knows this player under their current name and avatar (players who never picked a name get a
- * suggested one). Waits for the startup check first, so a device over the new-player limit asks nothing.
+ * Make sure the server knows this player under their current name (players who never picked a name get a suggested
+ * one). Waits for the startup check first, so a device over the new-player limit asks nothing.
  */
-export const ensureProfile = (): Promise<Me> => ready.then(() => saveProfile({}));
+export const ensureProfile = (): Promise<Me> => ready.then(saveProfile);
 
-/** Save the player's leaderboard and reminder settings (with their current name and avatar), after the startup check. */
-export const savePlayerSettings = (settings: PlayerSettings): Promise<Me> => ready.then(() => saveProfile(settings));
-
-function saveProfile(settings: PlayerSettings): Promise<Me> {
+function saveProfile(): Promise<Me> {
   const guest = activeGuestMode();
   if (guest) return Promise.reject(new ApiError(guest.reason));
   const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
   const cached = cachedMe();
-  const upToDate = cached && cached.name === identity.name && cached.avatar === identity.avatar;
-  if (upToDate && settings.hidden === undefined && settings.reminders === undefined) return Promise.resolve(cached);
-  if (profileSave) return profileSave.then(() => saveProfile(settings));
-  profileSave = callWithBody<Me>("/api/me", "POST", { name: identity.name, avatar: identity.avatar, ...settings })
+  if (cached && cached.name === identity.name) return Promise.resolve(cached);
+  if (profileSave) return profileSave.then(saveProfile);
+  const request: ProfileRequest = { name: identity.name };
+  profileSave = callWithBody<Me>("/api/me", "POST", request)
     .then((me) => {
-      rememberPlayer(me);
+      rememberPlayerFromServer(me);
       return me;
     })
     .catch((e: unknown) => {
@@ -139,8 +158,8 @@ async function checkPlayer(): Promise<void> {
     // null: the server didn't make a player for this device (too many new players from this network).
     const me = await call<Me | null>("/api/me");
     if (!me) return enterGuestMode(TOO_MANY_PLAYERS_MESSAGE);
-    rememberPlayer(me);
-    if (getIdentity().name) await saveProfile({});
+    rememberPlayerFromServer(me);
+    if (getIdentity().name) await saveProfile();
   } catch {
     // Unreachable or refused: the app plays on, and the next ensureProfile asks again.
   }

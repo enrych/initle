@@ -2,15 +2,14 @@ import type { AccountStatus } from "@initle/core/client";
 import { useState } from "react";
 import { PROVIDERS, deleteAccount, isCancel, isSignedIn, signOut, startGoogle, useAccount } from "./auth";
 import { getIdentity } from "../../shared/player/identity";
-import { disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../notifications/push";
-import { cachedMe, ensureProfile, savePlayerSettings } from "../../shared/player/player";
+import { UnblockSteps, disablePush, enablePush, pushAvailable, usePushState, type PushState } from "../notifications";
+import { useCachedMe } from "../../shared/player/player";
+import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal, Spinner, Toggle } from "../../shared/ui/ui";
-import { UnblockSteps } from "../notifications/UnblockSteps";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
-import type { ScreenContext } from "../feedback/feedback";
+import { FeedbackSheet, type ScreenContext } from "../feedback";
 
 /** Google's "G", as its brand guidelines ask for on sign-in buttons. */
 function GoogleMark() {
@@ -35,8 +34,10 @@ const PUSH_NOTE: Record<PushState, string> = {
 };
 
 /** This player as shown in the corner: the saved profile once there is one, else this device's identity. */
-function shownPlayer(): { name: string; avatar: string } {
-  return cachedMe() ?? getIdentity();
+function useShownPlayer(): { name: string; photoUrl: string | null } {
+  const me = useCachedMe();
+  if (me) return me;
+  return { name: getIdentity().name, photoUrl: null };
 }
 
 /** "Google", or "Google and …": how this account signs in. */
@@ -44,21 +45,10 @@ function providerNames(providers: (keyof typeof PROVIDERS)[]): string {
   return providers.map((p) => PROVIDERS[p].label).join(" and ");
 }
 
-/** Notifications on/off for this browser; once on, the streak reminder on/off for the player. */
+/** Notifications on/off for this browser: friends' invites and streak reminders come with them. */
 function NotifyRow() {
   const state = usePushState();
   const [busy, setBusy] = useState(false);
-  const [reminders, setReminders] = useState(() => cachedMe()?.reminders ?? true);
-  const switchReminders = async (on: boolean) => {
-    setBusy(true);
-    try {
-      setReminders((await savePlayerSettings({ reminders: on })).reminders);
-    } catch (e) {
-      toast(errorMessage(e, "Couldn't save that."), "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
   const switchNotifications = async (on: boolean) => {
     setBusy(true);
     try {
@@ -76,15 +66,6 @@ function NotifyRow() {
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
       <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void switchNotifications(on)} />
-      {state === "on" && (
-        <Toggle
-          label="Streak reminders"
-          description="A few hours before midnight, if you haven't played the Daily"
-          checked={reminders}
-          disabled={busy}
-          onChange={(on) => void switchReminders(on)}
-        />
-      )}
       {state === "blocked" && <UnblockSteps className="pb-2" />}
     </div>
   );
@@ -123,13 +104,11 @@ export function AccountSheet({ open, onClose, screen }: { open: boolean; onClose
 }
 
 function WhoYouAre() {
-  const me = cachedMe();
-  const player = shownPlayer();
+  const me = useCachedMe();
+  const player = useShownPlayer();
   return (
     <div className="flex items-center justify-center gap-3">
-      <span className="text-4xl" aria-hidden>
-        {player.avatar}
-      </span>
+      <Avatar name={player.name} photoUrl={player.photoUrl} className="size-10 text-base" />
       <div className="text-left">
         <p className="font-display text-xl">{player.name}</p>
         {me && <p className="text-sm font-bold text-muted">Friend code {me.id}</p>}
@@ -191,7 +170,10 @@ function SignInOptions({ account }: { account: AccountStatus }) {
           Continue with Google
         </button>
       )}
-      <p className="text-xs text-muted">We only keep an ID from Google: never your email, name or photo. Your friends from this device move into your account.</p>
+      <p className="text-xs text-muted">
+        Once you're signed in, your Google photo is your avatar. We never show your Google name or email. Your friends
+        from this device move into your account.
+      </p>
     </>
   );
 }
@@ -225,8 +207,8 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
       <ul className="list-disc space-y-0.5 pl-5 text-sm">
         <li>your nickname, avatar and friend code</li>
         <li>your friends list (you leave your friends' lists too)</li>
-        <li>your Daily results and streaks, and your place on the leaderboards</li>
-        <li>your Solo progress, room invites and invite notifications</li>
+        <li>your Daily games with the names you found, your streaks, and your place on the leaderboards</li>
+        <li>your room invites and invite notifications</li>
         {signedIn && <li>your Google sign-in, on every device</li>}
       </ul>
       <p className="text-sm font-bold">This can't be undone. You'll start again as a new guest.</p>
@@ -251,7 +233,7 @@ export function AccountButton({ className, compact, screen }: { className?: stri
   const [open, setOpen] = useState(false);
   const account = useAccount();
   const signedIn = isSignedIn(account);
-  const { avatar } = shownPlayer();
+  const player = useShownPlayer();
   return (
     <>
       <button
@@ -264,11 +246,9 @@ export function AccountButton({ className, compact, screen }: { className?: stri
           className,
         )}
       >
-        <span className="text-2xl leading-none" aria-hidden>
-          {avatar}
-        </span>
+        <Avatar name={player.name} photoUrl={player.photoUrl} className="size-7 text-xs" />
         {!signedIn && !compact && <span className="text-sm">Sign in</span>}
-        {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-set")} aria-hidden />}
+        {(signedIn || compact) && <span className={cn("absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-outline", signedIn ? "bg-good" : "bg-primary")} aria-hidden />}
       </button>
       <AccountSheet open={open} onClose={() => setOpen(false)} screen={screen} />
     </>

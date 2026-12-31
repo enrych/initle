@@ -1,8 +1,10 @@
-// What other features hear about players. The leaderboards (daily/boards.ts) listen, so this feature never imports them.
+// What other features hear about players. The leaderboards (daily/boards.ts) listen, so this feature never imports
+// them. Published by whatever changes how a player is shown: their name and their deletion (players.ts), and the
+// photo of their sign-in (auth/identity-profile.ts).
 type Listener = () => void;
 const shownChangeListeners = new Set<Listener>();
 
-/** Call `listener` whenever what the boards show of a player changes here: name, avatar, hidden, or deleted. */
+/** Call `listener` whenever what the boards show of a player changes: their name, their photo, or their deletion. */
 export function onShownPlayerChange(listener: Listener): void {
   shownChangeListeners.add(listener);
 }

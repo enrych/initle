@@ -6,11 +6,11 @@
 //
 // Conventions for every event:
 // - Events are `object_verb`, past tense, snake_case (`game_opened`).
-// - Our properties are snake_case; true/false properties start with `is_`; counts are plain plurals (`hints`).
+// - Our properties are snake_case; true/false properties start with `is_`; counts are plain plurals.
 // - `$`-prefixed properties are PostHog's standard ones ($os, $browser, $device_type, $ip...): their names and
 //   values follow PostHog, so its built-in breakdowns work.
 // - Our own fixed-choice values are lowercase strings.
-// - Use the game's own words: deck, hint, clue, attempt.
+// - Use the game's own words.
 // - Every occurrence is sent, and PostHog does the counting: no server-side de-duplication.
 // - A new event needs an issue that says what decision it informs.
 //
@@ -28,6 +28,7 @@
 import { PLATFORM_HEADER, Platform } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
 import type { Player } from "../players/player";
+import { logFailure } from "../platform/log";
 import { type Browser, type DeviceType, type Os, readDevice } from "../platform/user-agent";
 
 type PostHogEnv = Pick<Env, "POSTHOG_KEY" | "POSTHOG_HOST">;
@@ -86,7 +87,7 @@ export async function track<E extends keyof Events>(env: PostHogEnv, who: Who | 
       $device_type: who.deviceType,
     });
   } catch (e) {
-    console.error("posthog capture failed", e);
+    logFailure("posthog capture failed", e);
   }
 }
 
@@ -101,6 +102,6 @@ export async function alias(env: PostHogEnv, merge: Merge): Promise<void> {
   try {
     await capture(env, "$create_alias", { distinct_id: merge.into, alias: merge.from });
   } catch (e) {
-    console.error("posthog alias failed", e);
+    logFailure("posthog alias failed", e);
   }
 }

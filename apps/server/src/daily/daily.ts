@@ -1,180 +1,146 @@
-// Today's Daily is kept by the server per account: one game per account per Daily, on every device. Archive days
-// and guests without an account are stateless: the browser keeps its progress, but only as a token the server signed
-// (core progress.ts).
-import { CONFIG, DailyGuessBody, type Puzzle, LAST_STAGE, dayDate, isLastStage, ownerTag, readProgress, signProgress, wordTokens, type DailyGuessResult, type DailyPuzzle, type DailyRecord } from "@initle/core";
+// The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
+// keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
+// when the server received them until its clock runs out, and its score is the entities it named.
+import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundEntity, type NamedEntity, phaseClock } from "@initle/core";
+import { type Database, database } from "@initle/db/d1";
+import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
+import { checkEntry } from "../names/entry-check";
+import { type EntryPlace, dailyGame } from "../names/entry-receipt";
+import { reportEntry } from "../names/entry-reports";
+import { famousMissed } from "../names/famous-missed";
+import { findOrDrawDaily } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
-import { requireProgressSecret } from "../platform/progress-secret";
-import { parseBody } from "../platform/request";
-import { boardAt, clueAt, ended, freshBoard } from "../play/puzzle-view";
-import { findPlayer } from "../players/player-repo";
-import { rememberZone } from "../players/players";
-import { type Player, readToken } from "../players/player";
-import { type DailyGame, FRESH_GAME, playGuess, stageOf } from "./game";
-import { readGame, saveGuess } from "./results-repo";
-import { dailyPuzzle } from "./schedule";
-import { readDailyRecord } from "./record";
-import { getDailyStatsOrNull } from "./stats";
-import { type TodaysGame, todaysGameOf, todaysPlayer } from "./todays-player";
+import { requireSigningSecret } from "../platform/signing-secret";
+import { timeScale } from "../platform/time-scale";
+import { UTC_ZONE } from "../platform/time-zones";
+import type { Player } from "../players/player";
+import { saveZone } from "../players/time-zone-change";
+import { DAILY_GAMES, type GameKey } from "./games-repo";
+import { liveStreak, loadStreak } from "./streak";
 
-/** A Daily request: who asks, on which of their days, and what was already read for them. */
-export type DailyRequest = {
-  req: Request;
-  ctx: ExecutionContext;
-  /** The player's today. */
-  today: number;
-  /** The player already looked up for this request (null: none); undefined when not looked up. */
-  known?: Player | null;
-  todaysGame?: TodaysGame;
-};
+type DailyEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
-/** The owner a guest's progress tokens of today name. */
-const GUEST_OWNER = "guest";
+/** Who plays, their zone after this request (time-zone-change.ts), which decides their today, and the number of its Daily. */
+export type DailyPlayer = { player: Player; zone: string | null; today: number };
+
+/** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
+type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number };
+
+/** The Daily of the player's today, as it stands for them at `now`. Its initials are drawn if the date has none yet. */
+export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: number): Promise<DailyToday> {
+  const secret = requireDailySecret(env);
+  const key = todaysGameKey(todays);
+  const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
+  if (initials === null) return { status: "not_ready", day: key.day };
+  const [game] = await DAILY_GAMES.startedAt(database(env.DB), key);
+  if (!game) return { status: "not_started", day: key.day };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), now);
+}
 
 /**
- * What a progress token is for. Today's tokens also name whose game they are (an account's opaque owner tag, core
- * ownerTag, or "guest" on the stateless path), so one account's token can't be moved onto another account's game.
- * Unnamed `daily:<day>` tokens are archive days.
+ * Starts the Daily of the player's today, or answers the game already started (the clock is never restarted). The
+ * clock starts once the Daily is read, as Solo's does once its initials are drawn: the server's own reads aren't taken
+ * from the player's time. The zone that decided the date is stored with the start (UTC for a player who never named
+ * one), and the game starts only if it is the player's zone then: a request in another zone at once changes neither.
  */
-const progressPuzzle = (day: number, owner?: string) => (owner ? `daily:${day}:${owner}` : `daily:${day}`);
-
-/** GET /api/daily: the Daily of `day`, and the account's game of it when it is today's. */
-export async function openDaily(env: Env, request: DailyRequest, day: number): Promise<DailyPuzzle> {
-  const { item, packName } = await dailyPuzzle(env.DB, dayDate(day));
-  const puzzle = { day, date: dayDate(day), today: request.today, pack: packName, stages: CONFIG.STAGES, wordCount: wordTokens(item.text).length, board: freshBoard(item) };
-  // Today's game of this account, whichever device played it: null before its first guess. Absent for a guest
-  // (no account) and on archive days: the page then keeps its own progress.
-  const player = await todaysPlayer(env, request.req, day, request.today, request.known);
-  rememberZone(env, request.ctx, request.req, player);
-  if (!player) return puzzle;
-  const game = await todaysGameOf(env.DB, player, day, item, request.todaysGame).catch((e) => (console.error("readGame", e), undefined));
-  if (game === undefined) return puzzle;
-  if (!game) return { ...puzzle, game: null };
-  return { ...puzzle, game: { ...gameView(item, game), ...(game.done ? { stats: await getDailyStatsOrNull(env.DB, dayDate(day)) } : {}) } };
+export async function startDailyGame(env: DailyEnv, todays: DailyPlayer): Promise<DailyToday> {
+  const secret = requireDailySecret(env);
+  const orm = database(env.DB);
+  const key = todaysGameKey(todays);
+  const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
+  if (initials === null) return { status: "not_ready", day: key.day };
+  const startedAt = Date.now();
+  const zone = todays.zone ?? UTC_ZONE;
+  const [, , [game]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.startedAt(orm, key)]);
+  if (!game) return { status: "not_started", day: key.day };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), startedAt);
 }
-
-/** POST /api/daily/guess: a guess at today's Daily by an account (server state), or on signed progress. */
-export async function guessDaily(env: Env, request: DailyRequest, rawBody: unknown): Promise<DailyGuessResult> {
-  const secret = requireProgressSecret(env, "Daily");
-  const body = parseGuess(rawBody, request.today);
-  const { item } = await dailyPuzzle(env.DB, dayDate(body.day));
-  // Today's puzzle with an account (every visitor has one; a new visitor's first guess makes it): server state.
-  const player = await todaysPlayer(env, request.req, body.day, request.today, request.known);
-  rememberZone(env, request.ctx, request.req, player);
-  if (player) return guessAsAccount(env.DB, secret, { player, item, body, todaysGame: request.todaysGame });
-  return guessOnSignedProgress(env.DB, secret, request, item, body);
-}
-
-function parseGuess(rawBody: unknown, todayNumber: number): DailyGuessBody {
-  const body = parseBody(DailyGuessBody, rawBody, { other: "Bad guess." });
-  // The player's today is their local date, never more than a day from UTC's.
-  if (body.day > todayNumber) throw new HttpError(400, "That puzzle isn't out yet.");
-  return body;
-}
-
-type AccountGuess = { player: Player; item: Puzzle; body: DailyGuessBody; todaysGame?: TodaysGame };
 
 /**
- * The server's copy of the game is the only one that counts. Each guess moves it on only from the state it was made
- * against, so a double tap, a re-sent request or a guess from another device in between is answered with the game
- * as it stands (`counted: false`), and a finish is recorded once.
+ * The player's game of the key's day as it stands at `now`: being played, or over with its result. A game that crossed
+ * the player's midnight is read here once over, as their today has moved on to the next Daily.
  */
-async function guessAsAccount(db: D1Database, secret: string, guess: AccountGuess) {
-  try {
-    return await playAccountGuess(db, secret, guess);
-  } catch (e) {
-    console.error("Daily state unavailable", e);
-    throw new HttpError(503, "Daily is unavailable right now. Try again soon.");
+export async function loadDailyGame(env: DailyEnv, key: GameKey, now: number): Promise<DailyToday> {
+  const secret = requireDailySecret(env);
+  const game = await requireGame(env, database(env.DB), key);
+  return describeGame(env, secret, game, now);
+}
+
+/** What became of one entry to the player's game of `request.day`, received at `receivedAt`: it counts only while the game's clock runs. */
+export async function checkDailyEntry(env: DailyEnv, player: Player, request: DailyEntryRequest, receivedAt: number): Promise<EntryResult> {
+  const secret = requireDailySecret(env);
+  const orm = database(env.DB);
+  const game = await requireGame(env, orm, { playerId: player.id, day: request.day });
+  if (receivedAt >= game.endsAt) return TOO_LATE;
+  const entry = { ...placeOf(game), text: request.text };
+  const check = await checkEntry(env.DB, entry);
+  return answerEntry(secret, entry, check, creditAnswerTo(orm, game.key, request.text, receivedAt));
+}
+
+/** A report from the reveal of the player's game of `request.day`, made at `now`. */
+export async function reportDailyEntry(env: DailyEnv, player: Player, request: DailyReportRequest, now: number): Promise<void> {
+  const secret = requireDailySecret(env);
+  const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
+  await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: game.endsAt }, now);
+}
+
+const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
+
+/** The secret that signs a reveal's receipts: a use case asks for it first, so nothing starts that couldn't be revealed. */
+const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "The Daily");
+
+/**
+ * The game as the player sees it at `now` (the server's time, which the page sets its clock by): being played, or over
+ * once its clock has run out, with its result.
+ */
+async function describeGame(env: DailyEnv, secret: string, game: StartedGame, now: number): Promise<DailyToday> {
+  const orm = database(env.DB);
+  if (now < game.endsAt) {
+    const answers = await DAILY_GAMES.answers(orm, game.key);
+    return { status: "playing", game: await buildPlayingGame(secret, game, answers), serverNow: now };
   }
+  const [answers, streak] = await Promise.all([DAILY_GAMES.answers(orm, game.key), loadStreak(orm, game.key.playerId)]);
+  const result = await buildResult(env.DB, secret, game, answers, { streak: liveStreak(streak, game.key.day), best: streak.best });
+  return { status: "ended", result };
 }
 
-async function playAccountGuess(db: D1Database, secret: string, { player, item, body, todaysGame }: AccountGuess) {
-  const puzzle = progressPuzzle(body.day, await ownerTag(secret, player.account_id));
-  const from = await todaysGameOf(db, player, body.day, item, todaysGame);
-  const reply = (game: DailyGame, newlyLocked: number, counted: boolean, record: DailyRecord | null = null) =>
-    accountGuessResult(db, secret, { player, day: body.day, item, puzzle, game, newlyLocked, counted, record });
-  if (from?.done || (body.made !== undefined && body.made !== (from?.guesses ?? 0))) return reply(from ?? FRESH_GAME, 0, false);
-  const start = from ?? FRESH_GAME;
-  const { game, newlyLocked } = playGuess(item, start, body.guess);
-  const { saved, record } = await saveGuess(db, player, body.day, item, from, game);
-  if (saved) return reply(game, newlyLocked.length, true, record);
-  // Another request moved the game first.
-  return reply((await readGame(db, player.id, body.day, item)) ?? start, 0, false);
+/** The player's game of the key's day, or a 404 when they haven't started it. */
+async function requireGame(env: DailyEnv, orm: Database, key: GameKey): Promise<StartedGame> {
+  const [row] = await DAILY_GAMES.withDaily(orm, key);
+  if (!row || row.started_at === null) throw new HttpError(404, "That Daily isn't started.");
+  return startedGameOf(env, key, row.initials, row.started_at);
 }
 
-type AccountGuessResult = { player: Player; day: number; item: Puzzle; puzzle: string; game: DailyGame; newlyLocked: number; counted: boolean; record: DailyRecord | null };
-
-async function accountGuessResult(db: D1Database, secret: string, r: AccountGuessResult) {
-  const view = gameView(r.item, r.game);
-  const rest = r.game.done
-    ? { stats: await getDailyStatsOrNull(db, dayDate(r.day)), record: r.record ?? (await readDailyRecord(db, r.player.id, r.day)) }
-    : { progress: await signProgress(secret, r.puzzle, { stage: view.stage, locked: r.game.locked }) };
-  return { ...view, newlyLocked: r.newlyLocked, counted: r.counted, ...rest };
+/** The game started at `startedAt`: its clock runs at the Worker's time scale. */
+function startedGameOf(env: DailyEnv, key: GameKey, initials: string, startedAt: number): StartedGame {
+  return { key, initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, DAILY_LENGTH_MS) };
 }
 
-/** What the page shows of a game: the board at its stage, the clue once earned, the answer once done. */
-function gameView(item: Puzzle, g: DailyGame) {
-  const stage = stageOf(g);
-  return {
-    done: g.done,
-    solved: g.solved,
-    stage,
-    locked: g.locked,
-    attempts: g.attempts,
-    hint: clueAt(item, stage, g.done),
-    board: boardAt(item, g.done ? LAST_STAGE : stage, g.locked, g.done),
-    ...(g.done ? ended(item) : {}),
-  };
+/** Credits an entity named by `text` at `at` to the game: it counts once. */
+function creditAnswerTo(orm: Database, key: GameKey, text: string, at: number): CreditAnswer {
+  return async ({ entityId, aliasId }) => ((await DAILY_GAMES.addAnswer(orm, key, { entityId, aliasId, entry: text }, at)).length > 0 ? "counted" : "already-found");
 }
 
-/**
- * Archive days (practice), and today's for a guest: no token (sent without one, as a script might) or over the
- * new-player limit. Stateless, on signed progress. Nothing here counts in the day's stats: archive days are
- * practice, and today's stats count each account's one game, not a guest's, which could be replayed from its last
- * token or played again.
- */
-async function guessOnSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Puzzle, body: DailyGuessBody) {
-  const { stage, locked } = await readSignedProgress(db, secret, request, item, body);
-  const result = playGuess(item, { ...FRESH_GAME, locked }, body.guess);
-  const nowLocked = result.game.locked;
-  const newlyLocked = result.newlyLocked.length;
-  if (result.game.solved || isLastStage(stage)) {
-    const solved = result.game.solved;
-    return {
-      done: true,
-      solved,
-      stage,
-      newlyLocked,
-      locked: nowLocked,
-      ...ended(item),
-      hint: item.hint,
-      board: boardAt(item, LAST_STAGE, nowLocked, true),
-      stats: await getDailyStatsOrNull(db, dayDate(body.day)),
-    };
-  }
-  const next = stage + 1;
-  const puzzle = progressPuzzle(body.day, body.day === request.today ? GUEST_OWNER : undefined);
-  return {
-    done: false,
-    solved: false,
-    stage: next,
-    newlyLocked,
-    locked: nowLocked,
-    hint: clueAt(item, next, false),
-    board: boardAt(item, next, nowLocked, false),
-    progress: await signProgress(secret, puzzle, { stage: next, locked: nowLocked }),
-  };
+const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.day, game.key.playerId), initials: game.initials });
+
+type SavedAnswer = NamedEntity & { entry: string };
+
+async function buildPlayingGame(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<DailyGame> {
+  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game, answers) };
 }
 
-/**
- * The progress the guess was made from. A page left open past midnight holds the token it got while this was today's,
- * named for its player (or "guest"): carry that on, but never another player's.
- */
-async function readSignedProgress(db: D1Database, secret: string, request: DailyRequest, item: Puzzle, body: DailyGuessBody) {
-  const isToday = body.day === request.today;
-  const words = wordTokens(item.text).length;
-  const progress = await readProgress(secret, progressPuzzle(body.day, isToday ? GUEST_OWNER : undefined), body.progress, words);
-  if (isToday || progress.stage !== 0) return progress;
-  const token = readToken(request.req);
-  const me = request.known !== undefined ? request.known : token ? await findPlayer(db, token).catch((e) => (console.warn("findPlayer", e), null)) : null;
-  return readProgress(secret, progressPuzzle(body.day, me ? await ownerTag(secret, me.account_id) : GUEST_OWNER), body.progress, words);
+async function buildResult(db: D1Database, secret: string, game: StartedGame, answers: SavedAnswer[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
+  const [found, missed] = await Promise.all([
+    withReceipts(secret, game, answers),
+    famousMissed(db, game.initials, answers.map((answer) => answer.entityId)),
+  ]);
+  return { day: game.key.day, initials: game.initials, found, missed, ...streak };
+}
+
+/** Each entity named with the receipt that reports it as one that shouldn't count, for the text the player typed. */
+function withReceipts(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<FoundEntity[]> {
+  const place = placeOf(game);
+  return Promise.all(
+    answers.map(async ({ entry, ...named }) => ({ ...named, receipt: await signNamedReceipt(secret, { ...place, text: entry }, named.entityId) })),
+  );
 }

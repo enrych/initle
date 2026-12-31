@@ -2,23 +2,24 @@ import { ROOM_CODE_ALPHABET, ROOM_CODE_MAX_LENGTH, ROOM_CODE_MIN_LENGTH, resetTe
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { AccountLine } from "../account/Account";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import { AccountLine } from "../account";
+import { FeedbackSheet } from "../feedback";
+import { Avatar } from "../../shared/ui/Avatar";
 import { errorMessage } from "../../shared/ui/errorMessage";
-import { NAME_MISSING, NameAvatarPicker } from "../../shared/ui/NameAvatarPicker";
+import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
 import { roomPath, stagePath } from "../../shared/routing/routes";
 import { HowToPlay } from "../../shared/game/HowToPlay";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Logo, Modal, Spinner } from "../../shared/ui/ui";
 import { api } from "../../shared/api/api";
-import { declineInvite, myInvites, timeLeft } from "../invites/invites";
-import { onInviteMessage } from "../notifications/push";
+import { declineInvite, myInvites } from "../invites";
+import { onInviteMessage } from "../notifications";
 import { cachedMe, ensureProfile } from "../../shared/player/player";
 import { useInstall } from "../../shared/pwa/pwa";
 import { getIdentity, saveIdentity, suggestName } from "../../shared/player/identity";
-import { useStreakStatus } from "../daily/streak";
+import { useStreakStatus } from "../daily";
 import { useMidnight } from "../../shared/time/time";
-import { findRecentRoom } from "../room/lastRoom";
+import { findRecentRoom } from "../room";
 
 const NOT_ROOM_CODE_CHARS = new RegExp(`[^${ROOM_CODE_ALPHABET}]`, "g");
 
@@ -26,25 +27,24 @@ export function Home() {
   const navigate = useNavigate();
   const initial = getIdentity();
   const [name, setName] = useState(initial.name || cachedMe()?.name || suggestName());
-  const [avatar, setAvatar] = useState(initial.avatar);
-  const [saved, setSaved] = useState({ name: initial.name, avatar: initial.avatar });
+  const [savedName, setSavedName] = useState(initial.name);
   const [saving, setSaving] = useState(false);
-  const dirty = name.trim() !== saved.name;
+  const dirty = name.trim() !== savedName;
 
   /** Save on this device and, for players with a profile (friends, leaderboards), on the server. */
-  async function saveProfile(next: { name: string; avatar: string }) {
-    const clean = { name: next.name.trim(), avatar: next.avatar };
-    if (!clean.name) return toast(NAME_MISSING, "bad");
+  async function saveName() {
+    const clean = name.trim();
+    if (!clean) return toast(NAME_MISSING, "bad");
     const before = getIdentity();
-    saveIdentity(clean);
+    saveIdentity({ name: clean });
     setSaving(true);
     try {
       if (cachedMe()) await ensureProfile();
-      setName(clean.name);
-      setSaved(clean);
+      setName(clean);
+      setSavedName(clean);
       toast("Saved", "good");
     } catch (e) {
-      saveIdentity({ name: before.name, avatar: before.avatar });
+      saveIdentity({ name: before.name });
       toast(errorMessage(e), "bad");
     } finally {
       setSaving(false);
@@ -73,7 +73,7 @@ export function Home() {
       .catch(() => {});
   }, []);
 
-  const persist = () => saveIdentity({ name: name.trim(), avatar });
+  const persist = () => saveIdentity({ name: name.trim() });
   const needName = () => {
     if (name.trim()) return false;
     toast(NAME_MISSING, "bad");
@@ -119,17 +119,7 @@ export function Home() {
       </header>
 
       <section className="space-y-3">
-        <NameAvatarPicker
-          name={name}
-          avatar={avatar}
-          onName={setName}
-          onAvatar={(a) => {
-            setAvatar(a);
-            void saveProfile({ name: saved.name || name, avatar: a });
-          }}
-          onSave={dirty ? () => void saveProfile({ name, avatar }) : undefined}
-          saving={saving}
-        />
+        <NamePicker name={name} onName={setName} onSave={dirty ? () => void saveName() : undefined} saving={saving} />
         <AccountLine />
         <Button size="lg" className="w-full" onClick={create} disabled={busy !== null}>
           {busy === "create" ? <Spinner /> : "Create a room"}
@@ -164,23 +154,18 @@ export function Home() {
 
 /** Open invites from friends, newest first. Play joins the room, then accepts. */
 function InvitesStrip({ invites, onDecline }: { invites: MyInvite[]; onDecline: (id: string) => void }) {
-  const [now] = useState(Date.now);
   return (
-    <section aria-label="Invites" className="panel space-y-2 bg-fake p-4">
+    <section aria-label="Invites" className="panel space-y-2 bg-accent p-4">
       <h2 className="font-display text-2xl text-shadow-hard">Invites</h2>
       <ul className="space-y-2">
         {invites.map((i) => (
           <li key={i.id} className="flex items-center gap-3 rounded-2xl border-[3px] border-outline bg-surface-2 px-3 py-2">
-            <span className="text-2xl" aria-hidden>
-              {i.from.avatar}
-            </span>
+            <Avatar name={i.from.name} photoUrl={i.from.photoUrl} className="size-8 text-sm" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-extrabold">{i.from.name} invited you</span>
-              <span className="block text-xs text-muted">
-                Room {i.room} · {timeLeft(i.expiresAt, now)}
-              </span>
+              <span className="block text-xs text-muted">Room {i.room}</span>
             </span>
-            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-set px-4 font-display text-lg text-outline">
+            <Link to={roomPath(i.room, i.id)} className="btn3d flex h-10 items-center rounded-xl bg-primary px-4 font-display text-lg text-outline">
               Play
             </Link>
             <button
@@ -219,20 +204,20 @@ function RejoinCard({ code }: { code: string }) {
 
 /** Daily, Solo, playing with friends and the leaderboards: one card each. */
 function PlayModes() {
-  // Re-rendered every 30 s: the time left to the next Daily, and a new day's streak status after midnight.
+  // Re-rendered every 30 s: the time left to the next Daily.
   const midnight = useMidnight(30_000);
   const streak = useStreakStatus();
   return (
     <>
       <div className="grid grid-cols-2 gap-3">
         <Link to="/daily" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-crack p-4 transition group-hover:-translate-y-0.5">
+          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-play p-4 transition group-hover:-translate-y-0.5">
             <div className="flex items-center justify-between">
               <span className="font-display text-2xl text-shadow-hard">Daily</span>
-              {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-set px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
+              {streak.streak > 0 && <span className="rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-sm text-outline">🔥 {streak.streak}</span>}
             </div>
             <span className="text-sm font-bold text-white/90">
-              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "One puzzle a day. Start a streak!"}
+              {streak.playedToday ? "Done today. See you tomorrow!" : streak.atRisk ? `${streakAtRiskText(streak.streak)}!` : "New initials every day. Start a streak!"}
             </span>
             <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
               {resetText(midnight)}
@@ -240,15 +225,15 @@ function PlayModes() {
           </motion.div>
         </Link>
         <Link to="/solo" className="group">
-          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-fake p-4 transition group-hover:-translate-y-0.5">
+          <motion.div whileTap={{ scale: 0.97 }} className="panel flex h-full flex-col gap-1 bg-accent p-4 transition group-hover:-translate-y-0.5">
             <span className="font-display text-2xl text-shadow-hard">Solo</span>
-            <span className="text-sm font-bold text-white/90">Endless puzzles at your own pace</span>
+            <span className="text-sm font-bold text-white/90">Random initials against the clock</span>
           </motion.div>
         </Link>
       </div>
 
       <Link to="/play" className="group -mt-3">
-        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-set px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
+        <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-primary px-4 py-3 text-outline transition group-hover:-translate-y-0.5">
           <span>
             <span className="block font-display text-xl">⚔️ Play with friends</span>
             <span className="block text-sm font-bold opacity-75">Pick friends, start a room. They get a buzz.</span>
@@ -263,7 +248,7 @@ function PlayModes() {
         <motion.div whileTap={{ scale: 0.98 }} className="panel-sm flex items-center justify-between bg-surface-2 px-4 py-3 transition group-hover:-translate-y-0.5">
           <span>
             <span className="block font-display text-xl">🏆 Friends &amp; leaderboards</span>
-            <span className="block text-sm font-bold text-muted">See who cracked today's Daily fastest</span>
+            <span className="block text-sm font-bold text-muted">See your friends and the longest streaks</span>
           </span>
           <span className="text-2xl" aria-hidden>
             →

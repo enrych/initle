@@ -2,7 +2,7 @@
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { CLIENT_IP_HEADER, newClientIp } from "./api";
-import { startGoogle, type GoogleStub } from "./stubs/google";
+import { GOOGLE_PHOTO_ORIGIN, startGoogle, type GoogleStub } from "./stubs/google";
 import { startPostHog, type PostHogStub } from "./stubs/posthog";
 import { startPush, type PushStub } from "./stubs/push";
 
@@ -34,6 +34,7 @@ export const test = base.extend<TestOptions & Fixtures>({
       contexts.push(context);
       await routeAsDevice(context, clientIp);
       await stubWebFonts(context);
+      await stubGooglePhotos(context);
       return context;
     });
     await Promise.all(contexts.map((context) => context.close()));
@@ -81,6 +82,17 @@ async function routeAsDevice(context: BrowserContext, clientIp: string) {
 /** Google Fonts answer empty: the suites never wait on a real CDN, and layout doesn't depend on it. */
 async function stubWebFonts(context: BrowserContext) {
   await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
+}
+
+/** A 1×1 PNG. */
+const PHOTO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+/** Google's photo host answers every photo with one small picture: a signed-in player's avatar never waits on the real host. */
+async function stubGooglePhotos(context: BrowserContext) {
+  await context.route(
+    (url) => url.origin === GOOGLE_PHOTO_ORIGIN,
+    (route) => route.fulfill({ status: 200, contentType: "image/png", body: PHOTO }),
+  );
 }
 
 export { expect };

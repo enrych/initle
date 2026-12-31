@@ -68,12 +68,23 @@ describe("entities", () => {
 });
 
 describe("initials", () => {
-  it("are each set once, capital letters only, and a Daily date at most once", async () => {
-    await orm.insert(initials).values([{ initials: "SRK", daily_date: "2027-01-01" }, { initials: "SM" }, { initials: "BA" }]);
+  it("are each set once, capital letters only", async () => {
+    await orm.insert(initials).values([{ initials: "SRK" }, { initials: "SM" }, { initials: "BA" }]);
     await expect(run("INSERT INTO initials (initials) VALUES ('SRK')")).rejects.toThrow(/UNIQUE/);
     for (const bad of ["srk", "S K", ""]) await expect(run("INSERT INTO initials (initials) VALUES (?)", bad), bad).rejects.toThrow(/CHECK/);
-    await expect(run("UPDATE initials SET daily_date = '2027-01-01' WHERE initials = 'SM'")).rejects.toThrow(/UNIQUE/);
-    await expect(run("UPDATE initials SET daily_date = '1 Jan' WHERE initials = 'SM'")).rejects.toThrow(/CHECK/);
+  });
+});
+
+describe("dailies", () => {
+  it("hold one Daily per date, of initials that exist, which may be the Daily of several dates", async () => {
+    const srkId = await initialsId("SRK");
+    const addDaily = (date: unknown, initialsIdValue: unknown) => run("INSERT INTO dailies (daily_date, initials_id) VALUES (?, ?)", date, initialsIdValue);
+    await addDaily("2027-01-01", srkId);
+    await addDaily("2028-01-01", srkId);
+    await expect(addDaily("2027-01-01", await initialsId("SM"))).rejects.toThrow(/UNIQUE|PRIMARY KEY/);
+    for (const bad of ["1 Jan", "2027-1-1", null]) await expect(addDaily(bad, srkId), String(bad)).rejects.toThrow(/CHECK|NOT NULL/);
+    await expect(addDaily("2029-01-01", 999_999_999)).rejects.toThrow(/FOREIGN KEY/);
+    await expect(run("DELETE FROM initials WHERE id = ?", srkId)).rejects.toThrow(/FOREIGN KEY/);
   });
 });
 

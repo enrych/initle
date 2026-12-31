@@ -1,9 +1,12 @@
-// The Daily's calendar and clock: each player gets a new Daily at their own local midnight. A puzzle belongs to a
-// calendar date (puzzles.daily_date, the same for everyone); a player's "today" is that date in their IANA time
-// zone, computed when needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
+// The Daily's calendar and clock: each player gets a new Daily at their own local midnight. A Daily belongs to a
+// calendar date (the same for everyone); a player's "today" is that date in their IANA time zone, computed when
+// needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
 // one day of the UTC date: anything else is refused (falls back to the UTC date).
 import { setBounded } from "./collections";
-import { DAY_MS, MINUTE_MS } from "./time";
+import { DAY_MS, MINUTE_MS, SECOND_MS } from "./time";
+
+/** How long a player has to play the Daily: one attempt, the same for everyone. */
+export const DAILY_LENGTH_MS = 90 * SECOND_MS;
 
 /** Day 1 is 2026-11-01 (UTC). */
 export const DAILY_EPOCH = Date.UTC(2026, 10, 1);
@@ -12,7 +15,7 @@ export function dayNumber(at: number): number {
   return Math.floor((at - DAILY_EPOCH) / DAY_MS) + 1;
 }
 
-/** A Daily's calendar date (`puzzles.daily_date`). */
+/** A Daily's calendar date (YYYY-MM-DD). */
 export function dayDate(day: number): string {
   return new Date(DAILY_EPOCH + (day - 1) * DAY_MS).toISOString().slice(0, 10);
 }
@@ -54,6 +57,12 @@ export function localDay(zone: string | null | undefined, now = Date.now()): num
   return Math.abs(local - utc) <= 1 ? local : utc;
 }
 
+/** The earliest Daily number some player is on at `now`: a local date is never more than a day behind UTC's. */
+export const earliestDayInUse = (now: number) => dayNumber(now) - 1;
+
+/** The latest Daily number some player is on at `now`: a local date is never more than a day ahead of UTC's. */
+export const latestDayInUse = (now: number) => dayNumber(now) + 1;
+
 /** The Daily number of the date `date` (YYYY-MM-DD). */
 export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
 
@@ -73,7 +82,7 @@ export function msToMidnight(zone: string, now: number): number {
   return left;
 }
 
-/** "3 h 12 m", "45 m", "under a minute": how long until the next puzzle. */
+/** "3 h 12 m", "45 m", "under a minute": how long until the next Daily. */
 export function untilText(ms: number): string {
   const mins = Math.floor(ms / MINUTE_MS);
   if (mins < 1) return "under a minute";
@@ -82,8 +91,8 @@ export function untilText(ms: number): string {
   return h > 0 ? `${h} h ${m} m` : `${m} m`;
 }
 
-/** When today's Daily ends, in the player's own time: "New puzzle at midnight · in 3 h 12 m". */
-export const resetText = (msLeft: number) => `New puzzle at midnight · in ${untilText(msLeft)}`;
+/** When today's Daily ends, in the player's own time: "New initials at midnight · in 3 h 12 m". */
+export const resetText = (msLeft: number) => `New initials at midnight · in ${untilText(msLeft)}`;
 
 /** The streak at risk, shown before playing: "Play today to keep your 6-day streak". */
 export const streakAtRiskText = (streak: number) => `Play today to keep your ${streak}-day streak`;

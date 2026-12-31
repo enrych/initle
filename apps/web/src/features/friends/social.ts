@@ -1,15 +1,16 @@
-// Friends and leaderboards. Friends see each other's public friend code, never the device token.
-import { CONFIG, MINUTE_MS, type FriendRow, type Leaderboard, type Profile, type TodayResult } from "@initle/core/client";
-import { call, callWithBody, withQuery } from "../../shared/api/http";
+// Friends and leaderboards. Friends see each other's public friend code, never the player's token.
+import { MINUTE_MS, type FriendRow, type Leaderboard, type Profile } from "@initle/core/client";
+import { call, callWithBody } from "../../shared/api/http";
 import { friendInvitePath } from "../../shared/routing/routes";
+import { plural } from "../../shared/ui/plural";
 
 const friendPath = (code: string) => `/api/friends/${encodeURIComponent(code)}`;
 
 export const social = {
-  friends: (day?: number) => call<{ day: number; players: FriendRow[] }>(withQuery("/api/friends", { day })),
-  addFriend: (code: string) => callWithBody<{ ok: true; friend: { id: string; name: string; avatar: string } }>("/api/friends", "POST", { code }),
+  friends: () => call<{ players: FriendRow[] }>("/api/friends"),
+  addFriend: (code: string) => callWithBody<{ ok: true; friend: { id: string; name: string } }>("/api/friends", "POST", { code }),
   removeFriend: (code: string) => call<{ ok: true }>(friendPath(code), { method: "DELETE" }),
-  leaderboard: (day?: number) => call<Leaderboard>(withQuery("/api/leaderboard", { day })),
+  leaderboard: () => call<Leaderboard>("/api/leaderboard"),
   profile: (code: string) => call<Profile>(`/api/players/${encodeURIComponent(code)}`),
 };
 
@@ -27,29 +28,12 @@ export function lastSeenLabel(ms: number, now: number): string {
   return `active ${Math.floor(minutes / (24 * 60))}d ago`;
 }
 
-/** Sorts after any real guess count: a player with no result yet. */
-const NO_GUESSES = 99;
-
-/** Best first: solved, then fewer guesses, then faster. Players who haven't finished go last. */
-export function rankFriends(rows: FriendRow[]): FriendRow[] {
-  return [...rows].sort(
-    (a, b) =>
-      finishRank(a) - finishRank(b) ||
-      (a.today?.guesses ?? NO_GUESSES) - (b.today?.guesses ?? NO_GUESSES) ||
-      (a.today?.ms ?? Infinity) - (b.today?.ms ?? Infinity) ||
-      b.streak - a.streak ||
-      a.name.localeCompare(b.name),
-  );
+/** Today's Daily among me and my friends: highest score first, then those still to finish; by streak, then name, within each. */
+export function rankFriendsToday(rows: FriendRow[]): FriendRow[] {
+  return [...rows].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.streak - a.streak || a.name.localeCompare(b.name));
 }
 
-/** 0 solved, 1 finished without solving, 2 not finished. */
-function finishRank(row: FriendRow): number {
-  if (!row.today?.done) return 2;
-  return row.today.solved ? 0 : 1;
-}
-
-export function resultLabel(today: TodayResult | null, stages: number = CONFIG.STAGES): string {
-  if (!today) return "Not played yet";
-  if (!today.done) return "Playing…";
-  return today.solved ? `${today.guesses}/${stages}` : `X/${stages}`;
+/** "14 names" once their game of today's Daily is over; "Not played yet" before. */
+export function scoreLabel(score: FriendRow["score"]): string {
+  return score === null ? "Not played yet" : `${score} ${plural(score, "name")}`;
 }

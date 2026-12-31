@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { parseJson } from "@initle/core";
-import { packs, puzzles, type SQL } from "@initle/db";
+import { puzzles, type SQL } from "@initle/db";
 import { type ProxyDatabase, proxyDatabase } from "@initle/db/proxy";
 import { pause } from "./pause";
 import { literalSql } from "./sql-literals";
@@ -59,13 +59,7 @@ function parseAliases(row: PuzzleRow): string[] {
   return aliases;
 }
 
-/** Each pack's bar (packs.min_popularity): only titles at it are played. */
-export async function readBars(db: Database): Promise<Map<string, number>> {
-  const rows = await readsOf(db).select({ id: packs.id, min_popularity: packs.min_popularity }).from(packs);
-  return new Map(rows.map((row) => [row.id, row.min_popularity]));
-}
-
-/** Apply a SQL file. Only publish calls this, after a typed confirmation. */
+/** Apply a SQL file. Only called after a typed confirmation (apply.ts). */
 export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", ...wranglerTarget(db), "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });
 }

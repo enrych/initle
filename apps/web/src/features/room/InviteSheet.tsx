@@ -1,19 +1,19 @@
 import { CONFIG } from "@initle/core/client";
 import { useState } from "react";
-import { inviteToRoom } from "../invites/invites";
+import { inviteToRoom } from "../invites";
 import { useRoom } from "./room";
 import { inviteUrl, shareOrCopy } from "../../shared/share/share";
 import { cachedMe } from "../../shared/player/player";
-import { FriendPicker } from "../friends/FriendPicker";
+import { FriendPicker } from "../friends";
 import { liveInvites } from "./liveInvites";
-import { NotifyPrompt } from "../notifications/NotifyPrompt";
+import { NotifyPrompt } from "../notifications";
 import { toast } from "../../shared/ui/Toasts";
-import { Avatar } from "./Players";
+import { RoomAvatar } from "./Players";
 import { plural } from "../../shared/ui/plural";
 import { Button, Modal } from "../../shared/ui/ui";
 
 /**
- * "Invite friends" for a room, in the lobby or mid-game (they play from the next round). Players with a
+ * "Invite friends" for a room, in the lobby or mid-game (they play the next game). Players with a
  * profile get a sheet: their friends (minus who's here or invited, capped at 10 with open invites), then
  * the share link. Guests just share the link. Render `sheet` once; call `invite` from any button.
  */
@@ -64,7 +64,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
         <div className="space-y-5">
           <section className="space-y-2">
             <h3 className="font-display text-xl">Friends</h3>
-            {view.phase !== "lobby" && <p className="text-sm font-bold text-muted">{view.race ? "They'll play the next race." : "They'll join in from the next round."}</p>}
+            {view.phase !== "lobby" && <p className="text-sm font-bold text-muted">They'll be in the next game.</p>}
             <FriendPicker
               exclude={[...view.players.map((p) => p.friendId), ...live.map((i) => i.friendId)].filter((x): x is string => !!x)}
               max={CONFIG.MAX_PLAYERS - view.players.length - live.length}
@@ -78,7 +78,7 @@ function InviteSheet({ open, onClose, share }: { open: boolean; onClose: () => v
               <ul className="space-y-2">
                 {live.map((i) => (
                   <li key={i.id} className="flex items-center gap-2">
-                    <Avatar player={i} dim />
+                    <RoomAvatar player={i} dim />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{i.name}</div>
                       {i.notified !== undefined && <BuzzNote notified={i.notified} share={share} />}

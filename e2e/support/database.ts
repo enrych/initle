@@ -1,7 +1,7 @@
 // Reads of a test Worker's D1, through the running Worker itself: wrangler dev's local explorer API
-// (/cdn-cgi/local/explorer, on by default; it mirrors Cloudflare's D1 REST API). Never open a running Worker's SQLite
-// file from a second process (`wrangler d1 execute --local`): that process writes to it too, and fails with
-// SQLITE_BUSY_SNAPSHOT whenever the Worker wrote in between (#218).
+// (/cdn-cgi/local/explorer, on by default; it mirrors Cloudflare's D1 REST API). Never open a D1 file from a second
+// process once the suites run (`wrangler d1 execute --local`): that process writes to it too, and it, another such
+// process or the Worker's own query fails with SQLITE_BUSY whenever another wrote in between (#218).
 import { type WorkerName, workerUrl } from "./workers";
 
 /** The Worker's D1 binding, as wrangler.jsonc names it. */
@@ -11,7 +11,7 @@ type ExplorerResponse<Result> = { success: boolean; errors: { message: string }[
 type Database = { name: string; uuid: string };
 type RawResult = { results: { columns: string[]; rows: unknown[][] } };
 
-/** The rows `sql` returns on `worker`'s database, `params` bound to its `?` placeholders. */
+/** The rows `sql` returns on `worker`'s database as it is now, `params` bound to its `?` placeholders. */
 export async function queryDatabase(worker: WorkerName, sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   const databaseId = await findDatabaseId(worker);
   const [{ results }] = await callExplorer<RawResult[]>(worker, `/d1/database/${databaseId}/raw`, { method: "POST", body: JSON.stringify({ sql, params }) });

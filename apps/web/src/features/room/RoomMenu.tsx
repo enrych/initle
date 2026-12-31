@@ -1,6 +1,6 @@
-import { isRoundLive } from "@initle/core/client";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { Avatar } from "../../shared/ui/Avatar";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal } from "../../shared/ui/ui";
 import { stagePath } from "../../shared/routing/routes";
@@ -8,14 +8,14 @@ import { getIdentity } from "../../shared/player/identity";
 import { roomRoles, useRoom } from "./room";
 import { sound } from "../../shared/effects/sound";
 import { forgetLastRoom } from "./lastRoom";
-import { FeedbackSheet } from "../feedback/FeedbackSheet";
+import { FeedbackSheet } from "../feedback";
 
-type RoomMenuProps = { open: boolean; onClose: () => void; onHowTo: () => void; onSettings: () => void; onHostPicker: () => void };
+type RoomMenuProps = { open: boolean; onClose: () => void; onHowTo: () => void; onHostPicker: () => void };
 
-/** Sound, the TV screen, how to play, settings, feedback, the host's controls and leaving. */
-export function RoomMenu({ open, onClose, onHowTo, onSettings, onHostPicker }: RoomMenuProps) {
+/** Sound, the TV screen, how to play, feedback, the host's controls and leaving. */
+export function RoomMenu({ open, onClose, onHowTo, onHostPicker }: RoomMenuProps) {
   const { view, send } = useRoom();
-  const { isHost, inGame, race, canPause } = roomRoles(view);
+  const { isHost, inGame, canPause } = roomRoles(view);
   const [muted, setMuted] = useState(sound.muted);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const navigate = useNavigate();
@@ -44,32 +44,18 @@ export function RoomMenu({ open, onClose, onHowTo, onSettings, onHostPicker }: R
           <Button variant="secondary" className="w-full" onClick={() => window.open(stagePath(view.code), "_blank")}>
             Open stage screen (TV)
           </Button>
-          <Button
-            variant="secondary"
-            className="w-full"
-            onClick={closeMenu(onHowTo)}
-          >
+          <Button variant="secondary" className="w-full" onClick={closeMenu(onHowTo)}>
             How to play
           </Button>
           <Button variant="secondary" className="w-full" onClick={() => setFeedbackOpen(true)}>
             Send feedback
           </Button>
-          {view.phase !== "final" && !(race && inGame) && (
-            <Button variant="secondary" className="w-full" onClick={closeMenu(onSettings)}>
-              {isHost ? "Game settings" : "View game settings"}
-            </Button>
-          )}
           {isHost && inGame && (
             <div className="space-y-2 rounded-2xl border-[3px] border-dashed border-cream/25 p-3">
               <p className="text-xs font-extrabold tracking-wide text-muted uppercase">Host controls</p>
               {canPause && (
                 <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: view.paused ? "resume" : "pause" }))}>
                   {view.paused ? "▶ Resume game" : "⏸ Pause game"}
-                </Button>
-              )}
-              {!race && isRoundLive(view.phase) && (
-                <Button variant="secondary" className="w-full" onClick={closeMenu(() => send({ type: "skip" }))}>
-                  Skip this round
                 </Button>
               )}
               <Button variant="secondary" className="w-full" onClick={closeMenu(onHostPicker)}>
@@ -120,7 +106,7 @@ export function HostPicker({ open, onClose }: { open: boolean; onClose: () => vo
                 }}
                 className="panel-sm flex w-full items-center gap-3 p-2.5 text-left font-extrabold hover:bg-surface-2"
               >
-                <span className="text-2xl">{p.avatar}</span>
+                <Avatar name={p.name} photoUrl={p.photoUrl} className="size-8 text-sm" />
                 {p.name}
               </button>
             </li>

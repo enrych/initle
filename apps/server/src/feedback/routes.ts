@@ -3,10 +3,11 @@ import { Hono } from "hono";
 import { respondToError } from "../platform/errors";
 import { limitIp } from "../platform/rate-limits";
 import { parseBody, readJson } from "../platform/request";
-import { ctxOf, json } from "../platform/responses";
+import { json } from "../platform/responses";
 import { readDevice } from "../platform/user-agent";
 import { type PlayerEnv, limit, player } from "../players/resolve-player";
-import { buildFeedback, isFromBot, receiveFeedback } from "./feedback";
+import { buildFeedback, isFromBot } from "./feedback";
+import { emailFeedback } from "./feedback-email";
 import { FEEDBACK_INVALID, FeedbackRequest } from "./requests";
 
 export const feedback = new Hono<PlayerEnv>()
@@ -14,6 +15,6 @@ export const feedback = new Hono<PlayerEnv>()
   .post("/api/feedback", limitIp("feedback-ip"), player, limit("feedback"), async (c) => {
     const request = parseBody(FeedbackRequest, await readJson(c.req.raw), FEEDBACK_INVALID);
     if (isFromBot(request)) return json({ ok: true });
-    await receiveFeedback(c.env, ctxOf(c), buildFeedback(c.var.player!.id, request, readDevice(c.req.header("user-agent"))));
+    await emailFeedback(c.env, buildFeedback(request, readDevice(c.req.header("user-agent"))));
     return json({ ok: true });
   });

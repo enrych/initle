@@ -3,15 +3,21 @@ import { stubBrowser } from "./browser";
 
 type Sent = { path: string; headers: Headers };
 
-/** Load the HTTP modules fresh (it reads the saved bookmark at load) with a fetch that answers `replies` in order. */
-async function load(replies: { status?: number; bookmark?: string; body?: unknown }[]) {
+type Reply = { status?: number; bookmark?: string; token?: string; body?: unknown; answered?: Promise<void> };
+
+/**
+ * Load the HTTP modules fresh (it reads the saved bookmark at load) with a fetch that answers `replies` in order, each
+ * once its `answered` settles, if it has one.
+ */
+async function load(replies: Reply[]) {
   const sent: Sent[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init: RequestInit) => {
       sent.push({ path, headers: new Headers(init.headers) });
       const r = replies.shift() ?? {};
-      const headers = new Headers(r.bookmark ? { "x-d1-bookmark": r.bookmark } : {});
+      await r.answered;
+      const headers = new Headers({ ...(r.bookmark ? { "x-d1-bookmark": r.bookmark } : {}), ...(r.token ? { "x-initle-token": r.token } : {}) });
       return new Response(r.body === undefined ? "{}" : JSON.stringify(r.body), { status: r.status ?? 200, headers });
     }),
   );
@@ -82,10 +88,43 @@ describe("request", () => {
     expect(sent[0]!.headers.get("x-initle-token")).toBe(token);
     expect(sent[0]!.headers.get("content-type")).toBe("application/json");
   });
-  it("puts the day in the query only when one is asked for", async () => {
-    const { sent, api } = await load([{ body: {} }, { body: {} }]);
-    await api.api.daily();
-    await api.api.daily(7);
-    expect(sent.map((s) => s.path)).toEqual(["/api/daily", "/api/daily?day=7"]);
+});
+
+describe("the player's token", () => {
+  const SIGNED = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhIn0.c2lnbmVk";
+  const OTHER_SIGNED = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJiIn0.c2lnbmVk";
+  const savedToken = () => JSON.parse(localStorage.getItem("initle:identity")!).token;
+
+  it("is the one the server hands back, from then on", async () => {
+    const { sent, api } = await load([{ token: SIGNED }, {}]);
+    await api.call("/api/me");
+    await api.call("/api/me");
+    expect(sent[0]!.headers.get("x-initle-token")).not.toBe(SIGNED);
+    expect(sent[1]!.headers.get("x-initle-token")).toBe(SIGNED);
+    expect(savedToken()).toBe(SIGNED);
+  });
+
+  it("isn't replaced by an answer to a request sent with a token the device has since dropped", async () => {
+    let answer!: () => void;
+    const { api } = await load([{ token: SIGNED }, { token: OTHER_SIGNED, answered: new Promise((resolve) => (answer = resolve)) }]);
+    await api.call("/api/me");
+    const late = api.call("/api/me");
+    const { resetIdentity } = await import("../src/shared/player/identity");
+    const fresh = resetIdentity().token;
+    answer();
+    await late;
+    expect(savedToken()).toBe(fresh);
+  });
+
+  it("is waited for: a new device sends its first call alone, and the rest with the token it was handed", async () => {
+    let answer!: () => void;
+    const { sent, api } = await load([{ token: SIGNED, answered: new Promise((resolve) => (answer = resolve)) }, {}, {}]);
+    const calls = [api.call("/api/me"), api.call("/api/leaderboard"), api.call("/api/friends")];
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sent).toHaveLength(1);
+    answer();
+    await Promise.all(calls);
+    expect(sent.slice(1).map((s) => s.headers.get("x-initle-token"))).toEqual([SIGNED, SIGNED]);
   });
 });

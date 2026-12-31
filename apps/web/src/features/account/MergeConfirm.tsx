@@ -1,5 +1,6 @@
 import type { PendingSignIn } from "@initle/core/client";
 import { useState } from "react";
+import { Avatar } from "../../shared/ui/Avatar";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Modal, Spinner } from "../../shared/ui/ui";
@@ -33,9 +34,7 @@ export function MergeConfirm({ pending, onSignedIn, onCancelled }: { pending: Pe
       <div className="space-y-4 text-center">
         <p className="text-sm font-bold text-muted">You're signing in to</p>
         <div className="flex items-center justify-center gap-3">
-          <span className="text-4xl" aria-hidden>
-            {account.avatar}
-          </span>
+          <Avatar name={account.name} photoUrl={account.photoUrl} className="size-10 text-base" />
           <div className="text-left">
             <p className="font-display text-xl">{account.name}</p>
             <p className="text-sm font-bold text-muted">{account.streak > 0 ? `🔥 ${account.streak}-day streak` : "No streak right now"}</p>
