@@ -195,14 +195,16 @@ export type SoloReportRequest = { token: string; receipt: string };
 /**
  * GET /api/entities/:entityId: what a reveal's details show of an entity, opened by a player. `entityClass`: our own
  * broad group ("person", "film"). `description`: Wikipedia's short description, null when it has none. `otherAliases`:
- * the other ways it may be typed, as written, in the order they were added. `wikidataId`: its Wikidata item's number
- * (Q…), which links to its article; null for one added by hand.
+ * the first few other ways it may be typed, as written, in the order they were added; `moreOtherAliases`: how many
+ * other ways it has past those. `wikidataId`: its Wikidata item's number (Q…), which links to its article; null for
+ * one added by hand.
  */
 export type EntityDetails = {
   label: string;
   entityClass: string;
   description: string | null;
   otherAliases: string[];
+  moreOtherAliases: number;
   wikidataId: number | null;
 };
 

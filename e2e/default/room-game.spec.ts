@@ -91,7 +91,7 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   expect(firstReveal.reveal!.names.map(({ alias, points }) => [alias, points]).sort()).toEqual([[bensOwn, 3], [shared, 2]].sort());
   expect(scores(firstReveal)).toEqual({ Ana: 2, Ben: 5, Cy: 0 });
   await expect(namesFound.getByRole("listitem")).toHaveCount(2);
-  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([`${shared}Shouldn't count`]);
+  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([shared]);
   await expect(tv.getByRole("region", { name: "Names found" }).getByText(bensOwn), "the TV reveals the names").toBeVisible();
   await shot(page, "room-reveal");
   await page.getByRole("button", { name: "▶ Resume" }).click();

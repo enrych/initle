@@ -1,6 +1,6 @@
 // Solo practice (#194): pick a length, play random initials from the dev seed against the clock (a correction
 // accepted with Enter, a name typed again, a non-name), then the reveal (what kind of thing was named, the names) and
-// a report from it. Picking the letters (#279): a game on one-letter initials, and the pick kept for the next visit. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// a report from it, from a name's details. Picking the letters (#279): a game on one-letter initials, and the pick kept for the next visit. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { classCountLabel } from "../../apps/web/src/shared/play/entity-class-labels";
 import { PHONE } from "../support/devices";
@@ -49,18 +49,25 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   await shot(page, "solo-play", 300);
 
   const yourNames = page.getByRole("region", { name: "Your names" });
-  await expect(yourNames.getByRole("listitem")).toHaveText([`${toFind}Shouldn't count`], { timeout: GAME_OVER_TIMEOUT_MS });
+  await expect(yourNames.getByRole("listitem")).toHaveText([toFind], { timeout: GAME_OVER_TIMEOUT_MS });
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "What you named" })).toHaveText(classCountLabel(toFindClass, 1));
   const firstMissed = page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first();
   await expect(firstMissed).toHaveText(bestKnownOther);
+  // The count and the missed names fit a phone's screen, with no scrolling.
+  await expect(page.getByText("1 name", { exact: true })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Famous ones you missed" })).toBeInViewport();
   await shot(page, "solo-reveal-names", 600);
+  // A found name's report is in its details.
+  await yourNames.getByRole("button", { name: `Details: ${toFind}`, exact: true }).click();
+  await expect(yourNames.getByRole("button", { name: `Shouldn't count: ${toFind}` })).toBeEnabled();
   // Its details open from the server when tapped: the dev seed knows only its name and its Wikidata item so far.
   await firstMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true }).click();
   await expect(firstMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(firstMissed.getByRole("link", { name: "Read on Wikipedia" })).toHaveAttribute("href", /^https:\/\/www\.wikidata\.org\/wiki\/Special:GoToLinkedPage\/enwiki\/Q\d+$/);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
-  await expect(didNotCount.getByRole("listitem")).toHaveText([`${NOT_A_NAME}Should count`]);
+  await expect(didNotCount.getByRole("listitem")).toHaveText([NOT_A_NAME]);
+  await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();
   await expect(didNotCount.getByRole("button", { name: `Reported: ${NOT_A_NAME}` })).toBeDisabled();
   await shot(page, "solo-reveal", 600);

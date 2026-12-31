@@ -35,13 +35,19 @@ describe("an entity's details", () => {
         entityClass: "person",
         description: "Bishop and theologian (354–430)",
         otherAliases: ["Saint Augustine", "Augustine", "St. Augustine"],
+        moreOtherAliases: 0,
         wikidataId: await wikidataIdOf(augustine),
       },
     });
   });
 
   it("have nothing for what the names data doesn't know, as for an entity added by hand", async () => {
-    expect(await details(manual)).toEqual({ status: 200, body: { label: "Quorra Xanthe", entityClass: "character", description: null, otherAliases: [], wikidataId: null } });
+    expect(await details(manual)).toEqual({ status: 200, body: { label: "Quorra Xanthe", entityClass: "character", description: null, otherAliases: [], moreOtherAliases: 0, wikidataId: null } });
+  });
+
+  it("list at most 3 other aliases, and how many more it has", async () => {
+    const shakespeare = await addEntity("William Shakespeare", 1000, ["Bard of Avon", "Shakespeare", "Shakspeare", "Shakespere", "Shak-spere"]);
+    expect(await details(shakespeare)).toMatchObject({ body: { otherAliases: ["Bard of Avon", "Shakespeare", "Shakspeare"], moreOtherAliases: 2 } });
   });
 
   it("leave out a deleted alias", async () => {

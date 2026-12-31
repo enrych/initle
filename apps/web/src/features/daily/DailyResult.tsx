@@ -6,7 +6,7 @@ import { confetti } from "../../shared/effects/confetti";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
 import { notCountedEntries } from "../../shared/play/play-session";
-import { RevealLists } from "../../shared/play/RevealLists";
+import { RevealColumns, RevealLists } from "../../shared/play/RevealLists";
 import { cachedMe, ensureProfile } from "../../shared/player/player";
 import { ROUTES } from "../../shared/routing/routes";
 import { shareOrCopy } from "../../shared/share/share";
@@ -46,19 +46,29 @@ export function DailyResultView({ result }: { result: DailyResult }) {
     sfx.reveal();
   }, [result]);
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-      <div className="flex flex-col items-center gap-4 pt-2">
-        <Board initials={result.initials} size="sm" />
-        <Stamp>
-          {result.found.length} {plural(result.found.length, "name")}
-        </Stamp>
-      </div>
-      <ShareCard result={result} />
-      <StreakTiles streak={result.streak} best={result.best} />
-      <SaveStreakPrompt day={result.day} />
-      <FriendsTodayCard />
-      <RevealLists found={result.found} notCounted={notCounted} missed={result.missed} onReport={(receipt) => reportDailyEntry({ day: result.day, receipt })} />
-      <NextDaily />
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <RevealColumns
+        result={
+          <>
+            <div className="flex flex-col items-center gap-4 pt-2">
+              <Board initials={result.initials} size="sm" />
+              <Stamp>
+                {result.found.length} {plural(result.found.length, "name")}
+              </Stamp>
+            </div>
+            <ShareCard result={result} />
+            <StreakTiles streak={result.streak} best={result.best} />
+            <SaveStreakPrompt day={result.day} />
+            <FriendsTodayCard />
+          </>
+        }
+        names={
+          <>
+            <RevealLists found={result.found} notCounted={notCounted} missed={result.missed} onReport={(receipt) => reportDailyEntry({ day: result.day, receipt })} />
+            <NextDaily />
+          </>
+        }
+      />
     </motion.div>
   );
 }

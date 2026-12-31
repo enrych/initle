@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// How a reveal lists an entity, in the Daily, Solo and rooms: as the alias that fits the initials, with its details
-// (its label, what it is, its other aliases) a tap away, read from the server only then.
+// How a reveal lists an entity, in the Daily, Solo and rooms: as a chip with the alias that fits the initials, its
+// details (its label, what it is, a few other aliases) and its report a tap away, the details read only then.
 import type { EntityDetails, RoundsView } from "@initle/core/client";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -20,10 +20,11 @@ const AUGUSTINE_DETAILS: EntityDetails = {
   entityClass: "person",
   description: "Bishop and theologian (354–430)",
   otherAliases: ["Saint Augustine", "St. Augustine"],
+  moreOtherAliases: 0,
   wikidataId: 8018,
 };
 /** Details with nothing but what every entity has. */
-const bareDetails = (label: string): EntityDetails => ({ label, entityClass: "company", description: null, otherAliases: [], wikidataId: 1 });
+const bareDetails = (label: string): EntityDetails => ({ label, entityClass: "company", description: null, otherAliases: [], moreOtherAliases: 0, wikidataId: 1 });
 
 let container: HTMLElement;
 let root: Root;
@@ -41,13 +42,14 @@ afterEach(() => {
 });
 
 const sectionOf = (title: string) => container.querySelector(`section[aria-label="${title}"]`)!;
-/** The names a list shows, one per row. */
+/** The names a list shows, one per chip. */
 const namesIn = (title: string) => [...sectionOf(title).querySelectorAll("li button[aria-expanded]")].map((button) => button.textContent);
 const nameButton = (alias: string) => [...container.querySelectorAll("button[aria-expanded]")].find((button) => button.textContent === alias) as HTMLButtonElement;
 const open = (alias: string) => act(async () => nameButton(alias).click());
 const details = () => container.querySelector("[aria-live]");
 /** The open details, a line each. */
 const detailsLines = () => [...(details()?.children ?? [])].map((line) => line.textContent);
+const reportButtons = () => [...container.querySelectorAll("li button:not([aria-expanded])")].map((button) => button.getAttribute("aria-label"));
 
 const showFound = () => act(() => root.render(<RevealLists found={[{ ...AUGUSTINE, receipt: "r" }, { ...SPOTIFY, receipt: "s" }]} notCounted={[]} missed={[AMIDALA]} onReport={async () => {}} />));
 
@@ -58,8 +60,34 @@ describe("a reveal's names", () => {
     expect(namesIn("Famous ones you missed")).toEqual(["Senator Amidala"]);
     expect(container.textContent).not.toContain("Augustine of Hippo");
     expect(container.textContent).not.toContain("Padmé");
-    expect(container.querySelector("li button:not([aria-expanded])")!.getAttribute("aria-label")).toBe("Shouldn't count: Saint Augustine");
+    expect(reportButtons()).toEqual([]);
     expect(api.entityDetails).not.toHaveBeenCalled();
+  });
+
+  it("offer a found name's report in its details, and none for a missed one", async () => {
+    vi.mocked(api.entityDetails).mockResolvedValue(AUGUSTINE_DETAILS);
+    showFound();
+    await open("Saint Augustine");
+    expect(reportButtons()).toEqual(["Shouldn't count: Saint Augustine"]);
+    await open("Saint Augustine");
+    await open("Senator Amidala");
+    expect(reportButtons()).toEqual([]);
+  });
+
+  it("offer an entry that didn't count its report a tap away", async () => {
+    act(() => root.render(<RevealLists found={[]} notCounted={[{ text: "Qwerty", result: "not_counted", receipt: "q" }]} missed={[]} onReport={async () => {}} />));
+    expect(namesIn("Didn't count")).toEqual(["Qwerty"]);
+    expect(reportButtons()).toEqual([]);
+    await open("Qwerty");
+    expect(reportButtons()).toEqual(["Should count: Qwerty"]);
+    expect(api.entityDetails).not.toHaveBeenCalled();
+  });
+
+  it("list at most the other aliases the server sends, and how many more there are", async () => {
+    vi.mocked(api.entityDetails).mockResolvedValue({ ...AUGUSTINE_DETAILS, otherAliases: ["Saint Augustine", "St. Augustine", "Austin"], moreOtherAliases: 4 });
+    showFound();
+    await open("Saint Augustine");
+    expect(detailsLines()).toContain("Also: Saint Augustine, St. Augustine, Austin +4 more");
   });
 
   it("are buttons named for the details they open, marked as opening them", async () => {
