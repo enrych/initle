@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
+import { REVEAL_PAGE_WIDTH } from "../../shared/play/RevealLists";
 import { type PlayEntry, foundEntries, usePlaySession } from "../../shared/play/play-session";
 import { ROUTES } from "../../shared/routing/routes";
+import { cn } from "../../shared/ui/cn";
 import { leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
@@ -25,7 +27,7 @@ export function DailyPage() {
   const daily = useDaily();
   const day = daily.loaded ? dayOf(daily.loaded.today) : null;
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6">
+    <main className={cn("mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6", daily.loaded?.today.status === "ended" && REVEAL_PAGE_WIDTH)}>
       <DailyHeader day={day} />
       {daily.error && <LoadFailed message={daily.error} onRetry={daily.retry} />}
       {!daily.error && !daily.loaded && (

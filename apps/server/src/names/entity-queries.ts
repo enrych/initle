@@ -39,10 +39,10 @@ export const ENTITY_QUERIES = {
    * Entities with an alias under these initials that a game missed: the `bestKnown` most viewed, then `sampled` others
    * of at least well_known_min_views views, in an order `sampleSeed` decides. None added by hand (no views), none of
    * `foundEntityIds`, and none an entry of those would also have named (another entity spelt like one of them there).
-   * Each with its class and the alias that fits: its label when that is one, else its first.
+   * Each with its label and class, once per alias it has under the initials, in the order they were added.
    */
   missedEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], pick: MissedPick) =>
-    orm.all<NamedEntity>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
+    orm.all<MissedAlias>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
   /** The highest initials id: initials are numbered from 1, so a draw picks numbers up to it. */
   highestInitialsId: (orm: Database) => orm.select({ id: sql<number | null>`MAX(${initials.id})` }).from(initials),
   /**
@@ -67,10 +67,10 @@ export const ENTITY_QUERIES = {
       .from(liveEntities)
       .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
       .where(eq(liveEntities.id, entityId)),
-  /** The entity's other live aliases, each once, in the order they were added, at most `max`. */
+  /** The entity's other live aliases, each once, in the order they were added, at most `max`; each with how many it has. */
   otherAliasesOf: (orm: Database, entityId: number, max: number) =>
     orm
-      .select({ alias: liveEntityAliases.alias })
+      .select({ alias: liveEntityAliases.alias, total: sql<number>`COUNT(*) OVER ()` })
       .from(liveEntityAliases)
       .innerJoin(entities, eq(entities.id, liveEntityAliases.entity_id))
       .where(and(eq(liveEntityAliases.entity_id, entityId), ne(liveEntityAliases.alias, entities.label)))
@@ -78,6 +78,9 @@ export const ENTITY_QUERIES = {
       .orderBy(sql`MIN(${liveEntityAliases.id})`)
       .limit(max),
 };
+
+/** A missed entity with one of its aliases under the initials: a reveal shows it by the most natural of them. */
+export type MissedAlias = NamedEntity & { label: string };
 
 /** How many missed entities to list of each kind, and the seed of the sampled ones' order: any whole number from 0. */
 export type MissedPick = { bestKnown: number; sampled: number; sampleSeed: number };
@@ -133,7 +136,7 @@ function typoCandidatesSql(initialsId: SQL): SQL {
 /**
  * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by views: every alias under
  * the initials is read once, as no index orders entities by views (#278 holds a round's answer set in memory
- * instead). The best known come first, then the sampled, each part most viewed first.
+ * instead). The best known come first, then the sampled, each part most viewed first, each entity's aliases together.
  */
 function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
   const live = sql.raw("live_entity_aliases");
@@ -150,11 +153,11 @@ function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
     ),
     top AS (SELECT id, label, class_id, wikipedia_views, NOT ${isBestKnown} AS part FROM drawn WHERE ${isBestKnown} OR draw <= ${pick.sampled}),
     shown AS (
-      SELECT top.id, top.label, top.class_id, top.wikipedia_views, top.part, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
+      SELECT top.id, top.label, top.class_id, top.wikipedia_views, top.part, a.alias, a.id AS alias_id
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}
     )
-    SELECT id AS entityId, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
-    FROM shown WHERE place = 1 ORDER BY part, wikipedia_views DESC, id DESC`;
+    SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
+    FROM shown ORDER BY part, wikipedia_views DESC, id DESC, alias_id`;
 }
 
 /** A prime below 2^31; ids and seeds are kept below 2^30, so the squares stay within SQLite's 64-bit integers. */

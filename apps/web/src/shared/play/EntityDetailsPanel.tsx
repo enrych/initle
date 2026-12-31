@@ -43,7 +43,7 @@ function EntityDetailsLines({ details }: { details: EntityDetails }) {
       <p className="text-ink">{details.label}</p>
       <p>{details.entityClass}</p>
       {details.description !== null && <p>{details.description}</p>}
-      {details.otherAliases.length > 0 && <p>Also: {details.otherAliases.join(", ")}</p>}
+      {details.otherAliases.length > 0 && <p>Also: {otherAliasesText(details)}</p>}
       {details.wikidataId !== null && (
         <p>
           <a href={wikipediaUrl(details.wikidataId)} target="_blank" rel="noopener" className="underline underline-offset-4 hover:text-ink">
@@ -53,4 +53,10 @@ function EntityDetailsLines({ details }: { details: EntityDetails }) {
       )}
     </>
   );
+}
+
+/** "Saint Augustine, St. Augustine +4 more": the other aliases the server listed, and how many it left out. */
+function otherAliasesText({ otherAliases, moreOtherAliases }: Pick<EntityDetails, "otherAliases" | "moreOtherAliases">): string {
+  const listed = otherAliases.join(", ");
+  return moreOtherAliases > 0 ? `${listed} +${moreOtherAliases} more` : listed;
 }

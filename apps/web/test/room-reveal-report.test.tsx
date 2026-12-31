@@ -35,11 +35,13 @@ function showReveal() {
   const requests = createReportRequests();
   const reportEntry = (receipt: string) => requests.report(receipt, (message) => (sent.push(message as (typeof sent)[number]), true));
   act(() => root.render(<RevealLists found={[FOUND]} notCounted={[]} missed={[]} onReport={reportEntry} />));
+  openDetails();
   return { sent, requests };
 }
 
-/** The row's report button: the name beside it opens its details. */
+/** The name's report button, in its details: the name's chip opens them. */
 const reportButton = () => container.querySelector<HTMLButtonElement>("li button:not([aria-expanded])")!;
+const openDetails = () => act(() => container.querySelector<HTMLButtonElement>("li button[aria-expanded]")!.click());
 const toasts = () => vi.mocked(toast).mock.calls.map(([text]) => text);
 const clickReport = () => act(() => reportButton().click());
 const settled = (settle: () => void) => act(async () => settle());

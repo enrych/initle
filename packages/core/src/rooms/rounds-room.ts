@@ -9,8 +9,7 @@ export type EntityId = number;
 
 /**
  * An entity as the game shows it for a round's initials: its id, the `alias` that fits the initials (the
- * one it was named by, or for one nobody named, its label when that fits, else its first alias that does: "Saint
- * Augustine" under SA), and its `entityClass`, our own broad group ("person", "film"), named by the import.
+ * one it was named by, or for one nobody named, its naturalAlias there: "Schwarzenegger" under S), and its `entityClass`, our own broad group ("person", "film"), named by the import.
  */
 export type NamedEntity = { entityId: EntityId; alias: string; entityClass: string };
 

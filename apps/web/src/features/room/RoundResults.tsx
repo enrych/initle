@@ -1,6 +1,6 @@
 import type { RoundsView } from "@initle/core/client";
 import { motion } from "motion/react";
-import { RevealList, RevealNameRow } from "../../shared/play/RevealLists";
+import { RevealList, RevealNameChip } from "../../shared/play/RevealLists";
 import { cn } from "../../shared/ui/cn";
 import { useOnStage } from "../../shared/ui/screenSize";
 import { RoomAvatar } from "./Players";
@@ -16,17 +16,22 @@ export function RoundNames({ view }: { view: Revealed }) {
     <RevealList title="Names found">
       {names.length === 0 && <p className="text-sm font-bold text-muted">Nobody found a name this time.</p>}
       {names.map((name) => (
-        <RevealNameRow key={name.entityId} name={name} className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}>
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="flex -space-x-2">
-              {name.finderIds.flatMap((finderId) => {
-                const finder = byId.get(finderId);
-                return finder ? [<RoomAvatar key={finderId} player={finder} size={onStage ? "md" : "sm"} />] : [];
-              })}
+        <RevealNameChip
+          key={name.entityId}
+          name={name}
+          className={cn(onStage && "text-2xl", view.me !== null && name.finderIds.includes(view.me) && "text-primary")}
+          badge={
+            <span className="flex shrink-0 items-center gap-2 pr-1">
+              <span className="flex -space-x-2">
+                {name.finderIds.flatMap((finderId) => {
+                  const finder = byId.get(finderId);
+                  return finder ? [<RoomAvatar key={finderId} player={finder} size={onStage ? "md" : "sm"} />] : [];
+                })}
+              </span>
+              <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline tabular-nums", onStage ? "text-2xl" : "text-sm")}>+{name.points}</span>
             </span>
-            <span className={cn("rounded-lg border-2 border-outline bg-good px-1.5 font-display text-outline tabular-nums", onStage ? "text-2xl" : "text-sm")}>+{name.points}</span>
-          </span>
-        </RevealNameRow>
+          }
+        />
       ))}
     </RevealList>
   );
@@ -59,7 +64,7 @@ export function NobodyFound({ view }: { view: Revealed }) {
   return (
     <RevealList title="Famous ones nobody found">
       {view.reveal.misses.map((name) => (
-        <RevealNameRow key={name.entityId} name={name} className="text-2xl" />
+        <RevealNameChip key={name.entityId} name={name} className="text-2xl" />
       ))}
     </RevealList>
   );

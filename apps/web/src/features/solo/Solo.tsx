@@ -10,8 +10,9 @@ import { ROUND_LENGTH_BY_SECONDS } from "../../shared/game/round-lengths";
 import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
 import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
-import { RevealLists } from "../../shared/play/RevealLists";
+import { REVEAL_PAGE_WIDTH, RevealColumns, RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
+import { cn } from "../../shared/ui/cn";
 import { clockOffset, leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
@@ -46,7 +47,7 @@ export function SoloPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6">
+    <main className={cn("mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-4 safe-bottom md:max-w-xl md:py-6", stage.name === "reveal" && REVEAL_PAGE_WIDTH)}>
       <SoloHeader />
       {stage.name === "setup" && (
         <SoloSetup
@@ -189,22 +190,32 @@ function SoloReveal({ game, leastClockOffset, entries, onPlayAgain }: { game: So
   const missed = useMissedNames(game, leastClockOffset, found);
   useEffect(() => sfx.reveal(), []);
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-      <div className="flex flex-col items-center gap-4 pt-2">
-        <Board initials={game.initials} size="sm" />
-        <Stamp>
-          {found.length} {plural(found.length, "name")}
-        </Stamp>
-      </div>
-      <Button size="lg" className="w-full" onClick={onPlayAgain}>
-        Play again
-      </Button>
-      <RevealLists found={found} notCounted={notCountedEntries(entries)} missed={missed ?? []} onReport={(receipt) => reportSoloEntry({ token: game.token, receipt })} />
-      {missed === null && (
-        <div className="flex justify-center">
-          <Spinner />
-        </div>
-      )}
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <RevealColumns
+        result={
+          <>
+            <div className="flex flex-col items-center gap-4 pt-2">
+              <Board initials={game.initials} size="sm" />
+              <Stamp>
+                {found.length} {plural(found.length, "name")}
+              </Stamp>
+            </div>
+            <Button size="lg" className="w-full" onClick={onPlayAgain}>
+              Play again
+            </Button>
+          </>
+        }
+        names={
+          <>
+            <RevealLists found={found} notCounted={notCountedEntries(entries)} missed={missed ?? []} onReport={(receipt) => reportSoloEntry({ token: game.token, receipt })} />
+            {missed === null && (
+              <div className="flex justify-center">
+                <Spinner />
+              </div>
+            )}
+          </>
+        }
+      />
     </motion.div>
   );
 }
