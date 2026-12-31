@@ -1,33 +1,8 @@
 import { CONFIG, DAILY_LENGTH_MS, ROUND_COUNT, ROUND_LENGTHS_MS, SECOND_MS } from "@initle/core/client";
 import { cn } from "../ui/cn";
+import { WORKED_EXAMPLES, type WorkedEntry } from "./example";
 import { GameExample } from "./GameExample";
 import { spacedInitials } from "./initials";
-
-/** One entry typed for a set of initials: whether it counts, and the rule that decides it. */
-export type WorkedEntry = { text: string; counts: boolean; why: string };
-export type WorkedExample = { initials: string; entries: WorkedEntry[] };
-
-/** The examples How to play works through, one rule each. Every entry that counts fits its initials (tested). */
-export const WORKED_EXAMPLES: WorkedExample[] = [
-  {
-    initials: "RP",
-    entries: [
-      { text: "Robert Pattinson", counts: true, why: "one specific person" },
-      { text: "Red Panda", counts: false, why: "a kind of animal: you can say “a red panda”" },
-    ],
-  },
-  { initials: "TDK", entries: [{ text: "The Dark Knight", counts: true, why: "every word counts, “The” too" }] },
-  { initials: "SM", entries: [{ text: "Spider-Man", counts: true, why: "a hyphen fits both ways, so it fits S too" }] },
-  { initials: "JKR", entries: [{ text: "J.K. Rowling", counts: true, why: "each dotted letter is a word" }] },
-  { initials: "TAJ", entries: [{ text: "Tom & Jerry", counts: true, why: "& counts as “and”" }] },
-  {
-    initials: "RI",
-    entries: [
-      { text: "Rocky II", counts: true, why: "Roman numerals are letters" },
-      { text: "Rocky 2", counts: false, why: "names with digits are left out" },
-    ],
-  },
-];
 
 const seconds = (ms: number) => ms / SECOND_MS;
 const ROUND_SECONDS = new Intl.ListFormat("en", { type: "disjunction" }).format(ROUND_LENGTHS_MS.map((ms) => String(seconds(ms))));
@@ -38,7 +13,7 @@ export function HowToPlay() {
       <p className="text-muted">
         Every game shows a set of <b className="text-ink">initials</b>. Name as many proper names as you can that fit them before the time runs out.
       </p>
-      <GameExample />
+      <GameExample className="rounded-2xl bg-bg-deep p-4" />
 
       <section className="space-y-2">
         <h3 className="font-display text-lg">What counts</h3>
@@ -69,7 +44,7 @@ export function HowToPlay() {
         <ul className="space-y-1.5 text-sm" aria-label="Examples">
           {WORKED_EXAMPLES.map((example) => (
             <li key={example.initials} className="flex gap-3 rounded-xl bg-bg-deep px-3 py-2">
-              <span className="w-14 shrink-0 font-display text-base">{spacedInitials(example.initials)}</span>
+              <span className="min-w-14 shrink-0 font-display text-base">{spacedInitials(example.initials)}</span>
               <span className="space-y-0.5">
                 {example.entries.map((entry) => (
                   <WorkedEntryLine key={entry.text} entry={entry} />

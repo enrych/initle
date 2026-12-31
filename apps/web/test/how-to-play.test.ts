@@ -1,7 +1,6 @@
 import { initialsReadings } from "@initle/core";
 import { describe, expect, it } from "vitest";
-import { GAME_EXAMPLE } from "../src/shared/game/example";
-import { WORKED_EXAMPLES } from "../src/shared/game/HowToPlay";
+import { GAME_EXAMPLE, WORKED_EXAMPLES } from "../src/shared/game/example";
 
 const COUNTED = WORKED_EXAMPLES.flatMap(({ initials, entries }) => entries.filter((entry) => entry.counts).map(({ text }) => ({ text, initials })));
 
@@ -10,9 +9,9 @@ describe("How to play's worked examples", () => {
     expect(initialsReadings(text)).toContain(initials);
   });
 
-  it("Spider-Man fits S too, as its line says", () => expect(initialsReadings("Spider-Man")).toContain("S"));
+  it("Spider-Man: No Way Home fits SNWH too, as its line says", () => expect(initialsReadings("Spider-Man: No Way Home")).toContain("SNWH"));
 
-  it("Rocky 2 fits no initials: names with digits are left out", () => expect(initialsReadings("Rocky 2")).toEqual([]));
+  it("Grand Theft Auto 5 fits no initials: names with digits are left out", () => expect(initialsReadings("Grand Theft Auto 5")).toEqual([]));
 });
 
 describe("the game's example", () => {

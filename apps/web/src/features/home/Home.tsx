@@ -21,32 +21,33 @@ import { TopBar } from "./TopBar";
 
 /** How often the time left to the next Daily is redrawn. */
 const DAILY_CLOCK_TICK_MS = 30_000;
+/** The Daily and the tiles under it share one width: fat and central, but never the whole screen's. */
+const WAYS_IN_WIDTH = "mx-auto w-full max-w-80 md:max-w-md";
 
 /**
- * The game at a glance and every way into it. One column on phones; from tablets up, the rule, the example and the
- * Daily on the left, the other ways to play on the right.
+ * The game at a glance and every way into it, as one centred column at every size: the example initials as the hero,
+ * then the Daily, then Solo and Play with friends side by side. Centred on tall screens, and larger on laptops.
  */
 export function Home() {
   const lastRoom = useRoomToRejoin();
   const { invites, forgetInvite } = useInvites();
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 pt-3 safe-bottom md:max-w-4xl md:gap-8 md:px-8 md:pt-6">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 pt-3 safe-bottom md:max-w-5xl md:px-8 md:pt-6">
       <TopBar />
-      <main className="grid gap-5 md:grid-cols-2 md:gap-8">
-        {(lastRoom || invites.length > 0) && (
-          <div className="space-y-3 md:col-span-2">
-            {lastRoom && <RejoinCard code={lastRoom} />}
-            {invites.length > 0 && <InvitesStrip invites={invites} onDecline={forgetInvite} />}
-          </div>
-        )}
-        <div className="flex flex-col gap-4">
-          <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:text-left md:text-3xl">{GAME_RULE}</h1>
-          <GameExample />
-          <DailyButton />
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 md:max-w-xl md:gap-8">
+        {lastRoom && <RejoinCard code={lastRoom} />}
+        {invites.length > 0 && <InvitesStrip invites={invites} onDecline={forgetInvite} />}
+        <div className="space-y-4 md:space-y-5">
+          <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:text-4xl">{GAME_RULE}</h1>
+          <GameExample size="xl" boardClassName="mx-auto max-w-72 md:max-w-none" />
         </div>
-        <div className="flex flex-col gap-4">
-          <SoloCard />
-          <PlayWithFriendsCard />
+        <div className={cn("space-y-2", WAYS_IN_WIDTH)}>
+          <DailyButton />
+          <DailyReset />
+        </div>
+        <div className={cn("grid grid-cols-2 gap-3 max-[340px]:grid-cols-1 md:gap-4", WAYS_IN_WIDTH)}>
+          <SoloTile />
+          <PlayWithFriendsTile />
         </div>
       </main>
       <HomeFooter />
@@ -81,20 +82,16 @@ function useInvites() {
   return { invites, forgetInvite };
 }
 
-/** The main way in: today's Daily, your streak, and when new initials come. */
+/** The main way in: today's Daily and your streak. */
 function DailyButton() {
-  const msToMidnight = useMidnight(DAILY_CLOCK_TICK_MS);
   const streak = useStreakStatus();
   return (
-    <Link to={ROUTES.daily} className="btn3d flex flex-col gap-1 rounded-3xl bg-play px-5 py-4 text-white">
-      <span className="flex items-center justify-between gap-3">
-        <span className="font-display text-3xl text-shadow-hard">{streak.playedToday ? "See today's Daily" : "Play today's Daily"}</span>
-        {streak.streak > 0 && <span className="shrink-0 rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-base text-outline">🔥 {streak.streak}</span>}
+    <Link to={ROUTES.daily} className="btn3d flex flex-col items-center gap-1 rounded-3xl bg-play px-5 py-5 text-center text-white md:py-6">
+      <span className="flex items-center gap-3">
+        <span className="font-display text-3xl text-shadow-hard md:text-4xl">{streak.playedToday ? "See today's Daily" : "Play today's Daily"}</span>
+        {streak.streak > 0 && <span className="shrink-0 rounded-lg border-2 border-outline bg-primary px-1.5 font-display text-base text-outline md:text-lg">🔥 {streak.streak}</span>}
       </span>
-      <span className="text-sm font-bold text-white/90">{dailyNote(streak)}</span>
-      <span className="text-xs font-bold text-white/75" data-testid="daily-reset">
-        {resetText(msToMidnight)}
-      </span>
+      <span className="text-sm font-bold text-white/90 md:text-base">{dailyNote(streak)}</span>
     </Link>
   );
 }
@@ -105,26 +102,34 @@ function dailyNote(streak: StreakStatus): string {
   return "New initials every day. Start a streak!";
 }
 
-function SoloCard() {
-  return <WayInCard to={ROUTES.solo} title="Solo" subtitle="Random initials against the clock" className="bg-accent" />;
-}
-
-function PlayWithFriendsCard() {
-  return <WayInCard to={ROUTES.play} title="Play with friends" subtitle="Create a room or join one with a code" className="bg-primary text-outline" />;
-}
-
-/** A way into the game after the Daily: its name, a line on what it is, and an arrow. `className`: its colours. */
-function WayInCard({ to, title, subtitle, className }: { to: string; title: string; subtitle: string; className: string }) {
+/** When the next Daily's initials come. */
+function DailyReset() {
+  const msToMidnight = useMidnight(DAILY_CLOCK_TICK_MS);
   return (
-    <Link to={to} className="group block">
-      <motion.span whileTap={{ scale: 0.98 }} className={cn("panel-sm flex items-center justify-between gap-3 px-4 py-3 transition group-hover:-translate-y-0.5", className)}>
-        <span>
-          <span className="block font-display text-2xl">{title}</span>
-          <span className="block text-sm font-bold opacity-90">{subtitle}</span>
+    <p className="text-center text-xs font-bold text-muted md:text-sm" data-testid="daily-reset">
+      {resetText(msToMidnight)}
+    </p>
+  );
+}
+
+function SoloTile() {
+  return <WayInTile to={ROUTES.solo} icon="⏱️" title="Solo" subtitle="Beat the clock" className="bg-accent" />;
+}
+
+function PlayWithFriendsTile() {
+  return <WayInTile to={ROUTES.play} icon="🎉" title="Play with friends" subtitle="Make or join a room" className="bg-primary text-outline" />;
+}
+
+/** A way into the game after the Daily: an icon, its name and a short line on what it is. `className`: its colours. */
+function WayInTile({ to, icon, title, subtitle, className }: { to: string; icon: string; title: string; subtitle: string; className: string }) {
+  return (
+    <Link to={to} className="group block h-full">
+      <motion.span whileTap={{ scale: 0.97 }} className={cn("panel-sm flex h-full flex-col items-center justify-center gap-1 px-3 py-3 text-center transition group-hover:-translate-y-0.5 md:py-4", className)}>
+        <span className="text-3xl md:text-4xl" aria-hidden>
+          {icon}
         </span>
-        <span className="text-2xl" aria-hidden>
-          →
-        </span>
+        <span className="font-display text-xl leading-tight md:text-2xl">{title}</span>
+        <span className="text-xs font-bold opacity-90 md:text-sm">{subtitle}</span>
       </motion.span>
     </Link>
   );
