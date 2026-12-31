@@ -23,7 +23,8 @@ test("friends through an invite link, a friend's streak on both boards", async (
   await lenaPage.goto(`${baseURL}/f/${aliceMe.id}`);
   await expect(lenaPage.getByText("wants to be friends")).toBeVisible();
   await shot(lenaPage, "friends-2-invite");
-  await lenaPage.getByLabel("Your name").fill(lena.name);
+  await expect(lenaPage.getByLabel("Your name"), "no name to fill in on an invite").toHaveCount(0);
+  await expect(lenaPage.getByText(`Playing as ${lena.name} (guest) · Sign in`), "who adds Alice: Lena's own player").toBeVisible();
   await lenaPage.getByRole("button", { name: "Add friend" }).click();
   await lenaPage.waitForURL(/\/friends$/);
   await expect(friendRow(lenaPage, aliceMe.name)).toBeVisible();

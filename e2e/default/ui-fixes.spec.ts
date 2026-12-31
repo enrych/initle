@@ -14,8 +14,9 @@ const SETTLE_MS = 300;
 const acceptDialogs = (page: Page) => page.on("dialog", (dialog) => dialog.accept());
 
 async function befriend(page: Page, baseURL: string, friendCode: string, name: string) {
+  await page.goto(baseURL);
+  await pickName(page, name);
   await page.goto(`${baseURL}/f/${friendCode}`);
-  await page.getByLabel("Your name").fill(name);
   await page.getByRole("button", { name: "Add friend" }).click();
   await page.waitForURL(/\/friends$/);
 }
@@ -96,17 +97,4 @@ test("no storage key is written that nothing reads", async ({ baseURL, newContex
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys).not.toContain("initle:hosting");
   expect(keys).not.toContain("initle:daily:last");
-});
-
-test("the friend-invite name field stays empty once cleared", async ({ baseURL, newContext }) => {
-  const alice = await createPlayer(baseURL!, "Alice");
-  const page = await (await newContext()).newPage();
-  await page.goto(baseURL!);
-  await pickName(page, "Bob");
-  await page.goto(`${baseURL}/f/${alice.id}`);
-  const name = page.getByLabel("Your name");
-  await expect(name).toHaveValue("Bob");
-  await name.fill("");
-  await page.waitForTimeout(SETTLE_MS);
-  await expect(name).toHaveValue("");
 });
