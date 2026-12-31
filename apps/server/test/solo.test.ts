@@ -61,7 +61,7 @@ async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Prom
 
 const enter = (game: Pick<SoloGame, "token">, text: string, foundEntityIds: number[] = []) => post("/api/solo/entries", { token: game.token, text, foundEntityIds });
 const reveal = (game: Pick<SoloGame, "token">, foundEntityIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundEntityIds });
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: classOf(label) });
+const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: classOf(label) });
 const report = (game: Pick<SoloGame, "token">, receipt: string) => post("/api/solo/reports", { token: game.token, receipt });
 
 /** The receipt an entry is answered with: what a report on it must carry. */

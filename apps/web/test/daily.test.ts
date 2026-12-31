@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayEntry } from "../src/shared/play/play-session";
 import { stubBrowser } from "./browser";
 
-const BIG_BEN = { entityId: 1, label: "Big Ben", alias: "Big Ben", entityClass: "building", receipt: "big-ben-receipt" };
-const BAD_BUNNY = { entityId: 2, label: "Bad Bunny", alias: "Bad Bunny", entityClass: "person", receipt: "bad-bunny-receipt" };
+const BIG_BEN = { entityId: 1, alias: "Big Ben", entityClass: "building", receipt: "big-ben-receipt" };
+const BAD_BUNNY = { entityId: 2, alias: "Bad Bunny", entityClass: "person", receipt: "bad-bunny-receipt" };
 const found = (name: typeof BIG_BEN): PlayEntry => ({ text: name.alias, result: "accepted", ...name });
 const NOT_COUNTED: PlayEntry = { text: "Blue Banana", result: "not_counted", receipt: "banana-receipt" };
-const AGAIN: PlayEntry = { text: "big ben", result: "already_found", entityId: 1, label: "Big Ben", alias: "Big Ben", entityClass: "building" };
+const AGAIN: PlayEntry = { text: "big ben", result: "already_found", entityId: 1, alias: "Big Ben", entityClass: "building" };
 const DAY = 130;
 
 async function load() {

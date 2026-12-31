@@ -53,6 +53,17 @@ describe("a saved room", () => {
     await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000, letters: PICKABLE_LETTERS }));
   });
 
+  it("with finds saved when entities carried a label still loads, and keeps those finds", async () => {
+    const code = "OLDL";
+    const find = { entityId: 1, label: "Robert Plant", alias: "Robert Plant", entityClass: "person" };
+    await runInDurableObject(roomStub(code), async (_room, state) => {
+      const saved = { ...initialRoundsRoom(code), created: true, phase: "round", initials: ["PX"], round: { index: 0, initials: "PX", playerIds: ["ana"], finds: { ana: [find] } } };
+      await state.storage.put("rounds-room", { room: saved });
+    });
+    expect(await (await getServerByName(env.Room, code)).status()).toEqual({ exists: true, phase: "round", full: false });
+    await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state).toMatchObject({ round: { finds: { ana: [{ entityId: 1, alias: "Robert Plant" }] } } }));
+  });
+
   it("of the game before this one is not read: its code is free", async () => {
     const code = "CLSC";
     await runInDurableObject(roomStub(code), async (_room, state) => {

@@ -8,11 +8,11 @@ import { DEFAULT_ROUNDS_SETTINGS, type RoundsSettings } from "./settings";
 export type EntityId = number;
 
 /**
- * An entity as the game shows it for a round's initials: its id, its label, the `alias` that fits the initials (the
+ * An entity as the game shows it for a round's initials: its id, the `alias` that fits the initials (the
  * one it was named by, or for one nobody named, its label when that fits, else its first alias that does: "Saint
  * Augustine" under SA), and its `entityClass`, our own broad group ("person", "film"), named by the import.
  */
-export type NamedEntity = { entityId: EntityId; label: string; alias: string; entityClass: string };
+export type NamedEntity = { entityId: EntityId; alias: string; entityClass: string };
 
 /** An entity named in a round: who named it, and what it scored for each of them. */
 export type ScoredEntity = NamedEntity & { finderIds: string[]; points: number };

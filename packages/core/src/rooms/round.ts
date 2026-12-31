@@ -18,7 +18,7 @@ export const recordFind: RoundsHandler<"find"> = ({ prev, room, action }) => {
   if (refusal) return findResult(prev, playerId, refusal);
   const finds = (room.round.finds[playerId] ??= []);
   if (finds.some((found) => found.entityId === action.entityId)) return findResult(prev, playerId, "already-found");
-  finds.push({ entityId: action.entityId, label: action.label, alias: action.alias, entityClass: action.entityClass });
+  finds.push({ entityId: action.entityId, alias: action.alias, entityClass: action.entityClass });
   return findResult(room, playerId, "counted");
 };
 
