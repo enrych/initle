@@ -21,6 +21,8 @@ const READS_PER_ROW = 3;
 const SETTINGS_READS = 6;
 /** Made-up entities sharing one label, more than any real one has ("John Smith" has under 200 articles). */
 const NAMESAKES = 250;
+/** The namesakes' initials, few of whose aliases are anyone else's. */
+const NAMESAKE_INITIALS = "ZQ";
 /** Entities a ten-player room may have named between them. */
 const FOUND = 400;
 const WELL_KNOWN = 500_000;
@@ -89,9 +91,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Typo candidates come off the trigram index, each alias then read by its id.
     expect(plans.typoCandidates).toMatch(/SCAN entity_aliases_trigram VIRTUAL TABLE INDEX/);
     expect(plans.typoCandidates).toMatch(/SEARCH entity_aliases USING INTEGER PRIMARY KEY \(rowid=\?\)/);
-    // The best-known entities come off entities_wikipedia_views in order, each checked by a seek for an alias under the initials.
-    expect(plans.famousEntities).toMatch(/SEARCH entities USING INDEX entities_wikipedia_views/);
-    expect(plans.famousEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_entity_spelling \(entity_id=\? AND initials_id=\?\)/);
+    // The famous read takes the initials' aliases off their index, and each one's entity by its id.
+    expect(plans.famousEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
+    expect(plans.famousEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // A Daily's draw reads the initials it was given by id, a game's by text, in the order given, and counts each one's
     // well-known entities off its aliases.
     expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING INTEGER PRIMARY KEY \(rowid=\?\)/);
@@ -105,9 +107,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Whole checks, as a game makes them. Each is checked for what it answers, then for what it cost.
     const entries = {
       accepted: { initials: "TS", text: "Taylor Swift" },
-      acceptedAmongNamesakes: { initials: "ZQ", text: "Zebedee Quillfeather" },
+      acceptedAmongNamesakes: { initials: NAMESAKE_INITIALS, text: "Zebedee Quillfeather" },
       corrected: { initials: "TS", text: "Tailor Swift" },
-      correctedAmongNamesakes: { initials: "ZQ", text: "Zebedee Quilfeather" },
+      correctedAmongNamesakes: { initials: NAMESAKE_INITIALS, text: "Zebedee Quilfeather" },
       notCountedNothingNear: { initials: crowded.initials, text: "Qqxqqxqqxqqx" },
       notCountedCrowded: { initials: crowded.initials, text: "Shabraneth" },
       notCountedLongestSearched: { initials: crowded.initials, text: "x".repeat(40) },
@@ -134,7 +136,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     expect(await famousMissed(db, crowded.initials, found)).toHaveLength(FAMOUS_MISSED_MAX);
     cost.famousMissed = await costOf((on) => famousMissed(on, crowded.initials, found));
     cost.famousMissedNoneFound = await costOf((on) => famousMissed(on, crowded.initials, []));
-    cost.famousMissedSmall = await costOf((on) => famousMissed(on, "ZQ", []));
+    cost.famousMissedSmall = await costOf((on) => famousMissed(on, NAMESAKE_INITIALS, []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
     // Seeded draws: what a draw reads depends on the order it looks at initials in.
     expect(await drawInitials(db, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
@@ -154,6 +156,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       SETTINGS.playable_min_well_known,
     );
     const initials = await first<{ n: number }>("SELECT COUNT(*) AS n FROM initials");
+    const smallAliases = await first<{ n: number }>("SELECT COUNT(*) AS n FROM entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE i.initials = ?", NAMESAKE_INITIALS);
     // For comparison only: what one scan of the aliases costs.
     const fullScan = (await db.prepare("SELECT COUNT(*) FROM entity_aliases WHERE alias LIKE '%zz%'").all()).meta.rows_read;
 
@@ -163,7 +166,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       notCounted: await averageMs(200, () => checkEntry(db, entries.notCountedNothingNear)),
       notCountedCrowded: await averageMs(50, () => checkEntry(db, entries.notCountedCrowded)),
       famousMissed: await averageMs(100, () => famousMissed(db, crowded.initials, found)),
-      famousMissedSmall: await averageMs(100, () => famousMissed(db, "ZQ", [])),
+      famousMissedSmall: await averageMs(100, () => famousMissed(db, NAMESAKE_INITIALS, [])),
       drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),
     };
 
@@ -182,8 +185,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // The trigram index can't tell initials apart: every alias holding a piece of the entry is read and then dropped
     // unless it is under the round's initials. Bounded by the pieces' commonness, never a scan of the aliases.
     for (const name of ["corrected", "notCountedCrowded"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 4);
-    // The famous read walks the best-known entities, or failing that the initials' aliases: never the whole table.
-    for (const name of ["famousMissed", "famousMissedNoneFound", "famousMissedSmall"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 5);
+    // The famous read reads every alias under the initials with its entity, whatever was found: never the whole table.
+    for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ALIAS * crowded.aliases);
+    expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * smallAliases.n);
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
     for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);
