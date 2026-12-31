@@ -59,3 +59,19 @@ describe("the player's date", () => {
     expect(streakStatusOf(player.cachedMe())).toEqual({ streak: 3, playedToday: false, atRisk: true });
   });
 });
+
+describe("saving the profile of a device that never picked a name", () => {
+  it("keeps the name the server gave its player, and plays under it from now on", async () => {
+    vi.stubGlobal("addEventListener", () => {});
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => new Response(JSON.stringify(init?.method === "POST" ? { ...ME, name: "Renamed" } : ME)));
+    vi.stubGlobal("fetch", fetch);
+    localStorage.setItem("initle:identity", JSON.stringify({ token: "a-device-token-of-its-own", name: "" }));
+    vi.resetModules();
+    const player = await import("../src/shared/player/player");
+    const { getIdentity } = await import("../src/shared/player/identity");
+    player.startPlayer();
+    expect((await player.ensureProfile()).name).toBe(ME.name);
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+    expect(getIdentity().name).toBe(ME.name);
+  });
+});

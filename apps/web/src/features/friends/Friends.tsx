@@ -1,9 +1,9 @@
 import { FRIEND_CODE_ALPHABET, FRIEND_CODE_LONG_LENGTH, FRIEND_CODE_SHORT_LENGTH, type FriendRow, type Leaderboard, type Me, type PendingSignIn, type Profile } from "@initle/core/client";
 import { errorMessage } from "../../shared/ui/errorMessage";
+import { AddingAs } from "./AddingAs";
 import { sortByRecentlySeen } from "./FriendPicker";
 import { FriendsToday, LeaderboardRow } from "./Leaderboard";
 import { Avatar } from "../../shared/ui/Avatar";
-import { NAME_MISSING, NamePicker } from "../../shared/ui/NamePicker";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { NotifyPrompt } from "../notifications";
@@ -13,7 +13,6 @@ import { AccountButton, MergeConfirm, type SignedIn, finishGoogle } from "../acc
 import { copyText, shareOrCopy } from "../../shared/share/share";
 import { ensureProfile } from "../../shared/player/player";
 import { friendUrl, lastSeenLabel, social, scoreLabel } from "./social";
-import { getIdentity, saveIdentity } from "../../shared/player/identity";
 import { ROUTES } from "../../shared/routing/routes";
 
 const NOT_FRIEND_CODE_CHARS = new RegExp(`[^${FRIEND_CODE_ALPHABET}]`, "g");
@@ -188,8 +187,6 @@ export function FriendInvitePage() {
   const navigate = useNavigate();
   const [friend, setFriend] = useState<Profile | null>(null);
   const [missing, setMissing] = useState(false);
-  const initial = getIdentity();
-  const [name, setName] = useState(initial.name);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -202,17 +199,9 @@ export function FriendInvitePage() {
       .catch(() => {});
   }, [code, navigate]);
 
-  // This device's name may only arrive with startup (a suggested one), after the first render: take it once, when
-  // the invite has loaded, so a player who clears the field to type a new name isn't refilled.
-  useEffect(() => {
-    if (friend) setName((typed) => typed || getIdentity().name);
-  }, [friend]);
-
   const accept = async () => {
-    if (!name.trim()) return toast(NAME_MISSING, "bad");
     setBusy(true);
     try {
-      saveIdentity({ name: name.trim() });
       await ensureProfile();
       await social.addFriend(code);
       toast(`You and ${friend?.name ?? "your friend"} are now friends`, "good");
@@ -243,10 +232,10 @@ export function FriendInvitePage() {
           <Avatar name={friend.name} photoUrl={friend.photoUrl} className="mx-auto size-16 text-2xl" />
           <p className="font-display text-2xl">{friend.name} wants to be friends</p>
           <p className="text-muted">See each other's streaks and play together.{friend.streak > 1 ? ` ${friend.name} is on a 🔥 ${friend.streak}-day streak.` : ""}</p>
-          <NamePicker name={name} onName={setName} />
           <Button size="lg" className="w-full" onClick={accept} disabled={busy}>
             {busy ? <Spinner /> : "Add friend"}
           </Button>
+          <AddingAs />
         </Card>
       )}
     </main>

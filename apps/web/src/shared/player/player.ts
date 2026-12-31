@@ -92,15 +92,15 @@ export function forgetPlayerSavedByEarlierBuilds() {
 export const playerReady = () => ready;
 
 /**
- * Make sure the server knows this player under their current name (players who never picked a name get a suggested
- * one). Waits for the startup check first, so a device over the new-player limit asks nothing.
+ * Make sure the server knows this player under their current name (players who never picked a name keep the one the
+ * server gave them, or get a suggested one). Waits for the startup check first, so a device over the new-player limit asks nothing.
  */
 export const ensureProfile = (): Promise<Me> => ready.then(saveProfile);
 
 function saveProfile(): Promise<Me> {
   const guest = activeGuestMode();
   if (guest) return Promise.reject(new ApiError(guest.reason));
-  const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: suggestName() });
+  const identity = getIdentity().name ? getIdentity() : saveIdentity({ name: nameToPlayAs() });
   const cached = cachedMe();
   if (cached && cached.name === identity.name) return Promise.resolve(cached);
   if (profileSave) return profileSave.then(saveProfile);

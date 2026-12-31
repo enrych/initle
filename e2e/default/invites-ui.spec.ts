@@ -444,9 +444,10 @@ async function saveName(page: Page, baseURL: string, name: string) {
 
 /** Opens a friend's invite link and adds them: the new friend's own friend code. */
 async function befriendByLink(page: Page, baseURL: string, friendCode: string, name: string) {
+  await page.goto(baseURL);
+  await pickName(page, name);
   await page.goto(`${baseURL}/f/${friendCode}`);
   await expect(page.getByText("wants to be friends")).toBeVisible();
-  await page.getByLabel("Your name").fill(name);
   await page.getByRole("button", { name: "Add friend" }).click();
   await page.waitForURL(/\/friends$/);
   return (await storedFriendCode(page))!;
