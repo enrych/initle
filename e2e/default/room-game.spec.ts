@@ -9,6 +9,7 @@ import { expect, test } from "../support/fixtures";
 import { type RoomBot, joinRoom, seatBots } from "../support/room-bot";
 import { newToken } from "../support/api";
 import { type SeededAlias, labelsTypedAsShown, readPlayableAliases } from "../support/seeded-names";
+import { pickName } from "../support/home";
 
 /** Longer than a sped-up round and its reveal, with room for a busy machine. */
 const PHASE_TIMEOUT_MS = 30_000;
@@ -51,7 +52,7 @@ test("a room game: two rounds scored 1 + the players who missed each name, the s
   const names = await readPlayableAliases();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(baseURL!);
-  await page.getByLabel("Your name").fill("Ana");
+  await pickName(page, "Ana");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
   const code = page.url().split("/r/")[1]!;
@@ -122,7 +123,7 @@ test("a newcomer during a game waits on the game, then takes a seat in the lobby
 
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(baseURL!);
-  await page.getByLabel("Your name").fill("Dee");
+  await pickName(page, "Dee");
   await page.getByLabel("Room code").fill(code);
   await page.getByRole("button", { name: "Join" }).click();
   await expect(page.getByRole("heading", { name: "Game in progress" })).toBeVisible();

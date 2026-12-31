@@ -4,6 +4,9 @@ import type { Page } from "@playwright/test";
 import { createPlayer, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { storedFriendCode } from "../support/storage";
+import { pickName } from "../support/home";
+import { GAME_EXAMPLE } from "../../apps/web/src/shared/game/example";
+import { spacedInitials } from "../../apps/web/src/shared/game/initials";
 
 /** Long enough for a late reply or a stray re-render to undo what the test just checked. */
 const SETTLE_MS = 300;
@@ -47,7 +50,7 @@ test("an invite decline the server refuses keeps the invite and says so", async 
 test("an open dialog keeps focus while the room updates", async ({ baseURL, newContext }) => {
   const host = await (await newContext()).newPage();
   await host.goto(baseURL!);
-  await host.getByLabel("Your name").fill("Ana");
+  await pickName(host, "Ana");
   await host.getByRole("button", { name: "Create a room" }).click();
   await host.waitForURL(/\/r\//);
   const code = host.url().split("/r/")[1]!;
@@ -57,7 +60,7 @@ test("an open dialog keeps focus while the room updates", async ({ baseURL, newC
 
   const guest = await (await newContext()).newPage();
   await guest.goto(baseURL!);
-  await guest.getByLabel("Your name").fill("Bo");
+  await pickName(guest, "Bo");
   await guest.getByLabel("Room code").fill(code);
   await guest.getByRole("button", { name: "Join" }).click();
   await expect(host.getByText(`2/${CONFIG.MAX_PLAYERS}`)).toBeAttached();
@@ -71,7 +74,7 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
   await page.getByRole("button", { name: "How to play" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Name as many proper names as you can that fit them");
-  await expect(dialog.getByRole("img", { name: "B B" })).toBeVisible();
+  await expect(dialog.getByRole("img", { name: spacedInitials(GAME_EXAMPLE.initials) })).toBeVisible();
   await expect(dialog).toContainText("Proper names only");
   await expect(dialog).toContainText("If you can say “a ___” or “my ___” about it");
   const examples = dialog.getByRole("list", { name: "Examples" });
@@ -84,7 +87,6 @@ test("How to play states the real rules", async ({ baseURL, newContext }) => {
 test("no storage key is written that nothing reads", async ({ baseURL, newContext }) => {
   const page = await (await newContext()).newPage();
   await page.goto(baseURL!);
-  await page.getByLabel("Your name").fill("Ana");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
   await page.goto(`${baseURL}/friends`);
@@ -98,9 +100,7 @@ test("the friend-invite name field stays empty once cleared", async ({ baseURL, 
   const alice = await createPlayer(baseURL!, "Alice");
   const page = await (await newContext()).newPage();
   await page.goto(baseURL!);
-  await page.getByLabel("Your name").fill("Bob");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("toast").filter({ hasText: "Saved" })).toBeVisible();
+  await pickName(page, "Bob");
   await page.goto(`${baseURL}/f/${alice.id}`);
   const name = page.getByLabel("Your name");
   await expect(name).toHaveValue("Bob");

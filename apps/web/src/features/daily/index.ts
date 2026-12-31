@@ -1,2 +1,2 @@
 // The Daily feature's public surface: what other features use of it.
-export { useStreakStatus } from "./streak";
+export { type StreakStatus, useStreakStatus } from "./streak";

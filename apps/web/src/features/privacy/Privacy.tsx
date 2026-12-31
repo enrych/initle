@@ -9,7 +9,7 @@ export function PrivacyPage() {
       </Link>
       <Card className="space-y-4 text-left leading-relaxed">
         <h1 className="font-display text-3xl font-bold">Privacy</h1>
-        <p className="text-sm font-bold text-muted">Last updated: 30 December 2026</p>
+        <p className="text-sm font-bold text-muted">Last updated: 31 December 2026</p>
 
         <h2 className="font-display text-xl">The short version</h2>
         <p>
@@ -49,8 +49,8 @@ export function PrivacyPage() {
             game.
           </li>
           <li>
-            <b>From Initle before 2.0:</b> if you played Initle before 2.0, your old Daily results with the guesses you typed, and your Solo progress, are still
-            stored with your player until we delete the old game's data in a later update. Nothing shows or uses them. Deleting your account deletes them.
+            <b>From Initle before 2.0:</b> nothing. The old game's Daily results with the guesses you typed, and its Solo progress, have been deleted from our
+            database, and this device drops its old copies the next time you open Initle.
           </li>
           <li>
             <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
@@ -96,9 +96,9 @@ export function PrivacyPage() {
 
         <h2 className="font-display text-xl">Deleting your account</h2>
         <p>
-          Open the account sheet (your avatar, or Account on the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
+          Open the account sheet (your avatar, at the top of the home screen) and tap <b>Delete my account</b>. Once you confirm, we delete your player from our database at once: your
           nickname, friend code, private account ID, Google sign-in (with the Google name, email and photo link stored with it), friends list (you also leave
-          your friends' lists), Daily games with the names you found, and streaks (so you leave the boards), anything kept from Initle before 2.0, room invites you sent
+          your friends' lists), Daily games with the names you found, and streaks (so you leave the boards), room invites you sent
           or received, and push subscriptions. This device forgets your player too and starts again as a new guest.
           It can't be undone. If you can't reach the app, ask us to delete it (see Contact).
         </p>

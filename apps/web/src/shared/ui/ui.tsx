@@ -101,9 +101,14 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
+    // Closing hands the focus back to what opened the sheet, so a keyboard user carries on from there.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     window.addEventListener("keydown", onKey);
     ref.current?.focus();
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
   }, [open]);
   return (
     <AnimatePresence>

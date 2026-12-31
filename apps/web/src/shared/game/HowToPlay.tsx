@@ -1,9 +1,7 @@
 import { CONFIG, DAILY_LENGTH_MS, ROUND_COUNT, ROUND_LENGTHS_MS, SECOND_MS } from "@initle/core/client";
 import { cn } from "../ui/cn";
-import { Board } from "./Board";
+import { GameExample } from "./GameExample";
 import { spacedInitials } from "./initials";
-
-const EXAMPLE = { initials: "BB", names: "Breaking Bad, Big Ben, Bugs Bunny…" };
 
 /** One entry typed for a set of initials: whether it counts, and the rule that decides it. */
 export type WorkedEntry = { text: string; counts: boolean; why: string };
@@ -40,10 +38,7 @@ export function HowToPlay() {
       <p className="text-muted">
         Every game shows a set of <b className="text-ink">initials</b>. Name as many proper names as you can that fit them before the time runs out.
       </p>
-      <div className="space-y-3 rounded-2xl bg-bg-deep p-4 text-center">
-        <Board initials={EXAMPLE.initials} size="sm" />
-        <p className="text-sm text-muted">{EXAMPLE.names}</p>
-      </div>
+      <GameExample />
 
       <section className="space-y-2">
         <h3 className="font-display text-lg">What counts</h3>

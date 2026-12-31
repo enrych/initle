@@ -51,10 +51,9 @@ test("without PROGRESS_SECRET, Solo's Start says it is unavailable and stays rea
 test("without PROGRESS_SECRET, a room's Start says rooms are unavailable and the lobby stays", async ({ baseURL, newContext }) => {
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(baseURL!);
-  await page.getByLabel("Your name").fill("Ana");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\//);
-  await expect(page.getByText("👑 Host"), "Ana, first in, hosts").toBeVisible();
+  await expect(page.getByText("👑 Host"), "the first in hosts").toBeVisible();
   const ben = await joinRoom(baseURL!, page.url().split("/r/")[1]!, { name: "Ben", token: newToken() });
   const start = page.getByRole("button", { name: "Start" });
   await start.click();

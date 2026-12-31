@@ -83,6 +83,11 @@ body {
 .min-h-dvh {
   min-height: calc(100dvh - env(safe-area-inset-top));
 }
+/* A sticky header reaches up under the status bar, so the page never scrolls into view above it. */
+.sticky-under-notch {
+  margin-top: calc(-1 * env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+}
 
 @layer components {
   /* A raised game panel */

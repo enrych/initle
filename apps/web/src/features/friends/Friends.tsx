@@ -127,7 +127,7 @@ export function FriendsPage() {
               Today's Daily
             </Button>
           </Link>
-          <AccountButton compact />
+          <AccountButton />
         </div>
       </header>
 

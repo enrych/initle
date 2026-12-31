@@ -18,7 +18,7 @@ export function FinalScreen() {
   const me = view.standings?.find((standing) => standing.id === view.me);
   useFanfare();
   return (
-    <div className="flex flex-1 flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6">
       <div className="text-center">
         <h1 className="text-5xl text-shadow-hard">Game over!</h1>
         {me && (

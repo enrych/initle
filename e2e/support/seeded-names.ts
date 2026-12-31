@@ -12,6 +12,12 @@ const PLAYABLE_INITIALS_IDS =
   "WHERE a.initials_id = i.id AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
   "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known')";
 
+/** Whether a draw may deal `initials` in the dev seed. */
+export async function isPlayable(initials: string): Promise<boolean> {
+  const rows = await queryDatabase("default", `SELECT 1 FROM initials WHERE initials = ? AND id IN (${PLAYABLE_INITIALS_IDS})`, [initials]);
+  return rows.length > 0;
+}
+
 /** An alias under playable initials in the dev seed, with its entity. `views`: null for an entity added by hand. */
 export type SeededAlias = { initials: string; alias_id: number; alias: string; match_key: string; entity_id: number; label: string; entity_class: string; views: number | null };
 
