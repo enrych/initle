@@ -1,12 +1,12 @@
 // Answer checking, famous missed and the review queue (#272), through the names feature's public functions, on
 // made-up entities under initials no seeded entity has.
 import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
 import { dailyGame } from "../src/names/entry-receipt";
 import { recordReport } from "../src/names/review-queue";
-import { addAlias, addEntity, aliasIdOf, countingDb, db } from "./helpers";
+import { addAlias, addEntity, aliasIdOf, countingDb, db, setSetting } from "./helpers";
 
 const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 const WELL_KNOWN = 500_000;
@@ -91,7 +91,21 @@ describe("an entry that spells an alias", () => {
   });
 });
 
+describe("a misspelt entry, typo suggestions off", () => {
+  it("is not counted, and the trigram index is never read", async () => {
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    const { db: counted, trips } = countingDb(db);
+    expect(await check(counted, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
+    expect(trips.n).toBe(2);
+    expect(trips.statements).toBe(2);
+    expect(trips.rowsRead).toBeLessThan(100);
+  });
+});
+
 describe("a misspelt entry", () => {
+  beforeAll(() => setSetting("typo_suggestions_enabled", true));
+  afterAll(() => setSetting("typo_suggestions_enabled", false));
+
   it("is corrected to the label a slip away: a letter wrong, missing, added or swapped", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     for (const typed of ["Quill Xavyer", "Quil Xavier", "Quilll Xavier", "Qiull Xavier"]) expect(await check(db, "QX", typed), typed).toEqual(corrected("Quill Xavier"));
@@ -154,11 +168,11 @@ describe("a misspelt entry", () => {
     expect(await check(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
   });
 
-  it("takes two D1 trips when nothing matched exactly", async () => {
+  it("takes three D1 trips when nothing matched exactly: the match, the settings, the typo lookup", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
     const { db: counted, trips } = countingDb(db);
     await check(counted, "QX", "Quill Xavyer");
-    expect(trips.n).toBe(2);
+    expect(trips.n).toBe(3);
   });
 
   it("is looked up only from 5 to 40 letters", async () => {

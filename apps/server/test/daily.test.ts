@@ -199,6 +199,7 @@ describe("an entry", () => {
   });
 
   it("that is misspelt is offered its correction, and credited when the label is sent", async () => {
+    await setSetting("typo_suggestions_enabled", true);
     const { as } = await newPlayer();
     await started(as);
     expect((await enter(as, "Braking Bad")).body).toEqual({ result: "corrected", name: "Breaking Bad" });

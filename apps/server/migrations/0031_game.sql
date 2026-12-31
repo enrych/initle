@@ -46,6 +46,9 @@ CREATE TABLE settings (
 INSERT INTO settings (name, value) VALUES ('well_known_min_views', '100000');
 -- Initials are drawn for a game only when at least this many well-known entities have an alias under them.
 INSERT INTO settings (name, value) VALUES ('playable_min_well_known', '15');
+-- Whether an entry that names nothing may be offered a correction ("did you mean"). Off at launch: each such entry reads
+-- a few hundred thousand rows of the trigram index.
+INSERT INTO settings (name, value) VALUES ('typo_suggestions_enabled', 'false');
 
 -- Players' reports from a reveal: an entry that should have counted, or an entity credited that shouldn't have. No
 -- player column: it outlives every account. A repeat of the same report adds to occurrences.

@@ -70,6 +70,7 @@ async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", "UPDATE settings SET value = 'true' WHERE name = 'typo_suggestions_enabled'"]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
   const players = Object.values(SEEDED_PLAYERS);

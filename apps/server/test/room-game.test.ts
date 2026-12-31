@@ -172,6 +172,7 @@ beforeAll(async () => {
   for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000, [], { className: ENTITY_CLASS });
   await setSetting("well_known_min_views", 1);
   await setSetting("playable_min_well_known", 3);
+  await setSetting("typo_suggestions_enabled", true);
   await setDaily(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS);
 });
 

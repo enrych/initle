@@ -158,6 +158,7 @@ describe("an entry", () => {
   });
 
   it("that is misspelt is offered its correction, credited only when the label is sent", async () => {
+    await setSetting("typo_suggestions_enabled", true);
     const game = await startGame();
     expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", ...named("Robert Pattinson"), receipt: expect.any(String) } });
