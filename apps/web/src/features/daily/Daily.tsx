@@ -10,7 +10,8 @@ import { cn } from "../../shared/ui/cn";
 import { leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
-import { Button, Card, Logo, Spinner } from "../../shared/ui/ui";
+import { PreGame, StartButton } from "../../shared/play/PreGame";
+import { Button, CTA_WIDTH, Card, Chip, Logo, Spinner } from "../../shared/ui/ui";
 import { AccountButton } from "../account";
 import { checkDailyEntry, loadDailyToday, loadEndedDailyGame, startDailyGame } from "./daily-api";
 import { keepDailyEntries, resumeDailyEntries } from "./daily-entries";
@@ -121,7 +122,10 @@ function NotReady() {
   );
 }
 
-/** Before the game: what it is, the streak at stake, and Start. The initials stay hidden until the clock starts. */
+/**
+ * Before the game: today's initials face down, what the game is as chips, the streak at stake, and Start. The initials
+ * stay hidden, their length too, until the clock starts.
+ */
 function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
   const [isStarting, setIsStarting] = useState(false);
   const streak = useStreakStatus();
@@ -131,17 +135,24 @@ function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
     setIsStarting(false);
   };
   return (
-    <>
-      <div className="text-center">
-        <h1 className="text-4xl text-shadow-hard">The Daily</h1>
-        <p className="mt-1 font-bold text-muted">The same initials for everyone today. One go: name as many proper names as you can in {DAILY_SECONDS} seconds.</p>
+    <PreGame title="The Daily" boardLabel="Today's initials, hidden until you start">
+      <ul className="flex flex-wrap justify-center gap-2" aria-label="The Daily">
+        <li>
+          <Chip icon="⏱️">{DAILY_SECONDS} s</Chip>
+        </li>
+        <li>
+          <Chip icon="🎯">1 go</Chip>
+        </li>
+        <li>
+          <Chip icon="🌍">Same for everyone</Chip>
+        </li>
+      </ul>
+      <div className={cn("space-y-2", CTA_WIDTH)}>
+        <StartButton variant="play" isStarting={isStarting} onClick={() => void start()} />
+        {streak.atRisk && <p className="text-center text-sm font-bold md:text-base">🔥 {streakAtRiskText(streak.streak)}</p>}
+        <NextDaily />
       </div>
-      <Button size="lg" variant="play" className="w-full" onClick={() => void start()} disabled={isStarting}>
-        {isStarting ? <Spinner /> : "Start"}
-      </Button>
-      {streak.atRisk && <p className="text-center text-sm font-bold">🔥 {streakAtRiskText(streak.streak)}</p>}
-      <NextDaily />
-    </>
+    </PreGame>
   );
 }
 

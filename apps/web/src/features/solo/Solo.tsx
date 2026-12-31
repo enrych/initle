@@ -1,6 +1,6 @@
 import { DEFAULT_ROUNDS_SETTINGS, ENTRY_NOT_CHECKED, NO_INITIALS_YET, SECOND_MS, type LettersRange, type NamedEntity, type EntityId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
@@ -17,7 +17,8 @@ import { clockOffset, leastClockOffset, useDeadlinePassed } from "../../shared/t
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
-import { Button, Card, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
+import { PreGame, StartButton } from "../../shared/play/PreGame";
+import { Button, CTA_WIDTH, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
 import { checkSoloEntry, endSoloGame, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
 
 /**
@@ -105,31 +106,39 @@ function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange,
     }
   };
   return (
-    <>
-      <div className="text-center">
-        <h1 className="text-4xl text-shadow-hard">Solo practice</h1>
-        <p className="mt-1 font-bold text-muted">Random initials and a clock. Name as many proper names as you can before the time runs out.</p>
+    <PreGame title="Solo practice" boardLabel="Random initials, dealt when you start">
+      <div className={cn("space-y-3", CTA_WIDTH)}>
+        <Choice icon="⏱️" title="Seconds">
+          <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...ROUND_LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(ROUND_LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
+        </Choice>
+        <Choice icon="🔤" title="Letters">
+          {offered && letters && <LettersPicker letters={letters} offered={offered} onChange={onLettersChange} disabled={isStarting} />}
+          {offered === undefined && <Spinner />}
+          {offered === null && <p className="font-bold text-muted">{NO_INITIALS_YET}</p>}
+        </Choice>
       </div>
-      <Card>
-        <h2 className="mb-2 font-display text-xl">Seconds to play</h2>
-        <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...ROUND_LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(ROUND_LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
-      </Card>
-      <Card>
-        <h2 className="mb-2 font-display text-xl">Letters</h2>
-        {offered && letters && <LettersPicker letters={letters} offered={offered} onChange={onLettersChange} disabled={isStarting} />}
-        {offered === undefined && <Spinner />}
-        {offered === null && <p className="font-bold text-muted">{NO_INITIALS_YET}</p>}
-      </Card>
-      <Button size="lg" className="w-full" onClick={() => letters && void start(letters)} disabled={isStarting || !letters}>
-        {isStarting ? <Spinner /> : "Start"}
-      </Button>
-      <p className="text-center text-sm font-bold text-muted">
-        Practice only: no streak, nothing kept.{" "}
-        <Link to={ROUTES.daily} className="text-ink underline">
-          Play today's Daily
-        </Link>
-      </p>
-    </>
+      <div className={cn("space-y-2", CTA_WIDTH)}>
+        <StartButton variant="primary" isStarting={isStarting} disabled={!letters} onClick={() => letters && void start(letters)} />
+        <p className="text-center text-sm font-bold text-muted">
+          Practice only: no streak, nothing kept.{" "}
+          <Link to={ROUTES.daily} className="text-ink underline">
+            Play today's Daily
+          </Link>
+        </p>
+      </div>
+    </PreGame>
+  );
+}
+
+/** One of Solo's choices before a game: an icon and its name, then its picker. */
+function Choice({ icon, title, children }: { icon: string; title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h2 className="font-display text-lg">
+        <span aria-hidden>{icon}</span> {title}
+      </h2>
+      {children}
+    </section>
   );
 }
 

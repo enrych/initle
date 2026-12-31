@@ -36,6 +36,19 @@ export function Button({
   );
 }
 
+/** The width of a screen's main call to action (the Daily, Start) and what sits beside it: fat and central, never the whole screen. */
+export const CTA_WIDTH = "mx-auto w-full max-w-80 md:max-w-md";
+
+/** A small rounded label: a fact about a game, or a name that counts. `icon` leads it, hidden from screen readers. */
+export function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-outline bg-surface-2 px-3 py-1 text-sm font-extrabold md:text-base">
+      <span aria-hidden>{icon}</span>
+      {children}
+    </span>
+  );
+}
+
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("panel p-5", className)}>{children}</div>;
 }

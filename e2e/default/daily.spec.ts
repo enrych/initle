@@ -1,4 +1,4 @@
-// The Daily (#192): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
+// The Daily (#192, #309): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
 // name, a non-name), then the reveal with a report, the share text, and the streak the game kept; another device of
 // the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
@@ -26,6 +26,9 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/daily`);
   await expect(page.getByText(`Daily #${DAY}`)).toBeVisible();
+  // Before Start (#309): the initials face down, their length too, and the game's facts as chips.
+  await expect(page.getByRole("img", { name: "Today's initials, hidden until you start" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "The Daily" }).getByRole("listitem")).toHaveText(["⏱️90 s", "🎯1 go", "🌍Same for everyone"]);
   await page.getByRole("button", { name: "Start" }).click();
 
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
