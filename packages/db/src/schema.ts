@@ -346,7 +346,7 @@ export const entities = sqliteTable(
     /** When it was taken out (ms); null while live. */
     deleted_at: integer(),
   },
-  (t) => [
+  () => [
     check("entities_source", SOURCE_CHECK),
     check("entities_wikidata_id", sql`wikidata_id > 0`),
     check("entities_label", sql`trim(label) <> ''`),
@@ -354,7 +354,6 @@ export const entities = sqliteTable(
     check("entities_wikipedia_views", sql`wikipedia_views >= 0`),
     check("entities_wikidata_id_iff_wikidata", sql`(source = 'wikidata') = (wikidata_id IS NOT NULL)`),
     check("entities_wikipedia_views_iff_wikidata", sql`(source = 'wikidata') = (wikipedia_views IS NOT NULL)`),
-    index("entities_wikipedia_views").on(t.wikipedia_views),
   ],
 );
 
@@ -363,8 +362,13 @@ export const initials = sqliteTable(
   {
     id: integer().primaryKey(),
     initials: text().notNull().unique(),
+    /** Empty and unused: a date's Daily is a row of dailies. Left by 0030 until #156 drops it; nothing reads or writes it. */
+    daily_date: text().unique(),
   },
-  () => [check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`)],
+  () => [
+    check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
+    check("initials_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
+  ],
 );
 
 /** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. Initials may be the Daily of several dates. */
