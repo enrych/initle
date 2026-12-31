@@ -79,13 +79,28 @@ export function RevealNameRow({ name, className, children }: RowProps & { name: 
   return (
     <li className={ROW_CLASS}>
       <div className={ROW_LINE_CLASS}>
-        <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} className={cn("truncate text-left font-bold underline-offset-4 hover:underline", className)}>
-          {name.alias}
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-label={`Details: ${name.alias}`}
+          onClick={() => setOpen(!isOpen)}
+          className={cn("group -mx-2 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-left font-bold transition-colors hover:bg-white/5 active:bg-white/10", className)}
+        >
+          <span className="truncate underline-offset-4 group-hover:underline">{name.alias}</span>
+          <DetailsChevron isOpen={isOpen} />
         </button>
         {children}
       </div>
       {isOpen && <EntityDetailsPanel entityId={name.entityId} />}
     </li>
+  );
+}
+
+function DetailsChevron({ isOpen }: { isOpen: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className={cn("size-[1.1em] shrink-0 text-muted transition-transform group-hover:text-ink", isOpen && "rotate-180")}>
+      <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
