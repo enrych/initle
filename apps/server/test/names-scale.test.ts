@@ -16,6 +16,8 @@ const ENTITIES = 1_000_000;
 const ALIASES_AT_LEAST = 1_500_000;
 /** An index seek reads about an index entry and a row per row it yields, at most this many; a scan reads millions. */
 const READS_PER_ROW = 3;
+/** What reading the settings costs a miss that could be a typo: a seek and a row for each of the three settings. */
+const SETTINGS_READS = 6;
 /** Made-up entities sharing one label, more than any real one has ("John Smith" has under 200 articles). */
 const NAMESAKES = 250;
 /** Entities a ten-player room may have named between them. */
@@ -50,6 +52,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     expect(aliases).toBeGreaterThanOrEqual(ALIASES_AT_LEAST);
     await setSetting("well_known_min_views", SETTINGS.well_known_min_views);
     await setSetting("playable_min_well_known", SETTINGS.playable_min_well_known);
+    await setSetting("typo_suggestions_enabled", true);
 
     // The most crowded initials, and the best-known entities under them: what a room may have named.
     const crowded = await first<{ initials: string; id: number; aliases: number }>(
@@ -165,8 +168,8 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Every entity that has the alias is read, to credit the best known.
     expect(cost.acceptedAmongNamesakes!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * (NAMESAKES + 1));
     // An entry that can't be a name, or whose pieces no alias has, costs the exact check alone.
-    for (const name of ["notCountedNothingNear", "notCountedLongestSearched", "notCountedLongestEntry"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW);
-    for (const name of ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedLongestSearched"]) expect(cost[name], name).toMatchObject({ n: 2 });
+    for (const name of ["notCountedNothingNear", "notCountedLongestSearched", "notCountedLongestEntry"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW + SETTINGS_READS);
+    for (const name of ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedLongestSearched"]) expect(cost[name], name).toMatchObject({ n: 3 });
     // The trigram index can't tell initials apart: every alias holding a piece of the entry is read and then dropped
     // unless it is under the round's initials. Bounded by the pieces' commonness, never a scan of the aliases.
     for (const name of ["corrected", "notCountedCrowded"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 4);
