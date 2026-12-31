@@ -62,6 +62,16 @@ describe("a reveal's names", () => {
     expect(api.entityDetails).not.toHaveBeenCalled();
   });
 
+  it("are buttons named for the details they open, marked as opening them", async () => {
+    vi.mocked(api.entityDetails).mockResolvedValue(AUGUSTINE_DETAILS);
+    showFound();
+    const button = nameButton("Saint Augustine");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe("Details: Saint Augustine");
+    expect(button.querySelector("svg[aria-hidden]")).not.toBeNull();
+    expect(nameButton("Senator Amidala").getAttribute("aria-label")).toBe("Details: Senator Amidala");
+  });
+
   it("open to the entity's details when tapped, read then and not before, and close again", async () => {
     vi.mocked(api.entityDetails).mockResolvedValue(AUGUSTINE_DETAILS);
     showFound();
