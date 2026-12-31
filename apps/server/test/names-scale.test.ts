@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { type Entry, checkEntry } from "../src/names/entry-check";
 import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
 import { ENTITY_QUERIES, initialsByIds, initialsByTexts } from "../src/names/entity-queries";
-import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
+import { dailyGame } from "../src/names/entry-receipt";
+import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { findOfferedLetters } from "../src/names/offered-letters";
 import { forgetTypoCandidates } from "../src/names/typo-candidates";
@@ -30,6 +31,7 @@ const WELL_KNOWN = 500_000;
 /** The settings the scale data is drawn with: its made-up views are spread thinner than real ones. */
 const SETTINGS = { well_known_min_views: 20_000, playable_min_well_known: 5 };
 const DRAW_SEED = 7;
+const placeAt = (initials: string) => ({ game: dailyGame(20_000, 1), initials });
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
 
@@ -73,7 +75,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const queries = {
       entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift"),
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
-      famousEntities: ENTITY_QUERIES.famousEntities(orm, crowded.initials, found, FAMOUS_MISSED_MAX),
+      missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { bestKnown: MISSED_BEST_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
       highestInitialsId: ENTITY_QUERIES.highestInitialsId(orm),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
       playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, initialsByTexts(["A", "AB", "ABC"]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10, "2027-01-01"),
@@ -92,9 +94,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Typo candidates are the initials' aliases off their index, each one's entity by its id.
     expect(plans.typoCandidates).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.typoCandidates).toMatch(/SEARCH e USING INTEGER PRIMARY KEY \(rowid=\?\)/);
-    // The famous read takes the initials' aliases off their index, and each one's entity by its id.
-    expect(plans.famousEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
-    expect(plans.famousEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    // The missed read takes the initials' aliases off their index once, and each one's entity by its id.
+    expect(plans.missedEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
+    expect(plans.missedEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // A Daily's draw reads the initials it was given by id, a game's by text, in the order given, and counts each one's
     // well-known entities off its aliases.
     expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING INTEGER PRIMARY KEY \(rowid=\?\)/);
@@ -138,10 +140,10 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       notCountedLongestSearched: "not_counted",
       notCountedLongestEntry: "not_counted",
     });
-    expect(await famousMissed(db, crowded.initials, found)).toHaveLength(FAMOUS_MISSED_MAX);
-    cost.famousMissed = await costOf((on) => famousMissed(on, crowded.initials, found));
-    cost.famousMissedNoneFound = await costOf((on) => famousMissed(on, crowded.initials, []));
-    cost.famousMissedSmall = await costOf((on) => famousMissed(on, NAMESAKE_INITIALS, []));
+    expect(await famousMissed(db, placeAt(crowded.initials), found)).toHaveLength(FAMOUS_MISSED_MAX);
+    cost.famousMissed = await costOf((on) => famousMissed(on, placeAt(crowded.initials), found));
+    cost.famousMissedNoneFound = await costOf((on) => famousMissed(on, placeAt(crowded.initials), []));
+    cost.famousMissedSmall = await costOf((on) => famousMissed(on, placeAt(NAMESAKE_INITIALS), []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
     // Seeded draws: what a draw reads depends on the order it looks at initials in.
     expect(await drawInitials(db, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
@@ -173,8 +175,8 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       notCounted: await averageMs(200, () => checkEntry(db, entries.notCountedNothingNear)),
       notCountedCrowdedCold: await coldMs(entries.notCountedCrowded),
       notCountedCrowded: await averageMs(200, () => checkEntry(db, entries.notCountedCrowded)),
-      famousMissed: await averageMs(100, () => famousMissed(db, crowded.initials, found)),
-      famousMissedSmall: await averageMs(100, () => famousMissed(db, NAMESAKE_INITIALS, [])),
+      famousMissed: await averageMs(100, () => famousMissed(db, placeAt(crowded.initials), found)),
+      famousMissedSmall: await averageMs(100, () => famousMissed(db, placeAt(NAMESAKE_INITIALS), [])),
       drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),
     };
 
@@ -197,9 +199,11 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Then only the exact check and the settings: the typo is ranked in memory.
     for (const name of MISSES) expect(cost[name], name).toMatchObject({ n: 2 });
     for (const name of MISSES) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW + SETTINGS_READS);
-    // The famous read reads every alias under the initials with its entity, whatever was found: never the whole table.
-    for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ALIAS * crowded.aliases);
-    expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * smallAliases.n);
+    // The missed read reads every alias under the initials with its entity, whatever was found, and ranks each missed
+    // entity twice (by views, and in the game's draw): never the whole table.
+    const READS_PER_MISSED_ALIAS = READS_PER_ALIAS + 2;
+    for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * crowded.aliases);
+    expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * smallAliases.n);
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
     for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);

@@ -1,7 +1,7 @@
 // The owner's settings for which initials are played and whether typos are corrected (the settings table, edited in the D1 console). Each is declared
 // once here with its type and limits, and checked on every read: a value mistyped in the console stops the draw with
 // an error rather than serve games the owner didn't mean.
-import { inArray, settings } from "@initle/db";
+import { inArray, settings, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { z } from "zod";
 
@@ -21,6 +21,12 @@ const SETTING_NAMES = GameSettings.keyof().options;
 
 /** The settings' rows: one per setting, read in the batch that needs them. */
 export const readGameSettings = (orm: Database) => orm.select({ name: settings.name, value: settings.value }).from(settings).where(inArray(settings.name, SETTING_NAMES));
+
+/**
+ * A setting's value inside another query, for a read that needs it in the same D1 trip. Not checked here: every draw
+ * checks the settings (parseGameSettings), so no game is played on a value out of its limits.
+ */
+export const settingValueSql = (name: keyof GameSettings) => sql`(SELECT ${settings.value} ->> '$' FROM ${settings} WHERE ${settings.name} = ${name})`;
 
 /** The settings in their rows, or an error naming what is missing or out of its limits. */
 export function parseGameSettings(rows: readonly { name: string; value: string }[]): GameSettings {
