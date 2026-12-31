@@ -9,29 +9,29 @@ const refused = async (sql: string, ...binds: unknown[]) => expect(db.prepare(sq
 
 describe("schema (#94)", () => {
   it("has the target tables, every one STRICT, and none of the dropped ones", async () => {
-    const tables = await all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name");
+    const tables = await all<{ name: string; sql: string }>(
+      "SELECT name, sql FROM sqlite_master WHERE name IN (SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
+    );
     expect(tables.map((t) => t.name)).toEqual([
-      "dailies",
-      "daily_finds",
+      "daily_answers",
       "daily_games",
       "daily_results",
       "devices",
+      "entities",
+      "entity_aliases",
+      "entity_classes",
       "entry_reviews",
       "feedback",
       "friends",
       "identities",
+      "initials",
       "job_cursors",
-      "kinds",
-      "name_rulings",
-      "name_settings",
-      "name_spellings",
-      "names",
       "packs",
-      "playable_initials",
       "players",
       "push_subscriptions",
       "puzzles",
       "room_invites",
+      "settings",
       "solo_progress",
     ]);
     for (const t of tables) expect(t.sql, t.name).toMatch(/\)\s*STRICT(, WITHOUT ROWID)?$/);
@@ -61,7 +61,7 @@ describe("schema (#94)", () => {
     const other = (await makePlayer()).player;
     await refused("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = ?", player.id);
     await refused("UPDATE players SET show_on_leaderboard = 2 WHERE id = ?", player.id);
-    await refused("UPDATE players SET current_streak = 'many' WHERE id = ?", player.id); // STRICT: text isn't a number
+    await refused("UPDATE players SET name = 7 WHERE id = ?", player.id); // STRICT: text isn't a number
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, ?, 1)", player.id, player.id);
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, 999999999, 1)", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('email', 'x', ?, 1)", player.id);

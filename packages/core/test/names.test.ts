@@ -60,6 +60,20 @@ describe("initialsReadings: the character rules", () => {
     expect(initialsReadings("Mexican−American War")).toEqual(["MAW", "MW"]);
   });
 
+  it("reads a hyphenated phrase, one joined by a small word, only split: every word counts", () => {
+    expect(initialsReadings("Mother-in-Law")).toEqual(["MIL"]);
+    expect(initialsReadings("She-Hulk: Attorney-at-Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Jack-in-the-Box")).toEqual(["JITB"]);
+    expect(initialsReadings("Rock-and-Roll")).toEqual(["RAR"]);
+    expect(initialsReadings("Ab-Cd Ef-Gh Ij-Kl Mn-Op Man-of-War")).toEqual(["ACEGIKMOMOW", "AEIMMOW"]);
+  });
+
+  it("reads a colon as a word break, not part of a word", () => {
+    expect(initialsReadings("She-Hulk: Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("She-Hulk:Attorney at Law")).toEqual(["SAAL", "SHAAL"]);
+    expect(initialsReadings("Spider-Man: No Way Home")).toEqual(["SMNWH", "SNWH"]);
+  });
+
   it("reads each hyphenated word both ways, independently", () => {
     expect(initialsReadings("Jean-Paul Belmondo-Smith")).toEqual(["JB", "JBS", "JPB", "JPBS"]);
   });
@@ -136,6 +150,8 @@ describe("matchKey", () => {
 
   it("keeps digits, so typed text with digits matches no name in the index", () => {
     expect(matchKey("3 Idiots")).toBe("3idiots");
+    expect(matchKey("3 Idiots")).not.toBe(matchKey("Idiots"));
+    expect(soundKey(matchKey("3 Idiots"))).not.toBe(soundKey(matchKey("Idiots")));
   });
 });
 
@@ -150,9 +166,9 @@ describe("soundKey", () => {
   });
 });
 
-describe("spellingsOf: the name_spellings rows of one name", () => {
+describe("spellingsOf: the entity_aliases rows of one name", () => {
   it("is one row for a plain name", () => {
-    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson", soundKey: soundKey("robertpattinson") }]);
+    expect(spellingsOf("Robert Pattinson")).toEqual([{ initials: "RP", matchKey: "robertpattinson" }]);
   });
 
   it("is one row per reading, so a hyphenated name typed any way matches in each round it fits", () => {

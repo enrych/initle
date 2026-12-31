@@ -4,6 +4,14 @@ import { stripDiacritics } from "../text";
 /** One word as typed: its parts, more than one when it's hyphenated ("Spider-Man": spider, man). Lowercase a-z and digits. */
 export type Word = { parts: string[] };
 
+// Small words that join a hyphenated phrase ("Mother-in-Law", "Attorney-at-Law"): such a phrase is words, never one word.
+const JOINING_WORDS = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "into", "n", "of", "on", "or", "the", "to", "with"]);
+
+/** Is this hyphenated word a phrase of words joined by a small one ("Mother-in-Law"), not a compound ("Spider-Man")? */
+export function isHyphenatedPhrase(word: Word): boolean {
+  return word.parts.slice(1).some((part) => JOINING_WORDS.has(part));
+}
+
 /** A text's words, and what leaves the name out of the index. */
 export type Words = { words: Word[]; hasDigits: boolean; hasOtherScript: boolean };
 
@@ -11,6 +19,8 @@ export type Words = { words: Word[]; hasDigits: boolean; hasOtherScript: boolean
 const LATIN_SPELLINGS: Record<string, string> = { ø: "o", æ: "ae", œ: "oe", ß: "ss", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i", ħ: "h", ŧ: "t", ŋ: "n" };
 const LATIN_SPELLED = new RegExp(`[${Object.keys(LATIN_SPELLINGS).join("")}]`, "g");
 const LONE_AND = "&";
+// A colon ends a word even with no space after it: "She-Hulk:Attorney" is two words.
+const COLON = /:/g;
 const AND = "and";
 // Hyphen-minus, hyphen, non-breaking hyphen, figure dash, en dash, em dash and minus sign: Wikipedia joins paired names
 // with an en dash (Mexican–American War), and players type whichever their keyboard has.
@@ -27,7 +37,7 @@ export function splitWords(text: string): Words {
   const words: Word[] = [];
   let hasDigits = false;
   let hasOtherScript = false;
-  for (const chunk of text.replace(DOTTED_LETTER, "$1. ").split(/\s+/)) {
+  for (const chunk of text.replace(DOTTED_LETTER, "$1. ").replace(COLON, " ").split(/\s+/)) {
     if (chunk === LONE_AND) {
       words.push({ parts: [AND] });
       continue;
