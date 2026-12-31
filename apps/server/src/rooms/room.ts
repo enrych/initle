@@ -408,7 +408,7 @@ export class Room extends Server<Env> {
   private async endRound() {
     await this.entryChecks.drain();
     if (this.state.phase !== "round") return;
-    const misses = await findRoundMisses(this.env.DB, this.state.round);
+    const misses = await findRoundMisses(this.env.DB, this.placeOfRound(this.state.round), this.state.round);
     await this.apply({ type: "round-end", misses });
   }
 

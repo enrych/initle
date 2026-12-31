@@ -4,7 +4,7 @@
 import type { NamedEntity, TypoCandidate } from "@initle/core";
 import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, liveEntities, liveEntityAliases, ne, notExists, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
-import type { PlayableSettings } from "./game-settings";
+import { type PlayableSettings, settingValueSql } from "./game-settings";
 
 /** An entity as an entry names it: the alias it matched, and its entity's label. */
 const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, label: entities.label, alias: liveEntityAliases.alias };
@@ -35,12 +35,13 @@ export const ENTITY_QUERIES = {
    */
   typoCandidates: (orm: Database, initialsText: string) => orm.all<LabelledTypoCandidate>(typoCandidatesSql(initialsIdOf(initialsText))),
   /**
-   * The best-known entities with an alias under these initials, most viewed first, at most `limit`: none added by hand
-   * (no views), none of `foundEntityIds`, and none an entry of those would also have named (another entity spelt like
-   * one of them there). Each with its class and the alias that fits: its label when that is one, else its first.
+   * Entities with an alias under these initials that a game missed: the `bestKnown` most viewed, then `sampled` others
+   * of at least well_known_min_views views, in an order `sampleSeed` decides. None added by hand (no views), none of
+   * `foundEntityIds`, and none an entry of those would also have named (another entity spelt like one of them there).
+   * Each with its class and the alias that fits: its label when that is one, else its first.
    */
-  famousEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], limit: number) =>
-    orm.all<NamedEntity>(famousEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), limit)),
+  missedEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], pick: MissedPick) =>
+    orm.all<NamedEntity>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
   /** The highest initials id: initials are numbered from 1, so a draw picks numbers up to it. */
   highestInitialsId: (orm: Database) => orm.select({ id: sql<number | null>`MAX(${initials.id})` }).from(initials),
   /**
@@ -76,6 +77,9 @@ export const ENTITY_QUERIES = {
       .orderBy(sql`MIN(${liveEntityAliases.id})`)
       .limit(max),
 };
+
+/** How many missed entities to list of each kind, and the seed of the sampled ones' order: any whole number from 0. */
+export type MissedPick = { bestKnown: number; sampled: number; sampleSeed: number };
 
 /** A spelling a typo may have been meant as, with the label of the entity it would be offered as. */
 export type LabelledTypoCandidate = TypoCandidate & { label: string };
@@ -123,21 +127,40 @@ function typoCandidatesSql(initialsId: SQL): SQL {
 
 /**
  * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by views: every alias under
- * the initials is read, as no index orders entities by views (#278 holds a round's answer set in memory instead).
+ * the initials is read once, as no index orders entities by views (#278 holds a round's answer set in memory
+ * instead). The best known come first, then the sampled, each part most viewed first.
  */
-function famousEntitiesSql(initialsId: SQL, found: SQL, limit: number): SQL {
+function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
   const live = sql.raw("live_entity_aliases");
   const namedLikeFound = sql`(SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId} AND match_key IN (SELECT match_key FROM ${live} WHERE initials_id = ${initialsId} AND entity_id IN ${found}))`;
   const isMissed = sql`e.id NOT IN ${found} AND e.id NOT IN ${namedLikeFound}`;
-  return sql`WITH top AS (
-      SELECT e.id, e.label, e.class_id, e.wikipedia_views FROM ${entities} e
+  const isBestKnown = sql`fame <= ${pick.bestKnown}`;
+  return sql`WITH missed AS (
+      SELECT e.id, e.label, e.class_id, e.wikipedia_views, ROW_NUMBER() OVER (ORDER BY e.wikipedia_views DESC, e.id DESC) AS fame FROM ${entities} e
       WHERE e.id IN (SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId}) AND e.wikipedia_views IS NOT NULL AND ${isMissed}
-      ORDER BY e.wikipedia_views DESC, e.id DESC LIMIT ${limit}
     ),
+    drawn AS (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY ${isBestKnown} ORDER BY ${shuffledIds(pick.sampleSeed)}) AS draw FROM missed
+      WHERE ${isBestKnown} OR wikipedia_views >= ${settingValueSql("well_known_min_views")}
+    ),
+    top AS (SELECT id, label, class_id, wikipedia_views, NOT ${isBestKnown} AS part FROM drawn WHERE ${isBestKnown} OR draw <= ${pick.sampled}),
     shown AS (
-      SELECT top.id, top.label, top.class_id, top.wikipedia_views, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
+      SELECT top.id, top.label, top.class_id, top.wikipedia_views, top.part, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}
     )
     SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
-    FROM shown WHERE place = 1 ORDER BY wikipedia_views DESC, id DESC`;
+    FROM shown WHERE place = 1 ORDER BY part, wikipedia_views DESC, id DESC`;
+}
+
+/** A prime below 2^31; ids and seeds are kept below 2^30, so the squares stay within SQLite's 64-bit integers. */
+const SHUFFLE_PRIME = 2_147_483_647;
+const SHUFFLE_SEEDS = 2 ** 30;
+
+/**
+ * An order of ids that `seed` decides, as SQLite's random() can't be seeded: (id + seed)² mod a prime, which spreads
+ * neighbouring ids apart and orders them differently for each seed.
+ */
+function shuffledIds(seed: number): SQL {
+  const kept = seed % SHUFFLE_SEEDS;
+  return sql`((id + ${kept}) * (id + ${kept})) % ${SHUFFLE_PRIME}`;
 }

@@ -45,7 +45,7 @@ export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, re
 export async function revealSoloGame(env: SoloEnv, request: SoloRevealRequest, now: number): Promise<SoloReveal> {
   const game = await readGame(requireSoloSecret(env), request.token);
   requireGameOver(game.endsAt, now);
-  const missed = await famousMissed(env.DB, game.initials, request.foundEntityIds);
+  const missed = await famousMissed(env.DB, placeOf(game), request.foundEntityIds);
   return { missed };
 }
 

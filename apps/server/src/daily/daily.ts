@@ -132,7 +132,7 @@ async function buildPlayingGame(secret: string, game: StartedGame, answers: Save
 async function buildResult(db: D1Database, secret: string, game: StartedGame, answers: SavedAnswer[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
   const [found, missed] = await Promise.all([
     withReceipts(secret, game, answers),
-    famousMissed(db, game.initials, answers.map((answer) => answer.entityId)),
+    famousMissed(db, placeOf(game), answers.map((answer) => answer.entityId)),
   ]);
   return { day: game.key.day, initials: game.initials, found, missed, ...streak };
 }

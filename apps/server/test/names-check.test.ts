@@ -4,8 +4,8 @@ import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
 import { TYPO_CANDIDATES_TTL_MS, forgetTypoCandidates } from "../src/names/typo-candidates";
-import { FAMOUS_MISSED_MAX, famousMissed } from "../src/names/famous-missed";
-import { dailyGame } from "../src/names/entry-receipt";
+import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
+import { dailyGame, soloGame } from "../src/names/entry-receipt";
 import { recordReport } from "../src/names/review-queue";
 import { addAlias, addEntity, aliasIdOf, countingDb, db, setSetting } from "./helpers";
 
@@ -13,6 +13,8 @@ const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 const WELL_KNOWN = 500_000;
 const OBSCURE = 5_000;
 const GAME = dailyGame(20_000, 1);
+/** Where a game under `initials` was played: the Daily GAME unless given. */
+const placeAt = (initials: string, game = GAME) => ({ game, initials });
 
 const check = (on: D1Database, initials: string, text: string) => checkEntry(on, { initials, text });
 /** `entityClass`: addEntity's unless given. */
@@ -231,11 +233,11 @@ describe("famous ones you missed", () => {
     for (const [k, label] of QX_LABELS.entries()) ids.push(await addEntity(label, WELL_KNOWN - 100 * k));
     return ids;
   }
-  const labelsMissed = async (initials: string, found: number[] = []) => (await famousMissed(db, initials, found)).map((entity) => entity.label);
+  const labelsMissed = async (initials: string, found: number[] = []) => (await famousMissed(db, placeAt(initials), found)).map((entity) => entity.label);
 
   it("are the most viewed entities for the initials, each with the alias that fits", async () => {
     const ids = await addEntitiesUnderQx();
-    expect(await famousMissed(db, "QX", [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], label, alias: label, entityClass: "person" })));
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], label, alias: label, entityClass: "person" })));
   });
 
   it("are never more than a reveal lists", async () => {
@@ -264,12 +266,12 @@ describe("famous ones you missed", () => {
 
   it("are shown by the alias that fits the initials when the label doesn't, the first of several", async () => {
     const id = await addEntity("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Xeno", "Quill Xephyr"]);
-    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Hippo Augustine", alias: "Quintus Xeno", entityClass: "person" }]);
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, label: "Hippo Augustine", alias: "Quintus Xeno", entityClass: "person" }]);
   });
 
   it("list an entity once, whatever aliases it has under the initials, by its label when that fits", async () => {
     const id = await addEntity("Quentin Xabar", WELL_KNOWN + 50, ["Quent Xabar", "Q Xabar"]);
-    expect(await famousMissed(db, "QX", [])).toEqual([{ entityId: id, label: "Quentin Xabar", alias: "Quentin Xabar", entityClass: "person" }]);
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, label: "Quentin Xabar", alias: "Quentin Xabar", entityClass: "person" }]);
   });
 
   it("are found as well when more than the walked best-known entities are better known than the initials' own", async () => {
@@ -283,9 +285,52 @@ describe("famous ones you missed", () => {
     expect(await labelsMissed("QX")).toEqual(QX_LABELS);
   });
 
+  describe("beside the best known, other well-known ones at random", () => {
+    /** Well-known entities under QX, each less viewed than the one before, past what a reveal lists; and obscure ones. */
+    async function addManyUnderQx() {
+      const wellKnown: number[] = [];
+      for (let k = 0; k < 20; k++) wellKnown.push(await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN - 100 * k));
+      for (let k = 0; k < 5; k++) await addEntity(`Quor${"o".repeat(k + 1)} Xell`, OBSCURE);
+      return wellKnown;
+    }
+    const missedIds = async (found: number[], game = GAME) => (await famousMissed(db, placeAt("QX", game), found)).map((entity) => entity.entityId);
+
+    it("list the best known first, always, then others well known and not found, at random", async () => {
+      const wellKnown = await addManyUnderQx();
+      const found = [wellKnown[1]!, wellKnown[8]!, wellKnown[12]!];
+      const notFound = wellKnown.filter((id) => !found.includes(id));
+      for (const game of [GAME, dailyGame(20_000, 2), soloGame("a")]) {
+        const missed = await missedIds(found, game);
+        expect(missed).toHaveLength(FAMOUS_MISSED_MAX);
+        expect(missed.slice(0, MISSED_BEST_KNOWN)).toEqual(notFound.slice(0, MISSED_BEST_KNOWN));
+        const sampled = missed.slice(MISSED_BEST_KNOWN);
+        expect(sampled).toHaveLength(MISSED_SAMPLED);
+        for (const id of sampled) expect(notFound.slice(MISSED_BEST_KNOWN)).toContain(id);
+      }
+    });
+
+    it("are drawn per game: another player's Daily or another Solo game shows others, a game read again the same", async () => {
+      await addManyUnderQx();
+      const sampledIn = async (game = GAME) => [...(await missedIds([], game)).slice(MISSED_BEST_KNOWN)].sort();
+      expect(await sampledIn()).toEqual(await sampledIn());
+      const draws = new Set<string>();
+      for (const game of [GAME, dailyGame(20_000, 2), dailyGame(20_001, 1), soloGame("a"), soloGame("b")]) draws.add(JSON.stringify(await sampledIn(game)));
+      expect(draws.size).toBeGreaterThanOrEqual(4);
+    });
+
+    it("are fewer when fewer are well known, and never an obscure one", async () => {
+      const wellKnown: number[] = [];
+      for (let k = 0; k < MISSED_BEST_KNOWN + 2; k++) wellKnown.push(await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN - 100 * k));
+      for (let k = 0; k < 5; k++) await addEntity(`Quor${"o".repeat(k + 1)} Xell`, OBSCURE);
+      const missed = await missedIds([]);
+      expect(missed.slice(0, MISSED_BEST_KNOWN)).toEqual(wellKnown.slice(0, MISSED_BEST_KNOWN));
+      expect([...missed.slice(MISSED_BEST_KNOWN)].sort()).toEqual([...wellKnown.slice(MISSED_BEST_KNOWN)].sort());
+    });
+  });
+
   it("are none for initials nothing has, and take one D1 trip", async () => {
     const { db: counted, trips } = countingDb(db);
-    expect(await famousMissed(counted, "XQXQ", [])).toEqual([]);
+    expect(await famousMissed(counted, placeAt("XQXQ"), [])).toEqual([]);
     expect(trips.n).toBe(1);
   });
 });
