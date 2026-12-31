@@ -20,7 +20,7 @@ const check = (on: D1Database, initials: string, text: string) => checkEntry(on,
 /** `entityClass`: addEntity's unless given. */
 const accepted = async (entityId: number, label: string, alias = label, initials = "", entityClass = "person") => ({
   result: "accepted",
-  named: { entityId, label, alias, entityClass, aliasId: await aliasIdOf(entityId, alias, initials || initialsOf(alias)) },
+  named: { entityId, alias, entityClass, aliasId: await aliasIdOf(entityId, alias, initials || initialsOf(alias)) },
 });
 const initialsOf = (text: string) => text.split(/\s+/).map((word) => word[0]!.toUpperCase()).join("");
 const corrected = (name: string) => ({ result: "corrected", name });
@@ -233,16 +233,16 @@ describe("famous ones you missed", () => {
     for (const [k, label] of QX_LABELS.entries()) ids.push(await addEntity(label, WELL_KNOWN - 100 * k));
     return ids;
   }
-  const labelsMissed = async (initials: string, found: number[] = []) => (await famousMissed(db, placeAt(initials), found)).map((entity) => entity.label);
+  const aliasesMissed = async (initials: string, found: number[] = []) => (await famousMissed(db, placeAt(initials), found)).map((entity) => entity.alias);
 
   it("are the most viewed entities for the initials, each with the alias that fits", async () => {
     const ids = await addEntitiesUnderQx();
-    expect(await famousMissed(db, placeAt("QX"), [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], label, alias: label, entityClass: "person" })));
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual(QX_LABELS.map((label, k) => ({ entityId: ids[k], alias: label, entityClass: "person" })));
   });
 
   it("are never more than a reveal lists", async () => {
     for (let k = 0; k < FAMOUS_MISSED_MAX + 3; k++) await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN + k);
-    const missed = await labelsMissed("QX");
+    const missed = await aliasesMissed("QX");
     expect(missed).toHaveLength(FAMOUS_MISSED_MAX);
     expect(missed[0]).toBe(`Quil${"a".repeat(FAMOUS_MISSED_MAX + 3)} Xant`);
   });
@@ -254,24 +254,24 @@ describe("famous ones you missed", () => {
     const aliasDeleted = await addEntity("Quiet Xoo", WELL_KNOWN * 2);
     await db.prepare("UPDATE entities SET deleted_at = 1 WHERE id = ?").bind(deleted).run();
     await db.prepare("UPDATE entity_aliases SET deleted_at = 1 WHERE entity_id = ?").bind(aliasDeleted).run();
-    expect(await labelsMissed("QX")).toEqual(QX_LABELS);
+    expect(await aliasesMissed("QX")).toEqual(QX_LABELS);
   });
 
   it("leave out the entities found, and any entity spelt like an alias of one found", async () => {
     const [first, , third] = await addEntitiesUnderQx();
     const namesake = await addEntity("Quila Xant", WELL_KNOWN * 2);
-    expect(await labelsMissed("QX", [first!, third!])).toEqual(["Quorin Xell", "Quade Xoller", "Quinby Xuri"]);
-    expect(await labelsMissed("QX", [namesake])).toEqual(QX_LABELS.slice(1));
+    expect(await aliasesMissed("QX", [first!, third!])).toEqual(["Quorin Xell", "Quade Xoller", "Quinby Xuri"]);
+    expect(await aliasesMissed("QX", [namesake])).toEqual(QX_LABELS.slice(1));
   });
 
   it("are shown by the alias that fits the initials when the label doesn't, the first of several", async () => {
     const id = await addEntity("Hippo Augustine", WELL_KNOWN + 50, ["Quintus Xeno", "Quill Xephyr"]);
-    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, label: "Hippo Augustine", alias: "Quintus Xeno", entityClass: "person" }]);
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, alias: "Quintus Xeno", entityClass: "person" }]);
   });
 
   it("list an entity once, whatever aliases it has under the initials, by its label when that fits", async () => {
     const id = await addEntity("Quentin Xabar", WELL_KNOWN + 50, ["Quent Xabar", "Q Xabar"]);
-    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, label: "Quentin Xabar", alias: "Quentin Xabar", entityClass: "person" }]);
+    expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, alias: "Quentin Xabar", entityClass: "person" }]);
   });
 
   it("are found as well when more than the walked best-known entities are better known than the initials' own", async () => {
@@ -282,7 +282,7 @@ describe("famous ones you missed", () => {
       .prepare("INSERT INTO entities (source, wikidata_id, label, class_id, wikipedia_views) SELECT 'wikidata', value ->> 'wikidataId', value ->> 'label', ?, ? FROM json_each(?)")
       .bind(classId, WELL_KNOWN * 10, JSON.stringify(betterKnown))
       .run();
-    expect(await labelsMissed("QX")).toEqual(QX_LABELS);
+    expect(await aliasesMissed("QX")).toEqual(QX_LABELS);
   });
 
   describe("beside the best known, other well-known ones at random", () => {

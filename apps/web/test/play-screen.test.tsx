@@ -11,7 +11,7 @@ import { PlayScreen } from "../src/shared/play/PlayScreen";
 
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
-const KENNEDY = { entityId: 1, label: "John F. Kennedy", alias: "Fitzgerald Kennedy", entityClass: "person" };
+const KENNEDY = { entityId: 1, alias: "Fitzgerald Kennedy", entityClass: "person" };
 const FOUND: FoundEntry = { text: "fitzgerald kennedy", result: "accepted", receipt: "r", ...KENNEDY };
 const ALREADY_FOUND: EntryResult = { result: "already_found", ...KENNEDY };
 

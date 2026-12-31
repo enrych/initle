@@ -43,7 +43,7 @@ type RoomInternals = {
 const entityIds: Record<string, number> = {};
 /** Every entity here is of this class, so a find shows it carries its class through the room. */
 const ENTITY_CLASS = "film";
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: ENTITY_CLASS });
+const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: ENTITY_CLASS });
 let rooms = 0;
 
 /** A socket as the Room sees it: what it was sent, and its state (its seat once joined). */

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { type NamedEntity } from "../../src";
 import { NAMES, RoundsSim, lobby, playing } from "./harness";
 
-/** Whether a serialised view gives the name away, by its label, its alias or its id. */
+/** Whether a serialised view gives the name away, by its alias or its id. */
 const shows = (view: unknown, found: NamedEntity) => {
   const json = JSON.stringify(view);
-  return json.includes(found.label) || json.includes(found.alias) || json.includes(String(found.entityId));
+  return json.includes(found.alias) || json.includes(String(found.entityId));
 };
 
 /** Ana found Breaking Bad and Big Bang, Ben found Bad Boys, Cy nothing yet. */

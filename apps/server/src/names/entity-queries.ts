@@ -6,8 +6,8 @@ import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq
 import type { Database } from "@initle/db/d1";
 import { type PlayableSettings, settingValueSql } from "./game-settings";
 
-/** An entity as an entry names it: the alias it matched, and its entity's label. */
-const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, label: entities.label, alias: liveEntityAliases.alias };
+/** An entity as an entry names it: the alias it matched. */
+const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, alias: liveEntityAliases.alias };
 
 /** An entity's class, by name, for a read that joins entity_classes. Aliased, as entities has a `label` and classes a `name`. */
 export const ENTITY_CLASS_COLUMN = sql<string>`${entityClasses.name}`.as("entity_class");
@@ -148,7 +148,7 @@ function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
       SELECT top.id, top.label, top.class_id, top.wikipedia_views, top.part, a.alias, ROW_NUMBER() OVER (PARTITION BY top.id ORDER BY a.alias <> top.label, a.id) AS place
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}
     )
-    SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
+    SELECT id AS entityId, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass
     FROM shown WHERE place = 1 ORDER BY part, wikipedia_views DESC, id DESC`;
 }
 

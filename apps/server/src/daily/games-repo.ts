@@ -48,7 +48,6 @@ export const DAILY_GAMES = {
     orm
       .select({
         entityId: dailyAnswers.entity_id,
-        label: liveEntities.label,
         alias: entityAliases.alias,
         entityClass: ENTITY_CLASS_COLUMN,
         entry: dailyAnswers.entry,

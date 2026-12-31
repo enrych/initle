@@ -10,7 +10,7 @@ import { toast } from "../src/shared/ui/Toasts";
 // What the player is told, without the toasts' animations.
 vi.mock("../src/shared/ui/Toasts", () => ({ toast: vi.fn() }));
 
-const FOUND = { entityId: 2, label: "Robert Plant", alias: "Robert Plant", entityClass: "person", receipt: "r-plant" };
+const FOUND = { entityId: 2, alias: "Robert Plant", entityClass: "person", receipt: "r-plant" };
 
 let container: HTMLElement;
 let root: Root;

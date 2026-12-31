@@ -2,7 +2,7 @@ import type { ClientMessage } from "@initle/core/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REPLY_TIMEOUT_MS, createEntryRequests, createReportRequests } from "../src/features/room/room-requests";
 
-const PLANT = { entityId: 2, label: "Robert Plant", alias: "Robert Plant", entityClass: "person" };
+const PLANT = { entityId: 2, alias: "Robert Plant", entityClass: "person" };
 
 /** Entries over a socket that is open, recording what was sent on it. */
 function overOpenSocket() {

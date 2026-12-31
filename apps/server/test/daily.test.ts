@@ -63,7 +63,7 @@ async function ended(as: Call): Promise<DailyResult> {
 }
 
 const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
-const named = (label: string) => ({ entityId: entityIds[label], label, alias: label, entityClass: classOf(label) });
+const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: classOf(label) });
 const found = (...labels: string[]) => labels.map((label) => ({ ...named(label), receipt: expect.any(String) }));
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
 const answersOf = (id: number) => count("daily_answers", "player_id = ?", id);
@@ -192,8 +192,8 @@ describe("an entry", () => {
   it("credits an entity once by whichever of its aliases, keeping the alias it was named by", async () => {
     const { player, as } = await newPlayer();
     await started(as);
-    expect((await enter(as, "Bob Banner")).body).toMatchObject({ result: "accepted", entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner" });
-    expect((await enter(as, "Bruce Banner")).body).toMatchObject({ result: "already_found", label: "Bruce Banner", alias: "Bruce Banner" });
+    expect((await enter(as, "Bob Banner")).body).toMatchObject({ result: "accepted", entityId: entityIds["Bruce Banner"], alias: "Bob Banner" });
+    expect((await enter(as, "Bruce Banner")).body).toMatchObject({ result: "already_found", alias: "Bruce Banner" });
     const answer = await db.prepare("SELECT entity_id, alias_id, entry FROM daily_answers WHERE player_id = ?").bind(player.id).first();
     expect(answer).toEqual({ entity_id: entityIds["Bruce Banner"], alias_id: await aliasIdOf(entityIds["Bruce Banner"]!, "Bob Banner", INITIALS), entry: "Bob Banner" });
   });
@@ -410,7 +410,7 @@ describe("a report", () => {
     const { as } = await newPlayer();
     await started(as);
     const answer = (await enter(as, "bob banner")).body;
-    const bobBanner = { entityId: entityIds["Bruce Banner"], label: "Bruce Banner", alias: "Bob Banner", entityClass: "person" };
+    const bobBanner = { entityId: entityIds["Bruce Banner"], alias: "Bob Banner", entityClass: "person" };
     expect(answer).toEqual({ result: "accepted", ...bobBanner, receipt: expect.any(String) });
     expect((await today(as)).body.game.found).toEqual([{ ...bobBanner, receipt: answer.receipt }]);
     vi.setSystemTime(endsAt(START));

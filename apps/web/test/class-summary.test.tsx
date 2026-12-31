@@ -26,7 +26,7 @@ afterEach(() => {
 const foundOf = (entityClass: string, count: number): FoundEntity[] =>
   Array.from({ length: count }, () => {
     const entityId = ++nextEntityId;
-    return { entityId, label: `Name ${entityId}`, alias: `Name ${entityId}`, entityClass, receipt: `r${entityId}` };
+    return { entityId, alias: `Name ${entityId}`, entityClass, receipt: `r${entityId}` };
   });
 
 const showReveal = (found: FoundEntity[]) => act(() => root.render(<RevealLists found={found} notCounted={[]} missed={foundOf("film", 2)} onReport={async () => {}} />));
