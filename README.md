@@ -97,7 +97,7 @@ Which initials are dealt is decided at the draw, from the settings: initials wit
 
 No cron runs locally but the reminders'; the Worker runs with `--test-scheduled`, so `curl "http://localhost:8787/__scheduled?cron=0+*+*+*+*"` runs the hourly job once.
 
-The tables of the game before 2.0 (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`) are still in the migrations and in `schema.ts`: they stay for one release after 2.0, so a rollback to the game before it still runs, and are dropped in the next ([#156](https://github.com/enrych/initle/issues/156)). No code reads or writes them. Deleting an account still removes its rows in them (foreign keys cascade).
+The game before 2.0's tables (`puzzles`, `packs`, `daily_results`, `solo_progress`, `job_cursors`, `room_invites`, `feedback`) and `players` columns (the stored streaks, `last_solved_*`, `last_played_date`, `show_on_leaderboard`, `streak_reminders`, `streak_reminded_at`) are out of `schema.ts`, and no code reads or writes them; the next migration drops them ([#156](https://github.com/enrych/initle/issues/156)). `players.avatar` stays in `schema.ts` until that migration: it is NOT NULL with no default, and Drizzle names every column in an insert.
 
 ### Browsing the database
 

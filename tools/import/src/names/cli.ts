@@ -9,7 +9,7 @@ import { seedStep } from "./seed";
 
 const USAGE = `Usage: pnpm --filter @initle/import run names <step>
   fetch   --dump YYYYMMDD                 English Wikipedia's dump of that date, Wikidata's classes, a year of page views
-  build   [--out DIR] [--local]           the batch: SQL files, names.jsonl.gz, review.md (reads today's puzzles from D1)
+  build   [--out DIR]                     the batch: SQL files, names.jsonl.gz, review.md
   sql     <batch dir>                     the SQL files again from a build's names.jsonl.gz, after a schema change
   seed    <batch dir>                     the dev and test seed (apps/server/seeds/names.sql), from a build
   publish <batch dir> [--remote | --local [--persist-to DIR]]   writes the batch to D1 (a dry run without either);
@@ -28,7 +28,7 @@ async function main(): Promise<void> {
     case "fetch":
       return fetchStep({ dumpDate: dumpDate(), today: new Date().toISOString().slice(0, 10) });
     case "build":
-      return buildStep({ out: flags.out, db });
+      return buildStep(flags.out);
     case "sql":
       return sqlStep(batchDir());
     case "seed":

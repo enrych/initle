@@ -1,8 +1,6 @@
 // review.md of a names build: what the owner reads before publishing. Counts per class, the best known of each, a
-// random sample to eyeball for class items that slipped in, and which of today's puzzles the index covers.
-import { matchKey } from "@initle/core";
+// random sample to eyeball for class items that slipped in.
 import { mulberry32, shuffle } from "./seeded-shuffle";
-import type { PuzzleInD1 } from "../d1";
 import type { BuiltName } from "./build";
 import type { WikidataClass } from "./name-wikidata-classes";
 import type { NamesRun } from "./fetch";
@@ -31,7 +29,6 @@ export type BuildReport = {
   takenByTitles: string[];
   /** Names only a proper-name class lets in (name-wikidata-classes.ts): class items or under a denied class otherwise. */
   byProperName: readonly BuiltName[];
-  puzzles: readonly PuzzleInD1[];
 };
 
 const BEST_KNOWN_SHOWN = 8;
@@ -46,10 +43,9 @@ const ALIAS_SAMPLE_SIZE = 50;
 const DETAILS_SAMPLE_SIZE = 20;
 // The same sample on every build of the same names, so two reviews can be compared.
 const SAMPLE_SEED = 189;
-const WIKIDATA_SOURCE = /^wikidata:Q(\d+)$/;
 
 export function reviewMarkdown(report: BuildReport): string {
-  return [header(report), classTable(report), sample(report.names), detailsSection(report.names), properNameSection(report.byProperName), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report), puzzleCoverage(report)].join("\n\n") + "\n";
+  return [header(report), classTable(report), sample(report.names), detailsSection(report.names), properNameSection(report.byProperName), wikidataAliasSection(report.wikidataAliases), spellingRulesSection(report)].join("\n\n") + "\n";
 }
 
 function header({ run, articles, redirects, aliases, names, spellingRules }: BuildReport): string {
@@ -154,23 +150,4 @@ function spellingRulesSection({ spellingRules, blockedWords, takenByTitles }: Bu
     "",
     `${SHORT_NAME_SAMPLE_SIZE} short names at random: ${pick(shortNames, SHORT_NAME_SAMPLE_SIZE)}`,
   ].join("\n");
-}
-
-/** Today's puzzles the index has, by their Wikidata item or else by their answer's match key. */
-function puzzleCoverage({ names, puzzles }: BuildReport): string {
-  const items = new Set(names.map((n) => n.wikidataId));
-  const keys = new Set(names.flatMap((n) => n.aliases.map((a) => a.matchKey)));
-  const missing = puzzles.filter((p) => !isCovered(p, items, keys));
-  return [
-    "## Today's puzzles",
-    "",
-    `${puzzles.length - missing.length} of ${puzzles.length} are in the index (by Wikidata item, else by name). Not in it:`,
-    "",
-    ...missing.map((p) => `- ${p.pack}: ${p.answer}${p.source ? ` (${p.source})` : ""}`),
-  ].join("\n");
-}
-
-function isCovered(puzzle: PuzzleInD1, items: ReadonlySet<number>, keys: ReadonlySet<string>): boolean {
-  const item = puzzle.source ? WIKIDATA_SOURCE.exec(puzzle.source)?.[1] : undefined;
-  return (item !== undefined && items.has(Number(item))) || keys.has(matchKey(puzzle.answer));
 }

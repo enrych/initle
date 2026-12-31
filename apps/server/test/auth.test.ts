@@ -94,24 +94,20 @@ describe("signInWith", () => {
     expect(await count("friends", "player_id = ? AND friend_id = ?", home.player.id, oldest)).toBe(1);
   });
 
-  it("keeps the account's own streak and deletes the guest's other data: its streak, push and invites (foreign keys cascade)", async () => {
+  it("keeps the account's own streak and deletes the guest's other data: its streak and push (foreign keys cascade)", async () => {
     const home = await makePlayer("Home");
     await signIn(home, "sub-8");
     const guest = await makePlayer("Guest");
-    const pal = await makePlayer("Pal");
     const day = dateDay("2026-12-10");
     await addStreak(home.player.id, day, 1, 4);
     await addStreak(guest.player.id, day + 1, 2);
     await db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES ('https://fcm.googleapis.com/x8', ?, 'k', 'a', 1)").bind(guest.player.id).run();
-    await db.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, created_at) VALUES ('0123456789abcdef0808', 'BCDF', ?, ?, 1)").bind(pal.player.id, guest.player.id).run();
 
     await signInAndConfirm("sub-8", guest);
 
     expect(await streakOf(home.player.id)).toEqual({ lastRun: 1, best: 4, lastDailyDate: "2026-12-10" });
-    for (const [table, col] of [["push_subscriptions", "player_id"], ["room_invites", "invitee_id"]]) {
-      expect(await count(table!, `${col} = ?`, guest.player.id)).toBe(0);
-      expect(await count(table!, `${col} = ?`, home.player.id)).toBe(0);
-    }
+    expect(await count("push_subscriptions", "player_id = ?", guest.player.id)).toBe(0);
+    expect(await count("push_subscriptions", "player_id = ?", home.player.id)).toBe(0);
   });
 
   it("signs a device into an existing account in 3 D1 trips, merge included", async () => {

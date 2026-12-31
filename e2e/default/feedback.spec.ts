@@ -4,7 +4,6 @@ import { FEEDBACK_NOT_SENT } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { FEEDBACK_RECIPIENT, workerDir } from "../support/workers";
@@ -19,7 +18,7 @@ async function openFeedbackSheet(page: Page) {
   return page.getByRole("dialog", { name: "Send feedback" });
 }
 
-test("Send feedback from the account sheet: emailed with the page it came from, and not stored", async ({ baseURL, newContext, shot }) => {
+test("Send feedback from the account sheet: emailed with the page it came from", async ({ baseURL, newContext, shot }) => {
   const page = await (await newContext({ ...PHONE, userAgent: IPHONE_SAFARI_UA })).newPage();
   const message = uniqueMessage();
   await page.goto(`${baseURL}/friends`);
@@ -36,7 +35,6 @@ test("Send feedback from the account sheet: emailed with the page it came from, 
 
   await expect.poll(workerLog).toContain(`Subject: Initle bug: ${message}`);
   expect(workerLog()).toContain(`To: ${FEEDBACK_RECIPIENT}`);
-  expect(await queryDatabase("default", "SELECT count(*) AS rows FROM feedback WHERE message = ?", [message])).toEqual([{ rows: 0 }]);
 });
 
 test("A feedback that couldn't be sent stays in the form, says so, and sends on a retry", async ({ baseURL, newContext }) => {

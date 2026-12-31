@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
 import { createGunzip, createGzip } from "node:zlib";
-import { announceReads, type Database, type PuzzleInD1, readPuzzles } from "../d1";
 import { matchKey } from "@initle/core";
 import { ALLOWED_WORDS } from "./allowed-words";
 import { type CommonWord, type OrdinaryWords, readCommonWords, titlesOf, type WordMeaning } from "./common-words";
@@ -35,10 +34,8 @@ const APPLIED_FILE = /^applied-.*\.txt$/;
 /** An entity with the allowed Wikidata classes its item is an instance of (indexes in ALLOWED_WIKIDATA_CLASSES). */
 export type BuiltName = IndexedEntity & { wikidataClasses: number[] };
 
-export async function buildStep({ out, db }: { out?: string; db: Database }): Promise<void> {
+export async function buildStep(out?: string): Promise<void> {
   const run = await readRun();
-  announceReads(db);
-  const puzzles = await readPuzzles(db);
   const dir = out ?? join(CACHE_DIR, "..", "batches", `names-${run.dumpDate}`);
   const classItems = await readClassItems(wikidataDir(run));
   const { items: nameItems, byProperNameClass } = await readNameItems(wikidataDir(run), classItems);
@@ -57,7 +54,7 @@ export async function buildStep({ out, db }: { out?: string; db: Database }): Pr
   const byProperName = owned.entities.filter((entity) => byProperNameClass.has(entity.wikidataId));
   const spellingRules = { ...report.spellingRules, namesLeftOut: report.spellingRules.namesLeftOut + owned.entitiesLeftOut };
   const extras = { ...report, spellingRules, takenByTitles: owned.taken, byProperName };
-  await writeBatch(dir, owned.entities, reviewMarkdown({ ...reportOf(run, nameArticles, owned.entities, puzzles), ...extras }));
+  await writeBatch(dir, owned.entities, reviewMarkdown({ ...reportOf(run, nameArticles, owned.entities), ...extras }));
 }
 
 /** Every name of a batch, as build wrote it. */
@@ -178,7 +175,7 @@ function addVerdicts(all: SpellingVerdicts, verdicts: SpellingVerdicts, label: s
   for (const key of Object.keys(verdicts) as (keyof SpellingVerdicts)[]) all[key].push(...verdicts[key].map((spelling) => `${spelling} (${label})`));
 }
 
-function reportOf(run: NamesRun, articles: readonly Article[], built: readonly BuiltName[], puzzles: readonly PuzzleInD1[]) {
+function reportOf(run: NamesRun, articles: readonly Article[], built: readonly BuiltName[]) {
   return {
     run,
     articles: articles.length,
@@ -186,7 +183,6 @@ function reportOf(run: NamesRun, articles: readonly Article[], built: readonly B
     aliases: articles.reduce((sum, a) => sum + a.redirects.filter((r) => isAliasRedirect(r.categories)).length, 0),
     names: built,
     wikidataClasses: ALLOWED_WIKIDATA_CLASSES,
-    puzzles,
   };
 }
 
