@@ -1,7 +1,7 @@
-import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type IndexedName, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
+import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
-/** A name as the index gives it: found by, or shown as, `spelling` (its own name unless given). */
-export const name = (nameId: number, text: string, spelling = text): IndexedName => ({ nameId, name: text, spelling });
+/** An entity as the names data gives it: named by, or shown as, `alias` (its label unless given). */
+export const name = (entityId: number, label: string, alias = label): NamedEntity => ({ entityId, label, alias });
 
 /** Ids no timestamp or score in these tests can equal, so a leak shows in a serialised view. */
 export const NAMES = {
@@ -34,11 +34,11 @@ export class RoundsSim {
     return this.last;
   }
   /** `receivedAt`: when the server got the entry; its index lookup may come back later, at `t`. */
-  find(playerId: string, found: IndexedName, receivedAt = this.t) {
+  find(playerId: string, found: NamedEntity, receivedAt = this.t) {
     return this.act({ type: "find", playerId, ...found, receivedAt });
   }
   /** The server's alarm at the round's deadline: it ends the round with the names nobody found. */
-  endRound(misses: IndexedName[] = []) {
+  endRound(misses: NamedEntity[] = []) {
     this.toDeadline();
     return this.act({ type: "round-end", misses });
   }

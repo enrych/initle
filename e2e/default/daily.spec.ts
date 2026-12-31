@@ -7,7 +7,7 @@ import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
-import { NOT_A_NAME, pickNames, readPlayableSpellings } from "../support/seeded-names";
+import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
 import { storedToken } from "../support/storage";
 import { TEST_NOW } from "../support/workers";
@@ -22,7 +22,7 @@ const shareText = (page: Page) => page.getByTestId("daily-share-text");
 const streakTile = (page: Page) => page.getByText("Streak", { exact: true }).locator("..");
 
 test("the Daily: one go on today's initials, the reveal, the share text, and the same result and streak on another device", async ({ baseURL, newContext, shot }) => {
-  const spellings = await readPlayableSpellings();
+  const aliases = await readPlayableAliases();
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/daily`);
   await expect(page.getByText(`Daily #${DAY}`)).toBeVisible();
@@ -30,7 +30,7 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
 
   const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
   const spaced = (await board.getAttribute("aria-label"))!;
-  const { toFind, misspelt, bestKnownOther } = pickNames(spellings, spaced.replaceAll(" ", ""));
+  const { toFind, misspelt, bestKnownOther } = pickNames(aliases, spaced.replaceAll(" ", ""));
   const input = page.getByRole("textbox", { name: `A name that fits ${spaced}` });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
 

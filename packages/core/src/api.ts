@@ -1,9 +1,8 @@
 // The HTTP API's contract between the Worker and the web app: the headers it reads, its error codes, the room
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
-import type { NameKind } from "./names/kinds";
 import type { RoomPhase } from "./rooms/types";
-import type { IndexedName, NameId } from "./rooms/rounds-room";
+import type { NamedEntity, EntityId } from "./rooms/rounds-room";
 import type { RoundLengthMs } from "./rooms/settings";
 
 /** The device's secret token: who the player is. */
@@ -67,13 +66,16 @@ export type Me = {
 export type ProfileRequest = { name: string };
 
 /**
- * A row of GET /api/friends: me and each friend. `today`: the names they found in the Daily of the viewer's today,
- * once their game is over; null before.
+ * A row of GET /api/friends: me and each friend. `score`: their score in the Daily of the viewer's today, once their
+ * game is over; null before.
  */
-export type FriendRow = { id: string; name: string; photoUrl: string | null; me: boolean; lastSeen: number; streak: number; best: number; today: number | null };
+export type FriendRow = { id: string; name: string; photoUrl: string | null; me: boolean; lastSeen: number; streak: number; best: number; score: number | null };
 
-/** A finished game of one Daily on the global board: ranked by names found, then who played first. */
-export type DailyBoardRow = { rank: number; id: string; name: string; photoUrl: string | null; me: boolean; found: number };
+/**
+ * A finished game of one Daily on the global board: ranked by score (how many entities it named), then who played
+ * first.
+ */
+export type DailyBoardRow = { rank: number; id: string; name: string; photoUrl: string | null; me: boolean; score: number };
 
 /**
  * GET /api/leaderboard: the Daily of the viewer's today (`day`): its best games, how many finished it, and the
@@ -83,7 +85,7 @@ export type Leaderboard = {
   day: number;
   top: DailyBoardRow[];
   total: number;
-  me: { rank: number; found: number } | null;
+  me: { rank: number; score: number } | null;
   streaks: { rank: number; id: string; name: string; photoUrl: string | null; me: boolean; streak: number; best: number }[];
 };
 
@@ -142,8 +144,8 @@ export type FeedbackRequest = {
  * it, so only what was entered in the game, under its initials, can be reported.
  */
 export type EntryResult =
-  | ({ result: "accepted"; receipt: string } & IndexedName)
-  | ({ result: "already_found" } & IndexedName)
+  | ({ result: "accepted"; receipt: string } & NamedEntity)
+  | ({ result: "already_found" } & NamedEntity)
   | { result: "corrected"; name: string }
   | { result: "not_counted"; receipt: string }
   | { result: "too_late" };
@@ -160,14 +162,14 @@ export type SoloStartRequest = { durationMs: RoundLengthMs };
  */
 export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
 
-/** POST /api/solo/entries, answered with an EntryResult. `foundNameIds`: the names the player has found in this game. */
-export type SoloEntryRequest = { token: string; text: string; foundNameIds: NameId[] };
+/** POST /api/solo/entries, answered with an EntryResult. `foundEntityIds`: the names the player has found in this game. */
+export type SoloEntryRequest = { token: string; text: string; foundEntityIds: EntityId[] };
 
-/** POST /api/solo/reveal, once the game's time has run out. `foundNameIds`: as for an entry. */
-export type SoloRevealRequest = { token: string; foundNameIds: NameId[] };
+/** POST /api/solo/reveal, once the game's time has run out. `foundEntityIds`: as for an entry. */
+export type SoloRevealRequest = { token: string; foundEntityIds: EntityId[] };
 
 /** `missed`: the well-known names for the game's initials that the player didn't find, most famous first. */
-export type SoloReveal = { missed: IndexedName[] };
+export type SoloReveal = { missed: NamedEntity[] };
 
 /**
  * What a player may say of an entry once their game is over: one they typed should have counted, or a name they were
@@ -180,43 +182,41 @@ export const ENTRY_REPORT_KINDS = Object.values(EntryReportKind);
 /** POST /api/solo/reports, from the game's end until its reports close: `receipt` is the entry's, as it was answered. */
 export type SoloReportRequest = { token: string; receipt: string };
 
-
 /**
- * GET /api/names/:nameId: what a reveal's details show of a name, opened by a player; each field is null when the
- * index has nothing for it. `year`: the year it is of (born, released, founded), negative before the common era.
- * `country`: ISO 3166-1 alpha-2. `description`: Wikipedia's short description. `otherNames`: the other names it goes
- * by, as written, best known first. `wikidataId`: its Wikidata item's number (Q…), which links to its article.
+ * GET /api/entities/:entityId: what a reveal's details show of an entity, opened by a player. `entityClass`: our own
+ * broad group ("person", "film"). `description`: Wikipedia's short description, null when it has none. `otherAliases`:
+ * the other ways it may be typed, as written, in the order they were added. `wikidataId`: its Wikidata item's number
+ * (Q…), which links to its article; null for one added by hand.
  */
-export type NameDetails = {
-  name: string;
-  kind: NameKind | null;
-  year: number | null;
-  country: string | null;
+export type EntityDetails = {
+  label: string;
+  entityClass: string;
   description: string | null;
-  otherNames: string[];
-  wikidataId: number;
+  otherAliases: string[];
+  wikidataId: number | null;
 };
 
-/** A name the player found, with the receipt a "Shouldn't count" report on it carries. */
-export type FoundName = IndexedName & { receipt: string };
+/** An entity the player named, with the receipt a "Shouldn't count" report on it carries. */
+export type FoundEntity = NamedEntity & { receipt: string };
 
 /**
  * A Daily being played, on the server's clock: entries count until `endsAt`. `found`: the names found so far, oldest
  * first, so a reload or another device picks the game up where it stands.
  */
-export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundName[] };
+export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[] };
 
 /**
  * A Daily once it is over: the names found (oldest first), the well-known ones missed (most famous first), and the
  * player's streak and best streak after it.
  */
-export type DailyResult = { day: number; initials: string; found: FoundName[]; missed: IndexedName[]; streak: number; best: number };
+export type DailyResult = { day: number; initials: string; found: FoundEntity[]; missed: NamedEntity[]; streak: number; best: number };
 
 /**
  * GET /api/daily, and POST /api/daily/games (which starts the game, or answers the one already started): the Daily
- * of the player's today (`day`, the Daily's number) as it stands for them. `not_ready`: no initials are picked for it
- * yet. `playing`: `serverNow` is the server's clock as it answered, for the page's countdown. A game whose time is up
- * stays `playing` until POST /api/daily/results ends it.
+ * of the player's today (`day`, the Daily's number) as it stands for them. `not_ready`: it has no initials, and none
+ * can be drawn yet. `playing`: until the game's time is up on the server's clock; `serverNow` is that clock as it
+ * answered, for the page's countdown. `ended`: from then on. GET /api/daily/games/:day answers the player's game of
+ * that Daily (`playing` or `ended`; 404 when never started), as one that crossed midnight is no longer today's.
  */
 export type DailyToday =
   | { status: "not_ready"; day: number }
@@ -226,9 +226,6 @@ export type DailyToday =
 
 /** POST /api/daily/entries, answered with an EntryResult: `day` is the game's, which a game crossing midnight keeps. */
 export type DailyEntryRequest = { day: number; text: string };
-
-/** POST /api/daily/results, once the game's time is up: ends it (once) and answers its DailyResult. */
-export type DailyResultRequest = { day: number };
 
 /** POST /api/daily/reports, from the game's end until its reports close. */
 export type DailyReportRequest = { day: number; receipt: string };

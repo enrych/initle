@@ -25,22 +25,22 @@ export async function startSoloGame(env: SoloEnv, durationMs: RoundLengthMs, rec
   return { token, initials, startedAt, endsAt: game.endsAt };
 }
 
-/** What became of one entry, received at `receivedAt`: it is checked (and queued for review) only while the game's clock runs. */
+/** What became of one entry, received at `receivedAt`: it is checked only while the game's clock runs. */
 export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, receivedAt: number): Promise<EntryResult> {
   const secret = requireSoloSecret(env);
   const game = await readGame(secret, request.token);
   if (receivedAt >= game.endsAt) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
-  const check = await checkEntry(env.DB, entry, receivedAt);
+  const check = await checkEntry(env.DB, entry);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
-  return answerEntry(secret, entry, check, async ({ nameId }) => (request.foundNameIds.includes(nameId) ? "already-found" : "counted"));
+  return answerEntry(secret, entry, check, async ({ entityId }) => (request.foundEntityIds.includes(entityId) ? "already-found" : "counted"));
 }
 
 /** The famous names the player missed, once the game is over: never earlier, when they could still be typed. */
 export async function revealSoloGame(env: SoloEnv, request: SoloRevealRequest, now: number): Promise<SoloReveal> {
   const game = await readGame(requireSoloSecret(env), request.token);
   requireGameOver(game.endsAt, now);
-  const missed = await famousMissed(env.DB, game.initials, request.foundNameIds);
+  const missed = await famousMissed(env.DB, game.initials, request.foundEntityIds);
   return { missed };
 }
 

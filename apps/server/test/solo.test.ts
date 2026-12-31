@@ -5,17 +5,16 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../src/index";
-import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { addName, db, makePlayer } from "./helpers";
+import { addEntity, db, makePlayer, setSetting } from "./helpers";
 
 const SECRET = "test-solo-secret";
 const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
 const START = Date.parse("2026-12-27T10:00:00.000Z");
 const MINUTE = 60_000;
 const INITIALS = "RP";
-/** Under RP, most famous first. The reveal lists 10 names, so one of the 12 is left out of it. */
+/** Under RP, most viewed first. The reveal lists 10 entities, so two of the 12 are left out of it. */
 const NAMES = [
   "Robert Pattinson",
   "Robert Plant",
@@ -30,9 +29,7 @@ const NAMES = [
   "Royal Pains",
   "Rajesh Pilot",
 ];
-const FIRST_WIKIDATA_ID = 3_000_000_000;
-
-let nameIds: Record<string, number> = {};
+const entityIds: Record<string, number> = {};
 let requests = 0;
 
 /** A POST as a new device each time (its own IP, so no test spends another's rate limit), or as `token`'s player. */
@@ -51,8 +48,9 @@ async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Prom
   return started.body;
 }
 
-const enter = (game: Pick<SoloGame, "token">, text: string, foundNameIds: number[] = []) => post("/api/solo/entries", { token: game.token, text, foundNameIds });
-const reveal = (game: Pick<SoloGame, "token">, foundNameIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundNameIds });
+const enter = (game: Pick<SoloGame, "token">, text: string, foundEntityIds: number[] = []) => post("/api/solo/entries", { token: game.token, text, foundEntityIds });
+const reveal = (game: Pick<SoloGame, "token">, foundEntityIds: number[] = []) => post("/api/solo/reveal", { token: game.token, foundEntityIds });
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
 const report = (game: Pick<SoloGame, "token">, receipt: string) => post("/api/solo/reports", { token: game.token, receipt });
 
 /** The receipt an entry is answered with: what a report on it must carry. */
@@ -63,7 +61,7 @@ async function receiptFor(game: Pick<SoloGame, "token">, text: string): Promise<
 }
 
 const reviews = async () =>
-  (await db.prepare("SELECT kind, initials, text, count FROM entry_reviews ORDER BY kind, text").all<{ kind: string; initials: string; text: string; count: number }>()).results;
+  (await db.prepare("SELECT reason, initials, entry, entity_id, occurrences FROM entry_reviews ORDER BY reason, entry").all<{ reason: string; initials: string; entry: string; entity_id: number | null; occurrences: number }>()).results;
 
 /** The same token with one of its signed values changed, its signature left as it was. */
 function alterToken(token: string, change: Record<string, unknown>): string {
@@ -72,15 +70,17 @@ function alterToken(token: string, change: Record<string, unknown>): string {
   return `${b64url(utf8(JSON.stringify({ ...game, ...change })))}.${mac}`;
 }
 
-/** Makes INITIALS the only playable initials: the settings ask for as many well-known names as NAMES has, and a rebuild. */
-async function buildPlayableInitials() {
-  await db.prepare("UPDATE name_settings SET well_known_fame = 1, min_well_known = ?, playable_rebuilt_at = NULL").bind(NAMES.length).run();
-  await rebuildPlayableInitialsIfAsked(db, START);
+/** Makes INITIALS the only playable initials: the settings ask for as many well-known entities as NAMES has. */
+async function makeInitialsPlayable() {
+  await setSetting("well_known_min_views", 1);
+  await setSetting("playable_min_well_known", NAMES.length);
 }
 
+const setDailyDate = (date: string | null) => db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(date, INITIALS).run();
+
 beforeAll(async () => {
-  for (const [rank, name] of NAMES.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank, name, (NAMES.length - rank) * 1000);
-  await buildPlayableInitials();
+  for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000);
+  await makeInitialsPlayable();
 });
 
 beforeEach(() => {
@@ -110,23 +110,21 @@ describe("starting a game", () => {
     expect(started).toEqual({ status: 503, body: { error: "Solo is unavailable right now. Try again soon." } });
   });
 
-  it("says so, and starts nothing, while no initials are playable yet", async () => {
-    await db.prepare("DELETE FROM playable_initials").run();
-    onTestFinished(buildPlayableInitials);
+  it("says so, and starts nothing, while no initials are playable", async () => {
+    await setSetting("playable_min_well_known", NAMES.length + 1);
+    onTestFinished(makeInitialsPlayable);
     const started = await post("/api/solo/games", { durationMs: MINUTE });
     expect(started).toEqual({ status: 503, body: { error: NO_INITIALS_YET } });
   });
 
-  it("never gets a Daily's initials, today's or one scheduled, so its reveal can't show a Daily's names early", async () => {
-    onTestFinished(async () => void (await db.prepare("DELETE FROM dailies").run()));
+  it("never gets a Daily's initials, today's or a later one, so its reveal can't show a Daily's entities early", async () => {
+    onTestFinished(async () => void (await setDailyDate(null)));
     const noInitials = { status: 503, body: { error: NO_INITIALS_YET } };
     for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
-      await db.prepare("DELETE FROM dailies").run();
-      await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dailyDate, INITIALS).run();
+      await setDailyDate(dailyDate);
       expect(await post("/api/solo/games", { durationMs: MINUTE }), dailyDate).toEqual(noInitials);
     }
-    await db.prepare("DELETE FROM dailies").run();
-    await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES ('2026-12-25', ?)").bind(INITIALS).run();
+    await setDailyDate("2026-12-25");
     expect((await startGame()).initials).toBe(INITIALS);
   });
 
@@ -137,33 +135,31 @@ describe("starting a game", () => {
 });
 
 describe("an entry", () => {
-  it("that is a name for the initials is accepted, however it is typed, and never queued for review", async () => {
+  it("that is an alias under the initials is accepted, however it is typed, and never queued for review", async () => {
     const game = await startGame();
-    const pattinson = { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", spelling: "Robert Pattinson", receipt: expect.any(String) };
+    const pattinson = { result: "accepted", ...named("Robert Pattinson"), receipt: expect.any(String) };
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: pattinson });
     expect(await enter(game, "  robert   pattinson ")).toEqual({ status: 200, body: pattinson });
     expect(await reviews()).toEqual([]);
   });
 
-  it("counts once: a name the player already has is answered as already found", async () => {
+  it("counts once: an entity the player already has is answered as already found", async () => {
     const game = await startGame();
-    const plant = nameIds["Robert Plant"]!;
-    const again = await enter(game, "robert plant", [nameIds["Robert Pattinson"]!, plant]);
-    expect(again).toEqual({ status: 200, body: { result: "already_found", nameId: plant, name: "Robert Plant", spelling: "Robert Plant" } });
+    const again = await enter(game, "robert plant", [entityIds["Robert Pattinson"]!, entityIds["Robert Plant"]!]);
+    expect(again).toEqual({ status: 200, body: { result: "already_found", ...named("Robert Plant") } });
   });
 
-  it("that is misspelt is offered its correction, credited only when the corrected name is sent, and queued as corrected", async () => {
+  it("that is misspelt is offered its correction, credited only when the label is sent", async () => {
     const game = await startGame();
     expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
-    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", nameId: nameIds["Robert Pattinson"], name: "Robert Pattinson", spelling: "Robert Pattinson", receipt: expect.any(String) } });
-    expect(await reviews()).toEqual([{ kind: "corrected", initials: INITIALS, text: "robert patinson", count: 1 }]);
+    expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", ...named("Robert Pattinson"), receipt: expect.any(String) } });
+    expect(await reviews()).toEqual([]);
   });
 
-  it("that is no name for the initials is not counted, and queued once with a count", async () => {
+  it("that is no alias under the initials is not counted, with a receipt to report it, and queues nothing by itself", async () => {
     const game = await startGame();
     expect(await enter(game, "Red Panda")).toEqual({ status: 200, body: { result: "not_counted", receipt: expect.any(String) } });
-    expect(await enter(game, "red panda")).toEqual({ status: 200, body: { result: "not_counted", receipt: expect.any(String) } });
-    expect(await reviews()).toEqual([{ kind: "not_counted", initials: INITIALS, text: "red panda", count: 2 }]);
+    expect(await reviews()).toEqual([]);
   });
 
   it("counts until the game's time runs out, by when the server received it", async () => {
@@ -176,15 +172,15 @@ describe("an entry", () => {
     expect(await reviews()).toEqual([]);
   });
 
-  it("is a bounded text with the game's token and the names found, and nothing else", async () => {
+  it("is a bounded text with the game's token and the entities found, and nothing else", async () => {
     const game = await startGame();
     const tooLong = { status: 400, body: { error: `Type a name of up to ${ENTRY_MAX_LENGTH} characters.` } };
     expect(await enter(game, "x".repeat(ENTRY_MAX_LENGTH + 1))).toEqual(tooLong);
     expect(await enter(game, "   ")).toEqual(tooLong);
     const badRequest = { status: 400, body: { error: "Bad request." } };
     expect(await post("/api/solo/entries", { token: game.token, text: "Robert Plant" })).toEqual(badRequest);
-    expect(await post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundNameIds: ["1"] })).toEqual(badRequest);
-    expect(await post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundNameIds: [], initials: "RP" })).toEqual(badRequest);
+    expect(await post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundEntityIds: ["1"] })).toEqual(badRequest);
+    expect(await post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundEntityIds: [], initials: "RP" })).toEqual(badRequest);
   });
 });
 
@@ -201,7 +197,7 @@ describe("a game's token", () => {
     expect(await enter(otherInitials, "Robert Plant")).toEqual(refused);
     expect(await reveal(otherInitials)).toEqual(refused);
     expect(await report(otherInitials, receipt)).toEqual(refused);
-    expect((await reviews()).filter((review) => review.kind === "should_count")).toEqual([]);
+    expect(await reviews()).toEqual([]);
   });
 
   it("is refused when the server didn't sign it as a Solo game", async () => {
@@ -213,24 +209,24 @@ describe("a game's token", () => {
 });
 
 describe("the reveal", () => {
-  it("is refused while the game is being played, so a name it lists can't still be typed", async () => {
+  it("is refused while the game is being played, so an entity it lists can't still be typed", async () => {
     const game = await startGame();
     vi.setSystemTime(game.endsAt - 1);
     expect(await reveal(game)).toEqual({ status: 409, body: { error: "That game is still being played." } });
   });
 
-  it("lists the best-known names the player missed, most famous first", async () => {
+  it("lists the best-known entities the player missed, most viewed first", async () => {
     const game = await startGame();
     vi.setSystemTime(game.endsAt);
     const found = ["Robert Pattinson", "Ricky Ponting"];
-    const revealed = await reveal(game, found.map((name) => nameIds[name]!));
-    const missed = NAMES.filter((name) => !found.includes(name)).slice(0, 10);
-    expect(revealed).toEqual({ status: 200, body: { missed: missed.map((name) => ({ nameId: nameIds[name], name, spelling: name })) } });
+    const revealed = await reveal(game, found.map((label) => entityIds[label]!));
+    const missed = NAMES.filter((label) => !found.includes(label)).slice(0, 10);
+    expect(revealed).toEqual({ status: 200, body: { missed: missed.map(named) } });
   });
 });
 
 describe("a report", () => {
-  const reportsOf = async () => (await reviews()).filter((review) => review.kind.startsWith("should"));
+  const reportsOf = reviews;
 
   it("is refused while the game is being played: reports are made in the reveal", async () => {
     const game = await startGame();
@@ -239,14 +235,14 @@ describe("a report", () => {
     expect(await reportsOf()).toEqual([]);
   });
 
-  it("on an entry that didn't count says it should, on a name found that it shouldn't, queued under the game's initials per text", async () => {
+  it("on an entry that didn't count says it should, on an entity named that it shouldn't, queued under the game's initials per text", async () => {
     const game = await startGame();
     const receipts = [await receiptFor(game, "Red Panda"), await receiptFor(game, "red  panda"), await receiptFor(game, "Robert Plant")];
     vi.setSystemTime(game.endsAt);
     for (const receipt of receipts) expect(await report(game, receipt)).toEqual({ status: 200, body: { ok: true } });
     expect(await reportsOf()).toEqual([
-      { kind: "should_count", initials: INITIALS, text: "red panda", count: 2 },
-      { kind: "should_not_count", initials: INITIALS, text: "robert plant", count: 1 },
+      { reason: "should_count", initials: INITIALS, entry: "red panda", entity_id: null, occurrences: 2 },
+      { reason: "should_not_count", initials: INITIALS, entry: "robert plant", entity_id: entityIds["Robert Plant"], occurrences: 1 },
     ]);
   });
 
@@ -257,7 +253,7 @@ describe("a report", () => {
     expect((await report(game, receipt)).status).toBe(200);
     vi.setSystemTime(game.endsAt + HOUR_MS);
     expect(await report(game, receipt)).toEqual({ status: 409, body: { error: "Reports on that game are closed." } });
-    expect(await reportsOf()).toEqual([{ kind: "should_count", initials: INITIALS, text: "red panda", count: 1 }]);
+    expect(await reportsOf()).toEqual([{ reason: "should_count", initials: INITIALS, entry: "red panda", entity_id: null, occurrences: 1 }]);
   });
 
   it("is taken only in the game its receipt came from, not in another under the same initials", async () => {
@@ -267,7 +263,7 @@ describe("a report", () => {
     vi.setSystemTime(second.endsAt);
     expect(await report(second, receipt)).toEqual({ status: 400, body: { error: "That entry can't be reported." } });
     expect(await report(first, receipt)).toEqual({ status: 200, body: { ok: true } });
-    expect(await reportsOf()).toEqual([{ kind: "should_count", initials: INITIALS, text: "red panda", count: 1 }]);
+    expect(await reportsOf()).toEqual([{ reason: "should_count", initials: INITIALS, entry: "red panda", entity_id: null, occurrences: 1 }]);
   });
 
   it("carries a receipt the server gave for an entry under the game's initials, unchanged", async () => {
@@ -285,9 +281,9 @@ describe("a report", () => {
     expect(await reportsOf()).toEqual([]);
   });
 
-  it("can't be made on a name found again, or on a correction", async () => {
+  it("can't be made on an entity named again, or on a correction", async () => {
     const game = await startGame();
-    expect((await enter(game, "Robert Plant", [nameIds["Robert Plant"]!])).body).not.toHaveProperty("receipt");
+    expect((await enter(game, "Robert Plant", [entityIds["Robert Plant"]!])).body).not.toHaveProperty("receipt");
     expect((await enter(game, "Robert Patinson")).body).not.toHaveProperty("receipt");
   });
 });
@@ -297,7 +293,7 @@ describe("the rate limit", { retry: 1 }, () => {
   it("holds an account's entries to the play budget, with its other Solo requests counted apart", async () => {
     const { token } = await makePlayer("Soloist");
     const game = await startGame();
-    const send = () => post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundNameIds: [] }, { token });
+    const send = () => post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundEntityIds: [] }, { token });
     for (let sent = 0; sent < BUDGETS.PLAY_LIMITER.limit; sent++) expect((await send()).status).toBe(200);
     expect(await send()).toEqual({ status: 429, body: { error: "Too many requests. Take a breath and try again in a minute." } });
     expect((await post("/api/solo/games", { durationMs: MINUTE }, { token })).status).toBe(200);

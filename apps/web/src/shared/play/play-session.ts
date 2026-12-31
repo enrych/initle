@@ -11,7 +11,7 @@ type ListedResult = Exclude<EntryResult, { result: "corrected" | "too_late" }>;
 /** An entry as the play screen lists it: the text sent, and the server's answer in its own words. */
 export type PlayEntry = { text: string } & ListedResult;
 
-/** A misspelling the server would correct: what was typed, and the name it would count as. */
+/** A misspelling the server would correct: what was typed, and the label it would count as. */
 export type Correction = { typed: string; name: string };
 
 /** An entry and the server's answer to it, as the player was shown it. */

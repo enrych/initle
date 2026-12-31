@@ -6,7 +6,9 @@ import { writesPaused } from "../platform/maintenance";
 import type { MayCreate } from "../platform/rate-limits";
 import { requestZone } from "../platform/time-zones";
 import { publishShownPlayerChange } from "./events";
-import { type Player, streakOnOwnDate } from "./player";
+import { database } from "@initle/db/d1";
+import { loadStreak, streakOnOwnDate } from "../daily/streak";
+import type { Player } from "./player";
 import { calendarNow } from "../platform/calendar";
 import { deletePlayer, findPlayerByFriendCode, findPlayerByToken, insertPlayer, saveLastSeen, updateName } from "./player-repo";
 import type { PlayerToken } from "./player-token";
@@ -52,7 +54,9 @@ async function renamePlayer(db: D1Database, existing: Player, name: string): Pro
 /** What anyone may see of the player with this friend code, or null. */
 export async function publicProfile(db: D1Database, code: string, now = calendarNow()): Promise<Profile | null> {
   const p = await findPlayerByFriendCode(db, code);
-  return p ? { id: p.friend_code, name: p.name, photoUrl: p.photo_url, streak: streakOnOwnDate(p, now), best: p.best_streak } : null;
+  if (!p) return null;
+  const streak = await loadStreak(database(db), p.id);
+  return { id: p.friend_code, name: p.name, photoUrl: p.photo_url, streak: streakOnOwnDate(streak, p.time_zone, now), best: streak.best };
 }
 
 /** Delete this player, for good. Deleting twice is harmless (false: already gone). This isolate's boards forget them at once. */

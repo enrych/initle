@@ -1,98 +1,70 @@
-// Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted,
-// and queued for review when it wasn't accepted. The Daily, rooms and Solo call this; nothing else reads the names
-// index.
-import { EntryText, type IndexedName, chunk, initialsReadings, matchKey, soundKey } from "@initle/core";
+// Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted. The
+// Daily, rooms and Solo call this; the matching rules themselves are core's (matchKey, correctionOf).
+import { EntryText, type NamedEntity, canBeTypo, correctionOf, initialsReadings, matchKey, maxTypoEdits } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
-import { logFailure } from "../platform/log";
-import { NAMES_INDEX, SPELLINGS_AMONG_MAX } from "./index-queries";
-import { canBeMisspelt, nearCertainSpelling, slipsOf } from "./misspelling";
-import { type EntryReviewKind, queueCheckedEntry } from "./review-queue";
+import { ENTITY_QUERIES } from "./entity-queries";
 
 /** What a player typed for a round's initials. */
 export type Entry = { initials: string; text: string };
 
-/**
- * What a check made of an entry, in the words the review queue keeps it by. `corrected` is an offer, not a find:
- * the player sends `name` back as a new entry, and that is accepted like any other.
- */
-export type EntryCheck = ({ result: "accepted" } & IndexedName) | ({ result: CorrectedKind } & IndexedName) | { result: NotCountedKind };
-type CorrectedKind = Extract<EntryReviewKind, "corrected">;
-type NotCountedKind = Extract<EntryReviewKind, "not_counted">;
+/** An entity an entry named, with the alias it matched. */
+export type NamedAnswer = NamedEntity & { aliasId: number };
 
-/** A check that didn't accept its entry: what the review queue takes. */
-export type UnacceptedCheck = Exclude<EntryCheck, { result: "accepted" }>;
+/**
+ * What a check made of an entry. `corrected` is an offer, not a find: the player sends `name` back as a new entry,
+ * and that is accepted like any other.
+ */
+export type EntryCheck = { result: "accepted"; named: NamedAnswer } | { result: "corrected"; name: string } | { result: "not_counted" };
 
 const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 
-/**
- * More well-known spellings than this that sound like an entry, and none of them is offered for how it sounds. It
- * also bounds what that search reads under initials where hundreds of names share a sound.
- */
-export const SOUND_ALIKES_MAX = 100;
+/** The shortest piece of a key the trigram index can look up. */
+const TRIGRAM_LENGTH = 3;
 
 /**
- * Check an entry typed at `at` against the names that fit its initials, and queue it for review unless it counted:
- * accepted when it spells a name, the most famous when several are spelt that way; else corrected when it is a
- * near-certain misspelling of exactly one; else not counted. Text that is no entry (core EntryText) is not counted
- * and not queued.
+ * Check an entry against the live aliases under its initials: accepted when it is spelt like one, as the best-known
+ * entity spelt that way; else corrected when it is clearly a typo of one entity's label; else not counted. Text that
+ * is no entry (core EntryText) is not counted.
  */
-export async function checkEntry(db: D1Database, entry: Entry, at: number): Promise<EntryCheck> {
+export async function checkEntry(db: D1Database, entry: Entry): Promise<EntryCheck> {
   const text = EntryText.safeParse(entry.text);
-  if (!text.success) return NOT_COUNTED;
-  const typed = { initials: entry.initials, text: text.data };
-  const check = await checkTyped(database(db), typed);
-  if (check.result !== "accepted") await queueForReview(db, typed, check, at);
-  return check;
-}
-
-/** The queue is the owner's reading list, not part of the game: a write that fails is logged and the check stands. */
-async function queueForReview(db: D1Database, typed: Entry, check: UnacceptedCheck, at: number): Promise<void> {
-  try {
-    await queueCheckedEntry(db, typed, check, at);
-  } catch (e) {
-    logFailure("Queueing an entry for review failed", e);
-  }
-}
-
-async function checkTyped(orm: Database, { initials, text }: Entry): Promise<EntryCheck> {
-  if (!canBeName(text)) return NOT_COUNTED;
-  const typedKey = matchKey(text);
-  const spelt = await findNameSpelt(orm, initials, typedKey);
-  if (spelt) return { result: "accepted", ...spelt };
-  if (!canBeMisspelt(typedKey)) return NOT_COUNTED;
-  const misspelt = await findNameMisspelt(orm, initials, typedKey);
-  return misspelt ? { result: "corrected", ...misspelt } : NOT_COUNTED;
+  if (!text.success || !canBeName(text.data)) return NOT_COUNTED;
+  const orm = database(db);
+  const typedKey = matchKey(text.data);
+  const [named] = await ENTITY_QUERIES.entityNamed(orm, entry.initials, typedKey);
+  if (named) return { result: "accepted", named };
+  if (!canBeTypo(typedKey)) return NOT_COUNTED;
+  const correction = await findCorrection(orm, entry.initials, typedKey);
+  return correction ? { result: "corrected", name: correction } : NOT_COUNTED;
 }
 
 /**
- * Whether core's rules would index `text` at all: they leave out text with no letters, a digit or another script.
- * Such an entry is no name, and no misspelling of one.
+ * Whether core's rules would make an alias of `text` at all: they leave out text with no letters, a digit or another
+ * script. Such an entry names nothing, and is no typo of a name.
  */
 const canBeName = (text: string) => initialsReadings(text).length > 0;
 
-/** The name this spelling counts as: the owner's ruling first, then the index. */
-async function findNameSpelt(orm: Database, initials: string, key: string): Promise<IndexedName | null> {
-  const [allowed, indexed] = await orm.batch([NAMES_INDEX.allowedName(orm, initials, key), NAMES_INDEX.mostFamousSpelt(orm, initials, key)]);
-  return allowed[0] ?? indexed[0] ?? null;
+/**
+ * The label to offer for a typo: the entity it was clearly meant as (core correctionOf), and only when its label is
+ * spelt so; an alias ("Bombay" for Mumbai) is never offered.
+ */
+async function findCorrection(orm: Database, initials: string, typedKey: string): Promise<string | null> {
+  const edits = maxTypoEdits(typedKey);
+  const lengths = { min: typedKey.length - edits, max: typedKey.length + edits };
+  const candidates = await ENTITY_QUERIES.typoCandidates(orm, initials, trigramPieces(typedKey, edits), lengths);
+  const meant = correctionOf(typedKey, candidates);
+  return meant && matchKey(meant.label) === meant.matchKey ? meant.label : null;
 }
 
-async function findNameMisspelt(orm: Database, initials: string, typedKey: string): Promise<IndexedName | null> {
-  const nearSpellings = await findNearSpellings(orm, initials, typedKey);
-  const spelling = nearCertainSpelling(typedKey, nearSpellings);
-  if (!spelling) return null;
-  const [name] = await NAMES_INDEX.mostFamousSpelt(orm, initials, spelling);
-  // The correction is offered as the name itself, and only when the name is written that way: an alternate name
-  // ("Bombay" for Mumbai) is never offered.
-  return name && matchKey(name.name) === spelling ? name : null;
-}
-
-/** The spellings under `initials` that `typedKey` may be a misspelling of: those a slip away, and those that sound like it. */
-async function findNearSpellings(orm: Database, initials: string, typedKey: string): Promise<string[]> {
-  const typedSound = soundKey(typedKey);
-  // Never empty: any letter added to a key is a slip of it.
-  const [firstSlips, ...moreSlips] = chunk(slipsOf(typedKey), SPELLINGS_AMONG_MAX).map((slips) => NAMES_INDEX.spellingsAmong(orm, initials, slips));
-  // No sound ("WWE"): every other soundless spelling would match.
-  const soundAlikes = typedSound ? [NAMES_INDEX.spellingsSounding(orm, initials, typedSound, SOUND_ALIKES_MAX)] : [];
-  const found = await orm.batch([firstSlips!, ...moreSlips, ...soundAlikes]);
-  return found.flat().map((row) => row.match_key);
+/**
+ * Pieces of `key` such that any alias `edits` edits away still holds one of them whole: `edits + 1` pieces that don't
+ * overlap, as each edit can break only one. A key too short for that many pieces of TRIGRAM_LENGTH gets overlapping
+ * ones, and a typo where two overlap goes uncorrected: a correction missed, never a wrong one.
+ */
+function trigramPieces(key: string, edits: number): string[] {
+  const count = edits + 1;
+  const size = Math.max(TRIGRAM_LENGTH, Math.floor(key.length / count));
+  const lastStart = key.length - size;
+  const starts = Array.from({ length: count }, (_, piece) => (size * count <= key.length ? piece * size : Math.round((piece * lastStart) / edits)));
+  return starts.map((start, piece) => key.slice(start, piece === count - 1 ? key.length : start + size));
 }

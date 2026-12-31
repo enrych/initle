@@ -1,4 +1,4 @@
-import type { NameDetails, NameId, RoomStatus } from "@initle/core/client";
+import type { EntityDetails, EntityId, RoomStatus } from "@initle/core/client";
 import { call, request } from "./http";
 
 /** Creates a room owned by this player, inviting these friends (friend codes) when given. Rooms are limited per account. */
@@ -7,5 +7,5 @@ export const postRoom = <T>(body: { invite: string[] } | undefined) => call<T>("
 export const api = {
   createRoom: () => postRoom<{ code: string }>(undefined),
   roomStatus: (code: string) => request<RoomStatus>(`/api/rooms/${encodeURIComponent(code)}`),
-  nameDetails: (nameId: NameId) => request<NameDetails>(`/api/names/${nameId}`),
+  entityDetails: (entityId: EntityId) => request<EntityDetails>(`/api/entities/${entityId}`),
 };

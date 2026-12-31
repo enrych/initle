@@ -1,79 +1,69 @@
 // The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
-// keeps. A player's game is a daily_games row: entries count by when the server received them, each name once, and
-// ending the game counts its date for the player's streak, in the same batch.
-import {
-  DAILY_LENGTH_MS,
-  type DailyEntryRequest,
-  type DailyGame,
-  type DailyReportRequest,
-  type DailyResult,
-  type DailyToday,
-  dateDay,
-  EntryReportKind,
-  type EntryResult,
-  type FoundName,
-  type IndexedName,
-  phaseClock,
-} from "@initle/core";
+// keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
+// when the server received them until its clock runs out, and its score is the entities it named.
+import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundEntity, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
-import { type CreditFind, TOO_LATE, answerEntry } from "../names/entry-answer";
+import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
-import { type EntryPlace, dailyGame, signReceipt } from "../names/entry-receipt";
+import { type EntryPlace, dailyGame } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
-import { type TypedFind, spellNamesFound } from "../names/found-names";
+import { findOrDrawDaily } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
-import { type Player, liveStreak } from "../players/player";
-import { saveZone } from "../players/time-zone-change";
 import { UTC_ZONE } from "../platform/time-zones";
+import type { Player } from "../players/player";
+import { saveZone } from "../players/time-zone-change";
 import { DAILY_GAMES, type GameKey } from "./games-repo";
-import { STREAKS, streakAfterPlaying } from "./streak";
+import { liveStreak, loadStreak } from "./streak";
 
 type DailyEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
-
-/** Left games one hourly run ends at most: more than an hour's worth at any size we plan for; the next run takes the rest. */
-const LEFT_GAMES_PER_RUN = 2_000;
-/** Left games ended per D1 batch: two statements each. */
-const LEFT_GAMES_PER_BATCH = 50;
 
 /** Who plays, their zone after this request (time-zone-change.ts), which decides their today, and the number of its Daily. */
 export type DailyPlayer = { player: Player; zone: string | null; today: number };
 
 /** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
-type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number; endedAt: number | null };
+type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number };
 
-/** The row DAILY_GAMES.withDaily reads, when the date has a Daily. */
-type DailyWithGameRow = { initials: string; started_at: number | null; ended_at: number | null };
-
-/** The Daily of the player's today, as it stands for them at `now`; nothing is started or changed. */
+/** The Daily of the player's today, as it stands for them at `now`. Its initials are drawn if the date has none yet. */
 export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: number): Promise<DailyToday> {
   const secret = requireDailySecret(env);
-  const [row] = await DAILY_GAMES.withDaily(database(env.DB), todaysGameKey(todays));
-  return describeToday(env, secret, todays, row, now);
+  const key = todaysGameKey(todays);
+  const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
+  if (initials === null) return { status: "not_ready", day: key.day };
+  const [game] = await DAILY_GAMES.startedAt(database(env.DB), key);
+  if (!game) return { status: "not_started", day: key.day };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), now);
 }
 
 /**
- * Starts the Daily of the player's today, asked for at `receivedAt`, or answers the game already started (the clock is
- * never restarted) or ended. The clock starts once the Daily is read, as Solo's does once its initials are drawn: the
- * server's own reads aren't taken from the player's time. The zone that decided the date is stored with the start (UTC for a player who
- * never named one), and the game starts only if it is the player's zone then: a request in another zone at once
- * changes neither. Yesterday's game, if the player left it before it ended, ends first: having played it keeps
- * the streak. Without the secret to sign its receipts, no game starts.
+ * Starts the Daily of the player's today, or answers the game already started (the clock is never restarted). The
+ * clock starts once the Daily is read, as Solo's does once its initials are drawn: the server's own reads aren't taken
+ * from the player's time. The zone that decided the date is stored with the start (UTC for a player who never named
+ * one), and the game starts only if it is the player's zone then: a request in another zone at once changes neither.
  */
-export async function startDailyGame(env: DailyEnv, todays: DailyPlayer, receivedAt: number): Promise<DailyToday> {
+export async function startDailyGame(env: DailyEnv, todays: DailyPlayer): Promise<DailyToday> {
   const secret = requireDailySecret(env);
   const orm = database(env.DB);
   const key = todaysGameKey(todays);
-  const yesterday = { ...key, day: key.day - 1 };
-  const [[daily], leftYesterday] = await orm.batch([DAILY_GAMES.withDaily(orm, key), DAILY_GAMES.unfinished(orm, yesterday)]);
-  if (!daily) return { status: "not_ready", day: key.day };
-  if (leftYesterday.length > 0) await orm.batch(endGameStatements(orm, yesterday, receivedAt));
-  const zone = todays.zone ?? UTC_ZONE;
+  const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
+  if (initials === null) return { status: "not_ready", day: key.day };
   const startedAt = Date.now();
-  const [, , [row]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.withDaily(orm, key)]);
-  return describeToday(env, secret, todays, row, startedAt);
+  const zone = todays.zone ?? UTC_ZONE;
+  const [, , [game]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.startedAt(orm, key)]);
+  if (!game) return { status: "not_started", day: key.day };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), startedAt);
+}
+
+/**
+ * The player's game of the key's day as it stands at `now`: being played, or over with its result. A game that crossed
+ * the player's midnight is read here once over, as their today has moved on to the next Daily.
+ */
+export async function loadDailyGame(env: DailyEnv, key: GameKey, now: number): Promise<DailyToday> {
+  const secret = requireDailySecret(env);
+  const game = await requireGame(env, database(env.DB), key);
+  return describeGame(env, secret, game, now);
 }
 
 /** What became of one entry to the player's game of `request.day`, received at `receivedAt`: it counts only while the game's clock runs. */
@@ -81,120 +71,76 @@ export async function checkDailyEntry(env: DailyEnv, player: Player, request: Da
   const secret = requireDailySecret(env);
   const orm = database(env.DB);
   const game = await requireGame(env, orm, { playerId: player.id, day: request.day });
-  if (!isTakingEntries(game, receivedAt)) return TOO_LATE;
+  if (receivedAt >= game.endsAt) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
-  const check = await checkEntry(env.DB, entry, receivedAt);
-  return answerEntry(secret, entry, check, creditFindTo(orm, game.key, request.text, receivedAt));
-}
-
-/**
- * Ends the player's game of `day` at `now` and counts the date for their streak; then its result. The page asks when
- * its clock runs out, which can be a moment before the server's: an ended game takes no more entries, so its reveal
- * never lists a name that could still count. Asked again, it ends nothing more and answers the same result.
- */
-export async function finishDailyGame(env: DailyEnv, { player, today }: DailyPlayer, day: number, now: number): Promise<DailyResult> {
-  const secret = requireDailySecret(env);
-  const orm = database(env.DB);
-  const game = await requireGame(env, orm, { playerId: player.id, day });
-  const [, , finds, [streak]] = await orm.batch([...endGameStatements(orm, game.key, now), DAILY_GAMES.finds(orm, game.key), STREAKS.of(orm, player.id)]);
-  return buildResult(env.DB, secret, game, finds, { streak: liveStreak(streak!, today), best: streak!.best_streak });
+  const check = await checkEntry(env.DB, entry);
+  return answerEntry(secret, entry, check, creditAnswerTo(orm, game.key, request.text, receivedAt));
 }
 
 /** A report from the reveal of the player's game of `request.day`, made at `now`. */
 export async function reportDailyEntry(env: DailyEnv, player: Player, request: DailyReportRequest, now: number): Promise<void> {
   const secret = requireDailySecret(env);
   const game = await requireGame(env, database(env.DB), { playerId: player.id, day: request.day });
-  await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: closedAt(game) }, now);
+  await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: game.endsAt }, now);
 }
-
-/**
- * The hourly job: ends the games left running whose clock ran out by `at`, each at its clock's end, so its date counts
- * for the player's streak (no "streak at risk" for a player who played and walked away) and it reaches the boards.
- */
-export async function endLeftGames(env: Pick<Env, "DB" | "TEST_TIME_SCALE">, at: number): Promise<number> {
-  const orm = database(env.DB);
-  const clock = phaseClock(timeScale(env));
-  const left = await DAILY_GAMES.leftRunning(orm, at - clock.length(DAILY_LENGTH_MS), LEFT_GAMES_PER_RUN);
-  for (let from = 0; from < left.length; from += LEFT_GAMES_PER_BATCH) {
-    const [first, ...rest] = left.slice(from, from + LEFT_GAMES_PER_BATCH).flatMap((game) => endGameStatements(orm, keyOf(game), clock.after(game.started_at, DAILY_LENGTH_MS)));
-    await orm.batch([first!, ...rest]);
-  }
-  return left.length;
-}
-
-const keyOf = (game: { player_id: number; daily_date: string }): GameKey => ({ playerId: game.player_id, day: dateDay(game.daily_date) });
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
 
-/** The secret that signs a reveal's receipts: a use case asks for it first, so nothing starts or ends that couldn't be revealed. */
+/** The secret that signs a reveal's receipts: a use case asks for it first, so nothing starts that couldn't be revealed. */
 const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "The Daily");
 
 /**
- * Today's Daily as the player sees it at `now`: not ready, not started, being played (with `now` as the server's
- * time, which the page sets its clock by), or ended with its result.
+ * The game as the player sees it at `now` (the server's time, which the page sets its clock by): being played, or over
+ * once its clock has run out, with its result.
  */
-async function describeToday(env: DailyEnv, secret: string, { player, today }: DailyPlayer, row: DailyWithGameRow | undefined, now: number): Promise<DailyToday> {
-  if (!row) return { status: "not_ready", day: today };
-  const game = startedGameOf(env, { playerId: player.id, day: today }, row);
-  if (!game) return { status: "not_started", day: today };
-  const finds = await DAILY_GAMES.finds(database(env.DB), game.key);
-  if (game.endedAt === null) return { status: "playing", game: await buildPlayingGame(env.DB, secret, game, finds), serverNow: now };
-  return { status: "ended", result: await buildResult(env.DB, secret, game, finds, { streak: liveStreak(player, today), best: player.best_streak }) };
+async function describeGame(env: DailyEnv, secret: string, game: StartedGame, now: number): Promise<DailyToday> {
+  const orm = database(env.DB);
+  if (now < game.endsAt) {
+    const answers = await DAILY_GAMES.answers(orm, game.key);
+    return { status: "playing", game: await buildPlayingGame(secret, game, answers), serverNow: now };
+  }
+  const [answers, streak] = await Promise.all([DAILY_GAMES.answers(orm, game.key), loadStreak(orm, game.key.playerId)]);
+  const result = await buildResult(env.DB, secret, game, answers, { streak: liveStreak(streak, game.key.day), best: streak.best });
+  return { status: "ended", result };
 }
 
 /** The player's game of the key's day, or a 404 when they haven't started it. */
 async function requireGame(env: DailyEnv, orm: Database, key: GameKey): Promise<StartedGame> {
   const [row] = await DAILY_GAMES.withDaily(orm, key);
-  const game = row ? startedGameOf(env, key, row) : null;
-  if (!game) throw new HttpError(404, "That Daily isn't started.");
-  return game;
+  if (!row || row.started_at === null) throw new HttpError(404, "That Daily isn't started.");
+  return startedGameOf(env, key, row.initials, row.started_at);
 }
 
-/** The game in the row, or null when the player hasn't started it. Its clock runs at the Worker's time scale. */
-function startedGameOf(env: DailyEnv, key: GameKey, row: DailyWithGameRow): StartedGame | null {
-  if (row.started_at === null) return null;
-  const endsAt = phaseClock(timeScale(env)).after(row.started_at, DAILY_LENGTH_MS);
-  return { key, initials: row.initials, startedAt: row.started_at, endsAt, endedAt: row.ended_at };
+/** The game started at `startedAt`: its clock runs at the Worker's time scale. */
+function startedGameOf(env: DailyEnv, key: GameKey, initials: string, startedAt: number): StartedGame {
+  return { key, initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, DAILY_LENGTH_MS) };
 }
 
-/** Credits a name found by `text` at `at` to the game: it counts once, and not once the game has ended. */
-function creditFindTo(orm: Database, key: GameKey, text: string, at: number): CreditFind {
-  return async ({ nameId }) => ((await DAILY_GAMES.addFind(orm, key, { nameId, text }, at)).length > 0 ? "counted" : "already-found");
+/** Credits an entity named by `text` at `at` to the game: it counts once. */
+function creditAnswerTo(orm: Database, key: GameKey, text: string, at: number): CreditAnswer {
+  return async ({ entityId, aliasId }) => ((await DAILY_GAMES.addAnswer(orm, key, { entityId, aliasId, entry: text }, at)).length > 0 ? "counted" : "already-found");
 }
-
-/** An ended game takes no entries, even inside its time: its count is settled. */
-const isTakingEntries = (game: StartedGame, receivedAt: number) => game.endedAt === null && receivedAt < game.endsAt;
 
 const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.day, game.key.playerId), initials: game.initials });
 
-/** When the game stopped taking entries: its clock ran out, or it was ended a moment before. */
-const closedAt = (game: StartedGame) => Math.min(game.endsAt, game.endedAt ?? game.endsAt);
+type SavedAnswer = { entityId: number; label: string; alias: string; entry: string };
 
-/** Ending a game: once, and its date counted for the streak only by the batch that ends it (streakAfterPlaying). */
-function endGameStatements(orm: Database, key: GameKey, now: number) {
-  return [DAILY_GAMES.end(orm, key, now), streakAfterPlaying(orm, key.playerId, key.day, now)] as const;
+async function buildPlayingGame(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<DailyGame> {
+  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game, answers) };
 }
 
-async function buildPlayingGame(db: D1Database, secret: string, game: StartedGame, finds: TypedFind[]): Promise<DailyGame> {
-  const found = await spellNamesFound(db, game.initials, finds);
-  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, placeOf(game), found) };
-}
-
-async function buildResult(db: D1Database, secret: string, game: StartedGame, finds: TypedFind[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
+async function buildResult(db: D1Database, secret: string, game: StartedGame, answers: SavedAnswer[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
   const [found, missed] = await Promise.all([
-    spellNamesFound(db, game.initials, finds),
-    famousMissed(db, game.initials, finds.map((find) => find.nameId)),
+    withReceipts(secret, game, answers),
+    famousMissed(db, game.initials, answers.map((answer) => answer.entityId)),
   ]);
-  return { day: game.key.day, initials: game.initials, found: await withReceipts(secret, placeOf(game), found), missed, ...streak };
+  return { day: game.key.day, initials: game.initials, found, missed, ...streak };
 }
 
-/**
- * Each name found with the receipt that reports it as one that shouldn't count: the one its live answer carried, for
- * the text the player typed (answerEntry).
- */
-async function withReceipts(secret: string, place: EntryPlace, found: (IndexedName & TypedFind)[]): Promise<FoundName[]> {
-  const kind = EntryReportKind.SHOULD_NOT_COUNT;
+/** Each entity named with the receipt that reports it as one that shouldn't count, for the text the player typed. */
+function withReceipts(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<FoundEntity[]> {
+  const place = placeOf(game);
   return Promise.all(
-    found.map(async ({ nameId, name, spelling, text }) => ({ nameId, name, spelling, receipt: await signReceipt(secret, { ...place, text: text ?? name, kind }) })),
+    answers.map(async ({ entityId, label, alias, entry }) => ({ entityId, label, alias, receipt: await signNamedReceipt(secret, { ...place, text: entry }, entityId) })),
   );
 }

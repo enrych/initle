@@ -1,7 +1,7 @@
-import type { FoundName, IndexedName } from "@initle/core/client";
+import type { FoundEntity, NamedEntity } from "@initle/core/client";
 import { type ReactNode, useState } from "react";
 import { cn } from "../ui/cn";
-import { NameDetailsPanel } from "./NameDetailsPanel";
+import { EntityDetailsPanel } from "./EntityDetailsPanel";
 import { errorMessage } from "../ui/errorMessage";
 import { toast } from "../ui/Toasts";
 import type { NotCountedEntry } from "./play-session";
@@ -10,10 +10,10 @@ import type { NotCountedEntry } from "./play-session";
 export const REPORT_NOT_SENT = "Couldn't send that report. Try again.";
 
 type Props = {
-  found: FoundName[];
+  found: FoundEntity[];
   notCounted: NotCountedEntry[];
   /** The best-known names the player didn't find. */
-  missed: IndexedName[];
+  missed: NamedEntity[];
   /** Sends the report an entry's receipt names to the game's review queue; rejects when it wasn't queued. */
   onReport: (receipt: string) => Promise<void>;
 };
@@ -28,8 +28,8 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
       <RevealList title="Your names">
         {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
         {found.map((entry) => (
-          <RevealNameRow key={entry.nameId} name={entry}>
-            <ReportButton label="Shouldn't count" text={entry.spelling} onReport={() => onReport(entry.receipt)} />
+          <RevealNameRow key={entry.entityId} name={entry}>
+            <ReportButton label="Shouldn't count" text={entry.alias} onReport={() => onReport(entry.receipt)} />
           </RevealNameRow>
         ))}
       </RevealList>
@@ -45,7 +45,7 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
       {missed.length > 0 && (
         <RevealList title="Famous ones you missed">
           {missed.map((name) => (
-            <RevealNameRow key={name.nameId} name={name} />
+            <RevealNameRow key={name.entityId} name={name} />
           ))}
         </RevealList>
       )}
@@ -68,20 +68,20 @@ const ROW_CLASS = "rounded-xl bg-bg-deep px-3 py-1.5 text-sm";
 const ROW_LINE_CLASS = "flex min-h-10 items-center justify-between gap-3";
 
 /**
- * A name as every reveal lists it: the spelling that fits the initials. Tapping it opens its details, read from the
- * server only then.
+ * An entity as every reveal lists it: the alias that fits the initials. Tapping it opens its details, its label
+ * first, read from the server only then.
  */
-export function RevealNameRow({ name, className, children }: RowProps & { name: IndexedName }) {
+export function RevealNameRow({ name, className, children }: RowProps & { name: NamedEntity }) {
   const [isOpen, setOpen] = useState(false);
   return (
     <li className={ROW_CLASS}>
       <div className={ROW_LINE_CLASS}>
         <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} className={cn("truncate text-left font-bold underline-offset-4 hover:underline", className)}>
-          {name.spelling}
+          {name.alias}
         </button>
         {children}
       </div>
-      {isOpen && <NameDetailsPanel nameId={name.nameId} />}
+      {isOpen && <EntityDetailsPanel entityId={name.entityId} />}
     </li>
   );
 }

@@ -4,9 +4,9 @@
 // limit) carries on from the first file not applied. Without a target it is a dry run: the plan only.
 import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface as createPrompt } from "node:readline/promises";
 import { and, asc, entities, entityAliases, getTableConfig, gt, isNotNull, QueryBuilder } from "@initle/db";
 import { createHash } from "node:crypto";
+import { confirmed } from "../confirm";
 import { applySql, type Database, nameOf, readRows } from "../d1";
 import { type BuiltName, readBuiltNames } from "./build";
 import { removedEntitiesSql } from "./entities-sql";
@@ -105,11 +105,4 @@ async function appliedFiles(dir: string, target: Database): Promise<Set<string>>
 function progressFile(target: Database): string {
   if (target.where === "remote" || !target.persistTo) return `applied-${target.where}.txt`;
   return `applied-local-${createHash("sha256").update(target.persistTo).digest("hex").slice(0, 8)}.txt`;
-}
-
-async function confirmed(word: string, question: string): Promise<boolean> {
-  const prompt = createPrompt({ input: process.stdin, output: process.stdout });
-  const answer = await prompt.question(`${question} Type "${word}" to confirm: `);
-  prompt.close();
-  return answer.trim() === word;
 }

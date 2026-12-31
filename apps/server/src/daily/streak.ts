@@ -1,31 +1,62 @@
-// A streak counts the consecutive dates on which a player played the Daily, each date on the player's own calendar.
-import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailyGames, eq, exists, isNotNull, isNull, lt, or, players, sql } from "@initle/db";
+// A streak counts the consecutive dates on which a player started the Daily, each date on the player's own calendar,
+// as their daily_games make it: nothing about a streak is stored.
+import { dayDate, localDay } from "@initle/core";
+import { type SQL, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /**
- * The statement that moves a player's streak on for having played the Daily of `day`, run in the batch that ends
- * their game of it: one longer when they played the day before, else back to 1. Only a game that has ended counts,
- * whatever it found. A date counts once, however often this runs for it, and an earlier date than the last one
- * played (a player who flew west) changes nothing. `now` is when the game ended: the hourly job ends a left game at its
- * clock's end, which can be before the player was last seen.
+ * A player's games as a streak: `lastRun`, the consecutive dates up to the last one played; `best`, the longest such
+ * run; `lastDailyDate`, the last date played, null before the first.
  */
-export function streakAfterPlaying(orm: Database, playerId: number, day: number, now: number) {
-  const date = dayDate(day);
-  const endedGame = new QueryBuilder()
-    .select({ one: sql`1` })
-    .from(dailyGames)
-    .where(and(eq(dailyGames.player_id, players.id), eq(dailyGames.daily_date, date), isNotNull(dailyGames.ended_at)));
-  const isDateNotCounted = or(isNull(players.last_daily_date), lt(players.last_daily_date, date));
-  const streak = sql<number>`CASE WHEN ${players.last_daily_date} = ${dayDate(day - 1)} THEN ${players.current_streak} + 1 ELSE 1 END`;
-  return orm
-    .update(players)
-    .set({ current_streak: streak, best_streak: sql`MAX(${players.best_streak}, ${streak})`, last_daily_date: date, last_seen_at: sql`MAX(${players.last_seen_at}, ${now})` })
-    .where(and(eq(players.id, playerId), isDateNotCounted, exists(endedGame)));
+export type StreakRecord = { lastRun: number; best: number; lastDailyDate: string | null };
+
+const NO_STREAK: StreakRecord = { lastRun: 0, best: 0, lastDailyDate: null };
+
+/**
+ * One row per player of `playerIds` (a subquery, or a list in brackets) who has played: player_id, last_run, best and
+ * last_daily_date. A run is a set of dates whose julian day less their place in the player's dates is the same. Reads
+ * every game of those players: about a row a day each.
+ */
+export function streaksOf(playerIds: SQL): SQL {
+  return sql`(SELECT player_id, last_date AS last_daily_date, length AS last_run, best FROM (
+      SELECT player_id, last_date, length, MAX(length) OVER (PARTITION BY player_id) AS best,
+        ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY last_date DESC) AS place
+      FROM (
+        SELECT player_id, MAX(daily_date) AS last_date, COUNT(*) AS length FROM (
+          SELECT player_id, daily_date, julianday(daily_date) - ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY daily_date) AS run
+          FROM daily_games WHERE player_id IN ${playerIds}
+        ) GROUP BY player_id, run
+      )
+    ) WHERE place = 1)`;
 }
 
-export const STREAKS = {
-  /** The player's streak as stored: a list of 1 row. */
-  of: (orm: Database, playerId: number) =>
-    orm.select({ current_streak: players.current_streak, best_streak: players.best_streak, last_daily_date: players.last_daily_date }).from(players).where(eq(players.id, playerId)),
-};
+/** The streak columns of a query that joins streaksOf as `alias`: null for a player who never played. */
+export const streakColumnsOf = (alias: string) => ({
+  last_run: sql<number | null>`${sql.raw(alias)}.last_run`.as("last_run"),
+  best: sql<number | null>`${sql.raw(alias)}.best`.as("best"),
+  last_daily_date: sql<string | null>`${sql.raw(alias)}.last_daily_date`.as("last_daily_date"),
+});
+
+export type StreakColumns = { last_run: number | null; best: number | null; last_daily_date: string | null };
+
+/** The streak a query's row with streakColumnsOf holds. */
+export const streakRecordOf = (row: StreakColumns): StreakRecord =>
+  row.last_daily_date === null ? NO_STREAK : { lastRun: row.last_run ?? 0, best: row.best ?? 0, lastDailyDate: row.last_daily_date };
+
+/** The player's streak: a list of 0 rows (never played) or 1. */
+const readStreak = (orm: Database, playerId: number) =>
+  orm.all<{ last_run: number; best: number; last_daily_date: string }>(sql`SELECT last_run, best, last_daily_date FROM ${streaksOf(sql`(${playerId})`)}`);
+
+/** The player's streak, read alone. */
+export async function loadStreak(orm: Database, playerId: number): Promise<StreakRecord> {
+  const [row] = await readStreak(orm, playerId);
+  return row ? streakRecordOf(row) : NO_STREAK;
+}
+
+/** The streak as it stands on day `today` (the player's own): it survives until the day after its last date ends. */
+export function liveStreak(streak: StreakRecord, today: number): number {
+  return streak.lastDailyDate !== null && streak.lastDailyDate >= dayDate(today - 1) ? streak.lastRun : 0;
+}
+
+/** The streak as it stands at `now` on the player's own date (their zone, not the viewer's). */
+export const streakOnOwnDate = (streak: StreakRecord, zone: string | null, now: number) => liveStreak(streak, localDay(zone, now));

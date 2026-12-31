@@ -61,7 +61,7 @@ describe("schema (#94)", () => {
     const other = (await makePlayer()).player;
     await refused("UPDATE players SET account_id = '01890000-0000-7000-8000-00000000abcd' WHERE id = ?", player.id);
     await refused("UPDATE players SET show_on_leaderboard = 2 WHERE id = ?", player.id);
-    await refused("UPDATE players SET name = 7 WHERE id = ?", player.id); // STRICT: text isn't a number
+    await refused("UPDATE players SET cur_streak = 'many' WHERE id = ?", player.id); // STRICT: text isn't a number
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, ?, 1)", player.id, player.id);
     await refused("INSERT INTO friends (player_id, friend_id, created_at) VALUES (?, 999999999, 1)", player.id);
     await refused("INSERT INTO identities (provider, subject, player_id, created_at) VALUES ('email', 'x', ?, 1)", player.id);

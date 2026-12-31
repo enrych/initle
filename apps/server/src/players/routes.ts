@@ -6,23 +6,26 @@ import { limitIp } from "../platform/rate-limits";
 import { parseBody, readJson } from "../platform/request";
 import { ctxOf, error, json } from "../platform/responses";
 import { addFriend, removeFriend } from "./friends";
-import { type Player, liveStreak, msLeftInPlayerToday, playerToday } from "./player";
+import { database } from "@initle/db/d1";
+import { liveStreak, loadStreak } from "../daily/streak";
+import { type Player, msLeftInPlayerToday, playerToday } from "./player";
 import { deleteAccount, publicProfile, rememberOpened, saveProfile } from "./players";
 import { ADD_FRIEND_INVALID, AddFriendRequest, PROFILE_INVALID, ProfileRequest } from "./requests";
 import { type PlayerEnv, findRequestPlayer, limit, mayCreate, player, requireToken, resolvePlayer } from "./resolve-player";
 
 /** The player as the app keeps it, with their own today as this request decides it, and their streak on it. */
-function meResponse(req: Request, p: Player): Me {
+async function meResponse(db: D1Database, req: Request, p: Player): Promise<Me> {
   const today = playerToday(req, p);
+  const streak = await loadStreak(database(db), p.id);
   return {
     id: p.friend_code,
     name: p.name,
     photoUrl: p.photo_url,
     today,
     msLeftToday: msLeftInPlayerToday(req, p),
-    streak: liveStreak(p, today),
-    best: p.best_streak,
-    lastDailyDay: p.last_daily_date === null ? null : dateDay(p.last_daily_date),
+    streak: liveStreak(streak, today),
+    best: streak.best,
+    lastDailyDay: streak.lastDailyDate === null ? null : dateDay(streak.lastDailyDate),
   };
 }
 
@@ -35,7 +38,7 @@ export const players = new Hono<PlayerEnv>()
     const input = parseBody(ProfileRequest, await readJson(c.req.raw), PROFILE_INVALID);
     const me = await saveProfile(c.env.DB, existing, input, mayCreate(c.env, c.req.raw));
     c.set("player", me);
-    return json(meResponse(c.req.raw, me));
+    return json(await meResponse(c.env.DB, c.req.raw, me));
   })
   // Delete my account and everything kept for it. create: false: never makes a player just to delete it.
   // `forgetToken`: the page drops this device's token and starts again as a new guest.
@@ -56,7 +59,7 @@ export const players = new Hono<PlayerEnv>()
     // for the friends list.
     ctxOf(c).waitUntil(track(c.env, whoOf(c.req.raw, me), "game_opened", {}));
     rememberOpened(c.env, ctxOf(c), c.req.raw, me);
-    return json(meResponse(c.req.raw, me));
+    return json(await meResponse(c.env.DB, c.req.raw, me));
   })
   .get("/api/players/:code{[A-Z0-9]{6,7}}", limitIp("player-lookup"), async (c) => {
     const code = c.req.param("code");

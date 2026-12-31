@@ -1,7 +1,7 @@
 import type { FriendRow } from "@initle/core/client";
 import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
-import { rankFriendsToday, todayLabel } from "./social";
+import { rankFriendsToday, scoreLabel } from "./social";
 
 export function LeaderboardRow({ rank, photoUrl, name, me, right, sub }: { rank?: number; photoUrl: string | null; name: string; me?: boolean; right: string; sub?: string }) {
   return (
@@ -28,11 +28,11 @@ export function FriendsToday({ rows, limit }: { rows: FriendRow[]; limit?: numbe
       {ranked.map((row, i) => (
         <LeaderboardRow
           key={row.id}
-          rank={row.today === null ? undefined : i + 1}
+          rank={row.score === null ? undefined : i + 1}
           photoUrl={row.photoUrl}
           name={row.name}
           me={row.me}
-          right={todayLabel(row.today)}
+          right={scoreLabel(row.score)}
           sub={row.streak > 0 ? `🔥 ${row.streak}-day streak` : undefined}
         />
       ))}

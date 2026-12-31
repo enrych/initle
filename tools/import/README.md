@@ -4,6 +4,7 @@ Fills the names data (`entity_classes`, `entities`, `entity_aliases`, `initials`
 the game before 2.0 (packs, hints, the TMDB adapter, puzzle batches) is gone.
 
 - `src/names/`: the names rules applied to Wikidata and Wikipedia, and its own command (below).
+- `src/reviews/`: the owner's decisions on players' reports (`entry_reviews`), and its own command (below).
 - `src/d1.ts`: D1 through wrangler in `apps/server` (its `wrangler.jsonc` names the database). Reads are single
   SELECTs built with Drizzle; a failed read is retried after a pause that grows. The one write is `applySql`, which
   applies a SQL file.
@@ -116,3 +117,20 @@ past the free plan's 100,000 a day.
    any manual ones).
 6. If something is wrong, restore: `pnpm --filter server exec wrangler d1 time-travel restore DB --bookmark=<bookmark>`.
 7. `names seed batches/names-<dump>` and commit the new seed.
+
+## Review queue
+
+Players report entries from a reveal: "Should count" on one that didn't, "Shouldn't count" on an entity named.
+`entry_reviews` counts them per initials, entry, reason and entity. Decide them, production unless `--local`, each
+write after a typed confirmation:
+
+- `pnpm --filter @initle/import run reviews list`: the undecided reports, the commonest first.
+- `pnpm --filter @initle/import run reviews accept <id> --entity <entities.id> --alias "Red Panda"`: a should_count
+  becomes a `manual` alias of that entity under the report's initials (the alias as it should be written: the entry
+  in other capitals or punctuation).
+- `pnpm --filter @initle/import run reviews accept <id>`: a should_not_count removes the alias its entry counted by
+  (`deleted_at`); another entity with that alias, if any, counts instead.
+- `pnpm --filter @initle/import run reviews reject <id>`: nothing changes but the decision.
+
+The change and the decision are one file, each statement guarded by the report being undecided: applied twice, the
+second does nothing.

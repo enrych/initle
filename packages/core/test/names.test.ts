@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf, soundKey } from "../src";
+import { ENTRY_MAX_LENGTH, EntryText, initialsReadings, matchKey, spellingsOf } from "../src";
 
 describe("initialsReadings: the character rules", () => {
   it("counts every word", () => {
@@ -151,18 +151,6 @@ describe("matchKey", () => {
   it("keeps digits, so typed text with digits matches no name in the index", () => {
     expect(matchKey("3 Idiots")).toBe("3idiots");
     expect(matchKey("3 Idiots")).not.toBe(matchKey("Idiots"));
-    expect(soundKey(matchKey("3 Idiots"))).not.toBe(soundKey(matchKey("Idiots")));
-  });
-});
-
-describe("soundKey", () => {
-  it("is the same for names that sound the same", () => {
-    expect(soundKey(matchKey("Robert Patinson"))).toBe(soundKey(matchKey("Robert Pattinson")));
-    expect(soundKey(matchKey("Shah Rukh Kahn"))).toBe(soundKey(matchKey("Shah Rukh Khan")));
-  });
-
-  it("differs for names that sound different", () => {
-    expect(soundKey(matchKey("Robert Pattinson"))).not.toBe(soundKey(matchKey("Robert Plant")));
   });
 });
 

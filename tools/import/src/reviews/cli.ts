@@ -1,0 +1,92 @@
+// The review queue's command: `pnpm --filter @initle/import run reviews <step>`. README.md, "Review queue", has the steps.
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { QueryBuilder, and, desc, entities, entryReviews, eq, isNull } from "@initle/db";
+import { confirmed } from "../confirm";
+import { type Database, PRODUCTION, announceReads, applySql, nameOf, readRows } from "../d1";
+import { type EntryReview, type NewAlias, acceptedSql, rejectedSql } from "./reviews-sql";
+
+const USAGE = `Usage: pnpm --filter @initle/import run reviews <step> [--local [--persist-to DIR]]
+  list                                         the undecided reports, the commonest first
+  accept <id> [--entity <entities.id> --alias "As Written"]
+                                               a should_count needs the entity it names and the alias as written
+  reject <id>`;
+/** Reports listed at once: the commonest are decided first. */
+const LISTED = 50;
+
+const { positionals, values: flags } = parseArgs({
+  allowPositionals: true,
+  options: { local: { type: "boolean" }, "persist-to": { type: "string" }, entity: { type: "string" }, alias: { type: "string" } },
+});
+const [step, id] = positionals;
+/** Production unless --local; written only after a typed confirmation. */
+const db: Database = flags.local ? { where: "local", persistTo: flags["persist-to"] ? resolve(flags["persist-to"]) : null } : PRODUCTION;
+
+async function main(): Promise<void> {
+  switch (step) {
+    case "list":
+      return listReviews();
+    case "accept":
+      return decide(acceptedSql(await readReview(), newAlias(), Date.now()));
+    case "reject":
+      return decide(rejectedSql(await readReview(), Date.now()));
+    default:
+      throw new Error(USAGE);
+  }
+}
+
+async function listReviews(): Promise<void> {
+  announceReads(db);
+  const query = new QueryBuilder()
+    .select({ id: entryReviews.id, initials: entryReviews.initials, entry: entryReviews.entry, reason: entryReviews.reason, entity_id: entryReviews.entity_id, label: entities.label, occurrences: entryReviews.occurrences })
+    .from(entryReviews)
+    .leftJoin(entities, eq(entities.id, entryReviews.entity_id))
+    .where(isNull(entryReviews.decision))
+    .orderBy(desc(entryReviews.occurrences), entryReviews.id)
+    .limit(LISTED);
+  console.table(await readRows(query, db));
+}
+
+async function readReview(): Promise<EntryReview> {
+  announceReads(db);
+  const query = new QueryBuilder()
+    .select({ id: entryReviews.id, initials: entryReviews.initials, entry: entryReviews.entry, reason: entryReviews.reason, entity_id: entryReviews.entity_id })
+    .from(entryReviews)
+    .where(and(eq(entryReviews.id, reviewId()), isNull(entryReviews.decision)));
+  const [review] = await readRows<EntryReview>(query, db);
+  if (!review) throw new Error(`No undecided report ${reviewId()}.`);
+  return review;
+}
+
+async function decide(statements: string[]): Promise<void> {
+  console.log(statements.join("\n"));
+  if (!(await confirmed("decide", `Apply this to the ${nameOf(db)} database?`))) {
+    console.log("Not confirmed; nothing applied.");
+    return;
+  }
+  // One file: wrangler applies its statements together.
+  const file = join(await mkdtemp(join(tmpdir(), "initle-review-")), "decision.sql");
+  await writeFile(file, statements.join("\n") + "\n");
+  applySql(file, db);
+}
+
+function reviewId(): number {
+  const parsed = Number(id);
+  if (!Number.isInteger(parsed) || parsed <= 0) throw new Error(USAGE);
+  return parsed;
+}
+
+/** The entity and alias a should_count is accepted as, when given. */
+function newAlias(): NewAlias | null {
+  if (flags.entity === undefined) return null;
+  const entityId = Number(flags.entity);
+  if (!Number.isInteger(entityId) || entityId <= 0 || !flags.alias) throw new Error(USAGE);
+  return { entityId, alias: flags.alias };
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

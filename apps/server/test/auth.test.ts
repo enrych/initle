@@ -7,12 +7,13 @@ import { auth } from "../src/auth/routes";
 import { confirmSignIn, linkedProviders, pageOrigin, signInWith } from "../src/auth/sign-in";
 import { MAX_FRIENDS, addFriend } from "../src/players/friends";
 import { signPlayerToken } from "../src/players/player-token";
-import { PLAYER_TOKEN_SECRET, count, countingDb, db, makePlayer, newToken, setStreak } from "./helpers";
+import { loadStreak } from "../src/daily/streak";
+import { PLAYER_TOKEN_SECRET, addStreak, count, countingDb, db, makePlayer, newToken, orm } from "./helpers";
 
 const hasPlayer = async (id: number) => (await count("players", "id = ?", id)) === 1;
 const friendIds = async (id: number) =>
   (await db.prepare("SELECT friend_id FROM friends WHERE player_id = ? ORDER BY created_at, friend_id").bind(id).all<{ friend_id: number }>()).results.map((r) => r.friend_id);
-const streakOf = (id: number) => db.prepare("SELECT current_streak c, best_streak b, last_daily_date d FROM players WHERE id = ?").bind(id).first();
+const streakOf = (id: number) => loadStreak(orm, id);
 
 /** `n` new players made `playerId`'s friends (both ways), the first `n` minutes after `from` ms. */
 async function befriendNew(playerId: number, n: number, from: number) {
@@ -99,14 +100,14 @@ describe("signInWith", () => {
     const guest = await makePlayer("Guest");
     const pal = await makePlayer("Pal");
     const day = dateDay("2026-12-10");
-    await setStreak(home.player.id, 1, 4, day);
-    await setStreak(guest.player.id, 2, 2, day + 1);
+    await addStreak(home.player.id, day, 1, 4);
+    await addStreak(guest.player.id, day + 1, 2);
     await db.prepare("INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, updated_at) VALUES ('https://fcm.googleapis.com/x8', ?, 'k', 'a', 1)").bind(guest.player.id).run();
     await db.prepare("INSERT INTO room_invites (id, room_code, inviter_id, invitee_id, created_at) VALUES ('0123456789abcdef0808', 'BCDF', ?, ?, 1)").bind(pal.player.id, guest.player.id).run();
 
     await signInAndConfirm("sub-8", guest);
 
-    expect(await streakOf(home.player.id)).toEqual({ c: 1, b: 4, d: "2026-12-10" });
+    expect(await streakOf(home.player.id)).toEqual({ lastRun: 1, best: 4, lastDailyDate: "2026-12-10" });
     for (const [table, col] of [["push_subscriptions", "player_id"], ["room_invites", "invitee_id"]]) {
       expect(await count(table!, `${col} = ?`, guest.player.id)).toBe(0);
       expect(await count(table!, `${col} = ?`, home.player.id)).toBe(0);
@@ -305,11 +306,11 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
   async function guestWithProgressBack(sub: string) {
     const home = await makePlayer("Home");
     await signIn(home, sub);
-    await setStreak(home.player.id, 3, 5, dateDay("2026-12-24"));
+    await addStreak(home.player.id, dateDay("2026-12-24"), 3, 5);
     const guest = await makePlayer("Guest");
     const pal = await makePlayer("Pal");
     await addFriend(db, guest.player, pal.player.friend_code);
-    await setStreak(guest.player.id, 2, 2, dateDay("2026-12-10"));
+    await addStreak(guest.player.id, dateDay("2026-12-10"), 2);
     const back = await signInThroughGoogle(guest, sub);
     return { home, guest, pal, ...back };
   }
@@ -337,7 +338,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     expect(await profileOf("sub-31")).toEqual(SAVED_PROFILE);
 
     const busy = await makePlayer("Busy");
-    await setStreak(busy.player.id, 1, 1, dateDay("2026-12-10"));
+    await addStreak(busy.player.id, dateDay("2026-12-10"), 1);
     const busyBack = await signInThroughGoogle(busy, "sub-new-32");
     expect(busyBack).toMatchObject({ result: "ok", pending: null });
     expect(await signedInAs(busyBack.signedIn)).toBe(busy.player.account_id);
@@ -370,7 +371,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     expect(await profileOf("sub-37")).toEqual({ email: null, name: null, picture_url: null });
 
     const guest = await makePlayer("Guest again");
-    await setStreak(guest.player.id, 1, 1, dateDay("2026-12-10"));
+    await addStreak(guest.player.id, dateDay("2026-12-10"), 1);
     const back = await signInThroughGoogle(guest, "sub-37");
     expect(back.result).toBe("confirm");
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, back.pending)).status).toBe(200);
@@ -409,7 +410,7 @@ describe("merging a guest that has progress waits for the player's yes (#172)", 
     expect((await ask("POST", "/api/auth/google/confirm", guest.token, pending)).status).toBe(410);
     expect(await hasPlayer(guest.player.id)).toBe(true);
     expect(await count("friends", "player_id = ?", guest.player.id)).toBe(1);
-    expect(await streakOf(guest.player.id)).toEqual({ c: 2, b: 2, d: "2026-12-10" });
+    expect(await streakOf(guest.player.id)).toEqual({ lastRun: 2, best: 2, lastDailyDate: "2026-12-10" });
     expect(await linkedProviders(db, guest.player)).toEqual([]);
   });
 

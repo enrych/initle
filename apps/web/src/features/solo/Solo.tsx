@@ -1,4 +1,4 @@
-import { DEFAULT_ROUNDS_SETTINGS, ENTRY_NOT_CHECKED, SECOND_MS, type IndexedName, type NameId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -90,7 +90,7 @@ function SoloSetup({ durationMs, onDurationChange, onStarted }: { durationMs: Ro
 
 /** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
 function SoloGameScreen({ game, clockOffset, onTimeUp }: Pick<RunningGame, "game" | "clockOffset"> & { onTimeUp: (entries: PlayEntry[]) => void }) {
-  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundNameIds: nameIdsOf(foundEntries(entries)) }));
+  const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundEntityIds: entityIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
   const entries = useRef(play.entries);
@@ -134,12 +134,12 @@ function SoloReveal({ game, leastClockOffset, entries, onPlayAgain }: { game: So
  * The famous names the player missed, asked for once the game has surely ended on the server (which refuses the
  * reveal a moment early); null until they arrive. A failure leaves the list out.
  */
-function useMissedNames(game: SoloGame, leastClockOffset: number, found: IndexedName[]): IndexedName[] | null {
-  const [missed, setMissed] = useState<IndexedName[] | null>(null);
+function useMissedNames(game: SoloGame, leastClockOffset: number, found: NamedEntity[]): NamedEntity[] | null {
+  const [missed, setMissed] = useState<NamedEntity[] | null>(null);
   const hasEndedOnServer = useDeadlinePassed(game.endsAt, leastClockOffset);
   useEffect(() => {
     if (!hasEndedOnServer) return;
-    loadSoloReveal({ token: game.token, foundNameIds: nameIdsOf(found) })
+    loadSoloReveal({ token: game.token, foundEntityIds: entityIdsOf(found) })
       .then((reveal) => setMissed(reveal.missed))
       .catch((e: unknown) => {
         toast(errorMessage(e, "Couldn't load the names you missed."), "bad");
@@ -149,4 +149,4 @@ function useMissedNames(game: SoloGame, leastClockOffset: number, found: Indexed
   return missed;
 }
 
-const nameIdsOf = (names: readonly IndexedName[]): NameId[] => names.map((name) => name.nameId);
+const entityIdsOf = (names: readonly NamedEntity[]): EntityId[] => names.map((name) => name.entityId);

@@ -1,7 +1,7 @@
 // Runs once before the projects' webServers start their Workers: builds the web app, and gives every Worker
 // configuration a fresh local D1 (migrated, seeded) and its settings file. Returns the teardown that fails the run on
 // any 5xx in the Workers' logs.
-import { uuidv7 } from "@initle/core";
+import { dateDay, dayDate, uuidv7 } from "@initle/core";
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -63,19 +63,17 @@ function newVapidKeys() {
 const buildWebApp = () => run("apps/web", ["exec", "vite", "build"]);
 
 /**
- * Each Worker's settings file and local state: the schema as the deploy creates it, the names seed, the playable
- * initials built from it and the Dailies around TEST_NOW picked from those (no cron runs here to do either), migrated
- * once and copied.
+ * Each Worker's settings file and local state: the schema as the deploy creates it and the names seed, migrated once
+ * and copied. The default Worker's seeded players come with the Dailies their streaks were played on.
  */
 async function prepareDatabases(settings: Record<WorkerName, Settings>) {
   for (const name of WORKER_NAMES) writeSettingsFile(name, settings[name]);
   await wrangler(["d1", "migrations", "apply", "DB", ...localState("default")]);
   await wrangler(["d1", "execute", "DB", ...localState("default"), "--file", NAMES_SEED]);
-  await run("apps/server", ["exec", "tsx", "scripts/rebuild-playable-initials.ts", "--persist-to", localStateDirectory("default")]);
-  await run("apps/server", ["exec", "tsx", "scripts/pick-dailies-ahead.ts", "--persist-to", localStateDirectory("default"), "--at", TEST_NOW]);
   for (const name of WORKER_NAMES) if (name !== "default") cpSync(`${workerDir("default")}/state`, `${workerDir(name)}/state`, { recursive: true });
   await wrangler(["d1", "execute", "DB", ...localState("maintenance"), "--command", maintenancePlayerSeed()]);
-  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", Object.values(SEEDED_PLAYERS).map(playerSeed).join(" ")]);
+  const players = Object.values(SEEDED_PLAYERS);
+  await wrangler(["d1", "execute", "DB", ...localState("default"), "--command", [...streakDates(players).map(dailySeed), ...players.map(playerSeed)].join(" ")]);
 }
 
 function writeSettingsFile(name: WorkerName, settings: Settings) {
@@ -103,15 +101,37 @@ function playerSeed(player: SeededPlayer) {
   const tokenHash = createHash("sha256").update(player.token).digest("hex");
   const now = Date.now();
   const accountId = uuidv7(now);
-  const { days, lastDailyDate } = player.streak ?? { days: 0, lastDailyDate: null };
   const text = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
+  const games = datesPlayed(player).map(
+    (date) => `INSERT INTO daily_games (player_id, daily_date, started_at) SELECT id, '${date}', ${Date.parse(`${date}T00:00:00Z`)} FROM players WHERE account_id = '${accountId}';`,
+  );
   // players.avatar is NOT NULL until #156 drops it; nothing reads it.
   return (
-    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, current_streak, best_streak, last_daily_date, created_at, last_seen_at) " +
-    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${days}, ${days}, ${text(lastDailyDate)}, ${now}, ${now}); ` +
-    `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}';`
+    "INSERT INTO players (account_id, friend_code, name, avatar, time_zone, created_at, last_seen_at) " +
+    `VALUES ('${accountId}', '${player.friendCode}', '${player.name}', '', ${text(player.timeZone)}, ${now}, ${now}); ` +
+    `INSERT INTO devices (token_hash, player_id, created_at) SELECT '${tokenHash}', id, ${now} FROM players WHERE account_id = '${accountId}'; ` +
+    games.join(" ")
   );
 }
+
+/** The dates of a seeded player's streak: its days, up to the last. */
+function datesPlayed({ streak }: SeededPlayer): string[] {
+  if (streak === null) return [];
+  const lastDay = dateDay(streak.lastDailyDate);
+  return Array.from({ length: streak.days }, (_, k) => dayDate(lastDay - streak.days + 1 + k));
+}
+
+const streakDates = (players: SeededPlayer[]) => [...new Set(players.flatMap(datesPlayed))];
+
+/**
+ * The Daily of `date`, as the Worker's draw would mark it: playable initials (enough well-known entities, by the
+ * settings) not yet a Daily, the first by id so every run plays the same.
+ */
+const dailySeed = (date: string) =>
+  `UPDATE initials SET daily_date = '${date}' WHERE id = (SELECT i.id FROM initials i WHERE i.daily_date IS NULL AND ` +
+  "(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id WHERE a.initials_id = i.id " +
+  "AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
+  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known') ORDER BY i.id LIMIT 1);";
 
 const exec = promisify(execFile);
 

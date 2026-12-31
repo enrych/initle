@@ -13,8 +13,8 @@ type EntryReport = { receipt: string; place: EntryPlace; endsAt: number };
 
 /**
  * How long after a game ends its entries may still be reported: time to read the reveal. A receipt is not used up by
- * a report, so until then one account can add at most the report rate limit's budget a minute to the counts of texts
- * it really entered under initials it was served.
+ * a report, so until then one account can add at most the report rate limit's budget a minute to the occurrences of
+ * texts it really entered under initials it was served.
  */
 const REPORT_WINDOW_MS = HOUR_MS;
 
@@ -31,6 +31,5 @@ export function requireGameOver(endsAt: number, now: number): void {
 export async function reportEntry(db: D1Database, secret: string, report: EntryReport, now: number): Promise<void> {
   requireGameOver(report.endsAt, now);
   if (now >= report.endsAt + REPORT_WINDOW_MS) throw new HttpError(409, "Reports on that game are closed.");
-  const receipt = await readReceipt(secret, report.receipt, report.place);
-  await recordReport(db, receipt.kind, { initials: receipt.initials, text: receipt.text }, now);
+  await recordReport(db, await readReceipt(secret, report.receipt, report.place));
 }

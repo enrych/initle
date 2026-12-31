@@ -5,17 +5,16 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { rebuildPlayableInitialsIfAsked } from "../src/names/playable-initials";
 import { NO_INITIALS_YET } from "../src/names/initials-draw";
 import { BACK_SOON } from "../src/platform/maintenance";
 import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
-import { addName, countingDb, db, newToken } from "./helpers";
+import { addEntity, countingDb, db, newToken, setSetting } from "./helpers";
 
 const START = Date.parse("2026-12-28T10:00:00.000Z");
 const ROUND_MS = 60_000;
-/** Three names each, most famous first; the room's games draw from the first three, the fourth is today's Daily. */
+/** Three entities each, most viewed first; the room's games draw from the first three, the fourth is today's Daily. */
 const NAMES_BY_INITIALS: Record<string, string[]> = {
   BB: ["Breaking Bad", "Big Bang", "Bugs Bunny"],
   SM: ["Steve Martin", "Spider Man", "Sailor Moon"],
@@ -25,9 +24,8 @@ const NAMES_BY_INITIALS: Record<string, string[]> = {
 const DAILY_INITIALS = "DV";
 /** In alphabetical order. */
 const GAME_INITIALS = ["BB", "KP", "SM"];
-/** A near-certain misspelling of each initials' best-known name. */
+/** A near-certain misspelling of each initials' best-known label. */
 const MISSPELT: Record<string, string> = { BB: "Breakng Bad", SM: "Steve Martn", KP: "Katy Pery" };
-const FIRST_WIKIDATA_ID = 3_100_000_000;
 const SECRET = "test-room-secret";
 /** A receipt, as an entry's reply carries it: opaque here. */
 const RECEIPT = expect.any(String);
@@ -43,7 +41,8 @@ type RoomInternals = {
   onClose: (conn: unknown) => Promise<void>;
 };
 
-const nameIds: Record<string, number> = {};
+const entityIds: Record<string, number> = {};
+const named = (label: string) => ({ entityId: entityIds[label], label, alias: label });
 let rooms = 0;
 
 /** A socket as the Room sees it: what it was sent, and its state (its seat once joined). */
@@ -162,18 +161,16 @@ function deadlineOf(room: RoomInternals): number {
 }
 
 const roundInitials = (room: RoomInternals) => (room.state.phase === "round" || room.state.phase === "reveal" ? room.state.round.initials : null);
-/** A name for the round being played, by its rank under its initials (0: the most famous). */
+/** A label for the round being played, by its rank under its initials (0: the best known). */
 const nameFor = (room: RoomInternals, rank: number) => NAMES_BY_INITIALS[roundInitials(room)!]![rank]!;
 
-const reviews = async () => (await db.prepare("SELECT kind, initials, text, count FROM entry_reviews ORDER BY kind, text").all()).results;
+const reviews = async () => (await db.prepare("SELECT reason, initials, entry, entity_id, occurrences FROM entry_reviews ORDER BY reason, entry").all()).results;
 
 beforeAll(async () => {
-  let rank = 0;
-  for (const list of Object.values(NAMES_BY_INITIALS))
-    for (const [place, name] of list.entries()) nameIds[name] = await addName(FIRST_WIKIDATA_ID + rank++, name, (list.length - place) * 1000);
-  await db.prepare("UPDATE name_settings SET well_known_fame = 1, min_well_known = 3, playable_rebuilt_at = NULL").run();
-  await rebuildPlayableInitialsIfAsked(db, START);
-  await db.prepare("INSERT INTO dailies (daily_date, initials) VALUES (?, ?)").bind(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS).run();
+  for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000);
+  await setSetting("well_known_min_views", 1);
+  await setSetting("playable_min_well_known", 3);
+  await db.prepare("UPDATE initials SET daily_date = ? WHERE initials = ?").bind(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS).run();
 });
 
 beforeEach(() => {
@@ -231,7 +228,7 @@ describe("an entry", () => {
       const name = nameFor(room, 0);
       await enter(room, ben, name.toLowerCase());
       await enter(room, ben, name);
-      const found = { nameId: nameIds[name], name, spelling: name };
+      const found = named(name);
       expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...found }, { result: "already_found", ...found }]);
       expect(room.state.phase === "round" && room.state.round.finds).toEqual({ [ben.seatId()]: [found] });
       for (const other of [ana, cy]) expect(JSON.stringify(other.sent)).not.toContain(name);
@@ -250,7 +247,7 @@ describe("an entry", () => {
     });
   });
 
-  it("that is no name is not counted: queued for review, told to the typist alone, and the room neither saves nor shows it", async () => {
+  it("that is no alias is not counted: told to the typist alone, and the room neither saves nor shows it", async () => {
     await inRoom(async (room, { ana, ben, cy }) => {
       await startGame(room, ana);
       const before = room.state;
@@ -259,7 +256,7 @@ describe("an entry", () => {
       expect(ben.replies()).toEqual([{ result: "not_counted", receipt: RECEIPT }]);
       expect(room.state).toBe(before);
       expect([ana.sent.length, cy.sent.length]).toEqual(sentToOthers);
-      expect(await reviews()).toEqual([{ kind: "not_counted", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 }]);
+      expect(await reviews()).toEqual([]);
     });
   });
 
@@ -313,8 +310,8 @@ describe("a round's deadline", () => {
       await Promise.all([entry, alarm]);
       expect(room.state.phase).toBe("reveal");
       if (room.state.phase !== "reveal") return;
-      expect(room.state.round.names).toEqual([{ nameId: nameIds[name], name, spelling: name, finderIds: [ben.seatId()], points: 3 }]);
-      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[name], name, spelling: name }]);
+      expect(room.state.round.names).toEqual([{ ...named(name), finderIds: [ben.seatId()], points: 3 }]);
+      expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...named(name) }]);
     });
   });
 
@@ -370,8 +367,8 @@ describe("a round's deadline", () => {
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       expect(room.state.phase === "reveal" && room.state.round.misses).toEqual([
-        { nameId: nameIds[first!], name: first, spelling: first },
-        { nameId: nameIds[third!], name: third, spelling: third },
+        named(first!),
+        named(third!),
       ]);
     });
   });
@@ -436,23 +433,23 @@ describe("a reveal", () => {
       expect(await report(room, seats.ben, notCounted!)).toEqual(ACCEPTED);
       expect(await report(room, seats.cy, found!)).toEqual(ACCEPTED);
       expect(await reviews()).toEqual([
-        { kind: "should_count", initials: roundInitials(room), text: "zq xvkjqwzp", count: 1 },
-        { kind: "should_not_count", initials: roundInitials(room), text: nameFor(room, 0).toLowerCase(), count: 1 },
+        { reason: "should_count", initials: roundInitials(room), entry: "zq xvkjqwzp", entity_id: null, occurrences: 1 },
+        { reason: "should_not_count", initials: roundInitials(room), entry: nameFor(room, 0).toLowerCase(), entity_id: entityIds[nameFor(room, 0)], occurrences: 1 },
       ]);
     });
   });
 
-  it("reports a name found by the text its typist typed, not the name it counted as", async () => {
+  it("reports an entity named by the text its typist typed, not the label it counted as", async () => {
     await inRoom(async (room, seats) => {
       await startGame(room, seats.ana);
       const typed = `${nameFor(room, 0)}!`;
       await enter(room, seats.ben, typed);
-      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, nameId: nameIds[nameFor(room, 0)], name: nameFor(room, 0), spelling: nameFor(room, 0) }]);
+      expect(seats.ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...named(nameFor(room, 0)) }]);
       const [found] = seats.ben.replies().map((reply) => ("receipt" in reply ? reply.receipt : ""));
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       expect(await report(room, seats.ben, found!)).toEqual(ACCEPTED);
-      expect(await reviews()).toEqual([{ kind: "should_not_count", initials: roundInitials(room), text: typed.toLowerCase(), count: 1 }]);
+      expect(await reviews()).toEqual([{ reason: "should_not_count", initials: roundInitials(room), entry: typed.toLowerCase(), entity_id: entityIds[nameFor(room, 0)], occurrences: 1 }]);
     });
   });
 
@@ -549,9 +546,9 @@ describe("the game's seats", () => {
       expect(room.state.players[dee.seatId()]!.connected).toBe(false);
       const back = await join(room, "dee-again", token);
       expect(back.seatId()).toBe(dee.seatId());
-      expect(back.ofType("view").at(-1)!.view.round!.myFinds).toEqual([{ nameId: nameIds[name], name, spelling: name }]);
+      expect(back.ofType("view").at(-1)!.view.round!.myFinds).toEqual([named(name)]);
       await enter(room, back, name);
-      expect(back.replies()).toEqual([{ result: "already_found", nameId: nameIds[name], name, spelling: name }]);
+      expect(back.replies()).toEqual([{ result: "already_found", ...named(name) }]);
       vi.setSystemTime(deadlineOf(room));
       await room.onAlarm();
       expect(room.state.players[dee.seatId()]!.score).toBe(4);
