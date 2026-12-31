@@ -1,7 +1,7 @@
-// The Daily's global board at 10,000 games of one date (#192, #272): a game's score is its count of daily_answers,
-// counted per read, so the top reads every game of the date and its answers, off their indexes, never a scan of other
-// dates; the cached board makes that a read every 10 s, not per view. Rows read, not time, is asserted: it is the same
-// on any machine. The plans and costs are printed for the PR.
+// The Daily's global board at 10,000 games of one date (#192, #272): a game's score is its count of daily_answers of
+// live entities, counted per read, so the top reads every game of the date and its answers, off their indexes, never a
+// scan of other dates; the cached board makes that a read every 10 s, not per view. Rows read, not time, is asserted:
+// it is the same on any machine. The plans and costs are printed for the PR.
 import { DAILY_LENGTH_MS, dateDay } from "@initle/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { forgetBoards, globalBoard } from "../src/daily/boards";
@@ -23,8 +23,11 @@ const FRIEND_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const FIRST_ID = 5_000_000;
 /** An index seek reads about an index entry and a row per row it yields. */
 const READS_PER_ROW = 3;
-/** Scoring reads each game of the date and each of its answers once, off their indexes: a little over a row each. */
-const READS_PER_SCORED_ROW = 1.5;
+/**
+ * Scoring reads each game of the date once, and each of its answers and that answer's entity (is it still live?),
+ * off their indexes: a little over two rows per answer.
+ */
+const READS_PER_SCORED_ROW = 2.5;
 
 /** The k-th game's score: falls with k, while its start rises, so the k-th game is k+1st on the board. */
 const scoreOf = (k: number) => ENTITIES - Math.floor((k * ENTITIES) / GAMES);

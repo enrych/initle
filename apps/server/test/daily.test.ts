@@ -4,9 +4,10 @@
 import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, signJson } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { forgetBoards } from "../src/daily/boards";
 import { startDailyGame } from "../src/daily/daily";
+import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
 import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, setSetting, tokenOf } from "./helpers";
@@ -465,6 +466,21 @@ describe("the boards", () => {
     expect(board.me.rank).toBe(board.top.findIndex((row: { me: boolean }) => row.me) + 1);
   });
 
+  it("leave out an entity deleted since it was named: from the reveal, the score and the boards", async () => {
+    const pia = await newPlayer("Pia");
+    const removed = entityIds["Bugs Bunny"]!;
+    await started(pia.as);
+    await enter(pia.as, "Bugs Bunny");
+    await enter(pia.as, "Breaking Bad");
+    vi.setSystemTime(endsAt(START));
+    await db.prepare("UPDATE entities SET deleted_at = ? WHERE id = ?").bind(START, removed).run();
+    onTestFinished(async () => void (await db.prepare("UPDATE entities SET deleted_at = NULL WHERE id = ?").bind(removed).run()));
+    expect((await ended(pia.as)).found).toEqual(found("Breaking Bad"));
+    expect(Object.fromEntries((await call("GET", "/api/friends", pia.as)).body.players.map((row: { name: string; score: number | null }) => [row.name, row.score]))).toEqual({ Pia: 1 });
+    forgetBoards();
+    expect((await call("GET", "/api/leaderboard", pia.as)).body).toMatchObject({ me: { score: 1 } });
+  });
+
   it("list the longest streaks alive, each with its best", async () => {
     const lea = await newPlayer("Lea");
     for (const day of [TODAY - 6, TODAY - 5, TODAY - 4, TODAY - 3, TODAY - 2, TODAY - 1]) await addDailyGame(lea.player.id, day);
@@ -473,6 +489,17 @@ describe("the boards", () => {
     forgetBoards();
     const streaks = (await call("GET", "/api/leaderboard", lea.as)).body.streaks.filter((row: { name: string }) => ["Lea", "Gus"].includes(row.name));
     expect(streaks.map((row: { name: string; streak: number; best: number; me: boolean }) => [row.name, row.streak, row.best, row.me])).toEqual([["Lea", 6, 6, true]]);
+  });
+});
+
+// retry: the limiter counts in fixed windows, so a run that crosses into the next one sees a fresh budget.
+describe("the rate limit", { retry: 1 }, () => {
+  it("holds an account's reads of its Daily and its games to the play budget", async () => {
+    const { as } = await newPlayer();
+    await started(as);
+    for (let sent = 0; sent < BUDGETS.PLAY_LIMITER.limit - 1; sent++) expect((await (sent % 2 ? today(as) : gameOf(as))).status).toBe(200);
+    expect(await today(as)).toEqual({ status: 429, body: { error: "Too many requests. Take a breath and try again in a minute." } });
+    expect((await gameOf(as)).status).toBe(429);
   });
 });
 

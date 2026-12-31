@@ -135,6 +135,25 @@ describe("a Daily's draw", () => {
     expect(dailies!.n).toBe(1);
   });
 
+  it("draws again when another date takes the drawn initials first", async () => {
+    const date = dayDate(TODAY);
+    const otherDate = dayDate(TODAY + 5);
+    // A D1 on which, just before this draw marks its initials, another date's draw takes them.
+    let batches = 0;
+    const racing = {
+      prepare: (query: string) => db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        if (++batches === 2) await setDailyDate("AB", otherDate);
+        return db.batch(statements);
+      },
+    } as unknown as D1Database;
+    const drawn = await findOrDrawDaily(racing, date, inTurn([0]));
+    expect(drawn).not.toBeNull();
+    expect(drawn).not.toBe("AB");
+    expect(await dailyDateOf(drawn!)).toBe(date);
+    expect(await dailyDateOf("AB")).toBe(otherDate);
+  });
+
   it("is none while nothing is playable, and is drawn once something is", async () => {
     await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
     expect(await findOrDrawDaily(db, dayDate(TODAY))).toBeNull();

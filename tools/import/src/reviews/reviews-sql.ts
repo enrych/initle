@@ -1,7 +1,7 @@
 // A decision on a player's report, as SQL for wrangler: the change to the names data and the decision in one file,
 // each statement guarded by the report being undecided, so a file applied twice changes nothing the second time.
-import { matchKey, spellingsOf } from "@initle/core";
-import { type EntryReviewDecision, type EntryReviewReason, sql } from "@initle/db";
+import { EntryReportKind, matchKey, spellingsOf } from "@initle/core";
+import { type EntryReviewDecision, type EntryReviewReason, EntitySource, type SQL, sql } from "@initle/db";
 import { statement } from "../sql-literals";
 
 /** A report as the queue holds it. `entity_id`: the entity a should_not_count's entry was credited as. */
@@ -15,12 +15,17 @@ export type NewAlias = { entityId: number; alias: string };
  * should_not_count removes the alias its entry was credited by.
  */
 export function acceptedSql(review: EntryReview, newAlias: NewAlias | null, at: number): string[] {
-  const change = review.reason === "should_count" ? addedAliasSql(review, requireNewAlias(review, newAlias)) : [removedAliasSql(review, at)];
-  return [...change, decisionSql(review, "accepted", at)];
+  if (review.reason === EntryReportKind.SHOULD_COUNT) {
+    const alias = requireNewAlias(review, newAlias);
+    // Only as a live entity: as a removed one, nothing changes and the report stays undecided.
+    const isAcceptable = sql`${isUndecided(review)} AND EXISTS (SELECT 1 FROM live_entities WHERE id = ${alias.entityId})`;
+    return [...addedAliasSql(review, alias, isAcceptable), decisionSql(review, "accepted", at, isAcceptable)];
+  }
+  return [removedAliasSql(review, at), decisionSql(review, "accepted", at, isUndecided(review))];
 }
 
 /** Reject a report: the names data stays as it is. */
-export const rejectedSql = (review: EntryReview, at: number): string[] => [decisionSql(review, "rejected", at)];
+export const rejectedSql = (review: EntryReview, at: number): string[] => [decisionSql(review, "rejected", at, isUndecided(review))];
 
 const isUndecided = (review: EntryReview) => sql`EXISTS (SELECT 1 FROM entry_reviews WHERE id = ${review.id} AND decision IS NULL)`;
 const initialsIdOf = (review: EntryReview) => sql`(SELECT id FROM initials WHERE initials = ${review.initials})`;
@@ -32,18 +37,18 @@ function requireNewAlias(review: EntryReview, newAlias: NewAlias | null): NewAli
   return newAlias;
 }
 
-/** The alias, under the report's initials: a set no alias had before is added to initials first. */
-function addedAliasSql(review: EntryReview, { entityId, alias }: NewAlias): string[] {
-  const initialsRow = statement(sql`INSERT INTO initials (initials) SELECT ${review.initials} WHERE ${isUndecided(review)} ON CONFLICT (initials) DO NOTHING`);
-  return [initialsRow, aliasRowSql(review, entityId, alias)];
-}
-
-function aliasRowSql(review: EntryReview, entityId: number, alias: string): string {
-  return statement(
+/**
+ * The alias, under the report's initials: a set no alias had before is added to initials first. An alias the import
+ * had and later removed comes back as the owner's, so the next import, which removes only its own, leaves it.
+ */
+function addedAliasSql(review: EntryReview, { entityId, alias }: NewAlias, isAcceptable: SQL): string[] {
+  const initialsRow = statement(sql`INSERT INTO initials (initials) SELECT ${review.initials} WHERE ${isAcceptable} ON CONFLICT (initials) DO NOTHING`);
+  const aliasRow = statement(
     sql`INSERT INTO entity_aliases (entity_id, alias, initials_id, match_key, source)
-      SELECT ${entityId}, ${alias}, ${initialsIdOf(review)}, ${matchKey(alias)}, 'manual' WHERE ${isUndecided(review)}
-      ON CONFLICT (entity_id, initials_id, match_key) DO UPDATE SET deleted_at = NULL`,
+      SELECT ${entityId}, ${alias}, ${initialsIdOf(review)}, ${matchKey(alias)}, ${EntitySource.MANUAL} WHERE ${isAcceptable}
+      ON CONFLICT (entity_id, initials_id, match_key) DO UPDATE SET alias = excluded.alias, source = excluded.source, deleted_at = NULL`,
   );
+  return [initialsRow, aliasRow];
 }
 
 function removedAliasSql(review: EntryReview, at: number): string {
@@ -54,5 +59,5 @@ function removedAliasSql(review: EntryReview, at: number): string {
   );
 }
 
-const decisionSql = (review: EntryReview, decision: EntryReviewDecision, at: number) =>
-  statement(sql`UPDATE entry_reviews SET decision = ${decision}, reviewed_at = ${at} WHERE id = ${review.id} AND decision IS NULL`);
+const decisionSql = (review: EntryReview, decision: EntryReviewDecision, at: number, isAcceptable: SQL) =>
+  statement(sql`UPDATE entry_reviews SET decision = ${decision}, reviewed_at = ${at} WHERE id = ${review.id} AND ${isAcceptable}`);

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { QueryBuilder, and, desc, entities, entryReviews, eq, isNull } from "@initle/db";
+import { QueryBuilder, and, desc, entities, entryReviews, eq, isNull, liveEntities } from "@initle/db";
 import { confirmed } from "../confirm";
 import { type Database, PRODUCTION, announceReads, applySql, nameOf, readRows } from "../d1";
 import { type EntryReview, type NewAlias, acceptedSql, rejectedSql } from "./reviews-sql";
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
     case "list":
       return listReviews();
     case "accept":
-      return decide(acceptedSql(await readReview(), newAlias(), Date.now()));
+      return decide(acceptedSql(await readReview(), await requireLiveEntity(newAlias()), Date.now()));
     case "reject":
       return decide(rejectedSql(await readReview(), Date.now()));
     default:
@@ -58,6 +58,14 @@ async function readReview(): Promise<EntryReview> {
   const [review] = await readRows<EntryReview>(query, db);
   if (!review) throw new Error(`No undecided report ${reviewId()}.`);
   return review;
+}
+
+/** The alias a should_count is accepted as, refused when its entity is removed or was never there. */
+async function requireLiveEntity(alias: NewAlias | null): Promise<NewAlias | null> {
+  if (alias === null) return null;
+  const [entity] = await readRows<{ id: number }>(new QueryBuilder().select({ id: liveEntities.id }).from(liveEntities).where(eq(liveEntities.id, alias.entityId)), db);
+  if (!entity) throw new Error(`No live entity ${alias.entityId}.`);
+  return alias;
 }
 
 async function decide(statements: string[]): Promise<void> {

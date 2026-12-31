@@ -1,7 +1,7 @@
 -- Initle 2.0's game on the names data (#82, #272): the owner's settings, the review queue of players' reports, and
 -- each player's Daily games with the entities they named.
 --
--- Expand only: new tables and one new index. The Worker still running during the deploy never names any of them, and
+-- Expand only: new tables, one new index and the live views. The Worker still running during the deploy never names any of them, and
 -- this release never writes the old streak columns of players (#156 drops them): streaks are counted from daily_games.
 
 -- The owner's settings, one row each, edited in the D1 console. The Worker declares every setting with its type and
@@ -64,6 +64,17 @@ CREATE TABLE daily_answers (
   FOREIGN KEY (player_id, daily_date) REFERENCES daily_games(player_id, daily_date) ON DELETE CASCADE,
   FOREIGN KEY (alias_id, entity_id) REFERENCES entity_aliases(id, entity_id) ON DELETE RESTRICT
 ) STRICT, WITHOUT ROWID;
+
+-- The one definition of an entity that counts: not removed. live_entity_aliases (0030) is made again on it, so an
+-- alias counts only while it and its entity are live, and the rule is written once. Views only: the Worker still
+-- running during the deploy reads neither.
+CREATE VIEW live_entities AS
+SELECT id, source, wikidata_id, label, description, class_id, wikipedia_views FROM entities WHERE deleted_at IS NULL;
+DROP VIEW live_entity_aliases;
+CREATE VIEW live_entity_aliases AS
+SELECT entity_aliases.id, entity_aliases.entity_id, entity_aliases.alias, entity_aliases.initials_id, entity_aliases.match_key, entity_aliases.source
+FROM entity_aliases JOIN live_entities ON live_entities.id = entity_aliases.entity_id
+WHERE entity_aliases.deleted_at IS NULL;
 
 -- "Famous ones you missed": the best-known entities of some initials are found by walking entities from the most
 -- viewed down (names/entity-queries.ts).

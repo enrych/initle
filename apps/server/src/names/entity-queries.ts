@@ -1,6 +1,6 @@
 // Every game read of the names data (entities, entity_aliases, initials). Aliases are read only through
 // live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts checks the plans.
-import { type SQL, and, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntityAliases, ne, or, sql } from "@initle/db";
+import { type SQL, and, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import type { GameSettings } from "./game-settings";
 
@@ -78,10 +78,10 @@ export const ENTITY_QUERIES = {
   /** What the entity is: a list of 0 or 1. Its class is aliased, as entities has a `label` and classes a `name`. */
   entityAbout: (orm: Database, entityId: number) =>
     orm
-      .select({ label: entities.label, entityClass: sql<string>`${entityClasses.name}`.as("entity_class"), description: entities.description, wikidataId: entities.wikidata_id })
-      .from(entities)
-      .innerJoin(entityClasses, eq(entityClasses.id, entities.class_id))
-      .where(and(eq(entities.id, entityId), sql`${entities.deleted_at} IS NULL`)),
+      .select({ label: liveEntities.label, entityClass: sql<string>`${entityClasses.name}`.as("entity_class"), description: liveEntities.description, wikidataId: liveEntities.wikidata_id })
+      .from(liveEntities)
+      .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
+      .where(eq(liveEntities.id, entityId)),
   /** The entity's other live aliases, each once, in the order they were added, at most `max`. */
   otherAliasesOf: (orm: Database, entityId: number, max: number) =>
     orm

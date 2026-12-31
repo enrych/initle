@@ -312,8 +312,9 @@ export const feedback = sqliteTable(
 );
 
 /** Who wrote an entity or alias row: the import ('wikidata') or the review tool ('manual'). */
-export const ENTITY_SOURCES = ["wikidata", "manual"] as const;
-export type EntitySource = (typeof ENTITY_SOURCES)[number];
+export const EntitySource = { WIKIDATA: "wikidata", MANUAL: "manual" } as const;
+export type EntitySource = (typeof EntitySource)[keyof typeof EntitySource];
+export const ENTITY_SOURCES = [EntitySource.WIKIDATA, EntitySource.MANUAL] as const;
 /** A CHECK that `column` holds one of `values`. */
 const isOneOf = (column: string, values: readonly string[]) => sql.raw(`${column} IN (${values.map((value) => `'${value}'`).join(", ")})`);
 const SOURCE_CHECK = isOneOf("source", ENTITY_SOURCES);
@@ -399,9 +400,20 @@ export const entityAliases = sqliteTable(
   ],
 );
 
+/** The entities that count: not removed (migration 0031's view, the one definition of a live entity). */
+export const liveEntities = sqliteView("live_entities", {
+  id: integer().notNull(),
+  source: text({ enum: ENTITY_SOURCES }).notNull(),
+  wikidata_id: integer(),
+  label: text().notNull(),
+  description: text(),
+  class_id: integer().notNull(),
+  wikipedia_views: integer(),
+}).existing();
+
 /**
- * The aliases that count: neither the alias nor its entity removed (migration 0030's view, the one definition of
- * live). Every game read goes through it.
+ * The aliases that count: neither the alias nor its entity removed (migration 0031's view, built on live_entities).
+ * Every game read goes through it.
  */
 export const liveEntityAliases = sqliteView("live_entity_aliases", {
   id: integer().notNull(),

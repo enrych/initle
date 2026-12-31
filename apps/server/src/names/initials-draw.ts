@@ -38,17 +38,31 @@ export async function drawInitials(db: D1Database, count: number, now: number, r
 /**
  * The Daily's initials of `date`: drawn from the playable ones never a Daily, the first time the date is asked for,
  * and kept. Null when none is playable. Two draws of one date at once keep the first written (markDaily) and both
- * read it back.
+ * read it back; a draw whose initials another date took first draws again.
  */
 export async function findOrDrawDaily(db: D1Database, date: string, random: RandomSource = cryptoRandom): Promise<string | null> {
   const orm = database(db);
   const [daily] = await ENTITY_QUERIES.dailyInitialsOf(orm, date);
   if (daily) return daily.initials;
+  for (let attempt = 1; attempt <= DAILY_DRAW_ATTEMPTS; attempt++) {
+    const kept = await drawDaily(orm, date, random);
+    if (kept !== DRAWN_ELSEWHERE) return kept;
+  }
+  throw new Error(`The Daily of ${date} lost ${DAILY_DRAW_ATTEMPTS} draws in a row to other dates.`);
+}
+
+/** Draws for the same initials by two dates at once are rare: a few attempts outlast any real run of them. */
+const DAILY_DRAW_ATTEMPTS = 3;
+/** A draw whose initials another date marked first. */
+const DRAWN_ELSEWHERE = Symbol("drawn elsewhere");
+
+/** One draw of the Daily of `date`: the initials kept for it, null when none is playable, or DRAWN_ELSEWHERE. */
+async function drawDaily(orm: Database, date: string, random: RandomSource): Promise<string | null | typeof DRAWN_ELSEWHERE> {
   const { settings, ids } = await prepareDraw(orm, random);
   const [drawn] = await ENTITY_QUERIES.playableNeverDaily(orm, ids, settings, 1);
   if (!drawn) return null;
   const [, [kept]] = await orm.batch([ENTITY_QUERIES.markDaily(orm, drawn.id, date), ENTITY_QUERIES.dailyInitialsOf(orm, date)]);
-  return kept?.initials ?? null;
+  return kept?.initials ?? DRAWN_ELSEWHERE;
 }
 
 /** The settings a draw checks, and the initials ids it looks at, in a random order. */

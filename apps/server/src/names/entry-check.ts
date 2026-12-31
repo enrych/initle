@@ -58,13 +58,18 @@ async function findCorrection(orm: Database, initials: string, typedKey: string)
 
 /**
  * Pieces of `key` such that any alias `edits` edits away still holds one of them whole: `edits + 1` pieces that don't
- * overlap, as each edit can break only one. A key too short for that many pieces of TRIGRAM_LENGTH gets overlapping
- * ones, and a typo where two overlap goes uncorrected: a correction missed, never a wrong one.
+ * overlap, as each edit can break only one, and at each boundary the two pieces less the letter beside it, as a swap
+ * of the two letters either side of a boundary breaks both pieces there but neither trimmed one. A key too short for pieces of
+ * TRIGRAM_LENGTH that survive gets fewer (a 6-letter key swapped in its middle shares no trigram with its alias): a
+ * correction missed, never a wrong one.
  */
 function trigramPieces(key: string, edits: number): string[] {
   const count = edits + 1;
   const size = Math.max(TRIGRAM_LENGTH, Math.floor(key.length / count));
   const lastStart = key.length - size;
   const starts = Array.from({ length: count }, (_, piece) => (size * count <= key.length ? piece * size : Math.round((piece * lastStart) / edits)));
-  return starts.map((start, piece) => key.slice(start, piece === count - 1 ? key.length : start + size));
+  const pieces = starts.map((start, piece) => key.slice(start, piece === count - 1 ? key.length : start + size));
+  const boundaries = pieces.slice(1).map((_, k) => k + 1);
+  const trimmed = boundaries.flatMap((after) => [pieces[after - 1]!.slice(0, -1), pieces[after]!.slice(1)]).filter((piece) => piece.length >= TRIGRAM_LENGTH);
+  return [...new Set([...pieces, ...trimmed])];
 }

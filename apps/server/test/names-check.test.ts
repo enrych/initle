@@ -91,6 +91,11 @@ describe("a misspelt entry", () => {
     for (const typed of ["Quill Xavyer", "Quil Xavier", "Quilll Xavier", "Qiull Xavier"]) expect(await check(db, "QX", typed), typed).toEqual(corrected("Quill Xavier"));
   });
 
+  it("is corrected when two letters swapped across the middle of its key", async () => {
+    await addEntity("Quilan Xe", WELL_KNOWN);
+    expect(await check(db, "QX", "Quialn Xe")).toEqual(corrected("Quilan Xe"));
+  });
+
   it("is accepted when the correction is sent back", async () => {
     const id = await addEntity("Quill Xavier", WELL_KNOWN);
     expect(await check(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));

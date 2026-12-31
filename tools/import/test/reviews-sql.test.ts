@@ -45,6 +45,25 @@ describe("deciding a report", () => {
     expect(decisionOf(db, review.id)).toEqual({ decision: "rejected", reviewed_at: AT });
   });
 
+  it("accepting a should_count of a removed alias brings it back as the owner's, so an import can't remove it again", () => {
+    const db = migrated();
+    const pandaId = addEntity(db, "Ailurus fulgens", ["Red Panda"]);
+    db.exec("UPDATE entity_aliases SET deleted_at = 1 WHERE alias = 'Red Panda'");
+    const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT));
+    expect(liveAliases(db, "RP")).toEqual([{ entity_id: pandaId, alias: "Red Panda", match_key: "redpanda", source: "manual" }]);
+  });
+
+  it("accepting a should_count as a removed entity changes nothing: the report stays undecided", () => {
+    const db = migrated();
+    const pandaId = addEntity(db, "Ailurus fulgens");
+    db.prepare("UPDATE entities SET deleted_at = 1 WHERE id = ?").run(pandaId);
+    const review = addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null });
+    apply(db, acceptedSql(review, { entityId: pandaId, alias: "Red Panda" }, AT));
+    expect(db.prepare("SELECT COUNT(*) AS n FROM entity_aliases WHERE match_key = 'redpanda'").get()).toEqual({ n: 0 });
+    expect(decisionOf(db, review.id)).toEqual({ decision: null, reviewed_at: null });
+  });
+
   it("refuses a should_count without the entity it should count as, or an alias that isn't the entry", () => {
     const review: EntryReview = { id: 1, initials: "RP", entry: "red panda", reason: "should_count", entity_id: null };
     expect(() => acceptedSql(review, null, AT)).toThrow(/Name the entity/);
@@ -54,7 +73,7 @@ describe("deciding a report", () => {
 });
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "..", "..", "..", "apps", "server", "migrations");
-// From the names data on: 0028 and 0029 make the tables 0030 replaces, 0031 the review queue.
+// From the names data on: 0028 and 0029 make the tables 0030 replaces, 0031 the review queue and the live views.
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((file) => file >= "0028" && file < "0032");
 
 function migrated(): DatabaseSync {

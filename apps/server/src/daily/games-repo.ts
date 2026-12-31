@@ -1,6 +1,6 @@
 // Players' games of the Daily and the entities named in them (daily_games, daily_answers).
 import { dayDate } from "@initle/core";
-import { QueryBuilder, and, dailyAnswers, dailyGames, entities, entityAliases, eq, initials, players, sql } from "@initle/db";
+import { QueryBuilder, and, dailyAnswers, dailyGames, entityAliases, eq, initials, liveEntities, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 
 /** A player's game of one Daily, by the Daily's number. */
@@ -39,12 +39,15 @@ export const DAILY_GAMES = {
       .values({ player_id: key.playerId, daily_date: dayDate(key.day), entity_id: answer.entityId, alias_id: answer.aliasId, entry: answer.entry, created_at: at })
       .onConflictDoNothing()
       .returning({ entity_id: dailyAnswers.entity_id }),
-  /** The entities the game named, oldest first, each with its alias that matched and the text it was named by. */
+  /**
+   * The live entities the game named, oldest first, each with its alias that matched and the text it was named by: one
+   * deleted since is out of the game entirely.
+   */
   answers: (orm: Database, key: GameKey) =>
     orm
-      .select({ entityId: dailyAnswers.entity_id, label: entities.label, alias: entityAliases.alias, entry: dailyAnswers.entry })
+      .select({ entityId: dailyAnswers.entity_id, label: liveEntities.label, alias: entityAliases.alias, entry: dailyAnswers.entry })
       .from(dailyAnswers)
-      .innerJoin(entities, eq(entities.id, dailyAnswers.entity_id))
+      .innerJoin(liveEntities, eq(liveEntities.id, dailyAnswers.entity_id))
       .innerJoin(entityAliases, eq(entityAliases.id, dailyAnswers.alias_id))
       .where(isGame(dailyAnswers, key))
       .orderBy(dailyAnswers.created_at, dailyAnswers.entity_id),

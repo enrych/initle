@@ -24,9 +24,9 @@ function dailyPlayerOf(req: Request, player: Player): DailyPlayer {
 export const daily = new Hono<DailyRoutesEnv>()
   .onError(respondToError)
   .use("/api/daily/*", stampReceivedAt)
-  .get("/api/daily", player, async (c) => json(await loadDailyToday(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
+  .get("/api/daily", player, limit("daily-game"), async (c) => json(await loadDailyToday(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
   .post("/api/daily/games", player, limit("daily-game"), async (c) => json(await startDailyGame(c.env, dailyPlayerOf(c.req.raw, c.var.player))))
-  .get("/api/daily/games/:day", player, async (c) => {
+  .get("/api/daily/games/:day", player, limit("daily-game"), async (c) => {
     const { day } = parseBody(DailyGamePath, c.req.param(), BAD_REQUEST);
     return json(await loadDailyGame(c.env, { playerId: c.var.player.id, day }, c.var.receivedAt));
   })

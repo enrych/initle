@@ -2,7 +2,7 @@
 // place among them, and the streak board's candidates. Every player is on them. A game's score is its count of
 // daily_answers, counted per read: nothing about a game but its start is stored.
 import { dayDate } from "@initle/core";
-import { type SQL, and, dailyGames, eq, friends, lt, sql } from "@initle/db";
+import { type SQL, and, dailyGames, eq, friends, liveEntities, lt, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { type PlayerPhoto, photoColumns } from "../players/photo";
 import { playersAsP } from "../players/player";
@@ -22,13 +22,16 @@ export type StreakRow = ShownRow & StreakColumns & { time_zone: string | null };
 export type BoardGameRow = ShownRow & { score: number };
 
 /**
- * The games of `date` that are over (started before `startedBefore`), each with its score (the entities it named) and
- * place: most entities first, then who started first; a tie on both by the player's id, so every game has its own place.
+ * The games of `date` that are over (started before `startedBefore`), each with its score (the live entities it named:
+ * one deleted since no longer counts) and place: most entities first, then who started first; a tie on both by the
+ * player's id, so every game has its own place.
  */
 function scoredGamesOf(date: string, startedBefore: number): SQL {
   return sql`(SELECT player_id, score, ROW_NUMBER() OVER (ORDER BY score DESC, started_at, player_id) AS place FROM (
-      SELECT g.player_id, g.started_at, COUNT(a.entity_id) AS score
-      FROM daily_games g LEFT JOIN daily_answers a ON a.player_id = g.player_id AND a.daily_date = g.daily_date
+      SELECT g.player_id, g.started_at, COUNT(e.id) AS score
+      FROM daily_games g
+        LEFT JOIN daily_answers a ON a.player_id = g.player_id AND a.daily_date = g.daily_date
+        LEFT JOIN ${liveEntities} e ON e.id = a.entity_id
       WHERE g.daily_date = ${date} AND g.started_at < ${startedBefore}
       GROUP BY g.player_id
     ))`;

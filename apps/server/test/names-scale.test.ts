@@ -164,7 +164,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     for (const name of ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedLongestSearched"]) expect(cost[name], name).toMatchObject({ n: 2 });
     // The trigram index can't tell initials apart: every alias holding a piece of the entry is read and then dropped
     // unless it is under the round's initials. Bounded by the pieces' commonness, never a scan of the aliases.
-    for (const name of ["corrected", "notCountedCrowded"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 5);
+    for (const name of ["corrected", "notCountedCrowded"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 4);
     // The famous read walks the best-known entities, or failing that the initials' aliases: never the whole table.
     for (const name of ["famousMissed", "famousMissedNoneFound", "famousMissedSmall"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 5);
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
