@@ -3,7 +3,7 @@ import { respondToError } from "../platform/errors";
 import { type ReceivedAtVariables, stampReceivedAt } from "../platform/received-at";
 import { BAD_REQUEST, parseBody, readJson } from "../platform/request";
 import { ENTRY_INVALID } from "../names/entry-invalid";
-import { json } from "../platform/responses";
+import { ctxOf, json } from "../platform/responses";
 import { type Player, playerToday } from "../players/player";
 import { zoneAfterRequest } from "../players/time-zone-change";
 import { calendarNow } from "../platform/calendar";
@@ -24,15 +24,15 @@ function dailyPlayerOf(req: Request, player: Player): DailyPlayer {
 export const daily = new Hono<DailyRoutesEnv>()
   .onError(respondToError)
   .use("/api/daily/*", stampReceivedAt)
-  .get("/api/daily", player, limit("daily-game"), async (c) => json(await loadDailyToday(c.env, dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
-  .post("/api/daily/games", player, limit("daily-game"), async (c) => json(await startDailyGame(c.env, dailyPlayerOf(c.req.raw, c.var.player))))
+  .get("/api/daily", player, limit("daily-game"), async (c) => json(await loadDailyToday(c.env, ctxOf(c), dailyPlayerOf(c.req.raw, c.var.player), c.var.receivedAt)))
+  .post("/api/daily/games", player, limit("daily-game"), async (c) => json(await startDailyGame(c.env, ctxOf(c), dailyPlayerOf(c.req.raw, c.var.player))))
   .get("/api/daily/games/:day", player, limit("daily-game"), async (c) => {
     const { day } = parseBody(DailyGamePath, c.req.param(), BAD_REQUEST);
     return json(await loadDailyGame(c.env, { playerId: c.var.player.id, day }, c.var.receivedAt));
   })
   .post("/api/daily/entries", player, limit("daily-entry"), async (c) => {
     const request = parseBody(DailyEntryRequest, await readJson(c.req.raw), ENTRY_INVALID);
-    return json(await checkDailyEntry(c.env, c.var.player, request, c.var.receivedAt));
+    return json(await checkDailyEntry(c.env, ctxOf(c), c.var.player, request, c.var.receivedAt));
   })
   .post("/api/daily/reports", player, limit("daily-report"), async (c) => {
     const request = parseBody(DailyReportRequest, await readJson(c.req.raw), BAD_REQUEST);

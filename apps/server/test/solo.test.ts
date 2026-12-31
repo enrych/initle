@@ -4,9 +4,10 @@ import { ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type SoloGame, b64url, from
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import worker from "../src/index";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { addEntity, db, makePlayer, setDaily, setSetting } from "./helpers";
+import { addEntity, countingDb, db, makePlayer, setDaily, setSetting } from "./helpers";
 
 const SECRET = "test-solo-secret";
 const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -201,12 +202,23 @@ describe("an entry", () => {
     expect(again).toEqual({ status: 200, body: { result: "already_found", ...named("Robert Plant") } });
   });
 
-  it("that is misspelt is offered its correction, credited only when the label is sent", async () => {
+  it("that is misspelt is offered its correction, the start having loaded the spellings, credited only when the label is sent", async () => {
     await setSetting("typo_suggestions_enabled", true);
+    forgetTypoCandidates();
     const game = await startGame();
-    expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
+    const { db: counted, trips } = countingDb(db);
+    const firstMiss = await post("/api/solo/entries", { token: game.token, text: "Robert Patinson", foundEntityIds: [] }, { env: { ...soloEnv, DB: counted } });
+    expect(firstMiss).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
+    expect(trips.n).toBe(2);
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", ...named("Robert Pattinson"), receipt: expect.any(String) } });
     expect(await reviews()).toEqual([]);
+  });
+
+  it("that is misspelt before this Worker holds the spellings waits for them to load, and is offered its correction", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    const game = await startGame();
+    forgetTypoCandidates();
+    expect(await enter(game, "Robert Patinson")).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
   });
 
   it("that is no alias under the initials is not counted, with a receipt to report it, and queues nothing by itself", async () => {

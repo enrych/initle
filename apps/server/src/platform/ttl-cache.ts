@@ -58,6 +58,11 @@ export class TtlCache<K, V> {
     return loaded;
   }
 
+  /** Whether a getOrLoad of `key` is under way. */
+  isLoading(key: K): boolean {
+    return this.loading.has(key);
+  }
+
   delete(key: K): void {
     this.totalWeight -= this.entries.get(key)?.weight ?? 0;
     this.entries.delete(key);

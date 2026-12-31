@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { BACK_SOON } from "../src/platform/maintenance";
 import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
+import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
 import { addEntity, countingDb, db, newToken, setDaily, setSetting } from "./helpers";
 
@@ -129,6 +130,7 @@ async function inRoom(test: (room: RoomInternals, seats: { ana: Socket; ben: Soc
   await runInDurableObject(roomStub(code), async (instance, state) => {
     const room = instance as unknown as RoomInternals;
     keepAlarmInTest(state.storage);
+    holdBackgroundWorkInTest(state);
     await room.create(code);
     room.env = { ...env, PROGRESS_SECRET: SECRET } as Env;
     openSockets = [];
@@ -149,6 +151,13 @@ function keepAlarmInTest(storage: DurableObjectStorage) {
   let alarm: number | null = null;
   storage.setAlarm = async (scheduledTime) => void (alarm = new Date(scheduledTime).getTime());
   storage.getAlarm = async () => alarm;
+}
+
+/** What the room left running after it answered: a test waits for it with `settled`. */
+const leftRunning: Promise<unknown>[] = [];
+const settled = async () => void (await Promise.all(leftRunning.splice(0)));
+function holdBackgroundWorkInTest(state: DurableObjectState) {
+  state.waitUntil = (promise) => void leftRunning.push(promise);
 }
 
 async function startGame(room: RoomInternals, host: Socket) {
@@ -269,15 +278,46 @@ describe("an entry", () => {
     });
   });
 
-  it("that is misspelt is offered its correction, to the typist alone, and nothing is recorded", async () => {
+  it("that is misspelt is offered its correction, the round's start having loaded the spellings, to the typist alone, and nothing is recorded", async () => {
     await inRoom(async (room, { ana, ben }) => {
+      forgetTypoCandidates();
       await startGame(room, ana);
+      await settled();
       const name = nameFor(room, 0);
       const before = room.state;
       await enter(room, ben, MISSPELT[roundInitials(room)!]!);
       expect(ben.replies()).toEqual([{ result: "corrected", name }]);
       expect(room.state).toBe(before);
       expect(JSON.stringify(ana.sent)).not.toContain(name);
+    });
+  });
+
+  it("that is misspelt before the room's isolate holds the spellings waits for them to load, and is offered its correction", async () => {
+    await inRoom(async (room, { ana, ben }) => {
+      await startGame(room, ana);
+      await settled();
+      forgetTypoCandidates();
+      await enter(room, ben, MISSPELT[roundInitials(room)!]!);
+      expect(ben.replies()).toEqual([{ result: "corrected", name: nameFor(room, 0) }]);
+    });
+  });
+
+  it("loads the next round's spellings as it starts: its first miss reads no alias", async () => {
+    await inRoom(async (room, { ana, ben }) => {
+      await startGame(room, ana);
+      await settled();
+      forgetTypoCandidates();
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      vi.setSystemTime(deadlineOf(room));
+      await room.onAlarm();
+      expect(room.state.phase).toBe("round");
+      await settled();
+      const { db: counted, trips } = countingDb(db);
+      room.env = { ...room.env, DB: counted };
+      await enter(room, ben, MISSPELT[roundInitials(room)!]!);
+      expect(ben.replies()).toEqual([{ result: "corrected", name: nameFor(room, 0) }]);
+      expect(trips.n).toBe(2);
     });
   });
 

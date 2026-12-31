@@ -1,10 +1,10 @@
 // Checking what a player typed for a round's initials: the one way an entry is accepted, corrected or not counted. The
 // Daily, rooms and Solo call this; the matching rules themselves are core's (matchKey, correctionOf).
 import { EntryText, type NamedEntity, canBeTypo, correctionOf, initialsReadings, matchKey } from "@initle/core";
-import { type Database, database } from "@initle/db/d1";
-import { ENTITY_QUERIES } from "./entity-queries";
-import { parseGameSettings, readGameSettings } from "./game-settings";
-import { typoCandidatesOf } from "./typo-candidates";
+import { database } from "@initle/db/d1";
+import { ENTITY_QUERIES, type LabelledTypoCandidate } from "./entity-queries";
+import { areTypoSuggestionsEnabled } from "./game-settings";
+import { type BackgroundWork, typoCandidatesWithin } from "./typo-candidates";
 
 /** What a player typed for a round's initials. */
 export type Entry = { initials: string; text: string };
@@ -23,17 +23,21 @@ const NOT_COUNTED: EntryCheck = { result: "not_counted" };
 /**
  * Check an entry against the live aliases under its initials: accepted when it is spelt like one, as the best-known
  * entity spelt that way; else, when the owner has typo suggestions on, corrected when it is clearly a typo of one entity's label; else not counted. Text that
- * is no entry (core EntryText) is not counted.
+ * is no entry (core EntryText) is not counted. A miss waits for the initials' spellings a short while at most
+ * (typoCandidatesWithin), and is not counted without them.
  */
-export async function checkEntry(db: D1Database, entry: Entry): Promise<EntryCheck> {
+export async function checkEntry(db: D1Database, entry: Entry, background: BackgroundWork): Promise<EntryCheck> {
   const text = EntryText.safeParse(entry.text);
   if (!text.success || !canBeName(text.data)) return NOT_COUNTED;
   const orm = database(db);
   const typedKey = matchKey(text.data);
   const [named] = await ENTITY_QUERIES.entityNamed(orm, entry.initials, typedKey);
   if (named) return { result: "accepted", named };
+  // The settings are read only for an entry that could be a typo, so an accepted or hopeless entry costs no settings read.
   if (!canBeTypo(typedKey) || !(await areTypoSuggestionsEnabled(orm))) return NOT_COUNTED;
-  const correction = await findCorrection(orm, entry.initials, typedKey);
+  const candidates = await typoCandidatesWithin(orm, entry.initials, background);
+  if (candidates === null) return NOT_COUNTED;
+  const correction = findCorrection(candidates, typedKey);
   return correction ? { result: "corrected", name: correction } : NOT_COUNTED;
 }
 
@@ -43,17 +47,11 @@ export async function checkEntry(db: D1Database, entry: Entry): Promise<EntryChe
  */
 const canBeName = (text: string) => initialsReadings(text).length > 0;
 
-/** Read only for an entry that could be a typo, so an accepted or hopeless entry costs no settings read. */
-async function areTypoSuggestionsEnabled(orm: Database): Promise<boolean> {
-  return parseGameSettings(await readGameSettings(orm)).typo_suggestions_enabled;
-}
-
 /**
  * The label to offer for a typo: the entity it was clearly meant as (core correctionOf), and only when its label is
  * spelt so; an alias ("Bombay" for Mumbai) is never offered.
  */
-async function findCorrection(orm: Database, initials: string, typedKey: string): Promise<string | null> {
-  const candidates = await typoCandidatesOf(orm, initials);
+function findCorrection(candidates: readonly LabelledTypoCandidate[], typedKey: string): string | null {
   const meant = correctionOf(typedKey, candidates);
   return meant && matchKey(meant.label) === meant.matchKey ? meant.label : null;
 }

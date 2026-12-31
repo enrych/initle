@@ -8,6 +8,7 @@ import { reportEntry, requireGameOver } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
 import { drawInitials } from "../names/initials-draw";
 import { refuseLetters } from "../names/offered-letters";
+import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -17,12 +18,13 @@ type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
 /**
  * A new game of the length picked, asked for at `receivedAt`, on initials drawn at random from the playable ones with
- * as many letters as picked.
+ * as many letters as picked; their spellings are warmed on `background` for its misses.
  */
-export async function startSoloGame(env: SoloEnv, request: SoloStartRequest, receivedAt: number): Promise<SoloGame> {
+export async function startSoloGame(env: SoloEnv, background: BackgroundWork, request: SoloStartRequest, receivedAt: number): Promise<SoloGame> {
   const secret = requireSoloSecret(env);
   await requireOfferedLetters(env.DB, request.letters);
   const initials = await drawGameInitials(env.DB, request.letters, receivedAt);
+  warmTypoCandidates(env.DB, initials, background);
   // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
   const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, request.durationMs) };
@@ -31,12 +33,12 @@ export async function startSoloGame(env: SoloEnv, request: SoloStartRequest, rec
 }
 
 /** What became of one entry, received at `receivedAt`: it is checked only while the game's clock runs. */
-export async function checkSoloEntry(env: SoloEnv, request: SoloEntryRequest, receivedAt: number): Promise<EntryResult> {
+export async function checkSoloEntry(env: SoloEnv, background: BackgroundWork, request: SoloEntryRequest, receivedAt: number): Promise<EntryResult> {
   const secret = requireSoloSecret(env);
   const game = await readGame(secret, request.token);
   if (receivedAt >= game.endsAt) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
-  const check = await checkEntry(env.DB, entry);
+  const check = await checkEntry(env.DB, entry, background);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
   return answerEntry(secret, entry, check, async ({ entityId }) => (request.foundEntityIds.includes(entityId) ? "already-found" : "counted"));
 }

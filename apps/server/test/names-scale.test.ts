@@ -11,7 +11,7 @@ import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { findOfferedLetters } from "../src/names/offered-letters";
-import { forgetTypoCandidates } from "../src/names/typo-candidates";
+import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
 import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
 
@@ -32,6 +32,12 @@ const WELL_KNOWN = 500_000;
 const SETTINGS = { well_known_min_views: 20_000, playable_min_well_known: 5 };
 const DRAW_SEED = 7;
 const placeAt = (initials: string) => ({ game: dailyGame(20_000, 1), initials });
+
+/** What checks left running after they answered, as a request's ExecutionContext holds it. */
+const leftRunning: Promise<unknown>[] = [];
+const background: BackgroundWork = { waitUntil: (promise) => void leftRunning.push(promise) };
+const settled = async () => void (await Promise.all(leftRunning.splice(0)));
+const check = (on: D1Database, entry: Entry) => checkEntry(on, entry, background);
 
 const first = async <T>(sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<T>())!;
 
@@ -120,12 +126,13 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     } satisfies Record<string, Entry>;
     const results: Record<string, string> = {};
     const cost: Record<string, Awaited<ReturnType<typeof costOf>>> = {};
-    // A miss's first check under its initials reads their aliases (cold); the next reads none of them (warm).
+    // A miss's first check under its initials loads their well-known spellings, waiting for them a short while at most
+    // (cold, its cost counted once the load is done); the next reads none of them (warm).
     for (const [name, entry] of Object.entries(entries)) {
       forgetTypoCandidates();
-      cost[`${name}Cold`] = await costOf((on) => checkEntry(on, entry));
-      results[name] = (await checkEntry(db, entry)).result;
-      cost[name] = await costOf((on) => checkEntry(on, entry));
+      cost[`${name}Cold`] = await costOf(async (on) => (await check(on, entry), await settled()));
+      results[name] = (await check(db, entry)).result;
+      cost[name] = await costOf((on) => check(on, entry));
     }
     const crowdedCandidates = await ENTITY_QUERIES.typoCandidates(orm, crowded.initials);
     const { notCountedCrowded, ...others } = results;
@@ -167,14 +174,18 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // For comparison only: what one scan of the aliases costs.
     const fullScan = (await db.prepare("SELECT COUNT(*) FROM entity_aliases WHERE alias LIKE '%zz%'").all()).meta.rows_read;
 
-    const coldMs = (entry: Entry) => averageMs(5, () => (forgetTypoCandidates(), checkEntry(db, entry)));
+    // Cold: the answer a miss waits for (the load, up to its bound), and a round start's load alone.
+    const coldAnswerMs = (entry: Entry) => averageMs(5, async () => (forgetTypoCandidates(), await check(db, entry), await settled()));
+    const loadMs = (initials: string) => averageMs(5, async () => (forgetTypoCandidates(), warmTypoCandidates(db, initials, background), await settled()));
+    await settled();
     const ms = {
-      accepted: await averageMs(200, () => checkEntry(db, entries.accepted)),
-      correctedCold: await coldMs(entries.corrected),
-      corrected: await averageMs(200, () => checkEntry(db, entries.corrected)),
-      notCounted: await averageMs(200, () => checkEntry(db, entries.notCountedNothingNear)),
-      notCountedCrowdedCold: await coldMs(entries.notCountedCrowded),
-      notCountedCrowded: await averageMs(200, () => checkEntry(db, entries.notCountedCrowded)),
+      accepted: await averageMs(200, () => check(db, entries.accepted)),
+      correctedColdAnswer: await coldAnswerMs(entries.corrected),
+      corrected: await averageMs(200, () => check(db, entries.corrected)),
+      notCounted: await averageMs(200, () => check(db, entries.notCountedNothingNear)),
+      notCountedCrowdedColdAnswer: await coldAnswerMs(entries.notCountedCrowded),
+      crowdedLoad: await loadMs(crowded.initials),
+      notCountedCrowded: await averageMs(200, () => check(db, entries.notCountedCrowded)),
       famousMissed: await averageMs(100, () => famousMissed(db, placeAt(crowded.initials), found)),
       famousMissedSmall: await averageMs(100, () => famousMissed(db, placeAt(NAMESAKE_INITIALS), [])),
       drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),

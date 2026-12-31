@@ -10,7 +10,7 @@ const GameSettings = z.strictObject({
   well_known_min_views: z.number().int().min(0),
   /** Initials are drawn only when at least this many well-known entities have an alias under them. */
   playable_min_well_known: z.number().int().min(1),
-  /** Whether an entry that names nothing may be offered a correction (its first miss under some initials reads all their aliases). */
+  /** Whether an entry that names nothing may be offered a correction (its initials' well-known spellings are loaded in the background). */
   typo_suggestions_enabled: z.boolean(),
 });
 export type GameSettings = z.infer<typeof GameSettings>;
@@ -27,6 +27,11 @@ export const readGameSettings = (orm: Database) => orm.select({ name: settings.n
  * checks the settings (parseGameSettings), so no game is played on a value out of its limits.
  */
 export const settingValueSql = (name: keyof GameSettings) => sql`(SELECT ${settings.value} ->> '$' FROM ${settings} WHERE ${settings.name} = ${name})`;
+
+/** Whether an entry that names nothing may be offered a correction: one D1 trip. */
+export async function areTypoSuggestionsEnabled(orm: Database): Promise<boolean> {
+  return parseGameSettings(await readGameSettings(orm)).typo_suggestions_enabled;
+}
 
 /** The settings in their rows, or an error naming what is missing or out of its limits. */
 export function parseGameSettings(rows: readonly { name: string; value: string }[]): GameSettings {

@@ -7,6 +7,7 @@ import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../n
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, dailyGame } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
+import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
 import { famousMissed } from "../names/famous-missed";
 import { findOrDrawDaily } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
@@ -26,12 +27,16 @@ export type DailyPlayer = { player: Player; zone: string | null; today: number }
 /** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
 type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number };
 
-/** The Daily of the player's today, as it stands for them at `now`. Its initials are drawn if the date has none yet. */
-export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: number): Promise<DailyToday> {
+/**
+ * The Daily of the player's today, as it stands for them at `now`. Its initials are drawn if the date has none yet, and
+ * their spellings warmed on `background` for its misses.
+ */
+export async function loadDailyToday(env: DailyEnv, background: BackgroundWork, todays: DailyPlayer, now: number): Promise<DailyToday> {
   const secret = requireDailySecret(env);
   const key = todaysGameKey(todays);
   const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
   if (initials === null) return { status: "not_ready", day: key.day };
+  warmTypoCandidates(env.DB, initials, background);
   const [game] = await DAILY_GAMES.startedAt(database(env.DB), key);
   if (!game) return { status: "not_started", day: key.day };
   return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), now);
@@ -43,12 +48,13 @@ export async function loadDailyToday(env: DailyEnv, todays: DailyPlayer, now: nu
  * from the player's time. The zone that decided the date is stored with the start (UTC for a player who never named
  * one), and the game starts only if it is the player's zone then: a request in another zone at once changes neither.
  */
-export async function startDailyGame(env: DailyEnv, todays: DailyPlayer): Promise<DailyToday> {
+export async function startDailyGame(env: DailyEnv, background: BackgroundWork, todays: DailyPlayer): Promise<DailyToday> {
   const secret = requireDailySecret(env);
   const orm = database(env.DB);
   const key = todaysGameKey(todays);
   const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
   if (initials === null) return { status: "not_ready", day: key.day };
+  warmTypoCandidates(env.DB, initials, background);
   const startedAt = Date.now();
   const zone = todays.zone ?? UTC_ZONE;
   const [, , [game]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.startedAt(orm, key)]);
@@ -67,13 +73,13 @@ export async function loadDailyGame(env: DailyEnv, key: GameKey, now: number): P
 }
 
 /** What became of one entry to the player's game of `request.day`, received at `receivedAt`: it counts only while the game's clock runs. */
-export async function checkDailyEntry(env: DailyEnv, player: Player, request: DailyEntryRequest, receivedAt: number): Promise<EntryResult> {
+export async function checkDailyEntry(env: DailyEnv, background: BackgroundWork, player: Player, request: DailyEntryRequest, receivedAt: number): Promise<EntryResult> {
   const secret = requireDailySecret(env);
   const orm = database(env.DB);
   const game = await requireGame(env, orm, { playerId: player.id, day: request.day });
   if (receivedAt >= game.endsAt) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
-  const check = await checkEntry(env.DB, entry);
+  const check = await checkEntry(env.DB, entry, background);
   return answerEntry(secret, entry, check, creditAnswerTo(orm, game.key, request.text, receivedAt));
 }
 
