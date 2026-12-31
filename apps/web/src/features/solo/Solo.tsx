@@ -17,7 +17,7 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
-import { checkSoloEntry, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
+import { checkSoloEntry, endSoloGame, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
 
 /**
  * A game on this device: as the server started it, how far the server's clock is ahead of this one (the clock the
@@ -57,7 +57,13 @@ export function SoloPage() {
           onStarted={(running) => setStage({ name: "playing", ...running })}
         />
       )}
-      {stage.name === "playing" && <SoloGameScreen game={stage.game} clockOffset={stage.clockOffset} onTimeUp={(entries) => setStage({ ...stage, name: "reveal", entries })} />}
+      {stage.name === "playing" && (
+        <SoloGameScreen
+          game={stage.game}
+          clockOffset={stage.clockOffset}
+          onEnded={(entries, endedGame) => setStage({ ...stage, name: "reveal", game: endedGame, entries })}
+        />
+      )}
       {stage.name === "reveal" && <SoloReveal game={stage.game} leastClockOffset={stage.leastClockOffset} entries={stage.entries} onPlayAgain={() => setStage({ name: "setup" })} />}
     </main>
   );
@@ -126,20 +132,55 @@ function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange,
   );
 }
 
-/** The game while its clock runs. It ends when the time is up and the last entry sent has its result. */
-function SoloGameScreen({ game, clockOffset, onTimeUp }: Pick<RunningGame, "game" | "clockOffset"> & { onTimeUp: (entries: PlayEntry[]) => void }) {
+type SoloGameScreenProps = Pick<RunningGame, "game" | "clockOffset"> & {
+  /** The game is over, with these entries: its time ran out, or the player ended it (`endedGame`: as the server ended it). */
+  onEnded: (entries: PlayEntry[], endedGame: SoloGame) => void;
+};
+
+/**
+ * The game while its clock runs. It ends when the time is up and the last entry sent has its result, or when the
+ * player ends it.
+ */
+function SoloGameScreen({ game, clockOffset, onEnded }: SoloGameScreenProps) {
   const play = usePlaySession((text, entries) => checkSoloEntry({ token: game.token, text, foundEntityIds: entityIdsOf(foundEntries(entries)) }));
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
   const entries = useRef(play.entries);
   entries.current = play.entries;
   useEffect(() => {
-    if (hasEnded) onTimeUp(entries.current);
+    if (hasEnded) onEnded(entries.current, game);
   }, [hasEnded]);
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
+  const endGame = async () => onEnded(entries.current, await endSoloGame({ token: game.token }));
   const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
-  return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
+  return (
+    <div className="flex flex-1 flex-col gap-3">
+      <EndGameButton onEnd={endGame} disabled={play.isChecking} />
+      <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />
+    </div>
+  );
+}
+
+/** Ends the game now, straight to its reveal. Above the game, far from the input and its Enter. */
+function EndGameButton({ onEnd, disabled }: { onEnd: () => Promise<void>; disabled: boolean }) {
+  const [isEnding, setIsEnding] = useState(false);
+  const end = async () => {
+    setIsEnding(true);
+    try {
+      await onEnd();
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't end the game. Try again."), "bad");
+      setIsEnding(false);
+    }
+  };
+  return (
+    <div className="mx-auto flex w-full max-w-xl justify-end">
+      <Button variant="secondary" size="sm" onClick={() => void end()} disabled={disabled || isEnding}>
+        {isEnding ? <Spinner /> : "End game"}
+      </Button>
+    </div>
+  );
 }
 
 /** After the game: the count, the player's entries with their reports, and the famous names they missed. */

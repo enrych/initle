@@ -91,3 +91,33 @@ test("Solo with one letter: a game on one-letter initials, and the pick kept for
   await page.goto(`${baseURL}/solo`);
   await expect(most.getByRole("radio", { name: "1", exact: true })).toHaveAttribute("aria-checked", "true");
 });
+
+test("Solo: End game goes straight to the reveal; leaving a game and coming back starts a new one", async ({ baseURL, newContext, shot }) => {
+  const aliases = await readPlayableAliases();
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/solo`);
+  await page.getByRole("radio", { name: "120" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
+  const initials = (await board.getAttribute("aria-label"))!.replaceAll(" ", "");
+  const [label] = labelsTypedAsShown(aliases, initials);
+  const input = page.getByRole("textbox", { name: `A name that fits ${initials.split("").join(" ")}` });
+  await input.fill(label!);
+  await input.press("Enter");
+  await expect(page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first()).toHaveText(`${label}✓`);
+  await shot(page, "solo-end-game", 300);
+
+  // Long before the 120 s game (24 s here) would end by its clock.
+  await page.getByRole("button", { name: "End game" }).click();
+  await expect(page.getByRole("region", { name: "Your names" }).getByRole("listitem")).toHaveText([`${label}Shouldn't count`]);
+  await expect(page.getByText("1 name", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "End game" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Play again" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByRole("button", { name: "End game" })).toBeVisible();
+  await page.goBack();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Start" }), "back on Solo: a new game to start, nothing stuck").toBeVisible();
+});
