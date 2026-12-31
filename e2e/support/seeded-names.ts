@@ -1,6 +1,6 @@
 // The dev seed's entities, read before a game's clock starts, so a spec can type names that fit the initials it is
 // dealt. Read from the default Worker, which serves the games: no spec changes its entities or settings.
-import { canBeTypo, correctionOf, spellingsOf } from "@initle/core";
+import { canBeTypo, correctionOf, naturalAlias, spellingsOf } from "@initle/core";
 import { queryDatabase } from "./database";
 
 /**
@@ -92,7 +92,7 @@ function isCorrectedFromSlip(alias: SeededAlias, underInitials: SeededAlias[]): 
 
 /**
  * The alias the reveal shows first once `found` is found: the most viewed other entity (ties to the higher id) not
- * named by any of `found`'s aliases, shown by its label when that is one of its aliases, else by its first alias.
+ * named by any of `found`'s aliases, shown by its natural alias there, as the server picks it.
  */
 function bestKnownOtherThan(found: SeededAlias, underInitials: SeededAlias[]): string {
   const foundKeys = new Set(underInitials.filter((alias) => alias.entity_id === found.entity_id).map((alias) => alias.match_key));
@@ -100,8 +100,8 @@ function bestKnownOtherThan(found: SeededAlias, underInitials: SeededAlias[]): s
   const others = underInitials.filter((alias) => alias.views !== null && !namedLikeFound.has(alias.entity_id));
   const [best] = others.sort((a, b) => byViews(a, b) || b.entity_id - a.entity_id);
   if (!best) throw new Error(`No other entity under ${found.initials}`);
-  const itsAliases = others.filter((alias) => alias.entity_id === best.entity_id).sort((a, b) => Number(a.alias !== a.label) - Number(b.alias !== b.label) || a.alias_id - b.alias_id);
-  return itsAliases[0]!.alias;
+  const itsAliases = others.filter((alias) => alias.entity_id === best.entity_id).sort((a, b) => a.alias_id - b.alias_id);
+  return naturalAlias(best.label, itsAliases.map((alias) => alias.alias) as [string, ...string[]]);
 }
 
 /** Letters no alias is spelt with. */

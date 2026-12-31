@@ -1,6 +1,6 @@
 // Solo practice: random initials, a clock the player picked, and nothing kept. The game itself is a signed token the
 // browser holds (game-token.ts), so every use case here starts by reading it back.
-import { type EntryResult, type LettersRange, NO_INITIALS_YET, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
+import { type EntryResult, type LettersRange, NO_INITIALS_YET, type SoloEndRequest, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
@@ -28,8 +28,7 @@ export async function startSoloGame(env: SoloEnv, background: BackgroundWork, re
   // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
   const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, request.durationMs) };
-  const token = await signGame(secret, game);
-  return { token, initials, startedAt, endsAt: game.endsAt };
+  return answeredGame(await signGame(secret, game), game);
 }
 
 /** What became of one entry, received at `receivedAt`: it is checked only while the game's clock runs. */
@@ -41,6 +40,18 @@ export async function checkSoloEntry(env: SoloEnv, background: BackgroundWork, r
   const check = await checkEntry(env.DB, entry, background);
   // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
   return answerEntry(secret, entry, check, async ({ entityId }) => (request.foundEntityIds.includes(entityId) ? "already-found" : "counted"));
+}
+
+/**
+ * The game ended at `receivedAt`, when the player ends it early: signed again with its clock stopped then. The token
+ * the game started with still counts entries until its own end; nothing of a Solo game is kept, so a player who plays
+ * on with it after seeing the reveal fools only their own screen.
+ */
+export async function endSoloGame(env: SoloEnv, request: SoloEndRequest, receivedAt: number): Promise<SoloGame> {
+  const secret = requireSoloSecret(env);
+  const game = await readGame(secret, request.token);
+  const ended: StartedGame = { ...game, endsAt: Math.min(game.endsAt, receivedAt) };
+  return answeredGame(ended.endsAt === game.endsAt ? request.token : await signGame(secret, ended), ended);
 }
 
 /** The famous names the player missed, once the game is over: never earlier, when they could still be typed. */
@@ -57,6 +68,9 @@ export async function reportSoloEntry(env: SoloEnv, request: SoloReportRequest, 
   const game = await readGame(secret, request.token);
   await reportEntry(env.DB, secret, { receipt: request.receipt, place: placeOf(game), endsAt: game.endsAt }, now);
 }
+
+/** A game as the browser is answered it: `token`, signed for `game`, and what it shows of the game. */
+const answeredGame = (token: string, game: StartedGame): SoloGame => ({ token, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt });
 
 const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "Solo");
 

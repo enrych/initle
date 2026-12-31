@@ -48,9 +48,10 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await expect(page.getByRole("list", { name: "Your entries" }).getByRole("listitem")).toHaveText([`${NOT_A_NAME}not counted`, `${toFind}✓`]);
   await shot(page, "daily-play", 300);
 
-  await expect(yourNames(page)).toHaveText([`${toFind}Shouldn't count`], { timeout: GAME_OVER_TIMEOUT_MS });
+  await expect(yourNames(page)).toHaveText([toFind], { timeout: GAME_OVER_TIMEOUT_MS });
   await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toHaveText(bestKnownOther);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
+  await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();
   await expect(didNotCount.getByRole("button", { name: `Reported: ${NOT_A_NAME}` })).toBeDisabled();
   const result = `Initle #${DAY} · ${spaced} · 1 name`;
@@ -62,7 +63,7 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   const secondPhone = await (await newDeviceOf(newContext, await storedToken(page))).newPage();
   await secondPhone.goto(`${baseURL}/daily`);
   await expect(shareText(secondPhone)).toHaveText(result);
-  await expect(yourNames(secondPhone)).toHaveText([`${toFind}Shouldn't count`]);
+  await expect(yourNames(secondPhone)).toHaveText([toFind]);
   await expect(streakTile(secondPhone)).toHaveText("1Streak");
   await expect(secondPhone.getByRole("button", { name: "Start" })).toHaveCount(0);
   await secondPhone.goto(`${baseURL}/`);

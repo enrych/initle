@@ -6,6 +6,7 @@ import {
   PICKABLE_LETTERS,
   ROUND_LENGTHS_MS,
   SECOND_MS,
+  type SoloEndRequest as SoloEndBody,
   type SoloEntryRequest as SoloEntryBody,
   type SoloReportRequest as SoloReportBody,
   type SoloRevealRequest as SoloRevealBody,
@@ -23,6 +24,7 @@ const FoundEntityIds = z.array(z.number().int().positive()).max(FOUND_ENTITIES_M
 
 export const SoloStartRequest = z.strictObject({ durationMs: z.literal(ROUND_LENGTHS_MS), letters: LettersInput }) satisfies z.ZodType<SoloStartBody>;
 export const SoloEntryRequest = z.strictObject({ token: Token, text: EntryText, foundEntityIds: FoundEntityIds }) satisfies z.ZodType<SoloEntryBody>;
+export const SoloEndRequest = z.strictObject({ token: Token }) satisfies z.ZodType<SoloEndBody>;
 export const SoloRevealRequest = z.strictObject({ token: Token, foundEntityIds: FoundEntityIds }) satisfies z.ZodType<SoloRevealBody>;
 export const SoloReportRequest = z.strictObject({ token: Token, receipt: EntryReceiptText }) satisfies z.ZodType<SoloReportBody>;
 

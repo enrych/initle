@@ -10,6 +10,19 @@ import type { NotCountedEntry } from "./play-session";
 /** What a player is told when a report wasn't sent, and nothing more specific is known. */
 export const REPORT_NOT_SENT = "Couldn't send that report. Try again.";
 
+/** A reveal page's widest, on a wide screen: room for RevealColumns. */
+export const REVEAL_PAGE_WIDTH = "lg:max-w-5xl";
+
+/** A finished game: the result, and beside it on a wide screen (below it on a phone) the names. */
+export function RevealColumns({ result, names }: { result: ReactNode; names: ReactNode }) {
+  return (
+    <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0">
+      <div className="space-y-4">{result}</div>
+      <div className="space-y-4">{names}</div>
+    </div>
+  );
+}
+
 type Props = {
   found: FoundEntity[];
   notCounted: NotCountedEntry[];
@@ -20,9 +33,9 @@ type Props = {
 };
 
 /**
- * A finished game's lists: what kinds of things the player named, their names, their entries that didn't count, and
- * the famous names they missed. Reports are made here and nowhere else: "Shouldn't count" on a name, "Should count" on
- * an entry.
+ * A finished game's lists, as chips so a typical game fits a phone's screen: what kinds of things the player named,
+ * their names, the famous names they missed, and their entries that didn't count. Reports are made here and nowhere
+ * else, from a chip's details: "Shouldn't count" on a name, "Should count" on an entry.
  */
 export function RevealLists({ found, notCounted, missed, onReport }: Props) {
   return (
@@ -31,24 +44,24 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
       <RevealList title="Your names">
         {found.length === 0 && <p className="text-sm font-bold text-muted">None this time.</p>}
         {found.map((entry) => (
-          <RevealNameRow key={entry.entityId} name={entry}>
+          <RevealNameChip key={entry.entityId} name={entry}>
             <ReportButton label="Shouldn't count" text={entry.alias} onReport={() => onReport(entry.receipt)} />
-          </RevealNameRow>
+          </RevealNameChip>
         ))}
       </RevealList>
-      {notCounted.length > 0 && (
-        <RevealList title="Didn't count">
-          {notCounted.map((entry) => (
-            <RevealRow key={entry.receipt} text={entry.text} className="text-muted">
-              <ReportButton label="Should count" text={entry.text} onReport={() => onReport(entry.receipt)} />
-            </RevealRow>
-          ))}
-        </RevealList>
-      )}
       {missed.length > 0 && (
         <RevealList title="Famous ones you missed">
           {missed.map((name) => (
-            <RevealNameRow key={name.entityId} name={name} />
+            <RevealNameChip key={name.entityId} name={name} />
+          ))}
+        </RevealList>
+      )}
+      {notCounted.length > 0 && (
+        <RevealList title="Didn't count">
+          {notCounted.map((entry) => (
+            <RevealChip key={entry.receipt} text={entry.text} className="text-muted">
+              <ReportButton label="Should count" text={entry.text} onReport={() => onReport(entry.receipt)} />
+            </RevealChip>
           ))}
         </RevealList>
       )}
@@ -56,42 +69,57 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
   );
 }
 
+/** A titled list of chips, as many to a line as fit. */
 export function RevealList({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="space-y-1">
+    <section aria-label={title} className="space-y-1.5">
       <h2 className="font-display text-xl">{title}</h2>
-      <ul className="space-y-1">{children}</ul>
+      <ul className="flex flex-wrap gap-1.5">{children}</ul>
     </section>
   );
 }
 
-type RowProps = { className?: string; children?: ReactNode };
-
-const ROW_CLASS = "rounded-xl bg-bg-deep px-3 py-1.5 text-sm";
-const ROW_LINE_CLASS = "flex min-h-10 items-center justify-between gap-3";
+type ChipProps = {
+  /** The chip's text, its name's look: a bigger one on the big screen, the player's own in their colour. */
+  className?: string;
+  /** Shown on the chip beside its text, as a room shows who found a name and its points. */
+  badge?: ReactNode;
+  /** Shown in the chip's details, after what the chip opens to: a report. */
+  children?: ReactNode;
+};
 
 /**
- * An entity as every reveal lists it: the alias that fits the initials. Tapping it opens its details, its label
- * first, read from the server only then.
+ * An entity as every reveal lists it: the alias that fits the initials. Tapping it opens its details in place, its
+ * label first, read from the server only then.
  */
-export function RevealNameRow({ name, className, children }: RowProps & { name: NamedEntity }) {
+export function RevealNameChip({ name, className, badge, children }: ChipProps & { name: NamedEntity }) {
+  return (
+    <RevealChip text={name.alias} className={className} badge={badge}>
+      <EntityDetailsPanel entityId={name.entityId} />
+      {children}
+    </RevealChip>
+  );
+}
+
+/** A chip that opens in place: closed, its text on one wrapped line; open, a card the list's width with its details. */
+function RevealChip({ text, className, badge, children }: ChipProps & { text: string }) {
   const [isOpen, setOpen] = useState(false);
   return (
-    <li className={ROW_CLASS}>
-      <div className={ROW_LINE_CLASS}>
+    <li className={cn("min-w-0 max-w-full bg-bg-deep text-sm", isOpen ? "basis-full rounded-xl px-3 pb-2" : "rounded-full px-1")}>
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-expanded={isOpen}
-          aria-label={`Details: ${name.alias}`}
+          aria-label={`Details: ${text}`}
           onClick={() => setOpen(!isOpen)}
-          className={cn("group -mx-2 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-left font-bold transition-colors hover:bg-white/5 active:bg-white/10", className)}
+          className={cn("group flex min-h-10 min-w-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-left font-bold transition-colors hover:bg-white/5 active:bg-white/10", isOpen && "-mx-2.5", className)}
         >
-          <span className="truncate underline-offset-4 group-hover:underline">{name.alias}</span>
+          <span className="truncate underline-offset-4 group-hover:underline">{text}</span>
           <DetailsChevron isOpen={isOpen} />
         </button>
-        {children}
+        {badge}
       </div>
-      {isOpen && <EntityDetailsPanel entityId={name.entityId} />}
+      {isOpen && <div className="space-y-1.5">{children}</div>}
     </li>
   );
 }
@@ -104,18 +132,9 @@ function DetailsChevron({ isOpen }: { isOpen: boolean }) {
   );
 }
 
-function RevealRow({ text, className, children }: RowProps & { text: string }) {
-  return (
-    <li className={cn(ROW_CLASS, ROW_LINE_CLASS)}>
-      <span className={cn("truncate font-bold", className)}>{text}</span>
-      {children}
-    </li>
-  );
-}
-
 type ReportStatus = "open" | "sending" | "reported";
 
-/** `text`: the entry it reports, named in its label so a screen reader tells one row's button from the next. */
+/** `text`: the entry it reports, named in its label so a screen reader tells one chip's button from the next. */
 function ReportButton({ label, text, onReport }: { label: string; text: string; onReport: () => Promise<void> }) {
   const [status, setStatus] = useState<ReportStatus>("open");
   const report = async () => {
@@ -135,7 +154,7 @@ function ReportButton({ label, text, onReport }: { label: string; text: string; 
       onClick={() => void report()}
       disabled={status !== "open"}
       aria-label={`${shownLabel}: ${text}`}
-      className="shrink-0 text-xs font-extrabold text-muted underline-offset-4 enabled:underline enabled:hover:text-ink"
+      className="text-xs font-extrabold text-muted underline-offset-4 enabled:underline enabled:hover:text-ink"
     >
       {shownLabel}
     </button>

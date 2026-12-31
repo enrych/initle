@@ -172,6 +172,12 @@ export type OfferedLetters = { offered: LettersRange | null };
  */
 export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
 
+/**
+ * POST /api/solo/endings: the player ends the game early. Answered with the game ended at the request (a SoloGame
+ * whose `endsAt` is then, or as it was if its time had already run out): its token then opens the reveal and reports.
+ */
+export type SoloEndRequest = { token: string };
+
 /** POST /api/solo/entries, answered with an EntryResult. `foundEntityIds`: the names the player has found in this game. */
 export type SoloEntryRequest = { token: string; text: string; foundEntityIds: EntityId[] };
 
@@ -195,14 +201,16 @@ export type SoloReportRequest = { token: string; receipt: string };
 /**
  * GET /api/entities/:entityId: what a reveal's details show of an entity, opened by a player. `entityClass`: our own
  * broad group ("person", "film"). `description`: Wikipedia's short description, null when it has none. `otherAliases`:
- * the other ways it may be typed, as written, in the order they were added. `wikidataId`: its Wikidata item's number
- * (Q…), which links to its article; null for one added by hand.
+ * the first few other ways it may be typed, as written, in the order they were added; `moreOtherAliases`: how many
+ * other ways it has past those. `wikidataId`: its Wikidata item's number (Q…), which links to its article; null for
+ * one added by hand.
  */
 export type EntityDetails = {
   label: string;
   entityClass: string;
   description: string | null;
   otherAliases: string[];
+  moreOtherAliases: number;
   wikidataId: number | null;
 };
 

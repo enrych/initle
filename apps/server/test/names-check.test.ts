@@ -349,6 +349,17 @@ describe("famous ones you missed", () => {
     expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, alias: "Quintus Xeno", entityClass: "person" }]);
   });
 
+  it("are shown by their natural spelling: a run of the label's words over a nickname, an acronym only when nothing else fits", async () => {
+    const quixell = await addEntity("Quinn Quixell", WELL_KNOWN + 50, ["Quixie", "Quixell"]);
+    const quest = await addEntity("Quark Xenon Quest", WELL_KNOWN + 40, ["QXQB", "Questy"]);
+    const acronymOnly = await addEntity("Quiet Xylo Quarry", WELL_KNOWN + 30, ["QXQC"]);
+    expect(await famousMissed(db, placeAt("Q"), [])).toEqual([
+      { entityId: quixell, alias: "Quixell", entityClass: "person" },
+      { entityId: quest, alias: "Questy", entityClass: "person" },
+      { entityId: acronymOnly, alias: "QXQC", entityClass: "person" },
+    ]);
+  });
+
   it("list an entity once, whatever aliases it has under the initials, by its label when that fits", async () => {
     const id = await addEntity("Quentin Xabar", WELL_KNOWN + 50, ["Quent Xabar", "Q Xabar"]);
     expect(await famousMissed(db, placeAt("QX"), [])).toEqual([{ entityId: id, alias: "Quentin Xabar", entityClass: "person" }]);
