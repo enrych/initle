@@ -65,7 +65,7 @@ function AnswerAnnouncement({ latestAnswer }: { latestAnswer: SentEntryAnswer | 
 
 function describeAnswer({ sent, answer }: SentEntryAnswer): string {
   if (answer.result === "corrected") return `${sent}: did you mean ${answer.name}? Enter to accept`;
-  const shown = answer.result === "accepted" || answer.result === "already_found" ? answer.label : sent;
+  const shown = answer.result === "accepted" || answer.result === "already_found" ? answer.alias : sent;
   return `${shown}: ${ANSWER_LABELS[answer.result]}`;
 }
 
@@ -134,7 +134,7 @@ function EntryRow({ entry }: { entry: PlayEntry }) {
   const isFound = entry.result === "accepted";
   return (
     <motion.li initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
-      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.result === "not_counted" ? entry.text : entry.label}</span>
+      <span className={cn("truncate font-bold", !isFound && "text-muted")}>{entry.result === "not_counted" ? entry.text : entry.alias}</span>
       {isFound ? (
         <span className="shrink-0 font-extrabold text-good" aria-hidden>
           ✓
