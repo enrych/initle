@@ -35,15 +35,16 @@ const VIEWS_MAX = 30_000_000;
 
 /**
  * Insert `count` made-up entities, their aliases and the initials they have; returns how many aliases went in. The
- * aliases' plain indexes and trigram triggers are dropped for the load, and made again (the trigram index rebuilt)
- * after it: millions of rows go in far faster that way. Unique indexes stay, as foreign keys point at them.
+ * aliases' plain indexes are dropped for the load and made again after it: millions of rows go in far faster that way.
+ * Unique indexes stay, as foreign keys point at them, and so do the trigram triggers: one rebuild of the trigram index
+ * outlasts the time a Durable Object gives one statement on a slow runner.
  */
 export async function seedSyntheticEntities(db: D1Database, count: number): Promise<number> {
   const first = (await db.prepare("SELECT COALESCE(MAX(id), 0) AS entity, (SELECT COALESCE(MAX(id), 0) FROM initials) AS initials FROM entities").first<{ entity: number; initials: number }>())!;
   const classId = await syntheticClassId(db);
   const known = (await db.prepare("SELECT id, initials FROM initials").all<{ id: number; initials: string }>()).results;
   const initialsIds = new Map(known.map((row) => [row.initials, row.id]));
-  const dropped = (await db.prepare("SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'entity_aliases' AND sql NOT LIKE 'CREATE UNIQUE%'").all<{ name: string; type: string; sql: string }>()).results;
+  const dropped = (await db.prepare("SELECT type, name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'entity_aliases' AND sql NOT LIKE 'CREATE UNIQUE%'").all<{ name: string; type: string; sql: string }>()).results;
   for (const object of dropped) await db.prepare(`DROP ${object.type.toUpperCase()} ${object.name}`).run();
   let aliases = 0;
   let batch: SyntheticEntity[] = [];
@@ -57,7 +58,6 @@ export async function seedSyntheticEntities(db: D1Database, count: number): Prom
   }
   if (batch.length) await load();
   for (const object of dropped) await db.prepare(object.sql).run();
-  await db.prepare("INSERT INTO entity_aliases_trigram (entity_aliases_trigram) VALUES ('rebuild')").run();
   return aliases;
 }
 
