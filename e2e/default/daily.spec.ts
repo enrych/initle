@@ -1,4 +1,4 @@
-// The Daily (#192, #309): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
+// The Daily (#192, #309, #329): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
 // name, a non-name), then the reveal with a report, the names another player found (#321), the share text, and the
 // streak the game kept; another device of the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
@@ -60,6 +60,10 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   // What others found comes first, with how many found it, and isn't listed again as missed.
   const othersFound = page.getByRole("region", { name: "Others found" }).getByRole("listitem");
   await expect(othersFound).toHaveText([`${bestKnownOther}found by 1`]);
+  // On a phone the names come before the streak and the account cards (#329), so what others found starts on the first screen.
+  const othersFoundHeading = page.getByRole("heading", { name: "Others found" });
+  await expect(othersFoundHeading).toBeInViewport();
+  expect((await othersFoundHeading.boundingBox())!.y).toBeLessThan((await streakTile(page).boundingBox())!.y);
   const missed = page.getByRole("region", { name: "Famous ones you missed" });
   await expect(missed.getByRole("listitem").first()).toBeVisible();
   await expect(missed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true })).toHaveCount(0);

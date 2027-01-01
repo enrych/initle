@@ -36,8 +36,8 @@ export function celebrateStreak(streak: number) {
 }
 
 /**
- * After the Daily, on every device of the player: the count, the share, the streak, friends today, then the names
- * with their reports; what didn't count, only on the device it was entered on.
+ * After the Daily, on every device of the player: the count, the share, then the names with their reports (what didn't
+ * count, only on the device it was entered on), then the streak and friends today, so a phone shows the names first.
  */
 export function DailyResultView({ result }: { result: DailyResult }) {
   const [notCounted] = useState(() => notCountedEntries(resumeDailyEntries(result.day, result.initials, result.found)));
@@ -57,15 +57,19 @@ export function DailyResultView({ result }: { result: DailyResult }) {
               </Stamp>
             </div>
             <ShareCard result={result} />
-            <StreakTiles streak={result.streak} best={result.best} />
-            <SaveStreakPrompt day={result.day} />
-            <FriendsTodayCard />
           </>
         }
         names={
           <>
             <RevealLists found={result.found} notCounted={notCounted} othersFound={result.othersFound} missed={result.missed} onReport={(receipt) => reportDailyEntry({ day: result.day, receipt })} />
             <NextDaily />
+          </>
+        }
+        afterNames={
+          <>
+            <StreakTiles streak={result.streak} best={result.best} />
+            <SaveStreakPrompt day={result.day} />
+            <FriendsTodayCard />
           </>
         }
       />
