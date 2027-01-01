@@ -1,11 +1,9 @@
 // The review queue's command: `pnpm --filter @initle/import run reviews <step>`. README.md, "Review queue", has the steps.
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { QueryBuilder, and, desc, entities, entryReviews, eq, isNotNull, isNull, liveEntities } from "@initle/db";
 import { confirmed } from "../confirm";
-import { type Database, PRODUCTION, announceReads, applySql, nameOf, readRows } from "../d1";
+import { type Database, PRODUCTION, announceReads, applyStatements, nameOf, readRows } from "../d1";
 import {
   type Decided,
   type EntryReview,
@@ -129,10 +127,8 @@ async function decide(statements: string[]): Promise<void> {
     console.log("Not confirmed; nothing applied.");
     return;
   }
-  // One file: wrangler applies its statements together.
-  const file = join(await mkdtemp(join(tmpdir(), "initle-review-")), "decision.sql");
-  await writeFile(file, statements.join("\n") + "\n");
-  applySql(file, db);
+  await applyStatements(statements, db);
+  console.log("Applied.");
 }
 
 function reviewId(): number {

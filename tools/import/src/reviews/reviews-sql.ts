@@ -1,5 +1,5 @@
-// A decision on a player's report, as SQL for wrangler: the change to the names data and the decision in one file,
-// each statement guarded by the report being undecided, so a file applied twice changes nothing the second time.
+// A decision on a player's report, as SQL statements applied all or none: the change to the names data and the
+// decision, each statement guarded by the report being undecided, so applied twice it changes nothing the second time.
 import { EntryReportKind, matchKey, spellingsOf } from "@initle/core";
 import { ENTRY_REVIEW_NOTE_MAX, type EntryReviewDecision, type EntryReviewReason, EntitySource, type SQL, sql } from "@initle/db";
 import { ENTITY_CLASSES, type EntityClass } from "../names/entity-classes";
@@ -36,7 +36,7 @@ export function acceptedSql(review: EntryReview, newAlias: NewAlias | null, deci
 
 /**
  * Accept a should_count as a new entity of source 'manual', its label the entry as written and its one alias. An id
- * taken since it was read fails the whole file, so the alias never lands on another entity.
+ * taken since it was read fails them all, so the alias never lands on another entity.
  */
 export function acceptedAsNewEntitySql(review: EntryReview, newEntity: NewEntity, decided: Decided): string[] {
   if (review.reason !== EntryReportKind.SHOULD_COUNT) throw new Error("Only a should_count names an entity to add.");

@@ -6,8 +6,11 @@ the game before 2.0 (packs, hints, the TMDB adapter, puzzle batches) is gone.
 - `src/names/`: the names rules applied to Wikidata and Wikipedia, and its own command (below).
 - `src/reviews/`: the owner's decisions on players' reports (`entry_reviews`), and its own command (below).
 - `src/d1.ts`: D1 through wrangler in `apps/server` (its `wrangler.jsonc` names the database). Reads are single
-  SELECTs built with Drizzle; a failed read is retried after a pause that grows. The one write is `applySql`, which
-  applies a SQL file.
+  SELECTs built with Drizzle; a failed read is retried after a pause that grows. Two writes: `applySql` applies a SQL
+  file through D1's import path, which **locks production D1 while it runs** (players' requests fail with "Currently
+  processing a long-running import"); `applyStatements` applies a few statements all or none, to production as one
+  batch through D1's query API (`src/d1-query-api.ts`, one transaction, no lock), with the repo root's `.env`
+  (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_D1_TOKEN`; `.env.example`).
 
 Before applying to production, take a restore point and note the bookmark it prints:
 `pnpm --filter server exec wrangler d1 time-travel info DB`. To go back:
@@ -110,7 +113,9 @@ past the free plan's 100,000 a day.
 1. `names fetch --dump <the latest December dump>`, then `names build`. Read `review.md`; tune `name-wikidata-classes.ts` and build again if needed.
 2. `names publish batches/names-<dump>` (dry run): check the counts.
 3. Take a restore point and note the bookmark: `pnpm --filter server exec wrangler d1 time-travel info DB`.
-4. `names publish batches/names-<dump> --remote` and type the confirmation. If it stops, run it again.
+4. Off-peak, `names publish batches/names-<dump> --remote` and type the confirmation. If it stops, run it again.
+   It applies each file through D1's import path, which locks the database while it runs: players' requests fail
+   until it is done.
 5. Verify the counts match the dry run's:
    `pnpm --filter server exec wrangler d1 execute DB --remote --command "SELECT (SELECT COUNT(*) FROM entities) AS entities, (SELECT COUNT(*) FROM live_entity_aliases) AS aliases"`
    (entities may be more than the batch's: entities no longer in it keep their row; live aliases are the batch's plus
@@ -141,8 +146,9 @@ write after a typed confirmation:
   characters). `pnpm --filter @initle/import run reviews decided` lists past decisions with their notes, the latest
   first: read it before deciding a report like one already decided.
 
-The change and the decision are one file, each statement guarded by the report being undecided: applied twice, the
-second does nothing.
+The change and the decision are applied all or none, each statement guarded by the report being undecided: applied
+twice, the second does nothing. On production they go as one batch through D1's query API, which doesn't lock the
+database, so decide at any time; it needs the repo root's `.env` (`.env.example`).
 
 ## Dailies
 

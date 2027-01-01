@@ -1,9 +1,13 @@
 // D1 through wrangler in apps/server (its wrangler.jsonc names the database). Reads are SELECTs only, built with
-// Drizzle (@initle/db); the one write is `applySql`, which publish calls only after --remote (or --local) and a typed
-// confirmation.
+// Drizzle (@initle/db). Writes happen only after a typed confirmation: `applySql` applies a file through D1's import
+// path, which locks production while it runs (the names publish, off-peak); `applyStatements` applies a few statements
+// as one transaction without the lock.
 import { execFileSync } from "node:child_process";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SQL } from "@initle/db";
+import { runBatch } from "./d1-query-api";
 import { pause } from "./pause";
 import { literalSql } from "./sql-literals";
 
@@ -32,9 +36,20 @@ export function announceReads(db: Database): void {
   console.log(db.where === "remote" ? "Reading REMOTE D1 (production), read-only: SELECTs only." : `Reading ${nameOf(db)} D1 (a dev database), read-only.`);
 }
 
-/** Apply a SQL file. Only called after a typed confirmation (apply.ts). */
+/** Apply a SQL file through D1's import path: on production it locks the database until the file is applied. */
 export function applySql(file: string, db: Database): void {
   execFileSync(WRANGLER, ["d1", "execute", "DB", ...wranglerTarget(db), "--file", file], { cwd: SERVER_DIR, stdio: "inherit" });
+}
+
+/**
+ * Apply statements all or none. Production gets them as one batch through the query API, which doesn't lock it; a dev
+ * database has no players to lock out, so wrangler applies them there as a file.
+ */
+export async function applyStatements(statements: string[], db: Database): Promise<void> {
+  if (db.where === "remote") return runBatch(statements);
+  const file = join(await mkdtemp(join(tmpdir(), "initle-d1-")), "statements.sql");
+  await writeFile(file, statements.join("\n") + "\n");
+  applySql(file, db);
 }
 
 /** The rows of one SELECT built with Drizzle, its values written in (wrangler can't bind them). */
