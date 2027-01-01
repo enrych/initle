@@ -27,8 +27,8 @@ const GameSettingValues = z.strictObject({
   level_medium_max_well_known: WellKnownCountSetting.nullable(),
   level_hard_min_well_known: WellKnownCountSetting,
   level_hard_max_well_known: WellKnownCountSetting.nullable(),
-  level_legendary_min_well_known: WellKnownCountSetting,
-  level_legendary_max_well_known: WellKnownCountSetting.nullable(),
+  level_impossible_min_well_known: WellKnownCountSetting,
+  level_impossible_max_well_known: WellKnownCountSetting.nullable(),
   /** Whether an entry that names nothing may be offered a correction (its initials' well-known spellings are loaded in the background). */
   typo_suggestions_enabled: z.boolean(),
   /** An entry counts for an entity, or is corrected to it, only from this many English Wikipedia views a year; one added by hand (no views) always. */

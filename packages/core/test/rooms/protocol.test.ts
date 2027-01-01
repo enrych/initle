@@ -16,13 +16,13 @@ describe("the host's settings message", () => {
   });
 
   it("takes one difficulty level or more, each once", () => {
-    for (const levels of [["easy"], ["legendary"], ["easy", "hard"], ["easy", "medium", "hard", "legendary"]]) expect(accepts({ type: "settings", levels }), JSON.stringify(levels)).toBe(true);
+    for (const levels of [["easy"], ["impossible"], ["easy", "hard"], ["easy", "medium", "hard", "impossible"]]) expect(accepts({ type: "settings", levels }), JSON.stringify(levels)).toBe(true);
     const refused = [[], ["easy", "easy"], ["Easy"], ["extreme"], "easy", { min: 1, max: 3 }, null];
     for (const levels of refused) expect(accepts({ type: "settings", levels }), JSON.stringify(levels)).toBe(false);
   });
 
-  it("keeps the levels in their order, from easy to legendary, however they were sent", () => {
-    expect(RoundsSettingsMessage.parse({ type: "settings", levels: ["legendary", "easy", "hard"] })).toEqual({ type: "settings", levels: ["easy", "hard", "legendary"] });
+  it("keeps the levels in their order, from easy to impossible, however they were sent", () => {
+    expect(RoundsSettingsMessage.parse({ type: "settings", levels: ["impossible", "easy", "hard"] })).toEqual({ type: "settings", levels: ["easy", "hard", "impossible"] });
   });
 
   it("takes any setting alone or together, and no field it doesn't know", () => {

@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  currentLevels,
   DEFAULT_ROUNDS_SETTINGS,
   ENTRY_NOT_CHECKED,
   type EntryResult,
@@ -531,11 +532,12 @@ export class Room extends Server<Env> {
 }
 
 /**
- * A saved room with every setting and no other: one saved before rooms picked levels has none (it picked letters, or
- * nothing before that), and plays the default levels. Saved rooms go when their idle alarm clears the storage, so once
- * the longest idle time has passed after the release that added levels, every saved room has them.
+ * A saved room with every setting and no other, its levels under their current names: one saved before rooms picked
+ * levels has none (it picked letters, or nothing before that), and plays the default levels. Saved rooms go when their
+ * idle alarm clears the storage, so once the longest idle time has passed after the release that added levels (or
+ * renamed one), every saved room has them under their current names.
  */
 function withAllSettings(room: RoundsRoom): RoundsRoom {
   const { roundCount, roundMs, levels } = { ...DEFAULT_ROUNDS_SETTINGS, ...room.settings };
-  return { ...room, settings: { roundCount, roundMs, levels } };
+  return { ...room, settings: { roundCount, roundMs, levels: currentLevels(levels) } };
 }

@@ -17,7 +17,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("the settings", () => {
-  it("start with the levels #339 set: Easy 150+, Medium 50–149, Hard 15–49, Legendary 5–14; easy days Easy, hard days Medium and Hard", async () => {
+  it("start with the levels #339 set: Easy 150+, Medium 50–149, Hard 15–49, Impossible 5–14; easy days Easy, hard days Medium and Hard", async () => {
     const values = await loadGameSettings(database(db));
     expect(levelsPlayableBar(values, DIFFICULTY_LEVELS).ranges).toEqual([
       { min: 150, max: null },
@@ -55,15 +55,15 @@ describe("the settings", () => {
 
   it("apply a change to a level's range once the minute is up: a draw reads its levels from them", async () => {
     const orm = database(db);
-    const before = levelsPlayableBar(await loadGameSettings(orm), ["legendary"]);
-    await db.prepare("UPDATE settings SET value = '8' WHERE name = 'level_legendary_min_well_known'").run();
+    const before = levelsPlayableBar(await loadGameSettings(orm), ["impossible"]);
+    await db.prepare("UPDATE settings SET value = '8' WHERE name = 'level_impossible_min_well_known'").run();
     try {
       vi.setSystemTime(NOW + SETTINGS_TTL_MS - 1);
-      expect(levelsPlayableBar(await loadGameSettings(orm), ["legendary"])).toEqual(before);
+      expect(levelsPlayableBar(await loadGameSettings(orm), ["impossible"])).toEqual(before);
       vi.setSystemTime(NOW + SETTINGS_TTL_MS);
-      expect(levelsPlayableBar(await loadGameSettings(orm), ["legendary"])).toEqual({ minViews: before.minViews, ranges: [{ min: 8, max: 14 }] });
+      expect(levelsPlayableBar(await loadGameSettings(orm), ["impossible"])).toEqual({ minViews: before.minViews, ranges: [{ min: 8, max: 14 }] });
     } finally {
-      await setSetting("level_legendary_min_well_known", before.ranges[0]!.min);
+      await setSetting("level_impossible_min_well_known", before.ranges[0]!.min);
     }
   });
 

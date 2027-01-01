@@ -67,8 +67,8 @@ describe("settings", () => {
     expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 120_000, levels: ["easy", "medium"] });
     sim.act({ type: "settings", playerId: "p1", roundMs: 60_000 });
     expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, levels: ["easy", "medium"] });
-    sim.act({ type: "settings", playerId: "p1", levels: ["legendary"] });
-    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, levels: ["legendary"] });
+    sim.act({ type: "settings", playerId: "p1", levels: ["impossible"] });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, levels: ["impossible"] });
   });
 
   it("a message that changes nothing returns the very room it was given", () => {
