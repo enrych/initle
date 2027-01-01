@@ -9,7 +9,6 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SoloPage } from "../src/features/solo/Solo";
 import { loadSoloReveal, startSoloGame } from "../src/features/solo/solo-api";
-import { api } from "../src/shared/api/api";
 
 vi.mock("../src/features/solo/solo-api", () => ({
   startSoloGame: vi.fn(),
@@ -17,7 +16,6 @@ vi.mock("../src/features/solo/solo-api", () => ({
   loadSoloReveal: vi.fn(),
   reportSoloEntry: vi.fn(),
 }));
-vi.mock("../src/shared/api/api", () => ({ api: { offeredLetters: vi.fn() } }));
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
 const SENT_AT = Date.parse("2026-12-27T10:00:00.000Z");
@@ -54,7 +52,6 @@ async function startGame(): Promise<SoloGame> {
     return game;
   });
   vi.mocked(loadSoloReveal).mockResolvedValue({ missed: [] });
-  vi.mocked(api.offeredLetters).mockResolvedValue({ offered: { min: 1, max: 3 } });
   await act(async () =>
     root.render(
       <MemoryRouter>

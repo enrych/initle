@@ -1,6 +1,6 @@
 // A game in the Room Durable Object (#193): the host's start draws the initials, entries are checked against the names
 // index and recorded by the engine, and the alarm at a round's deadline is the only thing that ends it.
-import { type ClientMessage, NO_INITIALS_YET, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, ReportRefusalCode, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
+import { type ClientMessage, DIFFICULTY_LEVELS, NO_INITIALS_YET, TOO_FEW_AT_LEVELS, type RoundsRoom, type ServerMessage, ROUND_REVEAL_MS, ReportRefusalCode, dayDate, earliestDayInUse, idleTtlMs, signJson } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -179,7 +179,8 @@ const reviews = async () => (await db.prepare("SELECT reason, initials, entry, e
 beforeAll(async () => {
   for (const list of Object.values(NAMES_BY_INITIALS)) for (const [place, label] of list.entries()) entityIds[label] = await addEntity(label, (list.length - place) * 1000, [], { className: ENTITY_CLASS });
   await setSetting("well_known_min_views", 1);
-  await setSetting("playable_min_well_known", 3);
+  // Every initials here is easy: a room's default levels (easy and medium) deal them.
+  await setSetting("level_easy_min_well_known", 3);
   await setSetting("typo_suggestions_enabled", true);
   await setDaily(dayDate(earliestDayInUse(START) + 1), DAILY_INITIALS);
 });
@@ -224,7 +225,7 @@ describe("starting a game", () => {
 
   it("says so, and starts nothing, while there aren't enough playable initials for the rounds", async () => {
     await inRoom(async (room, { ana }) => {
-      await send(room, ana, { type: "settings", roundCount: 4 });
+      await send(room, ana, { type: "settings", roundCount: 4, levels: [...DIFFICULTY_LEVELS] });
       await send(room, ana, { type: "start" });
       expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: NO_INITIALS_YET });
       expect(room.state.phase).toBe("lobby");
@@ -232,34 +233,33 @@ describe("starting a game", () => {
   });
 });
 
-describe("the letters the host picks", () => {
-  it("are any on offer: from the fewest to the most letters of the playable initials", async () => {
+describe("the levels the host picks", () => {
+  it("are those the rounds' initials are drawn from", async () => {
     await inRoom(async (room, { ana }) => {
-      await send(room, ana, { type: "settings", letters: { min: 2, max: 2 } });
-      expect(room.state.settings.letters).toEqual({ min: 2, max: 2 });
+      await send(room, ana, { type: "settings", levels: ["easy"] });
+      expect(room.state.settings.levels).toEqual(["easy"]);
       await startGame(room, ana);
       if (room.state.phase !== "round") throw new Error("not started");
       expect([...room.state.initials].sort()).toEqual(GAME_INITIALS);
     });
   });
 
-  it("are refused, and the room's kept, when they go past what is on offer", async () => {
+  it("start nothing, and say so, when they have too few initials for the rounds", async () => {
     await inRoom(async (room, { ana }) => {
-      await send(room, ana, { type: "settings", letters: { min: 2, max: 2 } });
-      for (const letters of [{ min: 1, max: 2 }, { min: 2, max: 3 }, { min: 1, max: 1 }]) {
-        await send(room, ana, { type: "settings", letters });
-        expect(ana.sent.at(-1), JSON.stringify(letters)).toEqual({ type: "error", code: "BAD_MESSAGE", message: "Pick from 2 to 2 letters." });
-        expect(room.state.settings.letters).toEqual({ min: 2, max: 2 });
-      }
+      await send(room, ana, { type: "settings", levels: ["hard", "legendary"] });
+      await send(room, ana, { type: "start" });
+      expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: TOO_FEW_AT_LEVELS });
+      expect(room.state.phase).toBe("lobby");
     });
   });
 
   it("change with the other settings in one message, or none of them do", async () => {
     await inRoom(async (room, { ana }) => {
-      await send(room, ana, { type: "settings", roundCount: 4, letters: { min: 1, max: 1 } });
-      expect(room.state.settings.roundCount).toBe(3);
-      await send(room, ana, { type: "settings", roundCount: 4, letters: { min: 2, max: 2 } });
-      expect(room.state.settings).toMatchObject({ roundCount: 4, letters: { min: 2, max: 2 } });
+      await send(room, ana, { type: "settings", roundCount: 4, levels: ["extreme"] as never });
+      expect(ana.sent.at(-1)).toMatchObject({ type: "error", code: "BAD_MESSAGE" });
+      expect(room.state.settings).toMatchObject({ roundCount: 3, levels: ["easy", "medium"] });
+      await send(room, ana, { type: "settings", roundCount: 4, levels: ["legendary", "easy"] });
+      expect(room.state.settings).toMatchObject({ roundCount: 4, levels: ["easy", "legendary"] });
     });
   });
 });

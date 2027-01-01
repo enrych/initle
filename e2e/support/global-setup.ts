@@ -120,14 +120,17 @@ function datesPlayed({ streak }: SeededPlayer): string[] {
 const streakDates = (players: SeededPlayer[]) => [...new Set(players.flatMap(datesPlayed))];
 
 /**
- * The Daily of a past `date`, playable initials as a game's draw counts them (enough well-known entities, by the
- * settings) not yet a Daily, the first by id so every run plays the same.
+ * The Daily of a past `date`: initials a Daily's draw may take (enough well-known entities for the lowest level a
+ * Daily is drawn at, by the settings; the levels run on from one another) not yet a Daily, the first by id so every
+ * run plays the same.
  */
 const dailySeed = (date: string) =>
   `INSERT INTO dailies (daily_date, initials_id) SELECT '${date}', i.id FROM initials i WHERE NOT EXISTS (SELECT 1 FROM dailies d WHERE d.initials_id = i.id) AND ` +
   "(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id WHERE a.initials_id = i.id " +
   "AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
-  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known') ORDER BY i.id LIMIT 1;";
+  "(SELECT MIN(CAST(s.value AS INTEGER)) FROM settings s WHERE s.name IN " +
+  "(SELECT 'level_' || level.value || '_min_well_known' FROM settings day, json_each(day.value) level WHERE day.name IN ('daily_easy_levels', 'daily_hard_levels'))) " +
+  "ORDER BY i.id LIMIT 1;";
 
 const exec = promisify(execFile);
 

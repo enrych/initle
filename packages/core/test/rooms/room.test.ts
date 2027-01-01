@@ -3,14 +3,14 @@ import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, initialRoundsRoom, reduceRounds
 import { INITIALS, NAMES, RoundsSim, lobby, playing, told } from "./harness";
 
 describe("a new room", () => {
-  it("waits in the lobby with the default game: 5 rounds of 90 seconds, on initials of 1 to 3 letters", () => {
+  it("waits in the lobby with the default game: 5 rounds of 90 seconds, on easy and medium initials", () => {
     const sim = new RoundsSim();
     sim.act({ type: "create", code: "BCDF" });
     expect(sim.s).toEqual({
       code: "BCDF",
       created: true,
       hostId: null,
-      settings: { roundCount: 5, roundMs: 90_000, letters: { min: 1, max: 3 } },
+      settings: { roundCount: 5, roundMs: 90_000, levels: ["easy", "medium"] },
       players: {},
       order: [],
       phase: "lobby",
@@ -59,16 +59,16 @@ describe("a new room", () => {
 });
 
 describe("settings", () => {
-  it("the host sets the rounds, the round length and the letters, together or one at a time", () => {
+  it("the host sets the rounds, the round length and the levels, together or one at a time", () => {
     const sim = lobby();
     sim.act({ type: "settings", playerId: "p1", roundCount: 10, roundMs: 120_000 });
-    expect(sim.s.settings).toEqual({ roundCount: 10, roundMs: 120_000, letters: { min: 1, max: 3 } });
+    expect(sim.s.settings).toEqual({ roundCount: 10, roundMs: 120_000, levels: ["easy", "medium"] });
     sim.act({ type: "settings", playerId: "p1", roundCount: 3 });
-    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 120_000, letters: { min: 1, max: 3 } });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 120_000, levels: ["easy", "medium"] });
     sim.act({ type: "settings", playerId: "p1", roundMs: 60_000 });
-    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, letters: { min: 1, max: 3 } });
-    sim.act({ type: "settings", playerId: "p1", letters: { min: 1, max: 1 } });
-    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, letters: { min: 1, max: 1 } });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, levels: ["easy", "medium"] });
+    sim.act({ type: "settings", playerId: "p1", levels: ["legendary"] });
+    expect(sim.s.settings).toEqual({ roundCount: 3, roundMs: 60_000, levels: ["legendary"] });
   });
 
   it("a message that changes nothing returns the very room it was given", () => {
@@ -77,7 +77,7 @@ describe("settings", () => {
     expect(sim.act({ type: "settings", playerId: "p1" })).toEqual({ state: before, events: [] });
     expect(sim.act({ type: "settings", playerId: "p1", roundCount: 4 }).state).toBe(before);
     expect(sim.act({ type: "settings", playerId: "p1", roundCount: 4, roundMs: 90_000 }).state).toBe(before);
-    expect(sim.act({ type: "settings", playerId: "p1", letters: { min: 1, max: 3 } }).state).toBe(before);
+    expect(sim.act({ type: "settings", playerId: "p1", levels: ["easy", "medium"] }).state).toBe(before);
   });
 
   it("only the host, and only in the lobby", () => {

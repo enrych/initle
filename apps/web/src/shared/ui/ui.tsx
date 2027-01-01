@@ -90,10 +90,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
           aria-checked={o === value}
           disabled={disabled}
           onClick={() => onChange(o)}
-          className={cn(
-            "h-12 flex-1 rounded-2xl border-[3px] border-outline font-display text-xl transition",
-            o === value ? "bg-primary text-outline shadow-[0_4px_0_var(--color-outline)] -translate-y-0.5" : "bg-bg-deep text-muted shadow-[inset_0_3px_0_rgb(0_0_0/0.3)] hover:text-ink",
-          )}
+          className={segmentClass(o === value)}
         >
           {o}
         </button>
@@ -101,6 +98,13 @@ export function Segmented<T extends string | number>({ value, options, onChange,
     </div>
   );
 }
+
+/** One option of a row of picks, as Segmented draws it: raised and lit when picked, sunk when not. */
+export const segmentClass = (isPicked: boolean) =>
+  cn(
+    "h-12 flex-1 rounded-2xl border-[3px] border-outline font-display text-xl transition",
+    isPicked ? "bg-primary text-outline shadow-[0_4px_0_var(--color-outline)] -translate-y-0.5" : "bg-bg-deep text-muted shadow-[inset_0_3px_0_rgb(0_0_0/0.3)] hover:text-ink",
+  );
 
 export function Spinner({ className }: { className?: string }) {
   return <span className={cn("inline-block h-5 w-5 animate-spin rounded-full border-[3px] border-current border-t-transparent", className)} aria-hidden />;

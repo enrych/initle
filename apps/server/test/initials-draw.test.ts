@@ -1,10 +1,9 @@
 // Drawing a game's initials (#272): playable by the owner's settings as they are at the draw, at random, and a Daily's
-// drawn once per date, from initials never a Daily while there are any, in the pool of its day of the week (#317). A
-// room's or Solo's within the letters picked, from the letters offered (#279).
-import { type LettersRange, PICKABLE_LETTERS, dateDay, dayDate, dayNumber } from "@initle/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// drawn once per date, from initials never a Daily while there are any, at the levels of its day of the week (#317). A
+// room's or Solo's at the difficulty levels picked (#339).
+import { DIFFICULTY_LEVELS, type DifficultyLevel, dateDay, dayDate, dayNumber } from "@initle/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
-import { OFFERED_LETTERS_TTL_MS, findOfferedLetters } from "../src/names/offered-letters";
 import { addEntity, db, setDaily, setSetting } from "./helpers";
 import { seededRandom } from "./synthetic-entities";
 
@@ -33,38 +32,53 @@ const inTurn = (values: number[]) => {
   return () => values[k++ % values.length]!;
 };
 
+/** Legendary initials: MIN_WELL_KNOWN well-known entities each. */
 const PLAYABLE = ["AB", "CD", "EF", "GH"];
 
-type DailyPoolSettings = { minLetters: number; maxLetters: number; minWellKnown: number; maxWellKnown: number | null };
+/** Each level's well-known entities here, the lowest from MIN_WELL_KNOWN: low, so a test adds few entities. */
+const LEVEL_RANGES: Record<DifficultyLevel, { min: number; max: number | null }> = {
+  legendary: { min: MIN_WELL_KNOWN, max: 4 },
+  hard: { min: 5, max: 6 },
+  medium: { min: 7, max: 8 },
+  easy: { min: 9, max: null },
+};
 
-async function setDailyPool(difficulty: "easy" | "hard", pool: DailyPoolSettings) {
-  await setSetting(`daily_${difficulty}_min_letters`, pool.minLetters);
-  await setSetting(`daily_${difficulty}_max_letters`, pool.maxLetters);
-  await setSetting(`daily_${difficulty}_min_well_known`, pool.minWellKnown);
-  await setSetting(`daily_${difficulty}_max_well_known`, pool.maxWellKnown);
+async function setLevel(level: DifficultyLevel, range: { min: number; max: number | null }) {
+  await setSetting(`level_${level}_min_well_known`, range.min);
+  await setSetting(`level_${level}_max_well_known`, range.max);
 }
 
-/** The initials a draw of `count` drew, failing the test when it drew none. */
-async function drawn(count: number, random?: () => number, letters: LettersRange = PICKABLE_LETTERS): Promise<string[]> {
-  const draw = await drawInitials(db, count, letters, NOW, random);
+/** The initials a draw of `count` at `levels` drew, failing the test when it drew none. */
+async function drawn(count: number, random?: () => number, levels: readonly DifficultyLevel[] = DIFFICULTY_LEVELS): Promise<string[]> {
+  const draw = await drawInitials(db, count, levels, NOW, random);
   if (draw.result !== "drawn") throw new Error("Nothing was drawn");
   return draw.initials;
 }
 
 beforeEach(async () => {
   await setSetting("well_known_min_views", 100_000);
-  await setSetting("playable_min_well_known", MIN_WELL_KNOWN);
-  await setDailyPool("easy", { minLetters: 1, maxLetters: 2, minWellKnown: MIN_WELL_KNOWN, maxWellKnown: null });
-  await setDailyPool("hard", { minLetters: 2, maxLetters: 3, minWellKnown: MIN_WELL_KNOWN, maxWellKnown: null });
+  for (const level of DIFFICULTY_LEVELS) await setLevel(level, LEVEL_RANGES[level]);
+  await setSetting("daily_easy_levels", DIFFICULTY_LEVELS);
+  await setSetting("daily_hard_levels", DIFFICULTY_LEVELS);
   await setSetting("daily_hard_weekdays", []);
   for (const initials of PLAYABLE) await addEntitiesFitting(initials, MIN_WELL_KNOWN, WELL_KNOWN);
 });
+
+/** The migration's levels: every test file after this one reads them. */
+const MIGRATED_LEVELS: Record<DifficultyLevel, { min: number; max: number | null }> = {
+  easy: { min: 150, max: null },
+  medium: { min: 50, max: 149 },
+  hard: { min: 15, max: 49 },
+  legendary: { min: 5, max: 14 },
+};
 
 // One database for the whole file: each test starts from no names data.
 afterEach(async () => {
   await db.batch([db.prepare("DELETE FROM dailies"), db.prepare("DELETE FROM entity_aliases"), db.prepare("DELETE FROM entities"), db.prepare("DELETE FROM initials")]);
   await setSetting("well_known_min_views", 100_000);
-  await setSetting("playable_min_well_known", 15);
+  for (const level of DIFFICULTY_LEVELS) await setLevel(level, MIGRATED_LEVELS[level]);
+  await setSetting("daily_easy_levels", ["easy"]);
+  await setSetting("daily_hard_levels", ["medium", "hard"]);
 });
 
 describe("a game's draw", () => {
@@ -74,44 +88,48 @@ describe("a game's draw", () => {
     for (const one of initials) expect(PLAYABLE).toContain(one);
   });
 
-  it("never draws initials with fewer well-known entities than the owner's minimum", async () => {
+  it("never draws initials with fewer well-known entities than the lowest level's minimum", async () => {
     await addEntitiesFitting("IJ", MIN_WELL_KNOWN - 1, WELL_KNOWN);
     await addEntitiesFitting("IJ", 5, OBSCURE);
     await addEntitiesFitting("KL", 5, null);
-    for (let game = 0; game < 10; game++) expect(await drawInitials(db, PLAYABLE.length, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn", initials: expect.not.arrayContaining(["IJ", "KL"]) });
-    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
+    for (let game = 0; game < 10; game++) expect(await drawInitials(db, PLAYABLE.length, DIFFICULTY_LEVELS, NOW)).toMatchObject({ result: "drawn", initials: expect.not.arrayContaining(["IJ", "KL"]) });
+    expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
   });
 
   it("counts an entity once however many of its aliases fit", async () => {
     await addEntity("Mno Pqr", WELL_KNOWN, ["Mnop Pqrs", "Mn Pq"]);
     await addEntity("Mnx Pqx", WELL_KNOWN);
-    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
     await addEntity("Mny Pqy", WELL_KNOWN);
-    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn", initials: expect.arrayContaining(["MP"]) });
+    expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toMatchObject({ result: "drawn", initials: expect.arrayContaining(["MP"]) });
   });
 
   it("follows the settings as they are at the draw", async () => {
     await addEntitiesFitting("IJ", MIN_WELL_KNOWN, OBSCURE);
-    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
     await setSetting("well_known_min_views", OBSCURE);
-    expect(await drawInitials(db, PLAYABLE.length + 1, PICKABLE_LETTERS, NOW)).toMatchObject({ result: "drawn" });
-    await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
-    expect(await drawInitials(db, 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toMatchObject({ result: "drawn" });
+    await setLevel("legendary", { min: MIN_WELL_KNOWN + 1, max: 4 });
+    expect(await drawInitials(db, 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
+    await setLevel("hard", { min: MIN_WELL_KNOWN, max: 6 });
+    expect((await drawn(PLAYABLE.length + 1, undefined, ["hard"])).sort()).toEqual([...PLAYABLE, "IJ"]);
   });
 
-  it("refuses a setting outside its limits instead of drawing", async () => {
-    await setSetting("playable_min_well_known", 0);
-    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/playable_min_well_known/);
-    await setSetting("playable_min_well_known", "15");
-    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/playable_min_well_known/);
-    await setSetting("playable_min_well_known", MIN_WELL_KNOWN);
-    await setSetting("well_known_min_views", -1);
-    await expect(drawInitials(db, 1, PICKABLE_LETTERS, NOW)).rejects.toThrow(/well_known_min_views/);
+  it.each([
+    ["level_legendary_min_well_known", 0, /level_legendary_min_well_known/],
+    ["level_easy_min_well_known", "15", /level_easy_min_well_known/],
+    ["level_hard_min_well_known", 7, /level_hard_min_well_known/],
+    ["level_medium_max_well_known", 0, /level_medium_max_well_known/],
+    ["well_known_min_views", -1, /well_known_min_views/],
+  ])("refuses %s of %j instead of drawing", async (name, value, error) => {
+    await setSetting(name, value);
+    await expect(drawInitials(db, 1, DIFFICULTY_LEVELS, NOW)).rejects.toThrow(error);
   });
 
   it("is not ready when nothing is playable", async () => {
     await db.batch([db.prepare("DELETE FROM entity_aliases"), db.prepare("DELETE FROM entities"), db.prepare("DELETE FROM initials")]);
-    expect(await drawInitials(db, 1, PICKABLE_LETTERS, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
+    expect(await drawInitials(db, 1, ["legendary"], NOW)).toEqual({ result: "too-few-at-levels" });
   });
 
   it("draws in the order the random source decides: any playable initials can come first", async () => {
@@ -120,21 +138,41 @@ describe("a game's draw", () => {
     expect([...firsts].sort()).toEqual(PLAYABLE);
   });
 
-  it("draws only initials with as many letters as picked", async () => {
-    for (const initials of ["A", "B", "XYZ", "WXYZ"]) await addEntitiesFitting(initials, MIN_WELL_KNOWN, WELL_KNOWN);
-    for (let game = 0; game < 5; game++) {
-      expect((await drawn(2, undefined, { min: 1, max: 1 })).sort()).toEqual(["A", "B"]);
-      expect(await drawn(1, undefined, { min: 3, max: 3 })).toEqual(["XYZ"]);
-      expect((await drawn(5, undefined, { min: 2, max: 3 })).sort()).toEqual([...PLAYABLE, "XYZ"]);
-      expect((await drawn(7, undefined, PICKABLE_LETTERS)).sort()).toEqual(["A", "B", ...PLAYABLE, "XYZ"].sort());
-    }
-  });
+  describe("at the levels picked", () => {
+    beforeEach(async () => {
+      await addEntitiesFitting("XYZ", 9, WELL_KNOWN);
+      await addEntitiesFitting("Q", 8, WELL_KNOWN);
+      await addEntitiesFitting("RS", 7, WELL_KNOWN);
+      await addEntitiesFitting("TUV", 6, WELL_KNOWN);
+      await addEntitiesFitting("W", 5, WELL_KNOWN);
+      await addEntitiesFitting("WXYZ", 9, WELL_KNOWN);
+    });
 
-  it("is not ready when the letters picked have too few playable initials", async () => {
-    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
-    expect(await drawInitials(db, 1, { min: 1, max: 1 }, NOW)).toEqual({ result: "drawn", initials: ["A"] });
-    expect(await drawInitials(db, 2, { min: 1, max: 1 }, NOW)).toEqual({ result: "not-ready" });
-    expect(await drawInitials(db, 1, { min: 3, max: 3 }, NOW)).toEqual({ result: "not-ready" });
+    it("draws each level's initials only, whatever their letters: those with a well-known count in its range", async () => {
+      for (let game = 0; game < 5; game++) {
+        expect(await drawn(1, undefined, ["easy"])).toEqual(["XYZ"]);
+        expect((await drawn(2, undefined, ["medium"])).sort()).toEqual(["Q", "RS"]);
+        expect((await drawn(2, undefined, ["hard"])).sort()).toEqual(["TUV", "W"]);
+        expect((await drawn(4, undefined, ["legendary"])).sort()).toEqual(PLAYABLE);
+      }
+    });
+
+    it("draws from the levels picked together, next to each other or not", async () => {
+      for (let game = 0; game < 5; game++) {
+        expect((await drawn(5, undefined, ["easy", "legendary"])).sort()).toEqual([...PLAYABLE, "XYZ"]);
+        expect((await drawn(4, undefined, ["medium", "hard"])).sort()).toEqual(["Q", "RS", "TUV", "W"]);
+        expect((await drawn(9, undefined, DIFFICULTY_LEVELS)).sort()).toEqual([...PLAYABLE, "Q", "RS", "TUV", "W", "XYZ"].sort());
+      }
+    });
+
+    it("never draws initials of more than three letters", async () => {
+      expect(await drawInitials(db, 2, ["easy"], NOW)).toEqual({ result: "too-few-at-levels" });
+    });
+
+    it("has too few at the levels picked when they have fewer playable initials than asked for", async () => {
+      expect(await drawInitials(db, 3, ["medium"], NOW)).toEqual({ result: "too-few-at-levels" });
+      expect(await drawInitials(db, 10, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });
+    });
   });
 
   it("never draws a Daily's initials from the earliest date in use on, but may a Daily long past", async () => {
@@ -211,9 +249,9 @@ describe("a Daily's draw", () => {
   });
 
   it("is none while nothing is playable, and is drawn once something is", async () => {
-    await setSetting("daily_easy_min_well_known", MIN_WELL_KNOWN + 1);
+    await setSetting("daily_easy_levels", ["easy"]);
     expect(await findOrDrawDaily(db, dayDate(TODAY))).toBeNull();
-    await setSetting("daily_easy_min_well_known", MIN_WELL_KNOWN);
+    await setSetting("daily_easy_levels", ["legendary"]);
     expect(PLAYABLE).toContain(await findOrDrawDaily(db, dayDate(TODAY)));
   });
 
@@ -227,18 +265,19 @@ describe("a Daily's draw", () => {
 describe("a Daily's difficulty by its day of the week", () => {
   const MONDAY = dateDay("2027-03-08");
   const SATURDAY = dateDay("2027-03-13");
-  /** One or two letters, five or more well known. */
-  const EASY = ["A", "QR"];
-  /** Two or three letters, three or four well known. */
-  const HARD = [...PLAYABLE, "XYZ"].sort();
+  /** Easy initials, of one letter and of three. */
+  const EASY = ["A", "XYZ"];
+  /** Medium and hard initials. */
+  const HARD = ["QR", "STU"];
 
   beforeEach(async () => {
-    await setDailyPool("easy", { minLetters: 1, maxLetters: 2, minWellKnown: 5, maxWellKnown: null });
-    await setDailyPool("hard", { minLetters: 2, maxLetters: 3, minWellKnown: 3, maxWellKnown: 4 });
+    await setSetting("daily_easy_levels", ["easy"]);
+    await setSetting("daily_hard_levels", ["medium", "hard"]);
     await setSetting("daily_hard_weekdays", ["sat", "sun"]);
-    await addEntitiesFitting("A", 5, WELL_KNOWN);
-    await addEntitiesFitting("QR", 6, WELL_KNOWN);
-    await addEntitiesFitting("XYZ", 3, WELL_KNOWN);
+    await addEntitiesFitting("A", 9, WELL_KNOWN);
+    await addEntitiesFitting("XYZ", 10, WELL_KNOWN);
+    await addEntitiesFitting("QR", 7, WELL_KNOWN);
+    await addEntitiesFitting("STU", 5, WELL_KNOWN);
   });
 
   /** The Dailies drawn for `days`, in order. */
@@ -248,16 +287,15 @@ describe("a Daily's difficulty by its day of the week", () => {
     return drawn;
   };
 
-  it("draws an easy day's Daily from the easy pool only: its letters, and at least its well-known minimum", async () => {
+  it("draws an easy day's Daily at the easy days' levels only", async () => {
     expect((await drawnFor([MONDAY, MONDAY + 1])).sort()).toEqual(EASY);
   });
 
-  it("draws a hard day's Daily from the hard pool only: its letters, and its well-known minimum to maximum", async () => {
-    const weekends = [SATURDAY, SATURDAY + 1, SATURDAY + 7, SATURDAY + 8, SATURDAY + 14];
-    expect((await drawnFor(weekends)).sort()).toEqual(HARD);
+  it("draws a hard day's Daily at the hard days' levels only", async () => {
+    expect((await drawnFor([SATURDAY, SATURDAY + 1])).sort()).toEqual(HARD);
   });
 
-  it("reuses initials of the day's own pool once all of them have been Dailies", async () => {
+  it("reuses initials of the day's own levels once all of them have been Dailies", async () => {
     await drawnFor([MONDAY, MONDAY + 1]);
     const [reused] = await drawnFor([MONDAY + 2]);
     expect(EASY).toContain(reused);
@@ -265,10 +303,10 @@ describe("a Daily's difficulty by its day of the week", () => {
     expect(HARD).toContain((await drawnFor([SATURDAY]))[0]);
   });
 
-  it("keeps a date's Daily from another pool: the draw never replaces a date's row", async () => {
+  it("keeps a date's Daily of other levels: the draw never replaces a date's row", async () => {
     await setDaily(dayDate(SATURDAY), "A");
-    await setDaily(dayDate(MONDAY), "XYZ");
-    expect(await drawnFor([SATURDAY, MONDAY])).toEqual(["A", "XYZ"]);
+    await setDaily(dayDate(MONDAY), "QR");
+    expect(await drawnFor([SATURDAY, MONDAY])).toEqual(["A", "QR"]);
   });
 
   it("makes every day easy while no weekday is hard", async () => {
@@ -276,82 +314,28 @@ describe("a Daily's difficulty by its day of the week", () => {
     expect((await drawnFor([SATURDAY, SATURDAY + 1])).sort()).toEqual(EASY);
   });
 
-  it("follows the pools' settings as they are at the draw", async () => {
-    await setDailyPool("hard", { minLetters: 1, maxLetters: 1, minWellKnown: 5, maxWellKnown: 5 });
-    expect(await drawnFor([SATURDAY])).toEqual(["A"]);
+  it("follows the days' levels and the levels' ranges as they are at the draw", async () => {
+    await setSetting("daily_hard_levels", ["hard"]);
+    expect(await drawnFor([SATURDAY])).toEqual(["STU"]);
+    await setLevel("hard", { min: 9, max: 9 });
+    expect(await drawnFor([SATURDAY + 1])).toEqual(["A"]);
   });
 
-  it("is none on a day whose pool has no playable initials, with no other pool drawn instead", async () => {
-    await setDailyPool("hard", { minLetters: 3, maxLetters: 3, minWellKnown: 10, maxWellKnown: null });
+  it("is none on a day whose levels have no playable initials, with no other level drawn instead", async () => {
+    await setSetting("daily_hard_levels", ["legendary"]);
+    await setLevel("legendary", { min: 20, max: 30 });
     expect(await drawnFor([SATURDAY])).toEqual([null]);
   });
 
   it.each([
-    ["daily_easy_min_letters", 3, /daily_easy_min_letters/],
-    ["daily_hard_min_well_known", 5, /daily_hard_min_well_known/],
-    ["daily_hard_max_letters", 4, /daily_hard_max_letters/],
-    ["daily_easy_min_letters", 0, /daily_easy_min_letters/],
-    ["daily_hard_max_well_known", 0, /daily_hard_max_well_known/],
-    ["daily_easy_max_well_known", "150", /daily_easy_max_well_known/],
+    ["daily_easy_levels", [], /daily_easy_levels/],
+    ["daily_hard_levels", ["medium", "extreme"], /daily_hard_levels/],
+    ["daily_hard_levels", ["hard", "hard"], /daily_hard_levels/],
+    ["daily_easy_levels", "easy", /daily_easy_levels/],
     ["daily_hard_weekdays", ["sat", "sunday"], /daily_hard_weekdays/],
     ["daily_hard_weekdays", "sat,sun", /daily_hard_weekdays/],
   ])("refuses %s of %j instead of drawing", async (name, value, error) => {
     await setSetting(name, value);
     await expect(findOrDrawDaily(db, dayDate(MONDAY))).rejects.toThrow(error);
-  });
-});
-
-describe("the letters offered", () => {
-  /** A clock that only moves on, from test to test: an answer kept by an earlier test is never fresh again. */
-  let clock = NOW;
-
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(clock);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** The letters offered once any earlier answer has expired: what the names data and settings offer now. */
-  async function offeredNow() {
-    clock += OFFERED_LETTERS_TTL_MS;
-    vi.setSystemTime(clock);
-    return findOfferedLetters(db);
-  }
-
-  it("range from the fewest to the most letters any playable initials have", async () => {
-    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
-    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, WELL_KNOWN);
-    expect(await offeredNow()).toEqual({ min: 2, max: 3 });
-    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
-    expect(await offeredNow()).toEqual({ min: 1, max: 3 });
-  });
-
-  it("never range past the letters a pick can have, nor count initials that aren't playable", async () => {
-    await addEntitiesFitting("WXYZ", MIN_WELL_KNOWN, WELL_KNOWN);
-    await addEntitiesFitting("A", MIN_WELL_KNOWN - 1, WELL_KNOWN);
-    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, OBSCURE);
-    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
-  });
-
-  it("are none while nothing is playable", async () => {
-    await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
-    expect(await offeredNow()).toBeNull();
-  });
-
-  it("follow the settings as soon as they change", async () => {
-    await addEntitiesFitting("XYZ", MIN_WELL_KNOWN, OBSCURE);
-    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
-    await setSetting("well_known_min_views", OBSCURE);
-    expect(await findOfferedLetters(db)).toEqual({ min: 2, max: 3 });
-  });
-
-  it("are kept a while: a change to the names data shows once they expire", async () => {
-    expect(await offeredNow()).toEqual({ min: 2, max: 2 });
-    await addEntitiesFitting("A", MIN_WELL_KNOWN, WELL_KNOWN);
-    expect(await findOfferedLetters(db)).toEqual({ min: 2, max: 2 });
-    expect(await offeredNow()).toEqual({ min: 1, max: 2 });
   });
 });

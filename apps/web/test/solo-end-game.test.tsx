@@ -9,7 +9,6 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SoloPage } from "../src/features/solo/Solo";
 import { endSoloGame, loadSoloReveal, startSoloGame } from "../src/features/solo/solo-api";
-import { api } from "../src/shared/api/api";
 
 vi.mock("../src/features/solo/solo-api", () => ({
   startSoloGame: vi.fn(),
@@ -18,7 +17,6 @@ vi.mock("../src/features/solo/solo-api", () => ({
   loadSoloReveal: vi.fn(),
   reportSoloEntry: vi.fn(),
 }));
-vi.mock("../src/shared/api/api", () => ({ api: { offeredLetters: vi.fn() } }));
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
 const NOW = Date.parse("2026-12-27T10:00:00.000Z");
@@ -34,7 +32,6 @@ beforeEach(() => {
   MotionGlobalConfig.skipAnimations = true;
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.setSystemTime(NOW);
-  vi.mocked(api.offeredLetters).mockResolvedValue({ offered: { min: 1, max: 3 } });
   vi.mocked(startSoloGame).mockResolvedValue(GAME);
   vi.mocked(endSoloGame).mockResolvedValue(ENDED);
   vi.mocked(loadSoloReveal).mockResolvedValue({ missed: [] });

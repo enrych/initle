@@ -1,20 +1,33 @@
 // The dev seed's entities, read before a game's clock starts, so a spec can type names that fit the initials it is
 // dealt. Read from the default Worker, which serves the games: no spec changes its entities or settings.
-import { canBeTypo, correctionOf, recognisableAlias, spellingsOf } from "@initle/core";
+import { type DifficultyLevel, canBeTypo, correctionOf, recognisableAlias, spellingsOf } from "@initle/core";
 import { queryDatabase } from "./database";
 
 /**
- * Initials a draw may deal: enough well-known entities under them, by the settings. As the server's draw
+ * How many well-known entities have an alias under the initials `i`, by the settings, as the server's draw
  * (apps/server/src/names/entity-queries.ts) counts them.
  */
-const PLAYABLE_INITIALS_IDS =
-  "SELECT i.id FROM initials i WHERE (SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id " +
-  "WHERE a.initials_id = i.id AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views')) >= " +
-  "(SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'playable_min_well_known')";
+const WELL_KNOWN_UNDER =
+  "(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id " +
+  "WHERE a.initials_id = i.id AND e.wikipedia_views >= (SELECT CAST(value AS INTEGER) FROM settings WHERE name = 'well_known_min_views'))";
+
+/** Initials a draw may deal at some level: enough well-known entities for the lowest (the levels run on from one another). */
+const PLAYABLE_INITIALS_IDS = `SELECT i.id FROM initials i WHERE ${WELL_KNOWN_UNDER} >= (SELECT MIN(CAST(value AS INTEGER)) FROM settings WHERE name LIKE 'level_%_min_well_known')`;
 
 /** Whether a draw may deal `initials` in the dev seed. */
 export async function isPlayable(initials: string): Promise<boolean> {
   const rows = await queryDatabase("default", `SELECT 1 FROM initials WHERE initials = ? AND id IN (${PLAYABLE_INITIALS_IDS})`, [initials]);
+  return rows.length > 0;
+}
+
+/** Whether a draw at `level` may deal `initials` in the dev seed: their well-known entities within its range, by the settings. */
+export async function isAtLevel(initials: string, level: DifficultyLevel): Promise<boolean> {
+  const bound = "(SELECT value ->> '$' FROM settings WHERE name = ?)";
+  const rows = await queryDatabase("default", `SELECT 1 FROM initials i WHERE i.initials = ? AND ${WELL_KNOWN_UNDER} BETWEEN ${bound} AND IFNULL(${bound}, ${WELL_KNOWN_UNDER})`, [
+    initials,
+    `level_${level}_min_well_known`,
+    `level_${level}_max_well_known`,
+  ]);
   return rows.length > 0;
 }
 

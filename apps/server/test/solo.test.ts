@@ -1,6 +1,6 @@
 // Solo practice (#194), through its endpoints: the server keeps nothing of a game, so everything it enforces (the
 // initials, the clock, a name counting once) rides on the signed token and the request.
-import { ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type SoloGame, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
+import { DIFFICULTY_LEVELS, ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type SoloGame, TOO_FEW_AT_LEVELS, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -14,8 +14,6 @@ const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
 const START = Date.parse("2026-12-27T10:00:00.000Z");
 const MINUTE = 60_000;
 const INITIALS = "RP";
-/** The letters INITIALS has: the only letters offered while it is the only playable initials. */
-const LETTERS = { min: 2, max: 2 };
 /** Under RP, most viewed first. The reveal lists 10 entities, so two of the 12 are left out of it. */
 const NAMES = [
   "Robert Pattinson",
@@ -47,15 +45,8 @@ async function post(path: string, body: unknown, options: { token?: string; env?
   return { status: res.status, body: (await res.json()) as any };
 }
 
-async function get(path: string) {
-  const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request(`https://initle.test${path}`, { headers: { "cf-connecting-ip": `10.195.${++requests >> 8}.${requests & 255}` } }), soloEnv, ctx);
-  await waitOnExecutionContext(ctx);
-  return { status: res.status, body: (await res.json()) as any };
-}
-
 async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Promise<SoloGame> {
-  const started = await post("/api/solo/games", { durationMs, letters: LETTERS }, options);
+  const started = await post("/api/solo/games", { durationMs, levels: DIFFICULTY_LEVELS }, options);
   expect(started.status, JSON.stringify(started.body)).toBe(200);
   return started.body;
 }
@@ -83,10 +74,12 @@ function alterToken(token: string, change: Record<string, unknown>): string {
   return `${b64url(utf8(JSON.stringify({ ...game, ...change })))}.${mac}`;
 }
 
-/** Makes INITIALS the only playable initials: the settings ask for as many well-known entities as NAMES has. */
+/** Makes INITIALS the only playable initials, at Legendary: the lowest level asks for as many well-known entities as NAMES has. */
 async function makeInitialsPlayable() {
   await setSetting("well_known_min_views", 1);
-  await setSetting("playable_min_well_known", NAMES.length);
+  await setSetting("level_legendary_min_well_known", NAMES.length);
+  await setSetting("level_hard_min_well_known", 15);
+  await setSetting("level_hard_max_well_known", 49);
 }
 
 const clearDailies = () => db.prepare("DELETE FROM dailies").run();
@@ -118,44 +111,41 @@ describe("starting a game", () => {
   });
 
   it("takes a length on offer and nothing else", async () => {
-    expect(await post("/api/solo/games", { durationMs: 45_000, letters: LETTERS })).toEqual({ status: 400, body: { error: "Pick 60, 90, 120 seconds." } });
-    expect(await post("/api/solo/games", { durationMs: MINUTE, letters: LETTERS, initials: "ZZ" })).toEqual({ status: 400, body: { error: "Bad request." } });
+    expect(await post("/api/solo/games", { durationMs: 45_000, levels: DIFFICULTY_LEVELS })).toEqual({ status: 400, body: { error: "Pick 60, 90, 120 seconds." } });
+    expect(await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS, initials: "ZZ" })).toEqual({ status: 400, body: { error: "Bad request." } });
     expect(await post("/api/solo/games", null)).toEqual({ status: 400, body: { error: "Bad request." } });
   });
 
-  it("takes the fewest and most letters, from 1 to 3, the fewest no more than the most", async () => {
-    const refused = { status: 400, body: { error: "Pick from 1 to 3 letters, the fewest no more than the most." } };
-    for (const letters of [undefined, { min: 0, max: 2 }, { min: 2, max: 4 }, { min: 2, max: 1 }, { min: 2 }, { min: 2, max: 2, exact: 2 }, "2"]) {
-      expect(await post("/api/solo/games", { durationMs: MINUTE, letters }), JSON.stringify(letters)).toEqual(refused);
+  it("takes one difficulty level or more, each once", async () => {
+    const refused = { status: 400, body: { error: "Pick one level or more, each once." } };
+    for (const levels of [undefined, [], ["extreme"], ["easy", "easy"], "legendary", { min: 2, max: 2 }]) {
+      expect(await post("/api/solo/games", { durationMs: MINUTE, levels }), JSON.stringify(levels)).toEqual(refused);
     }
+    expect(await post("/api/solo/games", { durationMs: MINUTE, letters: { min: 2, max: 2 } })).toEqual(refused);
   });
 
-  it("takes only letters on offer: from the fewest to the most any playable initials have", async () => {
-    for (const letters of [{ min: 1, max: 2 }, { min: 2, max: 3 }, { min: 1, max: 1 }]) {
-      expect(await post("/api/solo/games", { durationMs: MINUTE, letters }), JSON.stringify(letters)).toEqual({ status: 400, body: { error: "Pick from 2 to 2 letters." } });
-    }
-  });
-
-  it("draws initials with as many letters as picked", async () => {
+  it("draws initials at the levels picked, and says so when they have none left", async () => {
     await addEntity("Rhône", 1_000_000);
     await addEntity("Rome", 2_000_000);
-    await setSetting("playable_min_well_known", 2);
+    await setSetting("level_hard_min_well_known", 2);
+    await setSetting("level_hard_max_well_known", 2);
     onTestFinished(makeInitialsPlayable);
     for (let game = 0; game < 5; game++) {
-      expect((await post("/api/solo/games", { durationMs: MINUTE, letters: { min: 1, max: 1 } })).body.initials).toBe("R");
-      expect((await post("/api/solo/games", { durationMs: MINUTE, letters: { min: 2, max: 2 } })).body.initials).toBe(INITIALS);
+      expect((await post("/api/solo/games", { durationMs: MINUTE, levels: ["hard"] })).body.initials).toBe("R");
+      expect((await post("/api/solo/games", { durationMs: MINUTE, levels: ["legendary"] })).body.initials).toBe(INITIALS);
     }
+    expect(await post("/api/solo/games", { durationMs: MINUTE, levels: ["easy", "medium"] })).toEqual({ status: 400, body: { error: TOO_FEW_AT_LEVELS } });
   });
 
   it("fails closed when the Worker has no secret to sign the game with", async () => {
-    const started = await post("/api/solo/games", { durationMs: MINUTE, letters: LETTERS }, { env });
+    const started = await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS }, { env });
     expect(started).toEqual({ status: 503, body: { error: "Solo is unavailable right now. Try again soon." } });
   });
 
   it("says so, and starts nothing, while no initials are playable", async () => {
-    await setSetting("playable_min_well_known", NAMES.length + 1);
+    await setSetting("level_legendary_min_well_known", NAMES.length + 1);
     onTestFinished(makeInitialsPlayable);
-    const started = await post("/api/solo/games", { durationMs: MINUTE, letters: LETTERS });
+    const started = await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS });
     expect(started).toEqual({ status: 503, body: { error: NO_INITIALS_YET } });
   });
 
@@ -164,7 +154,7 @@ describe("starting a game", () => {
     const noInitials = { status: 503, body: { error: NO_INITIALS_YET } };
     for (const dailyDate of ["2026-12-27", "2027-01-03"]) {
       await setOnlyDaily(dailyDate);
-      expect(await post("/api/solo/games", { durationMs: MINUTE, letters: LETTERS }), dailyDate).toEqual(noInitials);
+      expect(await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS }), dailyDate).toEqual(noInitials);
     }
     await setOnlyDaily("2026-12-25");
     expect((await startGame()).initials).toBe(INITIALS);
@@ -173,18 +163,6 @@ describe("starting a game", () => {
   it("runs faster on a test Worker, by its time scale", async () => {
     const game = await startGame(MINUTE, { env: { ...soloEnv, TEST_TIME_SCALE: "5" } });
     expect(game.endsAt).toBe(START + 12_000);
-  });
-});
-
-describe("the letters offered", () => {
-  it("range over the letters of the playable initials, for anyone to read before a game", async () => {
-    expect(await get("/api/initials/letters")).toEqual({ status: 200, body: { offered: LETTERS } });
-  });
-
-  it("are none while no initials are playable", async () => {
-    await setSetting("playable_min_well_known", NAMES.length + 1);
-    onTestFinished(makeInitialsPlayable);
-    expect(await get("/api/initials/letters")).toEqual({ status: 200, body: { offered: null } });
   });
 });
 
@@ -387,6 +365,6 @@ describe("the rate limit", { retry: 1 }, () => {
     const send = () => post("/api/solo/entries", { token: game.token, text: "Robert Plant", foundEntityIds: [] }, { token });
     for (let sent = 0; sent < BUDGETS.PLAY_LIMITER.limit; sent++) expect((await send()).status).toBe(200);
     expect(await send()).toEqual({ status: 429, body: { error: "Too many requests. Take a breath and try again in a minute." } });
-    expect((await post("/api/solo/games", { durationMs: MINUTE, letters: LETTERS }, { token })).status).toBe(200);
+    expect((await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS }, { token })).status).toBe(200);
   });
 });
