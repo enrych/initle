@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { api } from "../../shared/api/api";
 import { HowToPlaySheet } from "../../shared/game/HowToPlaySheet";
 import { loadDailySeconds } from "../daily";
+import { InstallSteps } from "../../shared/pwa/InstallSteps";
 import { useInstall } from "../../shared/pwa/pwa";
 import { stagePath } from "../../shared/routing/routes";
 import { errorMessage } from "../../shared/ui/errorMessage";
@@ -52,11 +53,7 @@ export function HomeFooter() {
         </Link>
       </nav>
       <Modal open={installHelp} onClose={() => setInstallHelp(false)} title="Install Initle">
-        <ol className="list-decimal space-y-2 pl-6 text-left">
-          {install.steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
+        <InstallSteps steps={install.steps} />
         <p className="mt-3 text-sm text-muted">Initle then opens full screen from its own icon, like any other app. It's free and takes almost no space.</p>
       </Modal>
 

@@ -255,3 +255,8 @@ export type DailyEntryRequest = { day: number; text: string };
 
 /** POST /api/daily/reports, from the game's end until its reports close. */
 export type DailyReportRequest = { day: number; receipt: string };
+
+/** What became of the card on the Daily's reveal that asks to turn reminders on: POST /api/reminder-card, for analytics. */
+export const ReminderCardEvent = { SHOWN: "shown", TURNED_ON: "turned_on", NOT_NOW: "not_now" } as const;
+export type ReminderCardEvent = (typeof ReminderCardEvent)[keyof typeof ReminderCardEvent];
+export type ReminderCardRequest = { event: ReminderCardEvent };

@@ -56,7 +56,7 @@ export function PrivacyPage() {
             <b>Room invites:</b> friends can invite you to a room. We store the invite (who, which room, when) for a day, and friends can see when you were last active on Initle.
           </li>
           <li>
-            <b>Notifications (optional):</b> if you turn on invite notifications, we store a push subscription: an endpoint URL and encryption keys issued by your browser's push service,
+            <b>Reminders (optional):</b> if you turn on reminders, we store a push subscription: an endpoint URL and encryption keys issued by your browser's push service,
             tied to your player. We use it only to send you room invites and, while you have a streak, a reminder on a day you haven't played the Daily
             yet. Turn it off in the account sheet (the avatar button) or in your browser's site settings; the subscription is then
             deleted or stops working.
@@ -91,7 +91,8 @@ export function PrivacyPage() {
           not kept or sent. Nothing about your games or
           what you type, no nickname, email or IP address, and no location; no PostHog cookies or scripts run in your browser. If you sign in on a new device with an account you already have, we tell PostHog that this device's
           earlier guest ID belongs to that account, so you are counted as one person.
-          PostHog keeps a profile for each player that holds only these same details, so we can see how often players come back.
+          PostHog keeps a profile for each player that holds only these same details, so we can see how often players come back. After a Daily, the card that
+          asks you to turn on reminders sends the same details once when it shows and once with your answer (turned on, or not now).
         </p>
 
         <h2 className="font-display text-xl">Deleting your account</h2>

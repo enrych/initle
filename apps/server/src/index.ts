@@ -15,6 +15,7 @@ import { sendPlayerToken } from "./players/resolve-player";
 import { players } from "./players/routes";
 import { push } from "./push/routes";
 import { type ReminderMessage, deliverReminders, queueReminders } from "./reminders/reminders";
+import { reminderCard } from "./reminders/routes";
 import { rooms } from "./rooms/routes";
 import { solo } from "./solo/routes";
 
@@ -34,6 +35,7 @@ const api = new Hono<{ Bindings: Env }>()
   .route("/", players)
   .route("/", auth)
   .route("/", push)
+  .route("/", reminderCard)
   .route("/", feedback)
   .all("/api/health", () => json({ ok: true, day: today() }))
   .notFound(() => notFound())

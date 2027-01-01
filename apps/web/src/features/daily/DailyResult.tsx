@@ -16,6 +16,7 @@ import { toast } from "../../shared/ui/Toasts";
 import { Button, Card, Stamp } from "../../shared/ui/ui";
 import { AccountSheet, isSignedIn, useAccount } from "../account";
 import { FriendsToday, friendUrl, social } from "../friends";
+import { ReminderCard } from "../notifications";
 import { reportDailyEntry } from "./daily-api";
 import { resumeDailyEntries } from "./daily-entries";
 import { dailyShareText } from "./share-text";
@@ -37,7 +38,7 @@ export function celebrateStreak(streak: number) {
 
 /**
  * After the Daily, on every device of the player: the count, the share, then the names with their reports (what didn't
- * count, only on the device it was entered on), then the streak and friends today, so a phone shows the names first.
+ * count, only on the device it was entered on), then the streak, the ask to turn on reminders, and friends today, so a phone shows the names first.
  */
 export function DailyResultView({ result }: { result: DailyResult }) {
   const [notCounted] = useState(() => notCountedEntries(resumeDailyEntries(result.day, result.initials, result.found)));
@@ -68,6 +69,7 @@ export function DailyResultView({ result }: { result: DailyResult }) {
         afterNames={
           <>
             <StreakTiles streak={result.streak} best={result.best} />
+            <ReminderCard />
             <SaveStreakPrompt day={result.day} />
             <FriendsTodayCard />
           </>
