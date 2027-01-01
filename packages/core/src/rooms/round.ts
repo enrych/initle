@@ -89,8 +89,8 @@ function isReceivedInTime(room: RoundsRoomIn<"round">, receivedAt: number): bool
   return closedAt !== undefined && receivedAt < closedAt;
 }
 
-/** A room and its game's initials, between two of its rounds. */
-type GameTable = RoundsRoomBase & { initials: string[] };
+/** A room and its game's initials with their stuck hints, between two of its rounds. */
+type GameTable = RoundsRoomBase & Pick<RoundsRoomIn<"round">, "initials" | "stuckHintsByInitials">;
 
 function awardPoints(room: RoundsRoom, points: Record<string, number>): void {
   for (const [playerId, roundPoints] of Object.entries(points)) room.players[playerId]!.score += roundPoints;
@@ -102,6 +102,6 @@ function endReveal(room: RoundsRoomIn<"reveal">, at: number, clock: PhaseClock):
 }
 
 function finishGame(game: GameTable): RoundsRoom {
-  const { initials, ...table } = game;
+  const { initials, stuckHintsByInitials, ...table } = game;
   return { ...table, phase: "final", deadline: null, paused: null };
 }

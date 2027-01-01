@@ -13,6 +13,12 @@ export type EntityId = number;
  */
 export type NamedEntity = { entityId: EntityId; alias: string; entityClass: string };
 
+/**
+ * What a player with nothing counted is told fits a round: the entity classes most common among its best answers
+ * (`entityClasses`, commonest first), never a name. Shown once the round's clock has `shownWithMsLeft` or less left.
+ */
+export type StuckHint = { entityClasses: string[]; shownWithMsLeft: number };
+
 /** An entity named in a round: who named it, and what it scored for each of them. */
 export type ScoredEntity = NamedEntity & { finderIds: string[]; points: number };
 
@@ -34,8 +40,11 @@ export type RevealedRound = Omit<OpenRound, "finds"> & {
   misses: NamedEntity[];
 };
 
-/** A game is on. `initials`: its draws, one per round, as the server made them when it started. */
-type GameOn<P extends string, R> = { phase: P; initials: string[]; round: R };
+/**
+ * A game is on. `initials`: its draws, one per round, as the server made them when it started; `stuckHintsByInitials`:
+ * each draw's hint.
+ */
+type GameOn<P extends string, R> = { phase: P; initials: string[]; stuckHintsByInitials: Record<string, StuckHint>; round: R };
 
 /** What a rounds room keeps in every phase. */
 export type RoundsRoomBase = RoomBase & { settings: RoundsSettings };
@@ -48,8 +57,8 @@ export type RoundsRoomIn<P extends RoomPhase> = Extract<RoundsRoom, { phase: P }
 export type RoundsAction =
   | RoomAction
   | ({ type: "settings"; playerId: string } & Partial<RoundsSettings>)
-  /** `initials`: the server's draw for this game, one per round, none twice. */
-  | { type: "start"; playerId: string; initials: string[] }
+  /** `initials`: the server's draw for this game, one per round, none twice; `stuckHintsByInitials`: each one's hint. */
+  | { type: "start"; playerId: string; initials: string[]; stuckHintsByInitials: Record<string, StuckHint> }
   /**
    * Server-only: the player's entry, already checked against the names data. `receivedAt`: when the server got the
    * entry, stamped before that lookup.

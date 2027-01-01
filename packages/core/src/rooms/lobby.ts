@@ -4,6 +4,9 @@ import { ensureHost, hasEnoughPlayers, isHost, openRoom, resetSeatsForNewGame } 
 import { type RoundsHandler, initialRoundsRoom } from "./rounds-room";
 import { beginRoundOrFinish } from "./round";
 
+/** What the host is told when the server couldn't set a game's rounds up: starting again may work. */
+export const ROUNDS_NOT_SET_UP = "The rounds couldn't be set up, try again.";
+
 export const createRoom: RoundsHandler<"create"> = ({ prev, room, action, now }) => {
   if (room.created) return unchanged(prev);
   return changed(openRoom(initialRoundsRoom(action.code), action, now));
@@ -23,16 +26,16 @@ export const changeSettings: RoundsHandler<"settings"> = ({ prev, room, action }
 };
 
 /**
- * The host starts a game with `initials`, the server's draw: one per round. The draw is made for the round count the
+ * The host starts a game with `initials`, the server's draw: one per round, each with its stuck hint. The draw is made for the round count the
  * server read, and the host can change that count while the server draws: a draw of another size is turned away.
  */
 export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clock }) => {
   if (!isHost(room, action.playerId)) return notHost(prev, action.playerId, "start");
   if (room.phase !== "lobby") return rejected(prev, action.playerId, "BAD_PHASE", "Game already started.");
   if (!hasEnoughPlayers(room)) return notEnoughPlayers(prev, action.playerId);
-  if (action.initials.length !== room.settings.roundCount) return rejected(prev, action.playerId, "TRY_AGAIN", "The rounds couldn't be set up, try again.");
+  if (action.initials.length !== room.settings.roundCount) return rejected(prev, action.playerId, "TRY_AGAIN", ROUNDS_NOT_SET_UP);
   resetSeatsForNewGame(room);
-  return changed(beginRoundOrFinish({ ...room, initials: [...action.initials] }, 0, now, clock));
+  return changed(beginRoundOrFinish({ ...room, initials: [...action.initials], stuckHintsByInitials: { ...action.stuckHintsByInitials } }, 0, now, clock));
 };
 
 export const playAgain: RoundsHandler<"again"> = ({ prev, room, action }) => {

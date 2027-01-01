@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { forgetBoards } from "../src/daily/boards";
 import { startDailyGame } from "../src/daily/daily";
+import { forgetStuckHints } from "../src/names/stuck-hint";
 import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
@@ -67,6 +68,11 @@ async function ended(as: Call): Promise<DailyResult> {
 const EASY_SECONDS = 90;
 const HARD_SECONDS = 120;
 const endsAt = (startedAt: number, seconds = EASY_SECONDS) => startedAt + seconds * SECOND;
+/**
+ * A game's stuck hint, with nothing found yet: the commonest classes of the 10 most viewed of NAMES (6 people, 2
+ * characters, then the tv series, a better answer than the building), shown 30 s in (the migration's delay).
+ */
+const STUCK_HINT = { entityClasses: ["person", "character", "tv series"], shownWithMsLeft: (EASY_SECONDS - 30) * SECOND };
 const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: classOf(label) });
 const found = (...labels: string[]) => labels.map((label) => ({ ...named(label), receipt: expect.any(String) }));
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
@@ -108,6 +114,7 @@ afterEach(async () => {
   await db.prepare("DELETE FROM entry_reviews").run();
   // The tests share the names: each reveal ranks by what players found in that test alone.
   await db.prepare("UPDATE entity_aliases SET play_count = 0 WHERE play_count > 0").run();
+  forgetStuckHints();
 });
 
 describe("before a game", () => {
@@ -151,7 +158,7 @@ describe("starting", () => {
       const { as } = await newPlayer(name);
       expect(await start(as)).toEqual({
         status: 200,
-        body: { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: [] }, serverNow: START },
+        body: { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: [], stuckHint: STUCK_HINT }, serverNow: START },
       });
     }
   });
@@ -181,7 +188,7 @@ describe("starting", () => {
     await started(as);
     await enter(as, "Breaking Bad");
     vi.setSystemTime(START + 30 * SECOND);
-    const resumed = { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: found("Breaking Bad") }, serverNow: START + 30 * SECOND };
+    const resumed = { status: "playing", game: { day: TODAY, initials: INITIALS, startedAt: START, endsAt: endsAt(START), found: found("Breaking Bad"), stuckHint: STUCK_HINT }, serverNow: START + 30 * SECOND };
     expect((await start(as)).body).toEqual(resumed);
     expect((await today(as)).body).toEqual(resumed);
     expect(await gameRow(player.id)).toEqual({ started_at: START });

@@ -207,6 +207,18 @@ describe("starting a game", () => {
     });
   });
 
+  it("gives every round the stuck hint of its own initials, with the view each player is sent (#351)", async () => {
+    await inRoom(async (room, { ana }) => {
+      await startGame(room, ana);
+      if (room.state.phase !== "round") throw new Error("not started");
+      const hint = { entityClasses: [ENTITY_CLASS], shownWithMsLeft: ROUND_MS - 30_000 };
+      expect(Object.keys(room.state.stuckHintsByInitials).sort()).toEqual(GAME_INITIALS);
+      for (const initials of GAME_INITIALS) expect(room.state.stuckHintsByInitials[initials]).toEqual(hint);
+      const view = ana.sent.findLast((message) => message.type === "view");
+      expect(view).toMatchObject({ view: { round: { initials: room.state.round.initials, stuckHint: hint } } });
+    });
+  });
+
   it("is the host's alone", async () => {
     await inRoom(async (room, { ben }) => {
       await send(room, ben, { type: "start" });

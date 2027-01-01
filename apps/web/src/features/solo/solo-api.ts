@@ -1,8 +1,8 @@
 // Solo's API. The server keeps nothing of a game: its signed token goes back with every request about it.
-import type { EntryResult, SoloEndRequest, SoloEntryRequest, SoloGame, SoloReportRequest, SoloReveal, SoloRevealRequest, SoloStartRequest } from "@initle/core/client";
+import type { EntryResult, NewSoloGame, SoloEndRequest, SoloEntryRequest, SoloGame, SoloReportRequest, SoloReveal, SoloRevealRequest, SoloStartRequest } from "@initle/core/client";
 import { callWithBody } from "../../shared/api/http";
 
-export const startSoloGame = (request: SoloStartRequest) => callWithBody<SoloGame>("/api/solo/games", "POST", request);
+export const startSoloGame = (request: SoloStartRequest) => callWithBody<NewSoloGame>("/api/solo/games", "POST", request);
 
 export const endSoloGame = (request: SoloEndRequest) => callWithBody<SoloGame>("/api/solo/endings", "POST", request);
 

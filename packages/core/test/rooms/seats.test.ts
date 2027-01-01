@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby, playing } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, playing, startAction } from "./harness";
 
 const acct = (x: string) => ({ accountId: `acct-${x}`, friendId: `F${x}` });
 
@@ -105,7 +105,7 @@ describe("the reducer", () => {
     const sim = lobby();
     const before = structuredClone(sim.s);
     const given = sim.s;
-    const start: RoundsAction = { type: "start", playerId: "p1", initials: INITIALS.slice(0, sim.s.settings.roundCount) };
+    const start: RoundsAction = startAction("p1", INITIALS.slice(0, sim.s.settings.roundCount));
     expect(sim.act(start).state).not.toBe(given);
     expect(given).toEqual(before);
   });

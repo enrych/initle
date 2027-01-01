@@ -39,3 +39,11 @@ export function classCountLabel(entityClass: string, count: number): string {
   const words = ENTITY_CLASS_WORDS.get(entityClass) ?? UNKNOWN_CLASS_WORDS;
   return `${count} ${plural(count, words.one, words.many)}`;
 }
+
+const EITHER_OF = new Intl.ListFormat("en", { type: "disjunction" });
+
+/** The kinds of names `entityClasses` are, in words, each once: "films, people, or brands". */
+export function classKindsLabel(entityClasses: readonly string[]): string {
+  const kinds = new Set(entityClasses.map((entityClass) => (ENTITY_CLASS_WORDS.get(entityClass) ?? UNKNOWN_CLASS_WORDS).many));
+  return EITHER_OF.format([...kinds]);
+}

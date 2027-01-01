@@ -2,7 +2,7 @@
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
 import type { RoomPhase } from "./rooms/types";
-import type { NamedEntity, EntityId } from "./rooms/rounds-room";
+import type { NamedEntity, EntityId, StuckHint } from "./rooms/rounds-room";
 import type { DifficultyLevel } from "./names/levels";
 import type { RoundLengthMs } from "./rooms/settings";
 
@@ -160,7 +160,10 @@ export const TOO_FEW_AT_LEVELS = "Not enough initials at the levels picked. Pick
 /** What a player is told when an entry couldn't be checked (no answer, or the check failed): sending it again may work. */
 export const ENTRY_NOT_CHECKED = "Couldn't check that. Try again.";
 
-/** POST /api/solo/games: a game of the length the player picked, on initials of the levels they picked. */
+/**
+ * POST /api/solo/games, answered with a NewSoloGame: a game of the length the player picked, on initials of the levels
+ * they picked.
+ */
 export type SoloStartRequest = { durationMs: RoundLengthMs; levels: DifficultyLevel[] };
 
 /**
@@ -168,6 +171,9 @@ export type SoloStartRequest = { durationMs: RoundLengthMs; levels: DifficultyLe
  * request about the game. `startedAt` and `endsAt` are on the server's clock; entries count until `endsAt`.
  */
 export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
+
+/** A Solo game as POST /api/solo/games starts it: with its stuck hint. */
+export type NewSoloGame = SoloGame & { stuckHint: StuckHint };
 
 /**
  * POST /api/solo/endings: the player ends the game early. Answered with the game ended at the request (a SoloGame
@@ -218,7 +224,7 @@ export type FoundEntity = NamedEntity & { receipt: string };
  * A Daily being played, on the server's clock: entries count until `endsAt`. `found`: the names found so far, oldest
  * first, so a reload or another device picks the game up where it stands.
  */
-export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[] };
+export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[]; stuckHint: StuckHint };
 
 /** A name other players found in a Daily: `foundBy`, how many of them. Never who. */
 export type FoundByOthers = NamedEntity & { foundBy: number };

@@ -1,7 +1,7 @@
 // The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
 // keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
 // when the server received them until its clock runs out, and its score is the entities it named.
-import { type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, SECOND_MS, phaseClock } from "@initle/core";
+import { type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, SECOND_MS, type StuckHint, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
 import { ENTITY_QUERIES } from "../names/entity-queries";
@@ -12,6 +12,7 @@ import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidate
 import { FAMOUS_MISSED_MAX, famousMissed } from "../names/famous-missed";
 import { dailySecondsOn, loadGameSettings } from "../names/game-settings";
 import { findOrDrawDaily } from "../names/initials-draw";
+import { loadStuckHint } from "../names/stuck-hint";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -112,8 +113,9 @@ const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "PROGRES
 async function describeGame(env: DailyEnv, secret: string, game: StartedGame, now: number): Promise<DailyToday> {
   const orm = database(env.DB);
   if (now < game.endsAt) {
-    const answers = await DAILY_GAMES.answers(orm, game.key);
-    return { status: "playing", game: await buildPlayingGame(secret, game, answers), serverNow: now };
+    const clock = phaseClock(timeScale(env));
+    const [answers, stuckHint] = await Promise.all([DAILY_GAMES.answers(orm, game.key), loadStuckHint(orm, game.initials, game.endsAt - game.startedAt, clock)]);
+    return { status: "playing", game: await buildPlayingGame(secret, game, answers, stuckHint), serverNow: now };
   }
   const [answers, streak] = await Promise.all([DAILY_GAMES.answers(orm, game.key), loadStreak(orm, game.key.playerId)]);
   const result = await buildResult(env.DB, secret, game, answers, { streak: liveStreak(streak, game.key.day), best: streak.best });
@@ -144,8 +146,8 @@ const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.d
 
 type SavedAnswer = NamedEntity & { entry: string };
 
-async function buildPlayingGame(secret: string, game: StartedGame, answers: SavedAnswer[]): Promise<DailyGame> {
-  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game, answers) };
+async function buildPlayingGame(secret: string, game: StartedGame, answers: SavedAnswer[], stuckHint: StuckHint): Promise<DailyGame> {
+  return { day: game.key.day, initials: game.initials, startedAt: game.startedAt, endsAt: game.endsAt, found: await withReceipts(secret, game, answers), stuckHint };
 }
 
 async function buildResult(db: D1Database, secret: string, game: StartedGame, answers: SavedAnswer[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {

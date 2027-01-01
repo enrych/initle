@@ -12,7 +12,7 @@ export { matchKey } from "./names/spellings";
 export * from "./names/levels";
 export { DAILY_EPOCH, dayDate, localDay, msToMidnight, resetText, streakAtRiskText, untilText } from "./clock";
 export * from "./rooms/types";
-export type { NamedEntity, EntityId, ScoredEntity } from "./rooms/rounds-room";
+export type { NamedEntity, EntityId, ScoredEntity, StuckHint } from "./rooms/rounds-room";
 export { ROUND_REVEAL_MS } from "./rooms/round";
 export * from "./rooms/settings";
 export type { ClientMessage, ServerMessage } from "./rooms/protocol";

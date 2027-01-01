@@ -1,8 +1,8 @@
 // The owner's settings for which initials each difficulty level takes, which levels and how long a Daily is (by its day
-// of the week), which entities an entry may name, and whether typos are corrected (the settings table, edited in the D1
-// console). Each is declared once here with its type and limits, and checked on every read: a value mistyped in the
-// console stops what reads it with an error rather than serve games the owner didn't mean. An isolate reads the rows
-// at most once per SETTINGS_TTL_MS.
+// of the week), which entities an entry may name, whether typos are corrected, and when a stuck player is hinted (the
+// settings table, edited in the D1 console). Each is declared once here with its type and limits, and checked on every
+// read: a value mistyped in the console stops what reads it with an error rather than serve games the owner didn't
+// mean. An isolate reads the rows at most once per SETTINGS_TTL_MS.
 import { DIFFICULTY_LEVELS, type DifficultyLevel, LevelsInput, MINUTE_MS, WEEKDAYS, weekdayOf } from "@initle/core";
 import { DAILY_SECONDS, inArray, settings, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
@@ -43,6 +43,8 @@ const GameSettingValues = z.strictObject({
   daily_easy_seconds: DailySecondsSetting,
   /** How long a game of a hard Daily lasts, read when the game starts. */
   daily_hard_seconds: DailySecondsSetting,
+  /** How far into a round, in every mode, a player with nothing counted is shown its stuck hint; read when the round starts. */
+  stuck_hint_delay_seconds: z.number().int().min(1),
 });
 export type GameSettings = z.infer<typeof GameSettingValues>;
 

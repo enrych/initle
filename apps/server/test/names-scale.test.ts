@@ -10,6 +10,7 @@ import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_KNOWN, MISSED_MOST_PLAYED_MAX, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
+import { STUCK_HINT_BEST_ANSWERS, STUCK_HINT_CLASSES } from "../src/names/stuck-hint";
 import { forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
@@ -83,6 +84,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift", 0),
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
       missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { mostPlayed: MISSED_MOST_PLAYED_MAX, bestKnown: MISSED_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
+      bestAnswerClasses: ENTITY_QUERIES.bestAnswerClasses(orm, crowded.initials, { bestAnswers: STUCK_HINT_BEST_ANSWERS, classes: STUCK_HINT_CLASSES }),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, DRAW_ORDER, HARD_DAILY_BAR, 10),
       playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, DRAW_ORDER, GAME_BAR, 10, "2027-01-01"),
       playable: ENTITY_QUERIES.playable(orm, DRAW_ORDER, GAME_BAR, 10),
@@ -105,6 +107,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // The missed read takes the initials' aliases off their index once, and each one's entity by its id.
     expect(plans.missedEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.missedEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    // A stuck hint's classes, as the missed read: the initials' aliases off their index once, each one's entity by its id.
+    expect(plans.bestAnswerClasses).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
+    expect(plans.bestAnswerClasses).toMatch(/SEARCH e USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     // A draw reads the initials it was given by text, in the order given, and counts each one's well-known entities off
     // its aliases: a Daily's with a maximum as a game's without.
     expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
