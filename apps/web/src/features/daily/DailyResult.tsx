@@ -40,7 +40,7 @@ export function celebrateStreak(streak: number) {
  * with their reports; what didn't count, only on the device it was entered on.
  */
 export function DailyResultView({ result }: { result: DailyResult }) {
-  const [notCounted] = useState(() => notCountedEntries(resumeDailyEntries(result.day, result.found)));
+  const [notCounted] = useState(() => notCountedEntries(resumeDailyEntries(result.day, result.initials, result.found)));
   useEffect(() => {
     rememberDailyPlayed(result);
     sfx.reveal();

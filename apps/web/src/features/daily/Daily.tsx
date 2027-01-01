@@ -161,11 +161,11 @@ function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
  * change; the game ends when the time is up and the last entry sent has its result.
  */
 function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clockOffset: number; onTimeUp: () => void }) {
-  const [resumed] = useState(() => resumeDailyEntries(game.day, game.found));
+  const [resumed] = useState(() => resumeDailyEntries(game.day, game.initials, game.found));
   const play = usePlaySession((text) => checkDailyEntry({ day: game.day, text }), resumed);
   const isTimeUp = useDeadlinePassed(game.endsAt, clockOffset);
   const hasEnded = isTimeUp && !play.isChecking;
-  useKeptEntries(game.day, play.entries);
+  useKeptEntries(game.day, game.initials, play.entries);
   useEffect(() => {
     if (hasEnded) onTimeUp();
   }, [hasEnded]);
@@ -175,13 +175,13 @@ function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clo
   return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
 }
 
-function useKeptEntries(day: number, entries: PlayEntry[]) {
+function useKeptEntries(day: number, initials: string, entries: PlayEntry[]) {
   const kept = useRef(entries);
   useEffect(() => {
     if (entries === kept.current) return;
     kept.current = entries;
-    keepDailyEntries(day, entries);
-  }, [day, entries]);
+    keepDailyEntries(day, initials, entries);
+  }, [day, initials, entries]);
 }
 
 function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
