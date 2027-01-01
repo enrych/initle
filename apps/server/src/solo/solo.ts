@@ -5,6 +5,7 @@ import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
+import { countFindLater } from "../names/alias-finds";
 import { famousMissed } from "../names/famous-missed";
 import { NOT_DRAWN_MESSAGES, drawInitials } from "../names/initials-draw";
 import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
@@ -36,8 +37,12 @@ export async function checkSoloEntry(env: SoloEnv, background: BackgroundWork, r
   if (receivedAt >= game.endsAt) return TOO_LATE;
   const entry = { ...placeOf(game), text: request.text };
   const check = await checkEntry(env.DB, entry, background);
-  // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
-  return answerEntry(secret, entry, check, async ({ entityId }) => (request.foundEntityIds.includes(entityId) ? "already-found" : "counted"));
+  return answerEntry(secret, entry, check, async ({ entityId, aliasId }) => {
+    // The browser keeps the game, so a name is new to it when the browser doesn't list it as found.
+    if (request.foundEntityIds.includes(entityId)) return "already-found";
+    countFindLater(env.DB, aliasId, background);
+    return "counted";
+  });
 }
 
 /**

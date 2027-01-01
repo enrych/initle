@@ -63,6 +63,12 @@ export async function aliasIdOf(entityId: number, alias: string, initialsText: s
   return (await db.prepare(query).bind(entityId, initialsText, matchKey(alias)).first<{ id: number }>())!.id;
 }
 
+/** How many games found the entity by its alias spelt `alias` under `initialsText`. */
+export async function playCountOf(entityId: number, alias: string, initialsText: string): Promise<number> {
+  const query = "SELECT a.play_count FROM entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE a.entity_id = ? AND i.initials = ? AND a.match_key = ?";
+  return (await db.prepare(query).bind(entityId, initialsText, matchKey(alias)).first<{ play_count: number }>())!.play_count;
+}
+
 /** The id of the initials `text`, added if new. */
 export async function initialsIdOf(text: string): Promise<number> {
   await orm.insert(initials).values({ initials: text }).onConflictDoNothing();

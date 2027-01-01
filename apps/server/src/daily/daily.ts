@@ -4,6 +4,7 @@
 import { type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, SECOND_MS, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
+import { ENTITY_QUERIES } from "../names/entity-queries";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, dailyGame } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
@@ -131,9 +132,12 @@ function startedGameOf(env: DailyEnv, key: GameKey, initials: string, start: Gam
   return { key, initials, startedAt: start.started_at, endsAt: phaseClock(timeScale(env)).after(start.started_at, start.seconds * SECOND_MS) };
 }
 
-/** Credits an entity named by `text` at `at` to the game: it counts once. */
+/** Credits an entity named by `text` at `at` to the game, and counts the find by its alias in the same write: once per game. */
 function creditAnswerTo(orm: Database, key: GameKey, text: string, at: number): CreditAnswer {
-  return async ({ entityId, aliasId }) => ((await DAILY_GAMES.addAnswer(orm, key, { entityId, aliasId, entry: text }, at)).length > 0 ? "counted" : "already-found");
+  return async ({ entityId, aliasId }) => {
+    const [added] = await orm.batch([DAILY_GAMES.addAnswer(orm, key, { entityId, aliasId, entry: text }, at), ENTITY_QUERIES.addFindIfRecorded(orm, aliasId)]);
+    return added.length > 0 ? "counted" : "already-found";
+  };
 }
 
 const placeOf = (game: StartedGame): EntryPlace => ({ game: dailyGame(game.key.day, game.key.playerId), initials: game.initials });

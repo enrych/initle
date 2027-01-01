@@ -2,7 +2,7 @@
 // are read only through live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts
 // checks the plans.
 import type { NamedEntity, TypoCandidate } from "@initle/core";
-import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, notExists, or, sql } from "@initle/db";
+import { QueryBuilder, type SQL, and, dailies, desc, entities, entityAliases, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, notExists, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { type PlayableBar, type WellKnownRange, settingValueSql } from "./game-settings";
 
@@ -39,11 +39,12 @@ export const ENTITY_QUERIES = {
    */
   typoCandidates: (orm: Database, initialsText: string) => orm.all<LabelledTypoCandidate>(typoCandidatesSql(initialsIdOf(initialsText))),
   /**
-   * Entities with an alias under these initials that a game missed, as candidates for a reveal: the `bestKnown` most
-   * viewed, and the first `sampled` of those of at least well_known_min_views views in an order `sampleSeed` decides
-   * (an entity may be both). None added by hand (no views), none of `foundEntityIds`, and none an entry of those would
-   * also have named (another entity spelt like one of them there). Each with its label, class, fame and draw, once per
-   * alias it has under the initials: most viewed first, each entity's aliases in the order they were added.
+   * Entities with an alias under these initials that a game missed, as candidates for a reveal: the `mostPlayed` most found
+   * by players (by their aliases' play_count there), the `bestKnown` most viewed, and the first `sampled` of those of at
+   * least well_known_min_views views in an order `sampleSeed` decides (an entity may be several). None added by hand (no
+   * views), none of `foundEntityIds`, and none an entry of those would also have named (another entity spelt like one
+   * of them there). Each with its label, class, fame, play count and draw, once per alias it has under the initials:
+   * most viewed first, each entity's aliases in the order they were added.
    */
   missedEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], pick: MissedPick) =>
     orm.all<MissedAlias>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
@@ -63,6 +64,17 @@ export const ENTITY_QUERIES = {
     orm.select({ initials: initials.initials }).from(dailies).innerJoin(initials, eq(initials.id, dailies.initials_id)).where(eq(dailies.daily_date, date)),
   /** Make `initialsId` the Daily of `date`, unless `date` has one: the first draw of a date wins. */
   addDaily: (orm: Database, initialsId: number, date: string) => orm.insert(dailies).values({ daily_date: date, initials_id: initialsId }).onConflictDoNothing(),
+  /** Counts a game's find of an entity by this alias. */
+  addFind: (orm: Database, aliasId: number) => orm.update(entityAliases).set({ play_count: sql`${entityAliases.play_count} + 1` }).where(eq(entityAliases.id, aliasId)),
+  /**
+   * As addFind, only when the statement before it in the batch wrote a row: the find it counts was recorded there.
+   * changes() is that statement's count, as a batch runs its statements in order on one connection.
+   */
+  addFindIfRecorded: (orm: Database, aliasId: number) =>
+    orm
+      .update(entityAliases)
+      .set({ play_count: sql`${entityAliases.play_count} + 1` })
+      .where(and(eq(entityAliases.id, aliasId), sql`changes() > 0`)),
   /** What the entity is: a list of 0 or 1. */
   entityAbout: (orm: Database, entityId: number) =>
     orm
@@ -84,12 +96,13 @@ export const ENTITY_QUERIES = {
 
 /**
  * A missed entity with one of its aliases under the initials. `fame`: its place by views among the missed, from 1.
- * `draw`: its place in the game's draw of the well-known ones, from 1; null when it isn't well known.
+ * `playCount`: how many finds its aliases under the initials have. `draw`: its place in the game's draw of the
+ * well-known ones, from 1; null when it isn't well known.
  */
-export type MissedAlias = NamedEntity & { label: string; fame: number; draw: number | null };
+export type MissedAlias = NamedEntity & { label: string; fame: number; playCount: number; draw: number | null };
 
 /** How many missed candidates to read of each kind, and the seed of the draw's order: any whole number from 0. */
-export type MissedPick = { bestKnown: number; sampled: number; sampleSeed: number };
+export type MissedPick = { mostPlayed: number; bestKnown: number; sampled: number; sampleSeed: number };
 
 /** A spelling a typo may have been meant as, with the label of the entity it would be offered as. */
 export type LabelledTypoCandidate = TypoCandidate & { label: string };
@@ -138,30 +151,38 @@ function typoCandidatesSql(initialsId: SQL): SQL {
 }
 
 /**
- * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by views: every alias under
- * the initials is read once, as no index orders entities by views (#278 holds a round's answer set in memory
- * instead).
+ * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by views and by play count:
+ * every alias under the initials is read once, as no index orders entities by either (#278 holds a round's answer set
+ * in memory instead).
  */
 function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
   const live = sql.raw("live_entity_aliases");
   const namedLikeFound = sql`(SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId} AND match_key IN (SELECT match_key FROM ${live} WHERE initials_id = ${initialsId} AND entity_id IN ${found}))`;
   const isMissed = sql`e.id NOT IN ${found} AND e.id NOT IN ${namedLikeFound}`;
+  const isMostPlayed = sql`(play_count > 0 AND play_place <= ${pick.mostPlayed})`;
   const isBestKnown = sql`fame <= ${pick.bestKnown}`;
   const isWellKnown = sql`wikipedia_views >= ${settingValueSql("well_known_min_views")}`;
-  return sql`WITH missed AS (
-      SELECT e.id, e.label, e.class_id, e.wikipedia_views, ROW_NUMBER() OVER (ORDER BY e.wikipedia_views DESC, e.id DESC) AS fame FROM ${entities} e
-      WHERE e.id IN (SELECT entity_id FROM ${live} WHERE initials_id = ${initialsId}) AND e.wikipedia_views IS NOT NULL AND ${isMissed}
+  return sql`WITH under AS (SELECT entity_id, SUM(play_count) AS play_count FROM ${live} WHERE initials_id = ${initialsId} GROUP BY entity_id),
+    missed AS (
+      SELECT e.id, e.label, e.class_id, e.wikipedia_views, under.play_count,
+        ROW_NUMBER() OVER (ORDER BY e.wikipedia_views DESC, e.id DESC) AS fame,
+        ROW_NUMBER() OVER (ORDER BY under.play_count DESC, e.wikipedia_views DESC, e.id DESC) AS play_place
+      FROM under JOIN ${entities} e ON e.id = under.entity_id
+      WHERE e.wikipedia_views IS NOT NULL AND ${isMissed}
     ),
     drawn AS (
       SELECT *, ROW_NUMBER() OVER (PARTITION BY ${isWellKnown} ORDER BY ${shuffledIds(pick.sampleSeed)}) AS place FROM missed
-      WHERE ${isBestKnown} OR ${isWellKnown}
+      WHERE ${isMostPlayed} OR ${isBestKnown} OR ${isWellKnown}
     ),
-    top AS (SELECT id, label, class_id, fame, CASE WHEN ${isWellKnown} THEN place END AS draw FROM drawn WHERE ${isBestKnown} OR (${isWellKnown} AND place <= ${pick.sampled})),
+    top AS (
+      SELECT id, label, class_id, fame, play_count, CASE WHEN ${isWellKnown} THEN place END AS draw FROM drawn
+      WHERE ${isMostPlayed} OR ${isBestKnown} OR (${isWellKnown} AND place <= ${pick.sampled})
+    ),
     shown AS (
-      SELECT top.id, top.label, top.class_id, top.fame, top.draw, a.alias, a.id AS alias_id
+      SELECT top.id, top.label, top.class_id, top.fame, top.play_count, top.draw, a.alias, a.id AS alias_id
       FROM top CROSS JOIN ${live} a ON a.entity_id = top.id AND a.initials_id = ${initialsId}
     )
-    SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass, fame, draw
+    SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass, fame, play_count AS playCount, draw
     FROM shown ORDER BY fame, alias_id`;
 }
 

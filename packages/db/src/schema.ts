@@ -166,6 +166,8 @@ export const entityAliases = sqliteTable(
     source: text({ enum: ENTITY_SOURCES }).notNull(),
     /** When it was removed (ms); null while live. */
     deleted_at: integer(),
+    /** How many games found its entity by it: once per player per game, in every mode. */
+    play_count: integer().notNull().default(0),
   },
   (t) => [
     check("entity_aliases_alias", sql`trim(alias) <> ''`),
@@ -199,6 +201,7 @@ export const liveEntityAliases = sqliteView("live_entity_aliases", {
   initials_id: integer().notNull(),
   match_key: text().notNull(),
   source: text({ enum: ENTITY_SOURCES }).notNull(),
+  play_count: integer().notNull(),
 }).existing();
 
 /** The owner's settings (migration 0031), one row each: the Worker declares each one's type and limits. */

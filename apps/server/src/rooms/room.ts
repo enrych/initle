@@ -14,7 +14,6 @@ import {
   toRoundsView,
   type ClientMessage,
   type FindOutcome,
-  type NamedEntity,
   type InviteTarget,
   type OpenRound,
   type RoomInvite,
@@ -27,7 +26,9 @@ import {
   type ServerMessage,
 } from "@initle/core";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
+import { countFindLater } from "../names/alias-finds";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
+import type { NamedAnswer } from "../names/entry-check";
 import { type EntryPlace, roomRound } from "../names/entry-receipt";
 import { NOT_DRAWN_MESSAGES, type InitialsDraw, drawInitials } from "../names/initials-draw";
 import { warmTypoCandidates } from "../names/typo-candidates";
@@ -277,14 +278,16 @@ export class Room extends Server<Env> {
   private async checkAndRecord(conn: Connection<ConnState>, entry: ReceivedEntry, place: EntryPlace, secret: string) {
     const check = await checkEntryInTime(this.env.DB, { initials: place.initials, text: entry.text }, this.ctx);
     if (!check) return this.sendTo(conn, { type: "entry-refused", entryId: entry.entryId, code: ErrorCode.TRY_AGAIN, message: ENTRY_NOT_CHECKED });
-    const result = await answerEntry(secret, { ...place, text: entry.text }, check, ({ aliasId, ...named }) => this.recordFind(entry, named));
+    const result = await answerEntry(secret, { ...place, text: entry.text }, check, (named) => this.recordFind(entry, named));
     this.replyToEntry(conn, entry.entryId, result);
   }
 
-  /** The engine's record of an entity named by `entry`: what became of it. */
-  private async recordFind({ playerId, receivedAt }: ReceivedEntry, found: NamedEntity): Promise<FindOutcome> {
+  /** The engine's record of an entity named by `entry`: what became of it. A find that counts is counted by its alias. */
+  private async recordFind({ playerId, receivedAt }: ReceivedEntry, { aliasId, ...found }: NamedAnswer): Promise<FindOutcome> {
     const { events } = await this.apply({ type: "find", playerId, receivedAt, ...found });
-    return events.find((event) => event.type === "find-result")!.outcome;
+    const outcome = events.find((event) => event.type === "find-result")!.outcome;
+    if (outcome === "counted") countFindLater(this.env.DB, aliasId, this.ctx);
+    return outcome;
   }
 
   private replyToEntry(conn: Connection<ConnState>, entryId: number, result: EntryResult) {

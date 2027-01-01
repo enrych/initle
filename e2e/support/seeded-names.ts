@@ -104,8 +104,9 @@ function isCorrectedFromSlip(alias: SeededAlias, underInitials: SeededAlias[]): 
 }
 
 /**
- * The alias the reveal shows first once `found` is found: of the other entities (most viewed first, ties to the higher
- * id) not named by any of `found`'s aliases, the first a player would recognise, by its recognisable alias there.
+ * The best-known alias the reveal lists as missed once `found` is found (first, unless players found others there):
+ * of the other entities (most viewed first, ties to the higher id) not named by any of `found`'s aliases, the first a
+ * player would recognise, by its recognisable alias there.
  */
 function bestKnownOtherThan(found: SeededAlias, underInitials: SeededAlias[]): string {
   const foundKeys = new Set(underInitials.filter((alias) => alias.entity_id === found.entity_id).map((alias) => alias.match_key));
