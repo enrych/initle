@@ -8,8 +8,9 @@ import { RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadDailyToday } from "../src/features/daily/daily-api";
 import { DailyPage } from "../src/features/daily/Daily";
+import { GUIDE_SEEN_KEY } from "../src/shared/game/first-game-guide";
 
-vi.mock("../src/features/daily/daily-api", () => ({ loadDailyToday: vi.fn(), startDailyGame: vi.fn(), checkDailyEntry: vi.fn(), loadEndedDailyGame: vi.fn() }));
+vi.mock("../src/features/daily/daily-api", () => ({ loadDailyToday: vi.fn(), loadDailySeconds: vi.fn(), startDailyGame: vi.fn(), checkDailyEntry: vi.fn(), loadEndedDailyGame: vi.fn() }));
 vi.mock("../src/features/account", () => ({ AccountButton: () => null }));
 
 let container: HTMLElement;
@@ -18,6 +19,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   MotionGlobalConfig.skipAnimations = true;
+  localStorage.setItem(GUIDE_SEEN_KEY, "true");
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
 });

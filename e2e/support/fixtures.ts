@@ -1,6 +1,7 @@
 // The suites' `test`: Playwright's, plus devices on their own client IPs, review screenshots and the stand-ins.
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
+import { GUIDE_SEEN_KEY } from "../../apps/web/src/shared/game/first-game-guide";
 import { CLIENT_IP_HEADER, newClientIp } from "./api";
 import { GOOGLE_PHOTO_ORIGIN, startGoogle, type GoogleStub } from "./stubs/google";
 import { startPostHog, type PostHogStub } from "./stubs/posthog";
@@ -10,7 +11,11 @@ import { startPush, type PushStub } from "./stubs/push";
 export type StubPorts = { google?: number; posthog?: number; deadPush?: number };
 export type TestOptions = { stubPorts: StubPorts };
 
-export type DeviceOptions = BrowserContextOptions & { clientIp?: string };
+/**
+ * `hasSeenGuide`: whether the device has seen the guide before a first game (#327). Its suites set false; every other
+ * device has, so the guide never covers the screen a test plays on.
+ */
+export type DeviceOptions = BrowserContextOptions & { clientIp?: string; hasSeenGuide?: boolean };
 export type NewContext = (options?: DeviceOptions) => Promise<BrowserContext>;
 
 type Fixtures = {
@@ -29,9 +34,10 @@ export const test = base.extend<TestOptions & Fixtures>({
 
   newContext: async ({ browser }, use) => {
     const contexts: BrowserContext[] = [];
-    await use(async ({ clientIp = newClientIp(), ...options } = {}) => {
+    await use(async ({ clientIp = newClientIp(), hasSeenGuide = true, ...options } = {}) => {
       const context = await browser.newContext(options);
       contexts.push(context);
+      if (hasSeenGuide) await markGuideSeen(context);
       await routeAsDevice(context, clientIp);
       await stubWebFonts(context);
       await stubGooglePhotos(context);
@@ -72,6 +78,10 @@ export const test = base.extend<TestOptions & Fixtures>({
 
 /** The app's own /api requests carry the device's client IP. Only those: on cross-origin requests the extra header
  * would fail CORS. */
+async function markGuideSeen(context: BrowserContext) {
+  await context.addInitScript((key) => localStorage.setItem(key, "true"), GUIDE_SEEN_KEY);
+}
+
 async function routeAsDevice(context: BrowserContext, clientIp: string) {
   await context.route(
     (url) => url.pathname.startsWith("/api/") && (url.hostname === "localhost" || url.hostname === "127.0.0.1"),

@@ -11,9 +11,11 @@ import { leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { PreGame, StartButton } from "../../shared/play/PreGame";
+import { HowToPlayGuide } from "../../shared/game/HowToPlayGuide";
+import { useFirstGameGuide } from "../../shared/game/first-game-guide";
 import { Button, CTA_WIDTH, Card, Chip, Logo, Spinner } from "../../shared/ui/ui";
 import { AccountButton } from "../account";
-import { checkDailyEntry, loadDailyToday, loadEndedDailyGame, startDailyGame } from "./daily-api";
+import { checkDailyEntry, loadDailySeconds, loadDailyToday, loadEndedDailyGame, startDailyGame } from "./daily-api";
 import { keepDailyEntries, resumeDailyEntries } from "./daily-entries";
 import { DailyResultView, NextDaily, celebrateStreak } from "./DailyResult";
 import { useStreakStatus } from "./streak";
@@ -122,11 +124,13 @@ function NotReady() {
 
 /**
  * Before the game: today's initials face down, what the game is as chips, the streak at stake, and Start. The initials
- * stay hidden, their length too, until the clock starts.
+ * stay hidden, their length too, until the clock starts. Before this device's first game, the guide over it: its Start
+ * is this Start, and closing it starts nothing.
  */
 function DailyIntro({ seconds, onStart }: { seconds: number; onStart: () => Promise<void> }) {
   const [isStarting, setIsStarting] = useState(false);
   const streak = useStreakStatus();
+  const guide = useFirstGameGuide();
   const start = async () => {
     setIsStarting(true);
     await onStart();
@@ -150,6 +154,7 @@ function DailyIntro({ seconds, onStart }: { seconds: number; onStart: () => Prom
         {streak.atRisk && <p className="text-center text-sm font-bold md:text-base">🔥 {streakAtRiskText(streak.streak)}</p>}
         <NextDaily />
       </div>
+      <HowToPlayGuide open={guide.isOpen} onClose={guide.close} loadDailySeconds={loadDailySeconds} onStart={() => void start()} />
     </PreGame>
   );
 }

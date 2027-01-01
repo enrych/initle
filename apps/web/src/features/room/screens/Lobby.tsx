@@ -16,6 +16,9 @@ import { timeLeft } from "../../invites";
 import { useRoom } from "../room";
 import { inviteUrl } from "../../../shared/share/share";
 import { sfx } from "../../../shared/effects/sound";
+import { HowToPlayGuide } from "../../../shared/game/HowToPlayGuide";
+import { useFirstGameGuide } from "../../../shared/game/first-game-guide";
+import { loadDailySeconds } from "../../daily";
 
 /** How often the invites' time left updates. */
 const INVITE_CLOCK_TICK_MS = 15_000;
@@ -29,6 +32,7 @@ export function LobbyScreen() {
   const { invite, share, sheet } = useRoomInvite();
   const now = useNow(view.invites.length > 0 ? INVITE_CLOCK_TICK_MS : null) + offset;
   const openInvites = liveInvites(view, now);
+  const guide = useFirstGameGuide();
 
   useEffect(() => {
     if (view.players.length > prevCount.current) sfx.join();
@@ -97,6 +101,7 @@ export function LobbyScreen() {
       </div>
 
       {sheet}
+      <HowToPlayGuide open={guide.isOpen} onClose={guide.close} loadDailySeconds={loadDailySeconds} />
     </div>
   );
 }

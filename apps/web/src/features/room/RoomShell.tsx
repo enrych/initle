@@ -1,8 +1,8 @@
 import type { RoundsView } from "@initle/core/client";
 import { useEffect, useState } from "react";
-import { HowToPlay } from "../../shared/game/HowToPlay";
+import { HowToPlaySheet } from "../../shared/game/HowToPlaySheet";
 import { TimerRing } from "../../shared/ui/TimerRing";
-import { Modal } from "../../shared/ui/ui";
+import { loadDailySeconds } from "../daily";
 import { useRoomInvite } from "./InviteSheet";
 import { rememberLastRoom } from "./lastRoom";
 import { roomRoles, timedPhaseMs, useRoom } from "./room";
@@ -35,9 +35,7 @@ export function RoomShell() {
       </main>
 
       <RoomMenu open={menu} onClose={() => setMenu(false)} onHowTo={() => setHowTo(true)} onHostPicker={() => setHostPicker(true)} />
-      <Modal open={howTo} onClose={() => setHowTo(false)} title="How to play">
-        <HowToPlay />
-      </Modal>
+      <HowToPlaySheet open={howTo} onClose={() => setHowTo(false)} loadDailySeconds={loadDailySeconds} />
       <HostPicker open={hostPicker} onClose={() => setHostPicker(false)} />
       {sheet}
       {view.paused && <PausedOverlay />}
