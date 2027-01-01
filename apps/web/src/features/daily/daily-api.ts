@@ -1,8 +1,16 @@
 // The Daily's API. The server keeps the player's game: a reload or another device picks it up from there.
-import type { DailyEntryRequest, DailyReportRequest, DailyToday, EntryResult } from "@initle/core/client";
+import { type DailyEntryRequest, type DailyReportRequest, type DailyToday, type EntryResult, SECOND_MS } from "@initle/core/client";
 import { call, callWithBody } from "../../shared/api/http";
 
 export const loadDailyToday = () => call<DailyToday>("/api/daily");
+
+/** How long today's Daily lasts for this player: null once it is over (its result doesn't say) or not drawn yet. */
+export async function loadDailySeconds(): Promise<number | null> {
+  const today = await loadDailyToday();
+  if (today.status === "not_started") return today.seconds;
+  if (today.status === "playing") return (today.game.endsAt - today.game.startedAt) / SECOND_MS;
+  return null;
+}
 
 /** Starts the Daily of this player's today, or answers the game already started or ended. */
 export const startDailyGame = () => call<DailyToday>("/api/daily/games", { method: "POST" });

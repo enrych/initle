@@ -1,5 +1,6 @@
 import { CONFIG, ROUND_COUNT, ROUND_LENGTHS_MS, SECOND_MS } from "@initle/core/client";
 import { cn } from "../ui/cn";
+import { Button } from "../ui/ui";
 import { WORKED_EXAMPLES, type WorkedEntry } from "./example";
 import { GameExample } from "./GameExample";
 import { spacedInitials } from "./initials";
@@ -7,9 +8,13 @@ import { spacedInitials } from "./initials";
 const seconds = (ms: number) => ms / SECOND_MS;
 const ROUND_SECONDS = new Intl.ListFormat("en", { type: "disjunction" }).format(ROUND_LENGTHS_MS.map((ms) => String(seconds(ms))));
 
-export function HowToPlay() {
+/** The full rules. `onWatchGuide`: opens the three-slide guide a player sees before their first game. */
+export function HowToPlay({ onWatchGuide }: { onWatchGuide: () => void }) {
   return (
     <div className="space-y-5 text-left text-[15px] leading-relaxed">
+      <Button variant="secondary" className="w-full" onClick={onWatchGuide}>
+        ▶ Watch how it's played
+      </Button>
       <p className="text-muted">
         Every game shows a set of <b className="text-ink">initials</b>. Name as many proper names as you can that fit them before the time runs out.
       </p>

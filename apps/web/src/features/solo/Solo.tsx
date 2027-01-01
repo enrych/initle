@@ -18,6 +18,9 @@ import { errorMessage } from "../../shared/ui/errorMessage";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
 import { PreGame, StartButton } from "../../shared/play/PreGame";
+import { HowToPlayGuide } from "../../shared/game/HowToPlayGuide";
+import { useFirstGameGuide } from "../../shared/game/first-game-guide";
+import { loadDailySeconds } from "../daily";
 import { Button, CTA_WIDTH, Logo, Segmented, Spinner, Stamp } from "../../shared/ui/ui";
 import { checkSoloEntry, endSoloGame, loadSoloReveal, reportSoloEntry, startSoloGame } from "./solo-api";
 
@@ -91,9 +94,10 @@ type SoloSetupProps = {
   onStarted: (running: RunningGame) => void;
 };
 
-/** Before a game: how long to play, how many letters, and Start. */
+/** Before a game: how long to play, how many letters, and Start; before this device's first game, the guide over it. */
 function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange, onLettersChange, onStarted }: SoloSetupProps) {
   const [isStarting, setIsStarting] = useState(false);
+  const guide = useFirstGameGuide();
   const start = async (letters: LettersRange) => {
     setIsStarting(true);
     try {
@@ -126,6 +130,7 @@ function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange,
           </Link>
         </p>
       </div>
+      <HowToPlayGuide open={guide.isOpen} onClose={guide.close} loadDailySeconds={loadDailySeconds} onStart={() => letters && void start(letters)} />
     </PreGame>
   );
 }

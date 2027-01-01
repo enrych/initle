@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../shared/api/api";
-import { HowToPlay } from "../../shared/game/HowToPlay";
+import { HowToPlaySheet } from "../../shared/game/HowToPlaySheet";
+import { loadDailySeconds } from "../daily";
 import { useInstall } from "../../shared/pwa/pwa";
 import { stagePath } from "../../shared/routing/routes";
 import { errorMessage } from "../../shared/ui/errorMessage";
@@ -61,9 +62,7 @@ export function HomeFooter() {
 
       <FeedbackSheet open={feedback} onClose={() => setFeedback(false)} />
 
-      <Modal open={howTo} onClose={() => setHowTo(false)} title="How to play">
-        <HowToPlay />
-      </Modal>
+      <HowToPlaySheet open={howTo} onClose={() => setHowTo(false)} loadDailySeconds={loadDailySeconds} />
     </>
   );
 }
