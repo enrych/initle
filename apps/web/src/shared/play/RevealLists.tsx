@@ -13,12 +13,16 @@ export const REPORT_NOT_SENT = "Couldn't send that report. Try again.";
 /** A reveal page's widest, on a wide screen: room for RevealColumns. */
 export const REVEAL_PAGE_WIDTH = "lg:max-w-5xl";
 
-/** A finished game: the result, and beside it on a wide screen (below it on a phone) the names. */
-export function RevealColumns({ result, names }: { result: ReactNode; names: ReactNode }) {
+/**
+ * A finished game: the result, and beside it on a wide screen (below it on a phone) the names. What comes after the
+ * names on a phone sits under the result on a wide screen.
+ */
+export function RevealColumns({ result, names, afterNames }: { result: ReactNode; names: ReactNode; afterNames?: ReactNode }) {
   return (
-    <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0">
+    <div className="space-y-4 lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8 lg:gap-y-4 lg:space-y-0">
       <div className="space-y-4">{result}</div>
-      <div className="space-y-4">{names}</div>
+      <div className="space-y-4 lg:row-span-2">{names}</div>
+      {afterNames && <div className="space-y-4">{afterNames}</div>}
     </div>
   );
 }
