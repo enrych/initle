@@ -3,9 +3,8 @@ export const GAME_RULE = "Name real things that fit the initials.";
 
 /**
  * The initials the game is explained with, on Home and in How to play, names that count for them, and an entry that
- * fits them but doesn't count (an ordinary thing, not a name). The initials are never playable (fewer well-known names
- * than the lowest difficulty level asks, level_legendary_min_well_known), so no Daily, Solo game or room deals them and
- * the example gives no game away.
+ * fits them but doesn't count (an ordinary thing, not a name). Owner's call (#339): with only 5–14 well-known names
+ * they may be dealt at Legendary, one set in thousands, and that's accepted.
  */
 export const GAME_EXAMPLE = { initials: "GOT", names: ["Game of Thrones", "Ghost of Tsushima"], notCounted: "Glass of tea" } as const;
 
@@ -15,7 +14,7 @@ type WorkedExample = { initials: string; entries: WorkedEntry[] };
 
 /**
  * The examples How to play works through, one rule each. Every entry that counts fits its initials (tested). Like
- * GAME_EXAMPLE's, the initials (and those a line names, as SNWH) are never playable, so the examples give no game away.
+ * GAME_EXAMPLE's, the initials may be dealt at Legendary.
  */
 export const WORKED_EXAMPLES: WorkedExample[] = [
   {
