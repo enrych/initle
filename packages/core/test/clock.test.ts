@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateDay, dayDate, dayNumber, localDay, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
+import { dateDay, dayDate, dayNumber, localDay, weekdayOf, msToMidnight, reminderText, resetText, streakAtRiskText, untilText, wallClock } from "../src";
 
 const at = (iso: string) => Date.parse(iso);
 const H = 3_600_000;
@@ -9,6 +9,10 @@ describe("the Daily's calendar", () => {
     expect(dayNumber(Date.UTC(2026, 10, 1, 12))).toBe(1);
     expect(dayDate(1)).toBe("2026-11-01");
     expect(dayDate(dayNumber(Date.UTC(2026, 11, 20, 23, 59)))).toBe("2026-12-20");
+  });
+
+  it("names a date's day of the week, whatever the time zone it is read in", () => {
+    expect(["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07"].map(weekdayOf)).toEqual(["fri", "sat", "sun", "mon", "tue", "wed", "thu"]);
   });
 });
 

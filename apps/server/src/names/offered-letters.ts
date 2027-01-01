@@ -3,8 +3,8 @@
 import { type LettersRange, MINUTE_MS, NO_INITIALS_YET, PICKABLE_LETTERS, type RandomSource, cryptoRandom, isLettersWithin, lettersIn } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { TtlCache } from "../platform/ttl-cache";
-import { ENTITY_QUERIES, initialsByTexts } from "./entity-queries";
-import { type PlayableSettings, parseGameSettings, readGameSettings } from "./game-settings";
+import { ENTITY_QUERIES } from "./entity-queries";
+import { type PlayableBar, gamePlayableBar, parseGameSettings, readGameSettings } from "./game-settings";
 import { shuffledInitialsOf } from "./initials-draw";
 
 /**
@@ -20,9 +20,8 @@ export type LettersRefusal = { reason: "none-playable" | "not-offered"; message:
 /** The letters offered as the settings are now; null while no initials are playable. */
 export async function findOfferedLetters(db: D1Database, random: RandomSource = cryptoRandom): Promise<LettersRange | null> {
   const orm = database(db);
-  const settings = parseGameSettings(await readGameSettings(orm));
-  const key = JSON.stringify([settings.well_known_min_views, settings.playable_min_well_known]);
-  return offeredBySettings.getOrLoad(key, () => findLettersWithPlayable(orm, settings, random));
+  const bar = gamePlayableBar(parseGameSettings(await readGameSettings(orm)));
+  return offeredBySettings.getOrLoad(JSON.stringify(bar), () => findLettersWithPlayable(orm, bar, random));
 }
 
 /** Why `letters` can't be played now; null when they can. */
@@ -34,9 +33,9 @@ export async function refuseLetters(db: D1Database, letters: LettersRange): Prom
 }
 
 /** The fewest and most letters of the lengths with a playable initials, each length looked at in one batch. */
-async function findLettersWithPlayable(orm: Database, settings: PlayableSettings, random: RandomSource): Promise<LettersRange | null> {
+async function findLettersWithPlayable(orm: Database, bar: PlayableBar, random: RandomSource): Promise<LettersRange | null> {
   const lengths = lettersIn(PICKABLE_LETTERS);
-  const [first, ...rest] = lengths.map((length) => ENTITY_QUERIES.playable(orm, initialsByTexts(shuffledInitialsOf({ min: length, max: length }, random)), settings, 1));
+  const [first, ...rest] = lengths.map((length) => ENTITY_QUERIES.playable(orm, shuffledInitialsOf({ min: length, max: length }, random), bar, 1));
   const found = await orm.batch([first!, ...rest]);
   const playableLengths = lengths.filter((_, place) => found[place]!.length > 0);
   if (playableLengths.length === 0) return null;

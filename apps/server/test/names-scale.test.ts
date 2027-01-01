@@ -2,11 +2,11 @@
 // (test/synthetic-entities.ts), beside the dev seed. Every game read (names/entity-queries.ts ENTITY_QUERIES) must
 // seek an index, and a whole check must read only the rows it needs, however crowded the initials. Rows read, not
 // time, is asserted: it is the same on any machine (part of `pnpm test`; alone: `npx vitest run test/names-scale.test.ts`).
-import { ENTRY_MAX_LENGTH, PICKABLE_LETTERS, dayDate } from "@initle/core";
+import { ENTRY_MAX_LENGTH, PICKABLE_LETTERS, WEEKDAYS, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type Entry, checkEntry } from "../src/names/entry-check";
 import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
-import { ENTITY_QUERIES, initialsByIds, initialsByTexts } from "../src/names/entity-queries";
+import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
@@ -19,8 +19,8 @@ const ENTITIES = 1_000_000;
 const ALIASES_AT_LEAST = 1_500_000;
 /** An index seek reads about an index entry and a row per row it yields, at most this many; a scan reads millions. */
 const READS_PER_ROW = 3;
-/** What reading the settings costs a miss that could be a typo: a seek and a row for each of the three settings. */
-const SETTINGS_READS = 6;
+/** What reading the settings costs a miss that could be a typo: a seek and a row for the one setting it reads. */
+const SETTINGS_READS = 2;
 /** Made-up entities sharing one label, more than any real one has ("John Smith" has under 200 articles). */
 const NAMESAKES = 250;
 /** The namesakes' initials, few of whose aliases are anyone else's. */
@@ -31,6 +31,9 @@ const WELL_KNOWN = 500_000;
 /** The settings the scale data is drawn with: its made-up views are spread thinner than real ones. */
 const SETTINGS = { well_known_min_views: 20_000, playable_min_well_known: 5 };
 const DRAW_SEED = 7;
+const DRAW_ORDER = ["A", "AB", "ABC"];
+const GAME_BAR = { minViews: 100_000, minWellKnown: 15, maxWellKnown: null };
+const HARD_DAILY_BAR = { minViews: 100_000, minWellKnown: 15, maxWellKnown: 150 };
 const placeAt = (initials: string) => ({ game: dailyGame(20_000, 1), initials });
 
 /** What checks left running after they answered, as a request's ExecutionContext holds it. */
@@ -82,10 +85,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift"),
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
       missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { bestKnown: MISSED_BEST_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
-      highestInitialsId: ENTITY_QUERIES.highestInitialsId(orm),
-      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
-      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, initialsByTexts(["A", "AB", "ABC"]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10, "2027-01-01"),
-      playable: ENTITY_QUERIES.playable(orm, initialsByIds([1, 2, 3]), { well_known_min_views: 100_000, playable_min_well_known: 15 }, 10),
+      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, DRAW_ORDER, HARD_DAILY_BAR, 10),
+      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, DRAW_ORDER, GAME_BAR, 10, "2027-01-01"),
+      playable: ENTITY_QUERIES.playable(orm, DRAW_ORDER, GAME_BAR, 10),
       dailyInitialsOf: ENTITY_QUERIES.dailyInitialsOf(orm, "2027-01-01"),
       addDaily: ENTITY_QUERIES.addDaily(orm, 1, "2027-01-01"),
       entityAbout: ENTITY_QUERIES.entityAbout(orm, taylorSwift.id),
@@ -103,9 +105,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // The missed read takes the initials' aliases off their index once, and each one's entity by its id.
     expect(plans.missedEntities).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.missedEntities).toMatch(/SEARCH entities USING INTEGER PRIMARY KEY \(rowid=\?\)/);
-    // A Daily's draw reads the initials it was given by id, a game's by text, in the order given, and counts each one's
-    // well-known entities off its aliases.
-    expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+    // A draw reads the initials it was given by text, in the order given, and counts each one's well-known entities off
+    // its aliases: a Daily's with a maximum as a game's without.
+    expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
     expect(plans.playableNotDailyFrom).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\?\)/);
@@ -163,6 +165,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     cost.offeredLetters = await costOf((on) => findOfferedLetters(on, seededRandom(DRAW_SEED)));
     expect(await findOrDrawDaily(db, dayDate(20_000), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
     cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001), seededRandom(DRAW_SEED)));
+    await setSetting("daily_hard_weekdays", WEEKDAYS);
+    expect(await findOrDrawDaily(db, dayDate(20_002), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
+    cost.hardDailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_003), seededRandom(DRAW_SEED)));
     const playable = await first<{ n: number }>(
       `SELECT COUNT(*) AS n FROM (SELECT a.initials_id FROM entities e JOIN live_entity_aliases a ON a.entity_id = e.id WHERE e.wikipedia_views >= ?
        GROUP BY a.initials_id HAVING COUNT(DISTINCT a.entity_id) >= ?)`,
@@ -218,6 +223,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
     for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);
+    // A Daily's draw counts each initials' well-known entities up to its pool's bar (150 for an easy day, where a game's
+    // is 15): more than a game's draw reads, never near a scan.
+    for (const name of ["dailyDraw", "hardDailyDraw"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 10);
     // One trip for the settings, and one for a probe of each length a pick can have.
     expect(cost.offeredLetters).toMatchObject({ n: 2, statements: 4 });
     expect(cost.offeredLetters!.rowsRead).toBeLessThan(fullScan / 100);

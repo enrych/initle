@@ -1,7 +1,7 @@
 // Drawing a game's initials (#272): playable by the owner's settings as they are at the draw, at random, and a Daily's
-// drawn once per date, from initials never a Daily while there are any. A room's or Solo's within the letters picked,
-// from the letters offered (#279).
-import { type LettersRange, PICKABLE_LETTERS, dayDate, dayNumber } from "@initle/core";
+// drawn once per date, from initials never a Daily while there are any, in the pool of its day of the week (#317). A
+// room's or Solo's within the letters picked, from the letters offered (#279).
+import { type LettersRange, PICKABLE_LETTERS, dateDay, dayDate, dayNumber } from "@initle/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { OFFERED_LETTERS_TTL_MS, findOfferedLetters } from "../src/names/offered-letters";
@@ -35,6 +35,15 @@ const inTurn = (values: number[]) => {
 
 const PLAYABLE = ["AB", "CD", "EF", "GH"];
 
+type DailyPoolSettings = { minLetters: number; maxLetters: number; minWellKnown: number; maxWellKnown: number | null };
+
+async function setDailyPool(difficulty: "easy" | "hard", pool: DailyPoolSettings) {
+  await setSetting(`daily_${difficulty}_min_letters`, pool.minLetters);
+  await setSetting(`daily_${difficulty}_max_letters`, pool.maxLetters);
+  await setSetting(`daily_${difficulty}_min_well_known`, pool.minWellKnown);
+  await setSetting(`daily_${difficulty}_max_well_known`, pool.maxWellKnown);
+}
+
 /** The initials a draw of `count` drew, failing the test when it drew none. */
 async function drawn(count: number, random?: () => number, letters: LettersRange = PICKABLE_LETTERS): Promise<string[]> {
   const draw = await drawInitials(db, count, letters, NOW, random);
@@ -45,6 +54,9 @@ async function drawn(count: number, random?: () => number, letters: LettersRange
 beforeEach(async () => {
   await setSetting("well_known_min_views", 100_000);
   await setSetting("playable_min_well_known", MIN_WELL_KNOWN);
+  await setDailyPool("easy", { minLetters: 1, maxLetters: 2, minWellKnown: MIN_WELL_KNOWN, maxWellKnown: null });
+  await setDailyPool("hard", { minLetters: 2, maxLetters: 3, minWellKnown: MIN_WELL_KNOWN, maxWellKnown: null });
+  await setSetting("daily_hard_weekdays", []);
   for (const initials of PLAYABLE) await addEntitiesFitting(initials, MIN_WELL_KNOWN, WELL_KNOWN);
 });
 
@@ -159,7 +171,6 @@ describe("a Daily's draw", () => {
 
   it("never draws initials the owner made the Daily of a later date", async () => {
     for (const [k, initials] of ["AB", "CD", "EF"].entries()) await setDaily(dayDate(TODAY + 10 + k), initials);
-    // In id order: AB, CD and EF come first, and are passed over.
     expect(await findOrDrawDaily(db, dayDate(TODAY), inTurn([0]))).toBe("GH");
   });
 
@@ -200,9 +211,9 @@ describe("a Daily's draw", () => {
   });
 
   it("is none while nothing is playable, and is drawn once something is", async () => {
-    await setSetting("playable_min_well_known", MIN_WELL_KNOWN + 1);
+    await setSetting("daily_easy_min_well_known", MIN_WELL_KNOWN + 1);
     expect(await findOrDrawDaily(db, dayDate(TODAY))).toBeNull();
-    await setSetting("playable_min_well_known", MIN_WELL_KNOWN);
+    await setSetting("daily_easy_min_well_known", MIN_WELL_KNOWN);
     expect(PLAYABLE).toContain(await findOrDrawDaily(db, dayDate(TODAY)));
   });
 
@@ -210,6 +221,83 @@ describe("a Daily's draw", () => {
     const today = await findOrDrawDaily(db, dayDate(TODAY));
     const later = await findOrDrawDaily(db, dayDate(TODAY + 2));
     expect(later).not.toBe(today);
+  });
+});
+
+describe("a Daily's difficulty by its day of the week", () => {
+  const MONDAY = dateDay("2027-03-08");
+  const SATURDAY = dateDay("2027-03-13");
+  /** One or two letters, five or more well known. */
+  const EASY = ["A", "QR"];
+  /** Two or three letters, three or four well known. */
+  const HARD = [...PLAYABLE, "XYZ"].sort();
+
+  beforeEach(async () => {
+    await setDailyPool("easy", { minLetters: 1, maxLetters: 2, minWellKnown: 5, maxWellKnown: null });
+    await setDailyPool("hard", { minLetters: 2, maxLetters: 3, minWellKnown: 3, maxWellKnown: 4 });
+    await setSetting("daily_hard_weekdays", ["sat", "sun"]);
+    await addEntitiesFitting("A", 5, WELL_KNOWN);
+    await addEntitiesFitting("QR", 6, WELL_KNOWN);
+    await addEntitiesFitting("XYZ", 3, WELL_KNOWN);
+  });
+
+  /** The Dailies drawn for `days`, in order. */
+  const drawnFor = async (days: number[]) => {
+    const drawn = [];
+    for (const day of days) drawn.push(await findOrDrawDaily(db, dayDate(day)));
+    return drawn;
+  };
+
+  it("draws an easy day's Daily from the easy pool only: its letters, and at least its well-known minimum", async () => {
+    expect((await drawnFor([MONDAY, MONDAY + 1])).sort()).toEqual(EASY);
+  });
+
+  it("draws a hard day's Daily from the hard pool only: its letters, and its well-known minimum to maximum", async () => {
+    const weekends = [SATURDAY, SATURDAY + 1, SATURDAY + 7, SATURDAY + 8, SATURDAY + 14];
+    expect((await drawnFor(weekends)).sort()).toEqual(HARD);
+  });
+
+  it("reuses initials of the day's own pool once all of them have been Dailies", async () => {
+    await drawnFor([MONDAY, MONDAY + 1]);
+    const [reused] = await drawnFor([MONDAY + 2]);
+    expect(EASY).toContain(reused);
+    expect(await dailyDatesOf(reused!)).toHaveLength(2);
+    expect(HARD).toContain((await drawnFor([SATURDAY]))[0]);
+  });
+
+  it("keeps a date's Daily from another pool: the draw never replaces a date's row", async () => {
+    await setDaily(dayDate(SATURDAY), "A");
+    await setDaily(dayDate(MONDAY), "XYZ");
+    expect(await drawnFor([SATURDAY, MONDAY])).toEqual(["A", "XYZ"]);
+  });
+
+  it("makes every day easy while no weekday is hard", async () => {
+    await setSetting("daily_hard_weekdays", []);
+    expect((await drawnFor([SATURDAY, SATURDAY + 1])).sort()).toEqual(EASY);
+  });
+
+  it("follows the pools' settings as they are at the draw", async () => {
+    await setDailyPool("hard", { minLetters: 1, maxLetters: 1, minWellKnown: 5, maxWellKnown: 5 });
+    expect(await drawnFor([SATURDAY])).toEqual(["A"]);
+  });
+
+  it("is none on a day whose pool has no playable initials, with no other pool drawn instead", async () => {
+    await setDailyPool("hard", { minLetters: 3, maxLetters: 3, minWellKnown: 10, maxWellKnown: null });
+    expect(await drawnFor([SATURDAY])).toEqual([null]);
+  });
+
+  it.each([
+    ["daily_easy_min_letters", 3, /daily_easy_min_letters/],
+    ["daily_hard_min_well_known", 5, /daily_hard_min_well_known/],
+    ["daily_hard_max_letters", 4, /daily_hard_max_letters/],
+    ["daily_easy_min_letters", 0, /daily_easy_min_letters/],
+    ["daily_hard_max_well_known", 0, /daily_hard_max_well_known/],
+    ["daily_easy_max_well_known", "150", /daily_easy_max_well_known/],
+    ["daily_hard_weekdays", ["sat", "sunday"], /daily_hard_weekdays/],
+    ["daily_hard_weekdays", "sat,sun", /daily_hard_weekdays/],
+  ])("refuses %s of %j instead of drawing", async (name, value, error) => {
+    await setSetting(name, value);
+    await expect(findOrDrawDaily(db, dayDate(MONDAY))).rejects.toThrow(error);
   });
 });
 
