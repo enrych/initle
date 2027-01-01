@@ -7,16 +7,20 @@ import { store } from "../../shared/storage/storage";
 /** One Daily's entries at a time: the next day's game replaces them. */
 const ENTRIES_KEY = "initle:daily:entries";
 
-type KeptEntries = { day: number; entries: PlayEntry[] };
+type KeptEntries = { day: number; initials: string; entries: PlayEntry[] };
 
-export function keepDailyEntries(day: number, entries: PlayEntry[]) {
-  store.set(ENTRIES_KEY, { day, entries } satisfies KeptEntries);
+export function keepDailyEntries(day: number, initials: string, entries: PlayEntry[]) {
+  store.set(ENTRIES_KEY, { day, initials, entries } satisfies KeptEntries);
 }
 
-/** The entries to list for the game of `day`: those this device kept, as the server's `found` (oldest first) has them. */
-export function resumeDailyEntries(day: number, found: FoundEntity[]): PlayEntry[] {
+/**
+ * The entries to list for the game of `day` on `initials`: those this device kept, as the server's `found` (oldest
+ * first) has them. A day's initials can be changed by hand, so entries kept for other initials are dropped.
+ */
+export function resumeDailyEntries(day: number, initials: string, found: FoundEntity[]): PlayEntry[] {
   const kept = store.get<KeptEntries | null>(ENTRIES_KEY, null);
-  return mergeFoundNames(kept?.day === day ? kept.entries : [], found);
+  const isThisGame = kept?.day === day && kept.initials === initials;
+  return mergeFoundNames(isThisGame ? kept.entries : [], found);
 }
 
 /**

@@ -28,9 +28,15 @@ describe("the entries this device keeps", () => {
   it("come back after a reload, for the same day's game only", async () => {
     const { entries } = await load();
     const kept = [AGAIN, NOT_COUNTED, found(BIG_BEN)];
-    entries.keepDailyEntries(DAY, kept);
-    expect(entries.resumeDailyEntries(DAY, [BIG_BEN])).toEqual(kept);
-    expect(entries.resumeDailyEntries(DAY + 1, [])).toEqual([]);
+    entries.keepDailyEntries(DAY, "BB", kept);
+    expect(entries.resumeDailyEntries(DAY, "BB", [BIG_BEN])).toEqual(kept);
+    expect(entries.resumeDailyEntries(DAY + 1, "BB", [])).toEqual([]);
+  });
+
+  it("are dropped when the day's initials were changed after they were kept", async () => {
+    const { entries } = await load();
+    entries.keepDailyEntries(DAY, "FE", [AGAIN, NOT_COUNTED]);
+    expect(entries.resumeDailyEntries(DAY, "MS", [])).toEqual([]);
   });
 
   it("follow the server's names found: one found on another device goes on top, one it doesn't have is dropped", async () => {
@@ -40,7 +46,7 @@ describe("the entries this device keeps", () => {
 
   it("are the server's names found, newest first, on a device that kept none", async () => {
     const { entries } = await load();
-    expect(entries.resumeDailyEntries(DAY, [BIG_BEN, BAD_BUNNY])).toEqual([found(BAD_BUNNY), found(BIG_BEN)]);
+    expect(entries.resumeDailyEntries(DAY, "BB", [BIG_BEN, BAD_BUNNY])).toEqual([found(BAD_BUNNY), found(BIG_BEN)]);
   });
 });
 
