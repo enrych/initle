@@ -25,7 +25,7 @@
 // - $os, $browser, $device_type: coarse buckets read on the server from the User-Agent header (platform/user-agent.ts).
 //   The User-Agent itself is never stored or sent.
 // - the privacy settings: no IP and no GeoIP. A person profile holds only these properties (PostHog Persons and cohorts).
-import { PLATFORM_HEADER, Platform } from "@initle/core";
+import { PLATFORM_HEADER, Platform, type ReminderCardEvent } from "@initle/core";
 import type { Merge } from "../auth/sign-in";
 import type { Player } from "../players/player";
 import { logFailure } from "../platform/log";
@@ -40,6 +40,10 @@ type Events = {
    * are unique users of this event per day. Only the common properties.
    */
   game_opened: Record<string, never>;
+  /** The Daily's reveal showed the card asking to turn reminders on: once per device. */
+  reminder_card_shown: Record<string, never>;
+  /** The player answered that card: turned reminders on, or Not now. */
+  reminder_card_answered: { answer: Exclude<ReminderCardEvent, typeof ReminderCardEvent.SHOWN> };
 };
 
 /** The page's installed-app signal: anything but `installed_app` is the browser. */

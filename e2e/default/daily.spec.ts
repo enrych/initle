@@ -1,12 +1,12 @@
 // The Daily (#192, #309, #329): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
 // name, a non-name), then the reveal with a report, the names another player found (#321), the share text, and the
-// streak the game kept; another device of the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
+// streak the game kept, and the one-time ask to turn on reminders; another device of the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
 // server (apps/server/test/daily.test.ts).
 import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { createPlayer, okBody } from "../support/api";
-import { PHONE } from "../support/devices";
+import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
@@ -24,7 +24,8 @@ const streakTile = (page: Page) => page.getByText("Streak", { exact: true }).loc
 
 test("the Daily: one go on today's initials, the reveal, the share text, and the same result and streak on another device", async ({ baseURL, newContext, shot }) => {
   const aliases = await readPlayableAliases();
-  const page = await (await newContext(PHONE)).newPage();
+  // Reminders allowed by the browser but not turned on yet: the reveal asks for them.
+  const page = await (await newContext({ ...PHONE, permissions: ["notifications"] })).newPage();
   await page.goto(`${baseURL}/daily`);
   await expect(page.getByText(`Daily #${DAY}`)).toBeVisible();
   // Before Start (#309): the initials face down, their length too, and the game's facts as chips.
@@ -76,10 +77,30 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await expect(streakTile(page)).toHaveText("1Streak");
   await shot(page, "daily-result", 600);
 
-  // The same player on another phone: the game is over, with the same result, and Home says today's is done.
-  const secondPhone = await (await newDeviceOf(newContext, await storedToken(page))).newPage();
+  // Asked once on this phone: Not now is for good.
+  const reminderCard = (on: Page) => on.getByRole("heading", { name: "🔔 Keep your streak going" });
+  await reminderCard(page).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: "Turn on reminders" })).toBeVisible();
+  await shot(page, "daily-reminder-card", 300);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(reminderCard(page)).toHaveCount(0);
+  await page.reload();
+  await expect(shareText(page)).toHaveText(result);
+  await expect(reminderCard(page)).toHaveCount(0);
+  // Still there to turn on from the account sheet.
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("switch", { name: "Reminders", exact: true, checked: false })).toBeVisible();
+  await shot(page, "account-reminders", 300);
+
+  // The same player on an iPhone, in Safari: the game is over, with the same result, and Home says today's is done. Apple
+  // allows web push only from the Home Screen, so the ask shows how to add Initle there instead of a button.
+  const secondPhone = await (await newDeviceOf(newContext, await storedToken(page), { ...PHONE, userAgent: IPHONE_SAFARI_UA })).newPage();
   await secondPhone.goto(`${baseURL}/daily`);
   await expect(shareText(secondPhone)).toHaveText(result);
+  await reminderCard(secondPhone).scrollIntoViewIfNeeded();
+  await expect(secondPhone.getByText("Add Initle to your Home Screen to get reminders:")).toBeVisible();
+  await expect(secondPhone.getByRole("button", { name: "Turn on reminders" })).toHaveCount(0);
+  await shot(secondPhone, "daily-reminder-card-iphone", 300);
   await expect(yourNames(secondPhone)).toHaveText([toFind]);
   await expect(streakTile(secondPhone)).toHaveText("1Streak");
   await expect(secondPhone.getByRole("button", { name: "Start" })).toHaveCount(0);

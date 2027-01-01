@@ -1,14 +1,15 @@
 // Analytics: every visitor gets a player with a private UUIDv7 account id on their first token-bearing request, and
-// the Worker sends PostHog events server-side keyed by that account id. One event, game_opened, every time the app
-// calls GET /api/me (once per open), with only the common properties and no de-duplication. Nothing else sends
-// events: not profile, friends or room actions. Runs on the analytics Worker, one test at a time.
-import { FRIEND_CODE_RE, PLATFORM_HEADER, Platform, ROUND_COUNT } from "@initle/core";
+// the Worker sends PostHog events server-side keyed by that account id: game_opened every time the app calls GET /api/me
+// (once per open), with only the common properties and no de-duplication, and what became of the card asking to turn
+// reminders on (POST /api/reminder-card). Nothing else sends events: not profile, friends or room actions. Runs on the
+// analytics Worker, one test at a time.
+import { FRIEND_CODE_RE, PLATFORM_HEADER, Platform, ROUND_COUNT, ReminderCardEvent } from "@initle/core";
 import { newToken, okBody, UUID_V7_RE, apiClient, type ApiClient } from "../support/api";
 import { queryDatabase } from "../support/database";
 import { IPHONE_SAFARI_UA } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { joinRoom } from "../support/room-bot";
-import { BAD_REQUEST_EVENT, COMMON_PROPERTIES, GAME_OPENED, type CapturedEvent, type PostHogStub } from "../support/stubs/posthog";
+import { BAD_REQUEST_EVENT, COMMON_PROPERTIES, GAME_OPENED, REMINDER_CARD_ANSWERED, REMINDER_CARD_SHOWN, type CapturedEvent, type PostHogStub } from "../support/stubs/posthog";
 
 /** Devices the test players use: a real User-Agent, and the $os/$browser/$device_type the server must read from it. */
 const DEVICES = {
@@ -181,4 +182,24 @@ test("account ids are private and unique: never in a response or room message, o
   for (const row of rows) expect(row.account_id ?? "", `player ${row.id}`).toMatch(UUID_V7_RE);
   expect(new Set(rows.map((row) => row.account_id)).size).toBe(rows.length);
   for (const player of players) expect(rows).toContainEqual({ id: player.friendCode, account_id: player.accountId });
+});
+
+test("the reminders card: shown and each answer, with the common properties and nothing else; a bad event is refused", async ({ baseURL, posthog }) => {
+  const fay = newPlayer(baseURL!, "Fay", "iphoneSafari", { installedApp: true });
+  await openApp(posthog, fay);
+  const before = posthog.events.length;
+  for (const event of Object.values(ReminderCardEvent)) await call(fay.api, "post", "/api/reminder-card", { event });
+  expect((await fay.api.post("/api/reminder-card", { event: "maybe" })).status).toBe(400);
+  await expect.poll(() => posthog.events.length - before, { message: "the reminders card's events" }).toBe(3);
+  await posthog.waitForStrayEvents();
+
+  const sent = posthog.events.slice(before);
+  const summary = (event: CapturedEvent) => `${event.event} ${event.properties.answer ?? ""}`.trim();
+  expect(sent.map(summary).sort()).toEqual([`${REMINDER_CARD_ANSWERED} ${ReminderCardEvent.NOT_NOW}`, `${REMINDER_CARD_ANSWERED} ${ReminderCardEvent.TURNED_ON}`, REMINDER_CARD_SHOWN].sort());
+  for (const event of sent) {
+    expect(event.properties).toMatchObject({ distinct_id: fay.accountId, is_signed_in: false, is_installed_app: true, $ip: null, $geoip_disable: true, ...DEVICES.iphoneSafari.expected });
+    const ownProperties = event.event === REMINDER_CARD_ANSWERED ? ["answer"] : [];
+    expect(Object.keys(event.properties).sort()).toEqual([...COMMON_PROPERTIES, ...ownProperties].sort());
+  }
+  expectAccountIdsPrivate([fay]);
 });

@@ -12,4 +12,5 @@ export {
   syncPush,
   usePushState,
 } from "./push";
+export { ReminderCard } from "./ReminderCard";
 export { UnblockSteps } from "./UnblockSteps";
