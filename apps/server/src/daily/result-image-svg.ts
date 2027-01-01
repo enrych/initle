@@ -1,5 +1,6 @@
-// A shared Daily result's link preview, drawn as an SVG: the Daily's number, its initials as the board's tiles, how
-// many names were found and the streak. Never a name. 1200x630, the size link previews ask for.
+// A shared Daily result's link preview, drawn as an SVG: the Daily's number, a face-down "?" tile per initial (as the
+// Daily's start screen shows them: the initials are never shown to who may not have played), how many names were
+// found and the streak. Never a name. 1200x630, the size link previews ask for.
 import lilitaOne from "./fonts/LilitaOne-Regular.ttf";
 import nunitoExtraBold from "./fonts/Nunito-ExtraBold.ttf";
 import { plural } from "@initle/core";
@@ -33,7 +34,7 @@ export function buildResultImageSvg(result: SharedDailyResult, host: string): st
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${RESULT_IMAGE_WIDTH}" height="${RESULT_IMAGE_HEIGHT}" viewBox="0 0 ${RESULT_IMAGE_WIDTH} ${RESULT_IMAGE_HEIGHT}">
 ${buildBackground()}
 ${buildShadowedText(`Initle #${result.day}`, { y: 118, size: 64, color: COLORS.cream })}
-${buildTiles(result.initials)}
+${buildFaceDownTiles(result.initialsCount)}
 ${buildShadowedText(`${result.count} ${plural(result.count, "name")}`, { y: 470, size: 96, color: COLORS.primary })}
 ${buildText(`${result.streak}-day streak`, { y: 540, size: 40, color: COLORS.cream, font: TEXT_FONT })}
 ${buildText(`Can you beat it? Play today's Daily at ${host}`, { y: 598, size: 30, color: COLORS.muted, font: TEXT_FONT })}
@@ -54,26 +55,26 @@ function buildBackground(): string {
   return `<defs>${gradient}</defs><rect width="100%" height="100%" fill="url(#bg)"/>`;
 }
 
-/** One tile per initial, centred, each with its letter: the board as the app draws it. */
-function buildTiles(initials: string): string {
-  const letters = [...initials];
-  const width = Math.min(TILE_MAX_WIDTH, (TILES_MAX_WIDTH - (letters.length - 1) * TILE_GAP) / letters.length);
+/** The letter a face-down tile shows, as the app's face-down board does. */
+const FACE_DOWN_LETTER = "?";
+
+/** `count` face-down tiles, centred: the board as the app draws it before a game starts. */
+function buildFaceDownTiles(count: number): string {
+  const width = Math.min(TILE_MAX_WIDTH, (TILES_MAX_WIDTH - (count - 1) * TILE_GAP) / count);
   const height = width * 1.2;
-  const left = CENTER_X - (letters.length * width + (letters.length - 1) * TILE_GAP) / 2;
-  return letters
-    .map((letter, i) => {
-      const x = left + i * (width + TILE_GAP);
-      const tilt = i % 2 ? TILE_TILT_DEGREES : -TILE_TILT_DEGREES;
-      const radius = width * 0.2;
-      const stroke = width * 0.045;
-      const letterSize = width * 0.62;
-      return `<g transform="rotate(${tilt} ${x + width / 2} ${TILE_TOP + height / 2})">
+  const left = CENTER_X - (count * width + (count - 1) * TILE_GAP) / 2;
+  return Array.from({ length: count }, (_, i) => {
+    const x = left + i * (width + TILE_GAP);
+    const tilt = i % 2 ? TILE_TILT_DEGREES : -TILE_TILT_DEGREES;
+    const radius = width * 0.2;
+    const stroke = width * 0.045;
+    const letterSize = width * 0.62;
+    return `<g transform="rotate(${tilt} ${x + width / 2} ${TILE_TOP + height / 2})">
 <rect x="${x}" y="${TILE_TOP + stroke * 2}" width="${width}" height="${height}" rx="${radius}" fill="${COLORS.outline}"/>
 <rect x="${x}" y="${TILE_TOP}" width="${width}" height="${height}" rx="${radius}" fill="${COLORS.play}" stroke="${COLORS.outline}" stroke-width="${stroke}"/>
-<text x="${x + width / 2}" y="${TILE_TOP + height / 2 + letterSize * 0.36}" font-family="${DISPLAY_FONT}" font-size="${letterSize}" fill="#ffffff" text-anchor="middle">${escapeXml(letter)}</text>
+<text x="${x + width / 2}" y="${TILE_TOP + height / 2 + letterSize * 0.36}" font-family="${DISPLAY_FONT}" font-size="${letterSize}" fill="#ffffff" text-anchor="middle">${FACE_DOWN_LETTER}</text>
 </g>`;
-    })
-    .join("\n");
+  }).join("\n");
 }
 
 type TextStyle = { y: number; size: number; color: string; font?: string };

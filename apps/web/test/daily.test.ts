@@ -54,20 +54,21 @@ describe("the share", () => {
   const FILM = { entityId: 3, alias: "Bad Boys", entityClass: "film", receipt: "bad-boys-receipt" };
   const names = [BAD_BUNNY, FILM, BIG_BEN, FILM, BAD_BUNNY, FILM].map((name, i) => ({ ...name, entityId: 10 + i }));
 
-  it("is the Daily's number, its initials as tiles, the count with one emoji per name by kind, commonest first, and the streak", async () => {
+  it("is the Daily's number, a blank tile per initial, the count with one emoji per name by kind, commonest first, and the streak", async () => {
     const { share } = await load();
-    expect(share.dailyShareText({ day: 57, initials: "BB", found: names, streak: 4 })).toBe("Initle #57 🟦B 🟦B · 6 names 🎬🎬🎬👤👤🏛️ · 🔥 4");
+    expect(share.dailyShareText({ day: 57, initials: "BB", found: names, streak: 4 })).toBe("Initle #57 ⬜⬜ · 6 names 🎬🎬🎬👤👤🏛️ · 🔥 4");
   });
 
   it("says 1 name, and 0 names without emoji", async () => {
     const { share } = await load();
-    expect(share.dailyShareText({ day: 57, initials: "JRRT", found: [BIG_BEN], streak: 1 })).toBe("Initle #57 🟦J 🟦R 🟦R 🟦T · 1 name 🏛️ · 🔥 1");
-    expect(share.dailyShareText({ day: 57, initials: "BB", found: [], streak: 12 })).toBe("Initle #57 🟦B 🟦B · 0 names · 🔥 12");
+    expect(share.dailyShareText({ day: 57, initials: "JRRT", found: [BIG_BEN], streak: 1 })).toBe("Initle #57 ⬜⬜⬜⬜ · 1 name 🏛️ · 🔥 1");
+    expect(share.dailyShareText({ day: 57, initials: "BB", found: [], streak: 12 })).toBe("Initle #57 ⬜⬜ · 0 names · 🔥 12");
   });
 
-  it("never names what was found", async () => {
+  it("never shows the initials nor names what was found", async () => {
     const { share } = await load();
-    const text = share.dailyShareText({ day: 57, initials: "BB", found: names, streak: 4 });
+    const text = share.dailyShareText({ day: 57, initials: "QZ", found: names, streak: 4 });
+    expect(text).not.toMatch(/[QZ]/);
     for (const name of names) expect(text).not.toContain(name.alias);
   });
 

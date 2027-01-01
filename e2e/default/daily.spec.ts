@@ -76,8 +76,8 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();
   await expect(didNotCount.getByRole("button", { name: `Reported: ${NOT_A_NAME}` })).toBeDisabled();
-  // Spoiler-free: the initials as tiles, the count with the kind of name found as an emoji, and the streak.
-  const tiles = spaced.split(" ").map((letter) => `🟦${letter}`).join(" ");
+  // Spoiler-free: a blank tile per initial (never the initials), the count with the kind of name found as an emoji, and the streak.
+  const tiles = "⬜".repeat(spaced.split(" ").length);
   const result = new RegExp(`^Initle #${DAY} ${tiles} · 1 name \\S+ · 🔥 1$`);
   await expect(shareText(page)).toHaveText(result);
   await expect(shareText(page)).not.toContainText(toFind);
@@ -97,7 +97,9 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   // The shared link is the player's friend link naming the Daily: its preview is an image of this result.
   const linkPage = await fetch(`${baseURL}${sharedDailyResultPath(me.id, DAY)}`);
   // Absolute, on the host the link was opened on (wrangler dev answers as the production route's host).
-  expect(new URL(previewImageOf(await linkPage.text())!).pathname).toBe(dailyResultImagePath(DAY, me.id));
+  const linkHtml = await linkPage.text();
+  expect(new URL(previewImageOf(linkHtml)!).pathname).toBe(dailyResultImagePath(DAY, me.id));
+  expect(linkHtml).toContain(`property="og:title" content="Initle #${DAY}"`);
   const imageUrl = `${baseURL}${dailyResultImagePath(DAY, me.id)}`;
   const image = await fetch(imageUrl);
   expect(image.status).toBe(200);

@@ -1,5 +1,5 @@
-// A shared Daily result (#349): the friend link naming the Daily previews as an image of the player's result (its
-// initials, count and streak; never a name), drawn once and then served from the cache.
+// A shared Daily result (#349): the friend link naming the Daily previews as an image of the player's result (a "?"
+// tile per initial, the count and the streak; never the initials, which who sees it may not have played, nor a name), drawn once and then served from the cache.
 import { type DailyToday, dateDay, dayDate, dailyResultImagePath, sharedDailyResultPath } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -55,23 +55,27 @@ beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
 afterEach(() => vi.useRealTimers());
 
 describe("the result image", () => {
-  it("is a PNG of the player's result once their game is over, kept a week", async () => {
+  it("is a PNG of the player's result once their game is over, kept a week, its headers saying nothing of the initials", async () => {
     const { day, player } = await playDaily(NAMES.slice(0, 2), 3);
     endGame();
     const res = await request(dailyResultImagePath(day, player.friend_code));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("cache-control")).toBe("public, max-age=604800");
+    expect([...res.headers].map(([name, value]) => `${name}: ${value}`).join("\n")).not.toMatch(/BB/);
     expect([...new Uint8Array(await res.arrayBuffer()).slice(0, 4)]).toEqual(PNG_SIGNATURE);
   });
 
-  it("shows the Daily's number, its initials, the count and the streak, and never a name found", async () => {
+  it("shows the Daily's number, a face-down tile per initial, the count and the streak, and never the initials nor a name found", async () => {
     const { day, player } = await playDaily(NAMES, 3);
     endGame();
     const result = await loadSharedResult(shareEnv, { playerId: player.id, day }, Date.now());
-    expect(result).toEqual({ day, initials: "BB", count: 3, streak: 4 });
+    expect(result).toEqual({ day, initialsCount: 2, count: 3, streak: 4 });
     const svg = buildResultImageSvg(result, "initle.test");
-    for (const text of [`Initle #${day}`, ">B<", "3 names", "4-day streak", "initle.test"]) expect(svg).toContain(text);
+    for (const text of [`Initle #${day}`, "3 names", "4-day streak", "initle.test"]) expect(svg).toContain(text);
+    expect(svg.match(/>\?<\/text>/g)).toHaveLength(2);
+    // The Daily is BB: no B in any of the image's text.
+    expect(svg.replace(/<[^>]*>/g, "")).not.toMatch(/B/);
     for (const name of NAMES) for (const word of name.split(" ")) expect(svg).not.toContain(word);
   });
 
@@ -117,6 +121,7 @@ describe("the shared result's link", () => {
   it("is the app's page, previewed by the result's image and titled with the Daily's number", async () => {
     const link = sharedDailyResultPath("ABC234", 61);
     const html = await (await request(link, {}, assetsEnv)).text();
+    // Each tag is exactly the Daily's number or the result's path: the page never reads the initials.
     expect(metaOf(html, "og:image")).toBe(`${ORIGIN}${dailyResultImagePath(61, "ABC234")}`);
     expect(metaOf(html, "twitter:image")).toBe(`${ORIGIN}/api/daily/result-images/61/ABC234`);
     expect(metaOf(html, "og:title")).toBe("Initle #61");
