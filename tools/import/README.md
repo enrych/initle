@@ -128,6 +128,12 @@ write after a typed confirmation:
 - `pnpm --filter @initle/import run reviews accept <id> --entity <entities.id> --alias "Red Panda"`: a should_count
   becomes a `manual` alias of that entity under the report's initials (the alias as it should be written: the entry
   in other capitals or punctuation).
+- `pnpm --filter @initle/import run reviews accept <id> --new-entity --label "CaratLane" --class brand [--description "Indian jewellery brand"]`:
+  a should_count of something the index hasn't (the import left it out, or never had it) becomes a live `manual`
+  entity, the label its one alias under the report's initials (the entry as it should be written). `--class` is one
+  of `src/names/entity-classes.ts`'s. It has no Wikidata item or views, so the reveal shows no Wikipedia link, and it
+  counts whatever the answer bar. The import never touches it. Check first that the index hasn't it under another
+  spelling: if it has, accept onto that entity with `--entity` instead.
 - `pnpm --filter @initle/import run reviews accept <id>`: a should_not_count removes the alias its entry counted by
   (`deleted_at`); another entity with that alias, if any, counts instead.
 - `pnpm --filter @initle/import run reviews reject <id>`: nothing changes but the decision.
