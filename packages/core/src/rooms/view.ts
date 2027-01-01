@@ -2,7 +2,7 @@
 // view carries the viewer's own finds and, of everyone else, only how many they have.
 import type { Paused, RoomPhase, ViewInvite, ViewSeat } from "./types";
 import { type Standing, buildViewInvites, buildViewSeats, rankSeatsByScore } from "./seats-view";
-import type { NamedEntity, RevealedRound, RoundsRoom, RoundsRoomIn, ScoredEntity } from "./rounds-room";
+import type { NamedEntity, RevealedRound, RoundsRoom, RoundsRoomIn, ScoredEntity, StuckHint } from "./rounds-room";
 import { pointsByPlayer } from "./scoring";
 import type { RoundsSettings } from "./settings";
 
@@ -24,8 +24,11 @@ export type RoundsView = {
   players: RoundsViewPlayer[];
   /** Invites for the lobby; gone once the friend holds a seat. */
   invites: ViewInvite[];
-  /** The round being played or revealed. `playerIds`: who plays it; a seat that is away all round isn't in it. */
-  round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: NamedEntity[] };
+  /**
+   * The round being played or revealed. `playerIds`: who plays it; a seat that is away all round isn't in it.
+   * `stuckHint`: null in a game started before rounds had one.
+   */
+  round: null | { index: number; total: number; initials: string; playerIds: string[]; myFinds: NamedEntity[]; stuckHint: StuckHint | null };
   /** Once the round has ended: who found what, the names nobody found, and each round player's points for the round. */
   reveal: null | { names: ScoredEntity[]; misses: NamedEntity[]; pointsByPlayer: Record<string, number> };
   /** The game's leaderboard, once it is over. */
@@ -58,7 +61,8 @@ export function toRoundsView(room: RoundsRoom, me: string | null, now: number): 
 function buildViewRound(room: RoundsRoomIn<"round" | "reveal">, me: string | null): NonNullable<RoundsView["round"]> {
   const { index, initials, playerIds } = room.round;
   const myFinds = me === null ? [] : findsOf(room, me);
-  return { index, total: room.initials.length, initials, playerIds, myFinds };
+  const stuckHint = room.stuckHintsByInitials[initials] ?? null;
+  return { index, total: room.initials.length, initials, playerIds, myFinds, stuckHint };
 }
 
 function buildViewReveal(round: RevealedRound): NonNullable<RoundsView["reveal"]> {

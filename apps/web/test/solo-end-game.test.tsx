@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Ending a Solo game early (#303): End game stops it on the server and goes straight to the reveal, as the clock
 // running out does.
-import type { SoloGame } from "@initle/core/client";
+import type { NewSoloGame, SoloGame } from "@initle/core/client";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -20,9 +20,9 @@ vi.mock("../src/features/solo/solo-api", () => ({
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
 const NOW = Date.parse("2026-12-27T10:00:00.000Z");
-const GAME: SoloGame = { token: "game-token", initials: "RP", startedAt: NOW, endsAt: NOW + 60_000 };
+const GAME: NewSoloGame = { token: "game-token", initials: "RP", startedAt: NOW, endsAt: NOW + 60_000, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
 /** The game as the server ended it, 10 s in. */
-const ENDED: SoloGame = { ...GAME, token: "ended-token", endsAt: NOW + 10_000 };
+const ENDED: SoloGame = { token: "ended-token", initials: GAME.initials, startedAt: NOW, endsAt: NOW + 10_000 };
 
 let container: HTMLElement;
 let root: Root;

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
+import { StuckHintLine } from "../../shared/play/StuckHint";
 import { REVEAL_PAGE_WIDTH } from "../../shared/play/RevealLists";
 import { type PlayEntry, foundEntries, usePlaySession } from "../../shared/play/play-session";
 import { ROUTES } from "../../shared/routing/routes";
@@ -174,8 +175,10 @@ function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clo
   }, [hasEnded]);
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
-  const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
-  return <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
+  const found = foundEntries(play.entries).length;
+  const header = <CountAndClock found={found} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  const hint = <StuckHintLine hint={game.stuckHint} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
+  return <PlayScreen initials={game.initials} header={header} hint={hint} play={play} onType={play.type} onSubmit={submit} />;
 }
 
 function useKeptEntries(day: number, initials: string, entries: PlayEntry[]) {

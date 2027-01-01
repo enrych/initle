@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROUND_REVEAL_MS, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby, told } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, told, startAction } from "./harness";
 
 const ROUND_MS = 60_000;
 
@@ -25,7 +25,7 @@ function playWholeGame(sim: RoundsSim) {
 }
 
 function playRoundOfUniqueSharedDuplicateAndLateFinds(sim: RoundsSim) {
-  sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+  sim.act(startAction("p1", INITIALS.slice(0, 3)));
   expect(sim.s).toMatchObject({ phase: "round", deadline: ROUND_MS, round: { index: 0, initials: "B B", playerIds: ["p1", "p2", "p3"] } });
   sim.t = 5_000;
   sim.find("p1", NAMES.breakingBad);
@@ -142,7 +142,7 @@ describe("a whole game", () => {
     const sim = lobby({ roundCount: 3 });
     const before = structuredClone(sim.s);
     const given = sim.s;
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+    sim.act(startAction("p1", INITIALS.slice(0, 3)));
     expect(given).toEqual(before);
     const started = sim.s;
     expect(sim.act({ type: "tick" }).state).toBe(started);
@@ -159,7 +159,7 @@ describe("a whole game", () => {
     expectNoGame(sim);
     expect(scores(sim)).toEqual([0, 0]);
     expect(sim.act(DEE_JOINS).error).toBeUndefined();
-    expect(sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(3, 6) }).error).toBeUndefined();
+    expect(sim.act(startAction("p1", INITIALS.slice(3, 6))).error).toBeUndefined();
     expect(sim.round).toMatchObject({ index: 0, initials: "R P", playerIds: ["p1", "p3", "p4"] });
   });
 });

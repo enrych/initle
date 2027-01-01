@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Solo's difficulty levels (#339): the player picks any of them, at least one, the game starts on that pick, and the
 // next visit starts from it.
-import type { SoloGame } from "@initle/core/client";
+import type { NewSoloGame } from "@initle/core/client";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -13,7 +13,7 @@ import { startSoloGame } from "../src/features/solo/solo-api";
 vi.mock("../src/features/solo/solo-api", () => ({ startSoloGame: vi.fn(), checkSoloEntry: vi.fn(), loadSoloReveal: vi.fn(), reportSoloEntry: vi.fn() }));
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
-const GAME: SoloGame = { token: "game-token", initials: "R", startedAt: 0, endsAt: 60_000 };
+const GAME: NewSoloGame = { token: "game-token", initials: "R", startedAt: 0, endsAt: 60_000, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
 
 let container: HTMLElement;
 let root: Root;

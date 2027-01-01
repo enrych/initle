@@ -32,7 +32,7 @@ afterEach(() => {
 
 function showPlay(play: Partial<PlayState>) {
   const state: PlayState = { text: "", isChecking: false, correction: null, entries: [], latestAnswer: null, ...play };
-  act(() => root.render(<PlayScreen initials="FK" header={null} play={state} onType={() => {}} onSubmit={() => {}} />));
+  act(() => root.render(<PlayScreen initials="FK" header={null} hint={null} play={state} onType={() => {}} onSubmit={() => {}} />));
 }
 
 const listedNames = () => [...container.querySelectorAll('ol[aria-label="Your entries"] li')].map((row) => row.firstElementChild!.textContent);

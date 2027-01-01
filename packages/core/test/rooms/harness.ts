@@ -1,4 +1,4 @@
-import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
+import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings, type StuckHint } from "../../src";
 
 /** An entity as the names data gives it: named by, or shown as, `alias` (its label unless given). */
 export const name = (entityId: number, label: string, alias = label): NamedEntity => ({ entityId, alias, entityClass: "film" });
@@ -76,9 +76,20 @@ export function lobby(settings: Partial<RoundsSettings> = {}) {
   return sim;
 }
 
+/** The stuck hint the server makes for `initials` in these tests. */
+export const stuckHintOf = (initials: string): StuckHint => ({ entityClasses: [`class of ${initials}`], shownWithMsLeft: 30_000 });
+
+/** The host `playerId` starts a game on `initials`, as the server would with its draw and their hints. */
+export const startAction = (playerId: string, initials: string[]): RoundsAction => ({
+  type: "start",
+  playerId,
+  initials,
+  stuckHintsByInitials: Object.fromEntries(initials.map((text) => [text, stuckHintOf(text)])),
+});
+
 /** The lobby's game, started: its first round is being played. */
 export function playing(settings: Partial<RoundsSettings> = {}) {
   const sim = lobby(settings);
-  sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, sim.s.settings.roundCount) });
+  sim.act(startAction("p1", INITIALS.slice(0, sim.s.settings.roundCount)));
   return sim;
 }

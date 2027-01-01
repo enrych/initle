@@ -12,6 +12,8 @@ type Props = {
   initials: string;
   /** What the game shows above its tiles: a count and clock in Solo and the Daily (CountAndClock), each player's count in a room. */
   header: ReactNode;
+  /** What the game shows under its input: the stuck hint (StuckHintLine). */
+  hint: ReactNode;
   play: PlayState;
   onType: (text: string) => void;
   onSubmit: () => void;
@@ -26,11 +28,11 @@ export const ANSWER_LABELS: Record<Exclude<EntryResult["result"], "corrected">, 
 };
 
 /**
- * A timed game while it is played: the initials, the clock, one input with the correction on offer above it, and
- * the player's entries below, newest first. The input comes right under the tiles, so a phone's keyboard never
+ * A timed game while it is played: the initials, the clock, one input with the correction on offer above it and the
+ * stuck hint under it, and the player's entries below, newest first. The input comes right under the tiles, so a phone's keyboard never
  * covers it.
  */
-export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) {
+export function PlayScreen({ initials, header, hint, play, onType, onSubmit }: Props) {
   useFoundSound(foundEntries(play.entries).length);
   return (
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3">
@@ -41,6 +43,7 @@ export function PlayScreen({ initials, header, play, onType, onSubmit }: Props) 
       <AnswerAnnouncement latestAnswer={play.latestAnswer} />
       <CorrectionLine correction={play.correction} />
       <EntryForm initials={initials} play={play} onType={onType} onSubmit={onSubmit} />
+      {hint}
       <EntryList entries={play.entries} />
     </div>
   );
@@ -54,7 +57,7 @@ function useFoundSound(found: number) {
   }, [found]);
 }
 
-/** The one live region: a screen reader hears what became of each entry, as the others see it in the list or the correction line. */
+/** The entries' live region: a screen reader hears what became of each entry, as the others see it in the list or the correction line. */
 function AnswerAnnouncement({ latestAnswer }: { latestAnswer: SentEntryAnswer | null }) {
   return (
     <p role="status" className="sr-only">

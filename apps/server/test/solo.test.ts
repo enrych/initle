@@ -1,6 +1,6 @@
 // Solo practice (#194), through its endpoints: the server keeps nothing of a game, so everything it enforces (the
 // initials, the clock, a name counting once) rides on the signed token and the request.
-import { DIFFICULTY_LEVELS, ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type SoloGame, TOO_FEW_AT_LEVELS, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
+import { DIFFICULTY_LEVELS, ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type NewSoloGame, type SoloGame, TOO_FEW_AT_LEVELS, b64url, fromB64url, fromUtf8, signJson, utf8 } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -45,7 +45,7 @@ async function post(path: string, body: unknown, options: { token?: string; env?
   return { status: res.status, body: (await res.json()) as any };
 }
 
-async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Promise<SoloGame> {
+async function startGame(durationMs = MINUTE, options: { env?: Env } = {}): Promise<NewSoloGame> {
   const started = await post("/api/solo/games", { durationMs, levels: DIFFICULTY_LEVELS }, options);
   expect(started.status, JSON.stringify(started.body)).toBe(200);
   return started.body;
@@ -107,7 +107,13 @@ afterEach(async () => {
 describe("starting a game", () => {
   it("draws playable initials and runs for the length picked, from now", async () => {
     const game = await startGame(90_000);
-    expect(game).toEqual({ token: expect.any(String), initials: INITIALS, startedAt: START, endsAt: START + 90_000 });
+    expect(game).toEqual({ token: expect.any(String), initials: INITIALS, startedAt: START, endsAt: START + 90_000, stuckHint: expect.any(Object) });
+  });
+
+  it("comes with its stuck hint: the classes of its best answers, shown 30 s in (#351)", async () => {
+    const game = await startGame(90_000);
+    // The 10 most viewed of NAMES: 9 people and a place.
+    expect(game.stuckHint).toEqual({ entityClasses: ["person", "place"], shownWithMsLeft: 60_000 });
   });
 
   it("takes a length on offer and nothing else", async () => {
@@ -296,7 +302,7 @@ describe("ending a game early", () => {
   });
 
   it("leaves a game whose time has already run out as it ended", async () => {
-    const game = await startGame();
+    const { stuckHint, ...game } = await startGame();
     vi.setSystemTime(game.endsAt + 5_000);
     expect((await endEarly(game)).body).toEqual(game);
   });

@@ -8,9 +8,11 @@ import {
   idleTtlMs,
   initialRoundsRoom,
   parseClientMessage,
+  phaseClock,
   reduceRounds,
   ReportRefusalCode,
   RoomCloseCode,
+  ROUNDS_NOT_SET_UP,
   SocketRole,
   toRoundsView,
   type ClientMessage,
@@ -25,13 +27,16 @@ import {
   type RoundsRoom,
   type SeatAccount,
   type ServerMessage,
+  type StuckHint,
 } from "@initle/core";
+import { database } from "@initle/db/d1";
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { countFindLater } from "../names/alias-finds";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import type { NamedAnswer } from "../names/entry-check";
 import { type EntryPlace, roomRound } from "../names/entry-receipt";
 import { NOT_DRAWN_MESSAGES, type InitialsDraw, drawInitials } from "../names/initials-draw";
+import { loadStuckHint } from "../names/stuck-hint";
 import { warmTypoCandidates } from "../names/typo-candidates";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
@@ -126,7 +131,7 @@ export class Room extends Server<Env> {
 
   private async loadState() {
     const saved = await this.ctx.storage.get<{ room: RoundsRoom }>(STORAGE_KEY);
-    this.state = saved ? withAllSettings(saved.room) : initialRoundsRoom(this.name);
+    this.state = saved ? withStuckHints(withAllSettings(saved.room)) : initialRoundsRoom(this.name);
   }
 
   /**
@@ -210,14 +215,19 @@ export class Room extends Server<Env> {
     return true;
   }
 
-  /** The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. */
+  /**
+   * The host starts a game on initials drawn for it: one per round, none twice, never a Daily's. Each round's stuck
+   * hint is made with the draw, so the game runs on what the room keeps.
+   */
   private async startGame(conn: Connection<ConnState>, playerId: string) {
     const paused = this.writesPausedRefusal();
     if (paused) return this.sendTo(conn, { type: "error", ...paused });
     if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: ROOMS_UNAVAILABLE });
     const draw = await this.drawGameInitials();
     if (draw.result !== "drawn") return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: NOT_DRAWN_MESSAGES[draw.result] });
-    await this.apply({ type: "start", playerId, initials: draw.initials }, conn);
+    const stuckHintsByInitials = await this.loadStuckHints(draw.initials);
+    if (stuckHintsByInitials === null) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: ROUNDS_NOT_SET_UP });
+    await this.apply({ type: "start", playerId, initials: draw.initials, stuckHintsByInitials }, conn);
   }
 
   /** The round count's worth of playable initials at the room's levels; not ready when the draw failed. */
@@ -228,6 +238,20 @@ export class Room extends Server<Env> {
     } catch (e) {
       logFailure("Drawing a room's initials failed", e);
       return { result: "not-ready" };
+    }
+  }
+
+  /** Each of the game's initials' stuck hint, for rounds of the room's length; null when they couldn't be read. */
+  private async loadStuckHints(initials: readonly string[]): Promise<Record<string, StuckHint> | null> {
+    try {
+      const orm = database(this.env.DB);
+      const clock = phaseClock(timeScale(this.env));
+      const roundLengthMs = clock.length(this.state.settings.roundMs);
+      const hints = await Promise.all(initials.map(async (text) => [text, await loadStuckHint(orm, text, roundLengthMs, clock)] as const));
+      return Object.fromEntries(hints);
+    } catch (e) {
+      logFailure("Loading a room's stuck hints failed", e);
+      return null;
     }
   }
 
@@ -540,4 +564,14 @@ export class Room extends Server<Env> {
 function withAllSettings(room: RoundsRoom): RoundsRoom {
   const { roundCount, roundMs, levels } = { ...DEFAULT_ROUNDS_SETTINGS, ...room.settings };
   return { ...room, settings: { roundCount, roundMs, levels: currentLevels(levels) } };
+}
+
+/**
+ * A saved room whose game started before rounds had stuck hints has none: its rounds are played without one. Saved
+ * rooms go when their idle alarm clears the storage, so once the longest idle time has passed after the release that
+ * added hints, every saved game has them.
+ */
+function withStuckHints(room: RoundsRoom): RoundsRoom {
+  if (room.phase !== "round" && room.phase !== "reveal") return room;
+  return { ...room, stuckHintsByInitials: room.stuckHintsByInitials ?? {} };
 }

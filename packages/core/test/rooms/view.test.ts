@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type NamedEntity } from "../../src";
-import { NAMES, RoundsSim, lobby, playing } from "./harness";
+import { NAMES, RoundsSim, lobby, playing, stuckHintOf } from "./harness";
 
 /** Whether a serialised view gives the name away, by its alias or its id. */
 const shows = (view: unknown, found: NamedEntity) => {
@@ -35,6 +35,18 @@ function expectAnswersHidden(sim: RoundsSim) {
   }
 }
 
+describe("a round's stuck hint (#351)", () => {
+  it("is the one the server made for the round's own initials, round after round", () => {
+    const sim = playing();
+    expect(sim.view("p1").round!.stuckHint).toEqual(stuckHintOf("B B"));
+    sim.toDeadline();
+    sim.endRound();
+    sim.act({ type: "next", playerId: "p1" });
+    expect(sim.view("p1").round!.initials).toBe("S M");
+    expect(sim.view("p1").round!.stuckHint).toEqual(stuckHintOf("S M"));
+  });
+});
+
 describe("answers stay hidden until the round ends", () => {
   it("during a round a player sees their own finds, and only how many each other player has", () => {
     expectAnswersHidden(midRound());
@@ -43,7 +55,7 @@ describe("answers stay hidden until the round ends", () => {
   it("the stage screen never shows an answer during a round", () => {
     const stage = midRound().view(null);
     expect(stage.me).toBeNull();
-    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [] });
+    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHint: stuckHintOf("B B") });
     for (const found of Object.values(NAMES)) expect(shows(stage, found)).toBe(false);
   });
 
@@ -125,7 +137,7 @@ describe("the reveal shows everything, to everyone", () => {
     for (const viewer of ["p1", null]) {
       const view = sim.view(viewer);
       expect(view.reveal).toBeNull();
-      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [] });
+      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHint: stuckHintOf("S M") });
       expect(view.players.map((player) => player.foundCount)).toEqual([0, 0, 0]);
       for (const found of Object.values(NAMES)) expect(shows(view, found)).toBe(false);
     }

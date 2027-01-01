@@ -1,6 +1,7 @@
 import { ENTRY_NOT_CHECKED } from "@initle/core/client";
 import type { PlaySession, PlayState } from "../../../shared/play/play-session";
 import { PlayScreen } from "../../../shared/play/PlayScreen";
+import { StuckHintLine } from "../../../shared/play/StuckHint";
 import { errorMessage } from "../../../shared/ui/errorMessage";
 import { TimerRing } from "../../../shared/ui/TimerRing";
 import { toast } from "../../../shared/ui/Toasts";
@@ -22,5 +23,7 @@ export function RoundScreen({ play }: { play: Play }) {
       <TimerRing deadline={deadline} offset={offset} total={view.settings.roundMs} />
     </div>
   );
-  return <PlayScreen initials={round.initials} header={header} play={play} onType={play.type} onSubmit={submit} />;
+  // The room's count, not this screen's entries: a player who reloads mid-round keeps their finds.
+  const hint = <StuckHintLine hint={round.stuckHint} deadline={view.deadline} clockOffset={offset} found={round.myFinds.length} />;
+  return <PlayScreen initials={round.initials} header={header} hint={hint} play={play} onType={play.type} onSubmit={submit} />;
 }

@@ -49,6 +49,13 @@ export const ENTITY_QUERIES = {
   missedEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], pick: MissedPick) =>
     orm.all<MissedAlias>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
   /**
+   * The entity classes most common among the `bestAnswers` best answers under these initials, commonest first (a tie:
+   * the one with the better answer), at most `classes`. Best: most found by players (their aliases' play_count there),
+   * then most viewed. An answer is an entity an entry may name (answer_min_views, or added by hand) of a class that is a
+   * kind of name (not CATCH_ALL_CLASS).
+   */
+  bestAnswerClasses: (orm: Database, initialsText: string, pick: BestAnswerPick) => orm.all<{ entityClass: string }>(bestAnswerClassesSql(initialsIdOf(initialsText), pick)),
+  /**
    * Of the initials texts in `drawOrder`, in that order, the first `limit` that are playable by `bar` and never a Daily.
    * Each is read off the unique index on its text, and none for a text that isn't one. The order is the draw: json_each
    * is read first (CROSS JOIN), so the reads stop at the limit.
@@ -103,6 +110,9 @@ export type MissedAlias = NamedEntity & { label: string; fame: number; playCount
 
 /** How many missed candidates to read of each kind, and the seed of the draw's order: any whole number from 0. */
 export type MissedPick = { mostPlayed: number; bestKnown: number; sampled: number; sampleSeed: number };
+
+/** How many best answers to read the classes of, and how many classes to answer at most. */
+export type BestAnswerPick = { bestAnswers: number; classes: number };
 
 /** A spelling a typo may have been meant as, with the label of the entity it would be offered as. */
 export type LabelledTypoCandidate = TypoCandidate & { label: string };
@@ -184,6 +194,27 @@ function missedEntitiesSql(initialsId: SQL, found: SQL, pick: MissedPick): SQL {
     )
     SELECT id AS entityId, label, alias, (SELECT name FROM ${entityClasses} WHERE id = shown.class_id) AS entityClass, fame, play_count AS playCount, draw
     FROM shown ORDER BY fame, alias_id`;
+}
+
+/** The import's class for an entity that fits none of the others (tools/import's OTHER_ENTITY_CLASS): not a kind of name. */
+const CATCH_ALL_CLASS = "other";
+
+/**
+ * The initials' live aliases, read off entity_aliases_live_match, and their entities ranked by play count and views:
+ * every alias under the initials is read once, as missedEntitiesSql does.
+ */
+function bestAnswerClassesSql(initialsId: SQL, pick: BestAnswerPick): SQL {
+  const live = sql.raw("live_entity_aliases");
+  const isAnswer = sql`(e.wikipedia_views IS NULL OR e.wikipedia_views >= ${settingValueSql("answer_min_views")})`;
+  return sql`WITH under AS (SELECT entity_id, SUM(play_count) AS play_count FROM ${live} WHERE initials_id = ${initialsId} GROUP BY entity_id),
+    best AS (
+      SELECT e.class_id, ROW_NUMBER() OVER (ORDER BY under.play_count DESC, e.wikipedia_views DESC, e.id) AS place
+      FROM under JOIN ${entities} e ON e.id = under.entity_id JOIN ${entityClasses} c ON c.id = e.class_id
+      WHERE ${isAnswer} AND c.name <> ${CATCH_ALL_CLASS}
+      ORDER BY place LIMIT ${pick.bestAnswers}
+    )
+    SELECT c.name AS entityClass FROM best JOIN ${entityClasses} c ON c.id = best.class_id
+    GROUP BY best.class_id ORDER BY COUNT(*) DESC, MIN(best.place) LIMIT ${pick.classes}`;
 }
 
 /** A prime below 2^31; ids and seeds are kept below 2^30, so the squares stay within SQLite's 64-bit integers. */

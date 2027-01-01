@@ -1,4 +1,4 @@
-import { DEFAULT_ROUNDS_SETTINGS, type DifficultyLevel, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, type DifficultyLevel, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type NewSoloGame, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -9,6 +9,7 @@ import { loadLastLevels, saveLastLevels } from "../../shared/game/levels";
 import { ROUND_LENGTH_BY_SECONDS } from "../../shared/game/round-lengths";
 import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
+import { StuckHintLine } from "../../shared/play/StuckHint";
 import { type PlayEntry, foundEntries, notCountedEntries, usePlaySession } from "../../shared/play/play-session";
 import { REVEAL_PAGE_WIDTH, RevealColumns, RevealLists } from "../../shared/play/RevealLists";
 import { ROUTES } from "../../shared/routing/routes";
@@ -26,11 +27,12 @@ import { checkSoloEntry, endSoloGame, loadSoloReveal, reportSoloEntry, startSolo
 
 /**
  * A game on this device: as the server started it, how far the server's clock is ahead of this one (the clock the
- * player sees), and the least it can be ahead (when the game has surely ended on the server too).
+ * player sees), and the least it can be ahead (when the game has surely ended on the server too). Being played, it is
+ * the game as started, with its stuck hint.
  */
-type RunningGame = { game: SoloGame; clockOffset: number; leastClockOffset: number };
+type RunningGame<Game extends SoloGame = SoloGame> = { game: Game; clockOffset: number; leastClockOffset: number };
 
-type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | ({ name: "reveal"; entries: PlayEntry[] } & RunningGame);
+type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame<NewSoloGame>) | ({ name: "reveal"; entries: PlayEntry[] } & RunningGame);
 
 /** What the player picks before a game: how long it runs, and the levels its initials are drawn from. */
 type SoloChoice = { durationMs: RoundLengthMs; levels: DifficultyLevel[] };
@@ -86,7 +88,7 @@ type SoloSetupProps = {
   choice: SoloChoice;
   onDurationChange: (durationMs: RoundLengthMs) => void;
   onLevelsChange: (levels: DifficultyLevel[]) => void;
-  onStarted: (running: RunningGame) => void;
+  onStarted: (running: RunningGame<NewSoloGame>) => void;
 };
 
 /** Before a game: how long to play, the levels, and Start; before this device's first game, the guide over it. */
@@ -140,7 +142,7 @@ function Choice({ icon, title, children }: { icon: string; title: string; childr
   );
 }
 
-type SoloGameScreenProps = Pick<RunningGame, "game" | "clockOffset"> & {
+type SoloGameScreenProps = Pick<RunningGame<NewSoloGame>, "game" | "clockOffset"> & {
   /** The game is over, with these entries: its time ran out, or the player ended it (`endedGame`: as the server ended it). */
   onEnded: (entries: PlayEntry[], endedGame: SoloGame) => void;
 };
@@ -161,11 +163,13 @@ function SoloGameScreen({ game, clockOffset, onEnded }: SoloGameScreenProps) {
 
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
   const endGame = async () => onEnded(entries.current, await endSoloGame({ token: game.token }));
-  const header = <CountAndClock found={foundEntries(play.entries).length} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  const found = foundEntries(play.entries).length;
+  const header = <CountAndClock found={found} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
+  const hint = <StuckHintLine hint={game.stuckHint} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
   return (
     <div className="flex flex-1 flex-col gap-3">
       <EndGameButton onEnd={endGame} disabled={play.isChecking} />
-      <PlayScreen initials={game.initials} header={header} play={play} onType={play.type} onSubmit={submit} />
+      <PlayScreen initials={game.initials} header={header} hint={hint} play={play} onType={play.type} onSubmit={submit} />
     </div>
   );
 }

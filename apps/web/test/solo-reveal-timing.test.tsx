@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Solo's reveal (#230): the server refuses it until the game has ended by its own clock, so the page must not ask a
 // moment early. The server stamps a game's start at the end of the start request, after the draw.
-import type { SoloGame } from "@initle/core/client";
+import type { NewSoloGame, SoloGame } from "@initle/core/client";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -46,7 +46,7 @@ afterEach(() => {
 /** Starts a game whose server shares this clock and stamped its start when it answered, ROUND_TRIP_MS after the ask. */
 async function startGame(): Promise<SoloGame> {
   const startedAt = SENT_AT + ROUND_TRIP_MS;
-  const game: SoloGame = { token: "game-token", initials: "RP", startedAt, endsAt: startedAt + GAME_MS };
+  const game: NewSoloGame = { token: "game-token", initials: "RP", startedAt, endsAt: startedAt + GAME_MS, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
   vi.mocked(startSoloGame).mockImplementation(async () => {
     vi.setSystemTime(startedAt);
     return game;

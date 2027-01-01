@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG, INVITE_TTL_MS, ROUND_REVEAL_MS, initialRoundsRoom, reduceRounds, type RoundsAction } from "../../src";
-import { INITIALS, NAMES, RoundsSim, lobby, playing, told } from "./harness";
+import { INITIALS, NAMES, RoundsSim, lobby, playing, told, startAction } from "./harness";
 
 describe("a new room", () => {
   it("waits in the lobby with the default game: 5 rounds of 90 seconds, on easy and medium initials", () => {
@@ -83,7 +83,7 @@ describe("settings", () => {
   it("only the host, and only in the lobby", () => {
     const sim = lobby();
     expect(sim.act({ type: "settings", playerId: "p2", roundCount: 3 }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can change settings." });
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     const started = sim.s;
     expect(sim.act({ type: "settings", playerId: "p1", roundCount: 3 }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Settings can only change in the lobby." });
     expect(sim.s).toBe(started);
@@ -95,7 +95,7 @@ describe("starting a game", () => {
     for (const roundMs of [60_000, 90_000, 120_000] as const) {
       const sim = lobby({ roundMs });
       sim.t = 1_000;
-      sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+      sim.act(startAction("p1", INITIALS.slice(0, 5)));
       expect(sim.s).toMatchObject({ phase: "round", deadline: 1_000 + roundMs, initials: INITIALS.slice(0, 5) });
     }
   });
@@ -104,22 +104,22 @@ describe("starting a game", () => {
     const sim = lobby({ roundCount: 4 });
     const lobbyRoom = sim.s;
     const initials = INITIALS.slice(0, 4);
-    expect(sim.act({ type: "start", playerId: "p2", initials }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can start." });
-    expect(sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) }).error).toEqual({ to: "p1", code: "TRY_AGAIN", message: "The rounds couldn't be set up, try again." });
+    expect(sim.act(startAction("p2", initials)).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can start." });
+    expect(sim.act(startAction("p1", INITIALS.slice(0, 3))).error).toEqual({ to: "p1", code: "TRY_AGAIN", message: "The rounds couldn't be set up, try again." });
     expect(sim.s).toBe(lobbyRoom);
-    sim.act({ type: "start", playerId: "p1", initials });
-    expect(sim.act({ type: "start", playerId: "p1", initials }).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Game already started." });
+    sim.act(startAction("p1", initials));
+    expect(sim.act(startAction("p1", initials)).error).toEqual({ to: "p1", code: "BAD_PHASE", message: "Game already started." });
 
     const alone = new RoundsSim();
     alone.act({ type: "create", code: "BCDF" });
     alone.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null });
-    expect(alone.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) }).error).toEqual({ to: "p1", code: "NOT_ENOUGH_PLAYERS", message: "Need at least 2 players." });
+    expect(alone.act(startAction("p1", INITIALS.slice(0, 5))).error).toEqual({ to: "p1", code: "NOT_ENOUGH_PLAYERS", message: "Need at least 2 players." });
   });
 
   it("drops the seats of players who are away, and starts everyone at zero", () => {
     const sim = lobby();
     sim.act({ type: "leave", playerId: "p2" });
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     expect(sim.s.order).toEqual(["p1", "p3"]);
     expect(sim.round.playerIds).toEqual(["p1", "p3"]);
   });
@@ -185,7 +185,7 @@ describe("a round's clock", () => {
       expect(sim.find("p1", NAMES.breakingBad)).toEqual({ state: before, events: told("p1", "too-late") });
     };
     tooLate();
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+    sim.act(startAction("p1", INITIALS.slice(0, 3)));
     for (let round = 0; round < 3; round++) {
       sim.endRound();
       tooLate();
@@ -240,7 +240,7 @@ describe("a round's clock", () => {
   it("a test time scale divides the round and the reveal; the setting keeps its real length", () => {
     const sim = lobby({ roundMs: 60_000 });
     sim.timeScale = 20;
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     expect(sim.s).toMatchObject({ deadline: 3_000, settings: { roundMs: 60_000 } });
     sim.endRound();
     expect(sim.s.deadline).toBe(3_000 + ROUND_REVEAL_MS / 20);
@@ -273,7 +273,7 @@ describe("joining", () => {
     sim.act({ type: "create", code: "BCDF" });
     sim.act({ type: "join", playerId: "p1", token: "tok-p1-xxxx", name: "Ana", photoUrl: null });
     sim.act({ type: "join", playerId: "p2", token: "tok-bo-xxxx", name: "Bo", photoUrl: null, account: { accountId: "acct-B", friendId: "FB" } });
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     sim.find("p2", NAMES.breakingBad);
     sim.act({ type: "leave", playerId: "p2" });
     expect(sim.act({ type: "join", playerId: "p9", token: "tok-bo-phone", name: "Bo", photoUrl: null, account: { accountId: "acct-B", friendId: "FB" } }).error).toBeUndefined();
@@ -476,7 +476,7 @@ describe("pausing", () => {
     const sim = lobby();
     const waiting = sim.s;
     expect(sim.act({ type: "pause", playerId: "p1" }).state).toBe(waiting);
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     sim.endRound();
     sim.t += 10_000;
     sim.act({ type: "pause", playerId: "p1" });
@@ -513,7 +513,7 @@ describe("ending the game early", () => {
     const sim = lobby({ roundCount: 3 });
     const waiting = sim.s;
     expect(sim.act({ type: "end", playerId: "p1" }).state).toBe(waiting);
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 3) });
+    sim.act(startAction("p1", INITIALS.slice(0, 3)));
     expect(sim.act({ type: "end", playerId: "p2" }).error).toEqual({ to: "p2", code: "NOT_HOST", message: "Only the host can end the game." });
     sim.act({ type: "end", playerId: "p1" });
     const over = sim.s;
@@ -554,7 +554,7 @@ describe("ending the game early", () => {
     sim.act({ type: "end", playerId: "p1" });
     sim.act({ type: "again", playerId: "p1" });
     expect(sim.act(dee).error).toBeUndefined();
-    sim.act({ type: "start", playerId: "p1", initials: INITIALS.slice(0, 5) });
+    sim.act(startAction("p1", INITIALS.slice(0, 5)));
     expect(sim.round.playerIds).toEqual(["p1", "p2", "p3", "p4"]);
   });
 });

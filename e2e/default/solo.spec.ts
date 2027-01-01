@@ -1,7 +1,7 @@
 // Solo practice (#194): pick a length, play random initials from the dev seed against the clock (a correction
 // accepted with Enter, a name typed again, a non-name), then the reveal (what kind of thing was named, the names) and
 // a report from it, from a name's details. Picking the levels (#339): a game on easy initials, and the pick kept for
-// the next visit. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
+// the next visit. The stuck hint (#351), as every mode's play screen shows it. The test Workers' game timers run TIME_SCALE times faster, so the 60 s game lasts 12.
 // What the review queue keeps of the game is tested on the server (apps/server/test/solo.test.ts).
 import { classCountLabel } from "../../apps/web/src/shared/play/entity-class-labels";
 import { PHONE } from "../support/devices";
@@ -131,4 +131,29 @@ test("Solo: End game goes straight to the reveal; leaving a game and coming back
   await page.goBack();
   await page.goForward();
   await expect(page.getByRole("button", { name: "Start" }), "back on Solo: a new game to start, nothing stuck").toBeVisible();
+});
+
+test("Solo: stuck with nothing counted, the kinds of names that fit appear, and go once a name counts", async ({ baseURL, newContext, shot }) => {
+  const aliases = await readPlayableAliases();
+  const page = await (await newContext(PHONE)).newPage();
+  await page.goto(`${baseURL}/solo`);
+  await page.getByRole("radio", { name: "120" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  const board = page.getByRole("img", { name: /^[A-Z]( [A-Z])*$/ });
+  const initials = (await board.getAttribute("aria-label"))!.replaceAll(" ", "");
+
+  // 30 s into the game: 6 s here.
+  const hint = page.getByText(/Stuck\? Try /);
+  await expect(hint).toBeHidden();
+  await expect(hint).toBeVisible({ timeout: 15_000 });
+  const shown = (await hint.textContent())!;
+  for (const { alias } of aliases.filter((name) => name.initials === initials)) expect(shown, "names no answer").not.toContain(alias);
+  await shot(page, "stuck-hint", 300);
+
+  const [label] = labelsTypedAsShown(aliases, initials);
+  const input = page.getByRole("textbox", { name: `A name that fits ${initials.split("").join(" ")}` });
+  await input.fill(label!);
+  await input.press("Enter");
+  await expect(page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first()).toHaveText(`${label}✓`);
+  await expect(hint).toBeHidden();
 });
