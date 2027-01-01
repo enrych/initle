@@ -1,5 +1,5 @@
 // The owner's settings for which initials are played and how long a Daily lasts (both by the Daily's day of the week),
-// and whether typos are corrected (the settings table, edited in the D1 console). Each is declared once here with its
+// which entities an entry may name, and whether typos are corrected (the settings table, edited in the D1 console). Each is declared once here with its
 // type and limits, and checked on every read: a value mistyped in the console stops what reads it with an error rather
 // than serve games the owner didn't mean. An isolate reads the rows at most once per SETTINGS_TTL_MS.
 import { type LettersRange, MINUTE_MS, PICKABLE_LETTERS, WEEKDAYS, weekdayOf } from "@initle/core";
@@ -25,6 +25,8 @@ const GameSettingValues = z.strictObject({
   playable_min_well_known: WellKnownCountSetting,
   /** Whether an entry that names nothing may be offered a correction (its initials' well-known spellings are loaded in the background). */
   typo_suggestions_enabled: z.boolean(),
+  /** An entry counts for an entity, or is corrected to it, only from this many English Wikipedia views a year; one added by hand (no views) always. */
+  answer_min_views: z.number().int().min(0),
   /** An easy Daily's initials: this many letters, and this many well-known entities with an alias under them (null: no maximum). */
   daily_easy_min_letters: LettersSetting,
   daily_easy_max_letters: LettersSetting,
@@ -44,8 +46,9 @@ const GameSettingValues = z.strictObject({
 });
 export type GameSettings = z.infer<typeof GameSettingValues>;
 
-/** The typo switch alone, of every setting's row. */
-const TypoSwitch = z.object({ typo_suggestions_enabled: GameSettingValues.shape.typo_suggestions_enabled });
+/** What checking an entry reads, of every setting's row. */
+const EntrySettings = z.object({ typo_suggestions_enabled: GameSettingValues.shape.typo_suggestions_enabled, answer_min_views: GameSettingValues.shape.answer_min_views });
+export type EntrySettings = z.infer<typeof EntrySettings>;
 
 const GameSettings = GameSettingValues.superRefine((values, ctx) => {
   for (const difficulty of DAILY_DIFFICULTIES) {
@@ -99,13 +102,9 @@ function dailyPoolOf(values: GameSettings, difficulty: DailyDifficulty): DailyPo
   };
 }
 
-/**
- * Whether an entry that names nothing may be offered a correction. Checked alone, so a Daily or draw setting out of its
- * limits never stops an entry's check.
- */
-export async function areTypoSuggestionsEnabled(orm: Database): Promise<boolean> {
-  const rows = await loadSettingRows(orm);
-  return parseSettingRows(rows, TypoSwitch).typo_suggestions_enabled;
+/** What checking an entry reads. Checked alone, so a Daily or draw setting out of its limits never stops an entry's check. */
+export async function loadEntrySettings(orm: Database): Promise<EntrySettings> {
+  return parseSettingRows(await loadSettingRows(orm), EntrySettings);
 }
 
 type SettingRow = { name: string; value: string };

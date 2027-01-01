@@ -2,7 +2,7 @@
 // are read only through live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts
 // checks the plans.
 import type { NamedEntity, TypoCandidate } from "@initle/core";
-import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, liveEntities, liveEntityAliases, ne, notExists, sql } from "@initle/db";
+import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, notExists, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { type PlayableBar, settingValueSql } from "./game-settings";
 
@@ -18,15 +18,18 @@ const initialsIdOf = (text: string) => sql`(SELECT ${initials.id} FROM ${initial
 const jsonList = (values: readonly number[]) => sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`;
 
 export const ENTITY_QUERIES = {
-  /** The best-known entity an alias of this match key names under these initials, with its class: a list of 0 or 1. */
-  entityNamed: (orm: Database, initialsText: string, matchKey: string) =>
+  /**
+   * The best-known entity an alias of this match key names under these initials, with its class, of those with at
+   * least `minViews` views or added by hand (no views): a list of 0 or 1.
+   */
+  entityNamed: (orm: Database, initialsText: string, matchKey: string, minViews: number) =>
     orm
       .select({ ...NAMED_COLUMNS, entityClass: ENTITY_CLASS_COLUMN })
       .from(liveEntityAliases)
       .innerJoin(initials, eq(initials.id, liveEntityAliases.initials_id))
       .innerJoin(entities, eq(entities.id, liveEntityAliases.entity_id))
       .innerJoin(entityClasses, eq(entityClasses.id, entities.class_id))
-      .where(and(eq(initials.initials, initialsText), eq(liveEntityAliases.match_key, matchKey)))
+      .where(and(eq(initials.initials, initialsText), eq(liveEntityAliases.match_key, matchKey), or(isNull(entities.wikipedia_views), gte(entities.wikipedia_views, minViews))))
       .orderBy(desc(entities.wikipedia_views), entities.id)
       .limit(1),
   /**

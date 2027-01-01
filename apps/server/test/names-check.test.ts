@@ -1,7 +1,7 @@
 // Answer checking, famous missed and the review queue (#272), through the names feature's public functions, on
 // made-up entities under initials no seeded entity has.
 import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
 import { forgetGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, TYPO_CANDIDATES_TTL_MS, TYPO_CANDIDATES_WAIT_MS, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
@@ -130,6 +130,47 @@ describe("an entry that spells an alias", () => {
     const { db: counted, trips } = countingDb(db);
     for (const typed of ["", "   ", "Q".repeat(ENTRY_MAX_LENGTH + 1), "?!", "Quill Xavier 2", "Квилл Ксавьер"]) expect(await check(counted, "QX", typed), typed).toEqual(NOT_COUNTED);
     expect(trips.n).toBe(0);
+  });
+});
+
+describe("the bar an entity's views set for an entry to count (answer_min_views)", () => {
+  const BAR = 1_000;
+  afterEach(() => setSetting("answer_min_views", 0));
+
+  it("is 0 as seeded: an entity however obscure counts", async () => {
+    const id = await addEntity("Quill Xobscure", 300);
+    expect(await check(db, "QX", "Quill Xobscure")).toEqual(await accepted(id, "Quill Xobscure"));
+  });
+
+  it("raised, counts an entity at it and not one under it", async () => {
+    await setSetting("answer_min_views", BAR);
+    await addEntity("Quill Xunder", BAR - 1);
+    const at = await addEntity("Quill Xat", BAR);
+    expect(await check(db, "QX", "Quill Xunder")).toEqual(NOT_COUNTED);
+    expect(await check(db, "QX", "Quill Xat")).toEqual(await accepted(at, "Quill Xat"));
+  });
+
+  it("raised, credits a spelling two entities share to the one at it", async () => {
+    await setSetting("answer_min_views", BAR);
+    const over = await addEntity("Quill Xsame", BAR);
+    await addEntity("Quill Xsame", BAR - 1);
+    expect(await check(db, "QX", "Quill Xsame")).toEqual(await accepted(over, "Quill Xsame"));
+  });
+
+  it("raised, still counts an entity added by hand, which has no views", async () => {
+    await setSetting("answer_min_views", BAR);
+    const id = await addEntity("Quill Xmanual", null);
+    expect(await check(db, "QX", "Quill Xmanual")).toEqual(await accepted(id, "Quill Xmanual"));
+  });
+
+  it("raised past the well-known bar, offers no correction to an entity under it", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    onTestFinished(() => setSetting("typo_suggestions_enabled", false));
+    await addEntity("Quill Xavier", WELL_KNOWN);
+    await setSetting("answer_min_views", WELL_KNOWN + 1);
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
+    await setSetting("answer_min_views", WELL_KNOWN);
+    expect(await checkHeld(db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
   });
 });
 
