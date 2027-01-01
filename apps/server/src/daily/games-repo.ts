@@ -59,6 +59,13 @@ export const DAILY_GAMES = {
       .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
       .where(isGame(dailyAnswers, key))
       .orderBy(dailyAnswers.created_at, dailyAnswers.entity_id),
+  /** How many live entities the game named: its score, as the reveal counts its names. A list of 1 row. */
+  answerCount: (orm: Database, key: GameKey) =>
+    orm
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(dailyAnswers)
+      .innerJoin(liveEntities, eq(liveEntities.id, dailyAnswers.entity_id))
+      .where(isGame(dailyAnswers, key)),
   /**
    * The live entities other players named in the key's Daily and its player didn't, at most `max`: most found first
    * (then best known), each by the alias most of its finders' entries matched, with how many found it. One read of

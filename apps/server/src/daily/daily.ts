@@ -80,6 +80,18 @@ export async function loadDailyGame(env: DailyEnv, key: GameKey, now: number): P
   return describeGame(env, secret, game, now);
 }
 
+/** What a shared result shows of a game: its Daily, how many names it found and the player's streak. Never a name. */
+export type SharedDailyResult = { day: number; initials: string; count: number; streak: number };
+
+/** The player's game of the key's day as its shared result shows it: a 404 until it is over at `now`. */
+export async function loadSharedResult(env: DailyEnv, key: GameKey, now: number): Promise<SharedDailyResult> {
+  const orm = database(env.DB);
+  const game = await requireGame(env, orm, key);
+  if (now < game.endsAt) throw new HttpError(404, "That Daily isn't over.");
+  const [[counted], streak] = await Promise.all([DAILY_GAMES.answerCount(orm, key), loadStreak(orm, key.playerId)]);
+  return { day: key.day, initials: game.initials, count: counted!.n, streak: liveStreak(streak, key.day) };
+}
+
 /** What became of one entry to the player's game of `request.day`, received at `receivedAt`: it counts only while the game's clock runs. */
 export async function checkDailyEntry(env: DailyEnv, background: BackgroundWork, player: Player, request: DailyEntryRequest, receivedAt: number): Promise<EntryResult> {
   const secret = requireDailySecret(env);

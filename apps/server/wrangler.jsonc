@@ -23,8 +23,11 @@
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/parties/*"]
+    // Friend links too: one that shares a Daily result gets that result's link preview (src/daily/result-page.ts).
+    "run_worker_first": ["/api/*", "/parties/*", "/f/*"]
   },
+  // The fonts the shared result image is drawn with (src/daily/result-image-svg.ts), bundled as their bytes.
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   // Room: one per room code. InviteInbox: one per player (players.account_id), their open room invites.
   "durable_objects": {
     "bindings": [

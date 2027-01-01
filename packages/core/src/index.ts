@@ -11,6 +11,8 @@ export * from "./signed-json";
 export * from "./jwt";
 export * from "./account";
 export * from "./clock";
+export * from "./daily-share";
+export { plural } from "./text";
 export { type PhaseClock, phaseClock } from "./rooms/phase-clock";
 export * from "./api";
 export * from "./avatar";

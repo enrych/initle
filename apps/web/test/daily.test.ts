@@ -1,4 +1,4 @@
-// The Daily on this device: the entries it keeps across a reload, the share text, and the streak it shows after a game.
+// The Daily on this device: the entries it keeps across a reload, what it shares, and the streak it shows after a game.
 import type { Me } from "@initle/core/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayEntry } from "../src/shared/play/play-session";
@@ -15,7 +15,7 @@ async function load() {
   vi.resetModules();
   return {
     entries: await import("../src/features/daily/daily-entries"),
-    share: await import("../src/features/daily/share-text"),
+    share: await import("../src/features/daily/daily-share"),
     streak: await import("../src/features/daily/streak"),
     player: await import("../src/shared/player/player"),
   };
@@ -50,13 +50,31 @@ describe("the entries this device keeps", () => {
   });
 });
 
-describe("the share text", () => {
-  it("is the Daily's number, its initials and the count", async () => {
+describe("the share", () => {
+  const FILM = { entityId: 3, alias: "Bad Boys", entityClass: "film", receipt: "bad-boys-receipt" };
+  const names = [BAD_BUNNY, FILM, BIG_BEN, FILM, BAD_BUNNY, FILM].map((name, i) => ({ ...name, entityId: 10 + i }));
+
+  it("is the Daily's number, its initials as tiles, the count with one emoji per name by kind, commonest first, and the streak", async () => {
     const { share } = await load();
-    const names = Array.from({ length: 14 }, (_, i) => ({ ...BIG_BEN, entityId: i }));
-    expect(share.dailyShareText({ day: 57, initials: "RP", found: names })).toBe("Initle #57 · R P · 14 names");
-    expect(share.dailyShareText({ day: 57, initials: "JRRT", found: [BIG_BEN] })).toBe("Initle #57 · J R R T · 1 name");
-    expect(share.dailyShareText({ day: 57, initials: "BB", found: [] })).toBe("Initle #57 · B B · 0 names");
+    expect(share.dailyShareText({ day: 57, initials: "BB", found: names, streak: 4 })).toBe("Initle #57 🟦B 🟦B · 6 names 🎬🎬🎬👤👤🏛️ · 🔥 4");
+  });
+
+  it("says 1 name, and 0 names without emoji", async () => {
+    const { share } = await load();
+    expect(share.dailyShareText({ day: 57, initials: "JRRT", found: [BIG_BEN], streak: 1 })).toBe("Initle #57 🟦J 🟦R 🟦R 🟦T · 1 name 🏛️ · 🔥 1");
+    expect(share.dailyShareText({ day: 57, initials: "BB", found: [], streak: 12 })).toBe("Initle #57 🟦B 🟦B · 0 names · 🔥 12");
+  });
+
+  it("never names what was found", async () => {
+    const { share } = await load();
+    const text = share.dailyShareText({ day: 57, initials: "BB", found: names, streak: 4 });
+    for (const name of names) expect(text).not.toContain(name.alias);
+  });
+
+  it("links my friend link naming the Daily, whose preview is my result; the Daily's page before my profile loads", async () => {
+    const { share } = await load();
+    expect(share.dailyShareUrl("ABC123", 57)).toBe(`${location.origin}/f/ABC123?daily=57`);
+    expect(share.dailyShareUrl(null, 57)).toBe(`${location.origin}/daily`);
   });
 });
 

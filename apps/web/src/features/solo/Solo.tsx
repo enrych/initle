@@ -1,4 +1,4 @@
-import { DEFAULT_ROUNDS_SETTINGS, type DifficultyLevel, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type NewSoloGame, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, type DifficultyLevel, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type NewSoloGame, type SoloGame, plural } from "@initle/core/client";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -16,7 +16,6 @@ import { ROUTES } from "../../shared/routing/routes";
 import { cn } from "../../shared/ui/cn";
 import { clockOffset, leastClockOffset, useDeadlinePassed } from "../../shared/time/time";
 import { errorMessage } from "../../shared/ui/errorMessage";
-import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
 import { PreGame, StartButton } from "../../shared/play/PreGame";
 import { HowToPlayGuide } from "../../shared/game/HowToPlayGuide";

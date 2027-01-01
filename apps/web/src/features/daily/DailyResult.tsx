@@ -1,4 +1,4 @@
-import { type DailyResult, dayDate, untilText } from "@initle/core/client";
+import { type DailyResult, dayDate, untilText, plural } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { confetti } from "../../shared/effects/confetti";
@@ -10,15 +10,14 @@ import { cachedMe } from "../../shared/player/player";
 import { ROUTES } from "../../shared/routing/routes";
 import { shareOrCopy } from "../../shared/share/share";
 import { useMidnight } from "../../shared/time/time";
-import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
 import { Button, Stamp } from "../../shared/ui/ui";
 import { AccountSheet, isSignedIn, useAccount } from "../account";
-import { FriendsTodayCard, friendUrl } from "../friends";
+import { FriendsTodayCard } from "../friends";
 import { ReminderCard } from "../notifications";
 import { reportDailyEntry } from "./daily-api";
 import { resumeDailyEntries } from "./daily-entries";
-import { dailyShareText } from "./share-text";
+import { dailyShareText, dailyShareUrl } from "./daily-share";
 import { rememberDailyPlayed } from "./streak";
 
 const STREAK_MEANING = "Streak: days in a row you played the Daily, whatever you found.";
@@ -76,12 +75,11 @@ export function DailyResultView({ result }: { result: DailyResult }) {
   );
 }
 
-/** The share text as it will be sent, and Share: a friend link along with it, so whoever opens it becomes a friend. */
+/** The share text as it will be sent, and Share: my friend link along with it, previewing this result. */
 function ShareCard({ result }: { result: DailyResult }) {
   const text = dailyShareText(result);
   const share = async () => {
-    const me = cachedMe();
-    const shared = await shareOrCopy({ text, url: me ? friendUrl(me.id) : `${location.origin}${ROUTES.daily}` });
+    const shared = await shareOrCopy({ text, url: dailyShareUrl(cachedMe()?.id ?? null, result.day) });
     if (shared === "copied") toast("Result copied", "good");
   };
   return (
