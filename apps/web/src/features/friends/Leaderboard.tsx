@@ -1,7 +1,7 @@
 import type { FriendRow } from "@initle/core/client";
 import { Avatar } from "../../shared/ui/Avatar";
 import { cn } from "../../shared/ui/cn";
-import { rankFriendsToday, scoreLabel } from "./social";
+import { listFriendsToday, scoreLabel } from "./social";
 
 export function LeaderboardRow({ rank, photoUrl, name, me, right, sub }: { rank?: number; photoUrl: string | null; name: string; me?: boolean; right: string; sub?: string }) {
   return (
@@ -20,15 +20,14 @@ export function LeaderboardRow({ rank, photoUrl, name, me, right, sub }: { rank?
   );
 }
 
-/** Today's Daily among me and my friends, ranked: on the Friends page and under the Daily's result. */
+/** Today's Daily among me and my friends, ranked, with me in my place: on the Friends page and under the Daily's result. */
 export function FriendsToday({ rows, limit }: { rows: FriendRow[]; limit?: number }) {
-  const ranked = rankFriendsToday(rows).slice(0, limit);
   return (
     <ol className="space-y-2" aria-label="Today with friends">
-      {ranked.map((row, i) => (
+      {listFriendsToday(rows, limit).map((row) => (
         <LeaderboardRow
           key={row.id}
-          rank={row.score === null ? undefined : i + 1}
+          rank={row.rank ?? undefined}
           photoUrl={row.photoUrl}
           name={row.name}
           me={row.me}

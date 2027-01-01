@@ -1,21 +1,20 @@
-import { type DailyResult, type FriendRow, dayDate, untilText } from "@initle/core/client";
+import { type DailyResult, dayDate, untilText } from "@initle/core/client";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
 import { confetti } from "../../shared/effects/confetti";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
 import { notCountedEntries } from "../../shared/play/play-session";
 import { RevealColumns, RevealLists } from "../../shared/play/RevealLists";
-import { cachedMe, ensureProfile } from "../../shared/player/player";
+import { cachedMe } from "../../shared/player/player";
 import { ROUTES } from "../../shared/routing/routes";
 import { shareOrCopy } from "../../shared/share/share";
 import { useMidnight } from "../../shared/time/time";
 import { plural } from "../../shared/ui/plural";
 import { toast } from "../../shared/ui/Toasts";
-import { Button, Card, Stamp } from "../../shared/ui/ui";
+import { Button, Stamp } from "../../shared/ui/ui";
 import { AccountSheet, isSignedIn, useAccount } from "../account";
-import { FriendsToday, friendUrl, social } from "../friends";
+import { FriendsTodayCard, friendUrl } from "../friends";
 import { ReminderCard } from "../notifications";
 import { reportDailyEntry } from "./daily-api";
 import { resumeDailyEntries } from "./daily-entries";
@@ -25,8 +24,6 @@ import { rememberDailyPlayed } from "./streak";
 const STREAK_MEANING = "Streak: days in a row you played the Daily, whatever you found.";
 /** Streaks worth confetti. */
 const STREAK_MILESTONES = [3, 7, 14, 30, 50, 100, 365];
-/** How many of my friends the result lists; the Friends page has them all. */
-const FRIENDS_SHOWN = 6;
 
 /** The Daily just ended on this device: the streak it kept, with confetti at a milestone. */
 export function celebrateStreak(streak: number) {
@@ -136,34 +133,6 @@ function SaveStreakPrompt({ day }: { day: number }) {
       </button>
       <AccountSheet open={isOpen} onClose={() => setIsOpen(false)} screen={{ dailyDate: dayDate(day) }} />
     </>
-  );
-}
-
-/** Me and my friends on today's Daily; without friends yet, how to get some. Left out when it can't load. */
-function FriendsTodayCard() {
-  const [rows, setRows] = useState<FriendRow[] | null>(null);
-  useEffect(() => {
-    ensureProfile()
-      .then(() => social.friends())
-      .then((friends) => setRows(friends.players))
-      .catch(() => setRows(null));
-  }, []);
-  if (!rows) return null;
-  const hasFriends = rows.length > 1;
-  return (
-    <Card className="space-y-3">
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-display text-xl">{hasFriends ? "Friends today" : "Play against friends"}</h2>
-        <Link to={ROUTES.friends} className="text-sm font-bold text-muted underline-offset-4 hover:text-ink hover:underline">
-          Leaderboards →
-        </Link>
-      </div>
-      {hasFriends ? (
-        <FriendsToday rows={rows} limit={FRIENDS_SHOWN} />
-      ) : (
-        <p className="text-sm text-muted">Share your result: anyone who opens your link becomes your friend, and you'll see each other's results and streaks here.</p>
-      )}
-    </Card>
   );
 }
 
