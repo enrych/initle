@@ -1,18 +1,16 @@
 // The owner's Dailies: `pnpm --filter @initle/import run dailies <step>`. README.md, "Dailies", has the steps.
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { dayDate, dayNumber } from "@initle/core";
 import { QueryBuilder, dailies, eq, gte, initials, sql } from "@initle/db";
 import { confirmed } from "../confirm";
-import { type Database, PRODUCTION, announceReads, applySql, nameOf, readRows } from "../d1";
+import { type Database, PRODUCTION, announceReads, applyStatements, nameOf, readRows } from "../d1";
 import { type ChoiceInDatabase, type DailyChoice, parseDailyChoice, requireSettable, setDailySql } from "./dailies-sql";
 
 const USAGE = `Usage: pnpm --filter @initle/import run dailies <step> [--remote | --local [--persist-to DIR]]
   list                          the Dailies from today (UTC) on
-  set <YYYY-MM-DD> <INITIALS>   make the initials that date's Daily: written to a SQL file, applied with --remote or
-                                --local after you type the confirmation (a dry run without either)
+  set <YYYY-MM-DD> <INITIALS>   make the initials that date's Daily: prints its SQL, applied with --remote or --local
+                                after you type the confirmation (a dry run without either)
 Reads production unless --local.`;
 
 const { positionals, values: flags } = parseArgs({
@@ -49,9 +47,8 @@ async function setDaily(): Promise<void> {
   if (!dateText || !initialsText) throw new Error(USAGE);
   const choice = parseDailyChoice(dateText, initialsText, Date.now());
   requireSettable(choice, await readChoice(choice));
-  const file = join(await mkdtemp(join(tmpdir(), "initle-daily-")), "daily.sql");
-  await writeFile(file, setDailySql(choice) + "\n");
-  console.log(`${choice.date}: ${choice.initials}, written to ${file}`);
+  const statement = setDailySql(choice);
+  console.log(`${choice.date}: ${choice.initials}\n${statement}`);
   const target = writeTarget();
   if (!target) {
     console.log("Dry run: nothing applied. To apply: run again with --remote (asks to confirm).");
@@ -61,7 +58,8 @@ async function setDaily(): Promise<void> {
     console.log("Not confirmed; nothing applied.");
     return;
   }
-  applySql(file, target);
+  await applyStatements([statement], target);
+  console.log("Applied.");
 }
 
 async function readChoice(choice: DailyChoice): Promise<ChoiceInDatabase> {
@@ -72,7 +70,7 @@ async function readChoice(choice: DailyChoice): Promise<ChoiceInDatabase> {
   return found!;
 }
 
-/** The database set applies to after confirmation, or null to write the file only. */
+/** The database set applies to after confirmation, or null for a dry run. */
 function writeTarget(): Database | null {
   if (flags.remote && flags.local) throw new Error("Pick --remote or --local, not both.");
   if (flags.remote) return PRODUCTION;
