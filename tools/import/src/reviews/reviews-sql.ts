@@ -2,6 +2,7 @@
 // each statement guarded by the report being undecided, so a file applied twice changes nothing the second time.
 import { EntryReportKind, matchKey, spellingsOf } from "@initle/core";
 import { ENTRY_REVIEW_NOTE_MAX, type EntryReviewDecision, type EntryReviewReason, EntitySource, type SQL, sql } from "@initle/db";
+import { ENTITY_CLASSES, type EntityClass } from "../names/entity-classes";
 import { statement } from "../sql-literals";
 
 /** A report as the queue holds it. `entity_id`: the entity a should_not_count's entry was credited as. */
@@ -12,6 +13,12 @@ export type Decided = { at: number; note: string | null };
 
 /** What a should_count is accepted as: the entity it names, and the alias as it should be written. */
 export type NewAlias = { entityId: number; alias: string };
+
+/**
+ * An entity a should_count is accepted as, added by hand: the import left it out or never had it. `id`: the next free
+ * entities.id.
+ */
+export type NewEntity = { id: number; label: string; entityClass: EntityClass; description: string | null };
 
 /**
  * Accept a report: a should_count becomes a manual alias of `newAlias.entityId` under the report's initials; a
@@ -27,6 +34,15 @@ export function acceptedSql(review: EntryReview, newAlias: NewAlias | null, deci
   return [removedAliasSql(review, decided.at), decisionSql(review, "accepted", decided, isUndecided(review))];
 }
 
+/**
+ * Accept a should_count as a new entity of source 'manual', its label the entry as written and its one alias. An id
+ * taken since it was read fails the whole file, so the alias never lands on another entity.
+ */
+export function acceptedAsNewEntitySql(review: EntryReview, newEntity: NewEntity, decided: Decided): string[] {
+  if (review.reason !== EntryReportKind.SHOULD_COUNT) throw new Error("Only a should_count names an entity to add.");
+  return [addedEntitySql(review, newEntity), ...acceptedSql(review, { entityId: newEntity.id, alias: newEntity.label }, decided)];
+}
+
 /** Reject a report: the names data stays as it is. */
 export const rejectedSql = (review: EntryReview, decided: Decided): string[] => [decisionSql(review, "rejected", decided, isUndecided(review))];
 
@@ -36,6 +52,13 @@ export function decisionNoteOf(text: string | undefined): string | null {
   const note = text.trim();
   if (note.length === 0 || note.length > ENTRY_REVIEW_NOTE_MAX) throw new Error(`--note: 1 to ${ENTRY_REVIEW_NOTE_MAX} characters.`);
   return note;
+}
+
+/** The --class given, as an entity class. */
+export function entityClassOf(text: string | undefined): EntityClass {
+  const entityClass = ENTITY_CLASSES.find((name) => name === text);
+  if (entityClass === undefined) throw new Error(`--class: one of ${ENTITY_CLASSES.join(", ")}.`);
+  return entityClass;
 }
 
 const isUndecided = (review: EntryReview) => sql`EXISTS (SELECT 1 FROM entry_reviews WHERE id = ${review.id} AND decision IS NULL)`;
@@ -60,6 +83,13 @@ function addedAliasSql(review: EntryReview, { entityId, alias }: NewAlias, isAcc
       ON CONFLICT (entity_id, initials_id, match_key) DO UPDATE SET alias = excluded.alias, source = excluded.source, deleted_at = NULL`,
   );
   return [initialsRow, aliasRow];
+}
+
+function addedEntitySql(review: EntryReview, { id, label, entityClass, description }: NewEntity): string {
+  return statement(
+    sql`INSERT INTO entities (id, source, label, description, class_id)
+      SELECT ${id}, ${EntitySource.MANUAL}, ${label}, ${description}, (SELECT id FROM entity_classes WHERE name = ${entityClass}) WHERE ${isUndecided(review)}`,
+  );
 }
 
 function removedAliasSql(review: EntryReview, at: number): string {

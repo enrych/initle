@@ -1,7 +1,7 @@
 import { ENTRY_REVIEW_NOTE_MAX } from "@initle/db";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { type EntryReview, acceptedSql, decisionNoteOf, rejectedSql } from "../src/reviews/reviews-sql";
+import { type EntryReview, type NewEntity, acceptedAsNewEntitySql, acceptedSql, decisionNoteOf, entityClassOf, rejectedSql } from "../src/reviews/reviews-sql";
 import { migrated } from "./migrated-db";
 
 const AT = 1_800_000_000_000;
@@ -84,7 +84,78 @@ describe("deciding a report", () => {
   });
 });
 
+describe("accepting a report as a new entity", () => {
+  const CAMPUS: Omit<NewEntity, "id"> = { label: "Campus", entityClass: "brand", description: "Indian footwear brand" };
+
+  it("adds a live manual entity whose alias, the entry as written, counts for the report's initials, and marks it accepted", () => {
+    const db = migrated();
+    db.exec("INSERT INTO entity_classes (name) VALUES ('brand')");
+    const campusId = addEntity(db, "Cambridge") + 1;
+    const review = addReview(db, { initials: "C", entry: "campus", reason: "should_count", entity_id: null });
+    apply(db, acceptedAsNewEntitySql(review, { id: campusId, ...CAMPUS }, DECIDED));
+    expect(db.prepare("SELECT e.source, e.wikidata_id, e.label, e.description, c.name AS class, e.wikipedia_views FROM live_entities e JOIN entity_classes c ON c.id = e.class_id WHERE e.id = ?").get(campusId)).toEqual({
+      source: "manual",
+      wikidata_id: null,
+      label: "Campus",
+      description: "Indian footwear brand",
+      class: "brand",
+      wikipedia_views: null,
+    });
+    expect(liveAliases(db, "C")).toEqual([
+      { entity_id: campusId - 1, alias: "Cambridge", match_key: "cambridge", source: "wikidata" },
+      { entity_id: campusId, alias: "Campus", match_key: "campus", source: "manual" },
+    ]);
+    expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT, decision_note: null });
+  });
+
+  it("applied again to the report now decided, adds nothing more", () => {
+    const db = migrated();
+    db.exec("INSERT INTO entity_classes (name) VALUES ('brand')");
+    const review = addReview(db, { initials: "C", entry: "campus", reason: "should_count", entity_id: null });
+    apply(db, acceptedAsNewEntitySql(review, { id: 1, ...CAMPUS }, DECIDED));
+    apply(db, acceptedAsNewEntitySql(review, { id: 2, ...CAMPUS }, { at: AT + 1, note: null }));
+    expect(db.prepare("SELECT id FROM entities").all().map((row) => row.id)).toEqual([1]);
+    expect(decisionOf(db, review.id).reviewed_at).toBe(AT);
+  });
+
+  it("fails as a whole when its id was taken since it was read: no alias lands on the other entity", () => {
+    const db = migrated();
+    db.exec("INSERT INTO entity_classes (name) VALUES ('brand')");
+    const takenId = addEntity(db, "Cambridge");
+    const review = addReview(db, { initials: "C", entry: "campus", reason: "should_count", entity_id: null });
+    expect(() => applyAsOne(db, acceptedAsNewEntitySql(review, { id: takenId, ...CAMPUS }, DECIDED))).toThrow(/UNIQUE constraint failed: entities.id/);
+    expect(liveAliases(db, "C").map((row) => row.alias)).toEqual(["Cambridge"]);
+    expect(decisionOf(db, review.id).decision).toBeNull();
+  });
+
+  it("refuses a label that isn't the entry, or a should_not_count", () => {
+    const review: EntryReview = { id: 1, initials: "C", entry: "campus", reason: "should_count", entity_id: null };
+    expect(() => acceptedAsNewEntitySql(review, { id: 1, ...CAMPUS, label: "Campus Shoes" }, DECIDED)).toThrow(/isn't the entry/);
+    expect(() => acceptedAsNewEntitySql({ ...review, reason: "should_not_count", entity_id: 1 }, { id: 2, ...CAMPUS }, DECIDED)).toThrow(/Only a should_count/);
+  });
+});
+
+describe("a new entity's class (--class)", () => {
+  it("is one of the entity classes, or refused", () => {
+    expect(entityClassOf("tv series")).toBe("tv series");
+    expect(() => entityClassOf("footwear")).toThrow(/--class: one of person/);
+    expect(() => entityClassOf(undefined)).toThrow(/--class/);
+  });
+});
+
 const apply = (db: DatabaseSync, statements: readonly string[]) => statements.forEach((statement) => db.exec(statement));
+
+/** As wrangler applies a file: every statement or none. */
+function applyAsOne(db: DatabaseSync, statements: readonly string[]): void {
+  db.exec("BEGIN");
+  try {
+    apply(db, statements);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
 
 let wikidataIds = 0;
 
@@ -119,7 +190,7 @@ const liveAliases = (db: DatabaseSync, initials: string) =>
     .all(initials)
     .map((row) => ({ ...row }));
 
-const decisionOf = (db: DatabaseSync, id: number) => ({ ...(db.prepare("SELECT decision, reviewed_at, decision_note FROM entry_reviews WHERE id = ?").get(id) as { decision_note: string | null }) });
+const decisionOf = (db: DatabaseSync, id: number) => ({ ...(db.prepare("SELECT decision, reviewed_at, decision_note FROM entry_reviews WHERE id = ?").get(id) as { decision: string | null; reviewed_at: number | null; decision_note: string | null }) });
 
 describe("a decision's note (--note)", () => {
   it("is the text trimmed, or none when not given", () => {
