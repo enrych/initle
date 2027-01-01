@@ -1,11 +1,11 @@
-import { DEFAULT_ROUNDS_SETTINGS, ENTRY_NOT_CHECKED, NO_INITIALS_YET, SECOND_MS, type LettersRange, type NamedEntity, type EntityId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
+import { DEFAULT_ROUNDS_SETTINGS, type DifficultyLevel, ENTRY_NOT_CHECKED, SECOND_MS, type NamedEntity, type EntityId, type RoundLengthMs, type SoloGame } from "@initle/core/client";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { sfx } from "../../shared/effects/sound";
 import { Board } from "../../shared/game/Board";
-import { LettersPicker } from "../../shared/game/LettersPicker";
-import { saveLastLetters, startingLetters, useOfferedLetters } from "../../shared/game/letters";
+import { LevelsPicker } from "../../shared/game/LevelsPicker";
+import { loadLastLevels, saveLastLevels } from "../../shared/game/levels";
 import { ROUND_LENGTH_BY_SECONDS } from "../../shared/game/round-lengths";
 import { CountAndClock } from "../../shared/play/CountAndClock";
 import { PlayScreen } from "../../shared/play/PlayScreen";
@@ -32,22 +32,20 @@ type RunningGame = { game: SoloGame; clockOffset: number; leastClockOffset: numb
 
 type Stage = { name: "setup" } | ({ name: "playing" } & RunningGame) | ({ name: "reveal"; entries: PlayEntry[] } & RunningGame);
 
-/** What the player picks before a game: how long it runs, and how many letters its initials may have. */
-type SoloChoice = { durationMs: RoundLengthMs; letters: LettersRange | null };
+/** What the player picks before a game: how long it runs, and the levels its initials are drawn from. */
+type SoloChoice = { durationMs: RoundLengthMs; levels: DifficultyLevel[] };
 
 /**
- * Solo practice: pick a length and the letters, play random initials against the clock, see what you missed. Nothing
- * of the game is kept; the letters picked are, for the next visit.
+ * Solo practice: pick a length and the levels, play random initials against the clock, see what you missed. Nothing
+ * of the game is kept; the levels picked are, for the next visit.
  */
 export function SoloPage() {
   const [stage, setStage] = useState<Stage>({ name: "setup" });
   const [durationMs, setDurationMs] = useState<RoundLengthMs>(DEFAULT_ROUNDS_SETTINGS.roundMs);
-  const offered = useOfferedLetters();
-  const [pickedLetters, setPickedLetters] = useState<LettersRange | null>(null);
-  const letters = offered ? (pickedLetters ?? startingLetters(offered)) : null;
-  const pickLetters = (picked: LettersRange) => {
-    setPickedLetters(picked);
-    saveLastLetters(picked);
+  const [levels, setLevels] = useState(loadLastLevels);
+  const pickLevels = (picked: DifficultyLevel[]) => {
+    setLevels(picked);
+    saveLastLevels(picked);
   };
 
   return (
@@ -55,10 +53,9 @@ export function SoloPage() {
       <SoloHeader />
       {stage.name === "setup" && (
         <SoloSetup
-          choice={{ durationMs, letters }}
-          offered={offered}
+          choice={{ durationMs, levels }}
           onDurationChange={setDurationMs}
-          onLettersChange={pickLetters}
+          onLevelsChange={pickLevels}
           onStarted={(running) => setStage({ name: "playing", ...running })}
         />
       )}
@@ -87,22 +84,20 @@ function SoloHeader() {
 
 type SoloSetupProps = {
   choice: SoloChoice;
-  /** As the server offers them: undefined until they arrive, null while no initials are playable. */
-  offered: LettersRange | null | undefined;
   onDurationChange: (durationMs: RoundLengthMs) => void;
-  onLettersChange: (letters: LettersRange) => void;
+  onLevelsChange: (levels: DifficultyLevel[]) => void;
   onStarted: (running: RunningGame) => void;
 };
 
-/** Before a game: how long to play, how many letters, and Start; before this device's first game, the guide over it. */
-function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange, onLettersChange, onStarted }: SoloSetupProps) {
+/** Before a game: how long to play, the levels, and Start; before this device's first game, the guide over it. */
+function SoloSetup({ choice: { durationMs, levels }, onDurationChange, onLevelsChange, onStarted }: SoloSetupProps) {
   const [isStarting, setIsStarting] = useState(false);
   const guide = useFirstGameGuide();
-  const start = async (letters: LettersRange) => {
+  const start = async () => {
     setIsStarting(true);
     try {
       const sentAt = Date.now();
-      const game = await startSoloGame({ durationMs, letters });
+      const game = await startSoloGame({ durationMs, levels });
       onStarted({ game, clockOffset: clockOffset(sentAt, game.startedAt), leastClockOffset: leastClockOffset(game.startedAt) });
     } catch (e) {
       toast(errorMessage(e, "Couldn't start a game. Try again."), "bad");
@@ -115,14 +110,12 @@ function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange,
         <Choice icon="⏱️" title="Seconds">
           <Segmented label="Seconds to play" value={durationMs / SECOND_MS} options={[...ROUND_LENGTH_BY_SECONDS.keys()]} onChange={(seconds) => onDurationChange(ROUND_LENGTH_BY_SECONDS.get(seconds)!)} disabled={isStarting} />
         </Choice>
-        <Choice icon="🔤" title="Letters">
-          {offered && letters && <LettersPicker letters={letters} offered={offered} onChange={onLettersChange} disabled={isStarting} />}
-          {offered === undefined && <Spinner />}
-          {offered === null && <p className="font-bold text-muted">{NO_INITIALS_YET}</p>}
+        <Choice icon="🎯" title="Levels">
+          <LevelsPicker levels={levels} onChange={onLevelsChange} disabled={isStarting} />
         </Choice>
       </div>
       <div className={cn("space-y-2", CTA_WIDTH)}>
-        <StartButton variant="primary" isStarting={isStarting} disabled={!letters} onClick={() => letters && void start(letters)} />
+        <StartButton variant="primary" isStarting={isStarting} onClick={() => void start()} />
         <p className="text-center text-sm font-bold text-muted">
           Practice only: no streak, nothing kept.{" "}
           <Link to={ROUTES.daily} className="text-ink underline">
@@ -130,7 +123,7 @@ function SoloSetup({ choice: { durationMs, letters }, offered, onDurationChange,
           </Link>
         </p>
       </div>
-      <HowToPlayGuide open={guide.isOpen} onClose={guide.close} loadDailySeconds={loadDailySeconds} onStart={() => letters && void start(letters)} />
+      <HowToPlayGuide open={guide.isOpen} onClose={guide.close} loadDailySeconds={loadDailySeconds} onStart={() => void start()} />
     </PreGame>
   );
 }

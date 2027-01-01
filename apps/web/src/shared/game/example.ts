@@ -4,8 +4,8 @@ export const GAME_RULE = "Name real things that fit the initials.";
 /**
  * The initials the game is explained with, on Home and in How to play, names that count for them, and an entry that
  * fits them but doesn't count (an ordinary thing, not a name). The initials are never playable (fewer well-known names
- * than the playable_min_well_known setting asks), so no Daily, Solo game or room deals them and the example gives no
- * game away.
+ * than the lowest difficulty level asks, level_legendary_min_well_known), so no Daily, Solo game or room deals them and
+ * the example gives no game away.
  */
 export const GAME_EXAMPLE = { initials: "GOT", names: ["Game of Thrones", "Ghost of Tsushima"], notCounted: "Glass of tea" } as const;
 

@@ -1,13 +1,12 @@
 // Solo practice: random initials, a clock the player picked, and nothing kept. The game itself is a signed token the
 // browser holds (game-token.ts), so every use case here starts by reading it back.
-import { type EntryResult, type LettersRange, NO_INITIALS_YET, type SoloEndRequest, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
+import { type EntryResult, type DifficultyLevel, type SoloEndRequest, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, soloGame } from "../names/entry-receipt";
 import { reportEntry, requireGameOver } from "../names/entry-reports";
 import { famousMissed } from "../names/famous-missed";
-import { drawInitials } from "../names/initials-draw";
-import { refuseLetters } from "../names/offered-letters";
+import { NOT_DRAWN_MESSAGES, drawInitials } from "../names/initials-draw";
 import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -17,13 +16,12 @@ import { type StartedGame, readGame, signGame } from "./game-token";
 type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
 /**
- * A new game of the length picked, asked for at `receivedAt`, on initials drawn at random from the playable ones with
- * as many letters as picked; their spellings are warmed on `background` for its misses.
+ * A new game of the length picked, asked for at `receivedAt`, on initials drawn at random from the playable ones at
+ * the levels picked; their spellings are warmed on `background` for its misses.
  */
 export async function startSoloGame(env: SoloEnv, background: BackgroundWork, request: SoloStartRequest, receivedAt: number): Promise<SoloGame> {
   const secret = requireSoloSecret(env);
-  await requireOfferedLetters(env.DB, request.letters);
-  const initials = await drawGameInitials(env.DB, request.letters, receivedAt);
+  const initials = await drawGameInitials(env.DB, request.levels, receivedAt);
   warmTypoCandidates(env.DB, initials, background);
   // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
@@ -76,15 +74,9 @@ const requireSoloSecret = (env: SoloEnv) => requireSigningSecret(env, "PROGRESS_
 
 const placeOf = (game: StartedGame): EntryPlace => ({ game: soloGame(game.id), initials: game.initials });
 
-/** A 503 while no initials are playable; a 400 for letters past those offered. */
-async function requireOfferedLetters(db: D1Database, letters: LettersRange): Promise<void> {
-  const refusal = await refuseLetters(db, letters);
-  if (refusal) throw new HttpError(refusal.reason === "none-playable" ? 503 : 400, refusal.message);
-}
-
-/** One set of playable initials of `letters`, or a 503 while there are none to play. */
-async function drawGameInitials(db: D1Database, letters: LettersRange, now: number): Promise<string> {
-  const draw = await drawInitials(db, 1, letters, now);
-  if (draw.result === "not-ready") throw new HttpError(503, NO_INITIALS_YET);
+/** One set of playable initials at `levels`: a 503 while none is playable at any level, a 400 while none is at these. */
+async function drawGameInitials(db: D1Database, levels: readonly DifficultyLevel[], now: number): Promise<string> {
+  const draw = await drawInitials(db, 1, levels, now);
+  if (draw.result !== "drawn") throw new HttpError(draw.result === "not-ready" ? 503 : 400, NOT_DRAWN_MESSAGES[draw.result]);
   return draw.initials[0]!;
 }

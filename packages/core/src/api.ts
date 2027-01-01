@@ -3,7 +3,7 @@
 // app and the API), so a change here changes both in one release.
 import type { RoomPhase } from "./rooms/types";
 import type { NamedEntity, EntityId } from "./rooms/rounds-room";
-import type { LettersRange } from "./names/letters";
+import type { DifficultyLevel } from "./names/levels";
 import type { RoundLengthMs } from "./rooms/settings";
 
 /** The device's secret token: who the player is. */
@@ -154,17 +154,14 @@ export type EntryResult =
 /** What a player is told while no initials are playable: no game can start (the names data isn't imported, say). */
 export const NO_INITIALS_YET = "Initle has no initials to play yet. Try again in a little while.";
 
+/** What a player is told when the levels picked have too few initials left to deal the game. */
+export const TOO_FEW_AT_LEVELS = "Not enough initials at the levels picked. Pick another level.";
+
 /** What a player is told when an entry couldn't be checked (no answer, or the check failed): sending it again may work. */
 export const ENTRY_NOT_CHECKED = "Couldn't check that. Try again.";
 
-/** POST /api/solo/games: a game of the length the player picked, on initials of the letters they picked. */
-export type SoloStartRequest = { durationMs: RoundLengthMs; letters: LettersRange };
-
-/**
- * GET /api/initials/letters: the letters a pick may range over, from the fewest to the most any playable initials
- * have (within PICKABLE_LETTERS). Null while no initials are playable.
- */
-export type OfferedLetters = { offered: LettersRange | null };
+/** POST /api/solo/games: a game of the length the player picked, on initials of the levels they picked. */
+export type SoloStartRequest = { durationMs: RoundLengthMs; levels: DifficultyLevel[] };
 
 /**
  * A Solo game, as POST /api/solo/games answers. `token`: the game as the server signed it, sent back with every

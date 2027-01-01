@@ -2,7 +2,7 @@
 // (test/synthetic-entities.ts), beside the dev seed. Every game read (names/entity-queries.ts ENTITY_QUERIES) must
 // seek an index, and a whole check must read only the rows it needs, however crowded the initials. Rows read, not
 // time, is asserted: it is the same on any machine (part of `pnpm test`; alone: `npx vitest run test/names-scale.test.ts`).
-import { ENTRY_MAX_LENGTH, PICKABLE_LETTERS, WEEKDAYS, dayDate } from "@initle/core";
+import { DIFFICULTY_LEVELS, ENTRY_MAX_LENGTH, WEEKDAYS, dayDate } from "@initle/core";
 import { describe, expect, it } from "vitest";
 import { type Entry, checkEntry } from "../src/names/entry-check";
 import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
@@ -10,8 +10,7 @@ import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
-import { findOfferedLetters } from "../src/names/offered-letters";
-import { forgetGameSettings } from "../src/names/game-settings";
+import { forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
 import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
@@ -28,11 +27,12 @@ const NAMESAKE_INITIALS = "ZQ";
 const FOUND = 400;
 const WELL_KNOWN = 500_000;
 /** The settings the scale data is drawn with: its made-up views are spread thinner than real ones. */
-const SETTINGS = { well_known_min_views: 20_000, playable_min_well_known: 5 };
+const SETTINGS = { well_known_min_views: 20_000 };
 const DRAW_SEED = 7;
 const DRAW_ORDER = ["A", "AB", "ABC"];
-const GAME_BAR = { minViews: 100_000, minWellKnown: 15, maxWellKnown: null };
-const HARD_DAILY_BAR = { minViews: 100_000, minWellKnown: 15, maxWellKnown: 150 };
+/** A room's default levels (easy and medium), and a hard day's (medium and hard), as the migration sets them. */
+const GAME_BAR = { minViews: 100_000, ranges: [{ min: 150, max: null }, { min: 50, max: 149 }] };
+const HARD_DAILY_BAR = { minViews: 100_000, ranges: [{ min: 50, max: 149 }, { min: 15, max: 49 }] };
 const placeAt = (initials: string) => ({ game: dailyGame(20_000, 1), initials });
 
 /** What checks left running after they answered, as a request's ExecutionContext holds it. */
@@ -65,7 +65,6 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const seedMs = performance.now() - seedStart;
     expect(aliases).toBeGreaterThanOrEqual(ALIASES_AT_LEAST);
     await setSetting("well_known_min_views", SETTINGS.well_known_min_views);
-    await setSetting("playable_min_well_known", SETTINGS.playable_min_well_known);
     await setSetting("typo_suggestions_enabled", true);
 
     // The most crowded initials, and the best-known entities under them: what a room may have named.
@@ -155,16 +154,13 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     cost.famousMissedSmall = await costOf((on) => famousMissed(on, placeAt(NAMESAKE_INITIALS), []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
     // Seeded draws: what a draw reads depends on the order it looks at initials in.
-    expect(await drawInitials(db, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
+    expect(await drawInitials(db, 10, DIFFICULTY_LEVELS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
     forgetGameSettings();
-    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED)));
-    for (const letters of [1, 2, 3]) {
-      const range = { min: letters, max: letters };
-      expect(await drawInitials(db, 1, range, drawnAt, seededRandom(DRAW_SEED)), `${letters} letters`).toMatchObject({ result: "drawn" });
-      cost[`drawOf${letters}Letters`] = await costOf((on) => drawInitials(on, 1, range, drawnAt, seededRandom(DRAW_SEED)));
+    cost.drawOfTen = await costOf((on) => drawInitials(on, 10, DIFFICULTY_LEVELS, drawnAt, seededRandom(DRAW_SEED)));
+    for (const level of DIFFICULTY_LEVELS) {
+      expect(await drawInitials(db, 1, [level], drawnAt, seededRandom(DRAW_SEED)), level).toMatchObject({ result: "drawn" });
+      cost[`drawOf${level}`] = await costOf((on) => drawInitials(on, 1, [level], drawnAt, seededRandom(DRAW_SEED)));
     }
-    forgetGameSettings();
-    cost.offeredLetters = await costOf((on) => findOfferedLetters(on, seededRandom(DRAW_SEED)));
     expect(await findOrDrawDaily(db, dayDate(20_000), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
     cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001), seededRandom(DRAW_SEED)));
     await setSetting("daily_hard_weekdays", WEEKDAYS);
@@ -174,7 +170,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       `SELECT COUNT(*) AS n FROM (SELECT a.initials_id FROM entities e JOIN live_entity_aliases a ON a.entity_id = e.id WHERE e.wikipedia_views >= ?
        GROUP BY a.initials_id HAVING COUNT(DISTINCT a.entity_id) >= ?)`,
       SETTINGS.well_known_min_views,
-      SETTINGS.playable_min_well_known,
+      (await loadGameSettings(orm)).level_legendary_min_well_known,
     );
     const initials = await first<{ n: number }>("SELECT COUNT(*) AS n FROM initials");
     const smallAliases = await first<{ n: number }>("SELECT COUNT(*) AS n FROM entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE i.initials = ?", NAMESAKE_INITIALS);
@@ -195,7 +191,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       notCountedCrowded: await averageMs(200, () => check(db, entries.notCountedCrowded)),
       famousMissed: await averageMs(100, () => famousMissed(db, placeAt(crowded.initials), found)),
       famousMissedSmall: await averageMs(100, () => famousMissed(db, placeAt(NAMESAKE_INITIALS), [])),
-      drawOfTen: await averageMs(20, () => drawInitials(db, 10, PICKABLE_LETTERS, drawnAt)),
+      drawOfTen: await averageMs(20, () => drawInitials(db, 10, DIFFICULTY_LEVELS, drawnAt)),
     };
 
     // Printed for the PR: the plans, what each read cost and the timings (local D1, so mostly the per-query overhead).
@@ -225,12 +221,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // In a new isolate: one trip for the settings, and one for the draw.
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
-    for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);
-    // A Daily's draw counts each initials' well-known entities up to its pool's bar (150 for an easy day, where a game's
-    // is 15): more than a game's draw reads, never near a scan.
+    // A draw at one level counts each initials' well-known entities up to its bar (150 for easy): more than a draw at
+    // every level reads, as fewer initials are drawable, never near a scan. As a Daily's draw.
+    for (const level of DIFFICULTY_LEVELS) expect(cost[`drawOf${level}`]!.rowsRead, level).toBeLessThan(fullScan / 10);
     for (const name of ["dailyDraw", "hardDailyDraw"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 10);
-    // In a new isolate: one trip for the settings, and one for a probe of each length a pick can have.
-    expect(cost.offeredLetters).toMatchObject({ n: 2, statements: 4 });
-    expect(cost.offeredLetters!.rowsRead).toBeLessThan(fullScan / 100);
   });
 });

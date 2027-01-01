@@ -141,7 +141,7 @@ describe("what every view carries", () => {
       me: "p2",
       hostId: "p1",
       phase: "lobby",
-      settings: { roundCount: 7, roundMs: 120_000, letters: { min: 1, max: 3 } },
+      settings: { roundCount: 7, roundMs: 120_000, levels: ["easy", "medium"] },
       deadline: null,
       paused: null,
       serverNow: 42,

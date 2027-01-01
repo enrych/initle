@@ -4,7 +4,6 @@ import {
   ENTRY_NOT_CHECKED,
   type EntryResult,
   ErrorCode,
-  NO_INITIALS_YET,
   idleTtlMs,
   initialRoundsRoom,
   parseClientMessage,
@@ -30,9 +29,8 @@ import {
 import { Server, type Connection, type ConnectionContext } from "partyserver";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { type EntryPlace, roomRound } from "../names/entry-receipt";
-import { drawInitials } from "../names/initials-draw";
+import { NOT_DRAWN_MESSAGES, type InitialsDraw, drawInitials } from "../names/initials-draw";
 import { warmTypoCandidates } from "../names/typo-candidates";
-import { refuseLetters } from "../names/offered-letters";
 import { recordReport } from "../names/review-queue";
 import { logFailure } from "../platform/log";
 import { BACK_SOON, writesPaused } from "../platform/maintenance";
@@ -75,7 +73,6 @@ const REPORT_NOT_QUEUED = "Couldn't send that report. Try again.";
 type JoinMessage = Extract<ClientMessage, { type: "join" }>;
 type EntryMessage = Extract<ClientMessage, { type: "entry" }>;
 type ReportMessage = Extract<ClientMessage, { type: "report" }>;
-type SettingsMessage = Extract<ClientMessage, { type: "settings" }>;
 /** An entry as the room received it: from which seat, and when. */
 type ReceivedEntry = EntryMessage & { playerId: string; receivedAt: number };
 /** Why the room turned a message away, as the sender is told. */
@@ -200,15 +197,7 @@ export class Room extends Server<Env> {
     if (msg.type === "start") return this.startGame(conn, st.playerId);
     if (msg.type === "entry") return this.enter(conn, st.playerId, msg, now);
     if (msg.type === "report") return this.report(conn, st.playerId, msg, now);
-    if (msg.type === "settings") return this.changeSettings(conn, st.playerId, msg);
     await this.apply({ ...msg, playerId: st.playerId }, conn);
-  }
-
-  /** The host's settings, the letters only from those offered: a message with letters past them changes nothing. */
-  private async changeSettings(conn: Connection<ConnState>, playerId: string, msg: SettingsMessage) {
-    const refusal = msg.letters ? await refuseLetters(this.env.DB, msg.letters) : null;
-    if (refusal) return this.sendTo(conn, { type: "error", code: refusal.reason === "none-playable" ? ErrorCode.TRY_AGAIN : ErrorCode.BAD_MESSAGE, message: refusal.message });
-    await this.apply({ ...msg, playerId }, conn);
   }
 
   /** Counts the message; over SOCKET_LIMIT in the window: one error, then the rest of the window is dropped. */
@@ -224,20 +213,19 @@ export class Room extends Server<Env> {
     const paused = this.writesPausedRefusal();
     if (paused) return this.sendTo(conn, { type: "error", ...paused });
     if (roomSigningSecret(this.env) === null) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: ROOMS_UNAVAILABLE });
-    const initials = await this.drawGameInitials();
-    if (!initials) return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: NO_INITIALS_YET });
-    await this.apply({ type: "start", playerId, initials }, conn);
+    const draw = await this.drawGameInitials();
+    if (draw.result !== "drawn") return this.sendTo(conn, { type: "error", code: ErrorCode.TRY_AGAIN, message: NOT_DRAWN_MESSAGES[draw.result] });
+    await this.apply({ type: "start", playerId, initials: draw.initials }, conn);
   }
 
-  /** The round count's worth of playable initials; null when there aren't enough yet, or the draw failed. */
-  private async drawGameInitials(): Promise<string[] | null> {
+  /** The round count's worth of playable initials at the room's levels; not ready when the draw failed. */
+  private async drawGameInitials(): Promise<InitialsDraw> {
     try {
-      const { roundCount, letters } = this.state.settings;
-      const draw = await drawInitials(this.env.DB, roundCount, letters, Date.now());
-      return draw.result === "drawn" ? draw.initials : null;
+      const { roundCount, levels } = this.state.settings;
+      return await drawInitials(this.env.DB, roundCount, levels, Date.now());
     } catch (e) {
       logFailure("Drawing a room's initials failed", e);
-      return null;
+      return { result: "not-ready" };
     }
   }
 
@@ -540,10 +528,11 @@ export class Room extends Server<Env> {
 }
 
 /**
- * A saved room with every setting: one saved before rooms picked letters has none, and plays initials of any letters.
- * Saved rooms go when their idle alarm clears the storage, so once the longest idle time has passed after the release
- * that added letters, every saved room has them.
+ * A saved room with every setting and no other: one saved before rooms picked levels has none (it picked letters, or
+ * nothing before that), and plays the default levels. Saved rooms go when their idle alarm clears the storage, so once
+ * the longest idle time has passed after the release that added levels, every saved room has them.
  */
 function withAllSettings(room: RoundsRoom): RoundsRoom {
-  return { ...room, settings: { ...DEFAULT_ROUNDS_SETTINGS, ...room.settings } };
+  const { roundCount, roundMs, levels } = { ...DEFAULT_ROUNDS_SETTINGS, ...room.settings };
+  return { ...room, settings: { roundCount, roundMs, levels } };
 }

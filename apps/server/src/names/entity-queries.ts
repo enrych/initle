@@ -4,7 +4,7 @@
 import type { NamedEntity, TypoCandidate } from "@initle/core";
 import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, notExists, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
-import { type PlayableBar, settingValueSql } from "./game-settings";
+import { type PlayableBar, type WellKnownRange, settingValueSql } from "./game-settings";
 
 /** An entity as an entry names it: the alias it matched. */
 const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, alias: liveEntityAliases.alias };
@@ -103,14 +103,13 @@ const dailiesOfInitials = (andAlso?: SQL) =>
     .where(and(eq(dailies.initials_id, initials.id), andAlso));
 
 /**
- * Initials playable by `bar`, counting their well-known entities only up to one past what the bar needs, so initials
- * with many aliases cost no more than that.
+ * Initials playable by `bar`, counting their well-known entities only up to one past what its widest range needs, so
+ * initials with many aliases cost no more than that. The count is read once, whatever the number of ranges.
  */
 function findPlayableAmong(orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number, mayBeDrawn?: SQL) {
-  const countUpTo = bar.maxWellKnown === null ? bar.minWellKnown : bar.maxWellKnown + 1;
-  const wellKnownUnder = sql`(SELECT COUNT(*) FROM (SELECT DISTINCT a.entity_id FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
-      WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${bar.minViews} LIMIT ${countUpTo}))`;
-  const isPlayable = bar.maxWellKnown === null ? gte(wellKnownUnder, bar.minWellKnown) : sql`${wellKnownUnder} BETWEEN ${bar.minWellKnown} AND ${bar.maxWellKnown}`;
+  const wellKnownUnder = sql`(SELECT COUNT(*) AS n FROM (SELECT DISTINCT a.entity_id FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
+      WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${bar.minViews} LIMIT ${countedUpTo(bar.ranges)}))`;
+  const isPlayable = sql`(SELECT ${sql.join(bar.ranges.map(isCountIn), sql` OR `)} FROM ${wellKnownUnder})`;
   return orm
     .select({ id: initials.id, initials: initials.initials })
     .from(sql`json_each(${JSON.stringify(drawOrder)}) drawn`)
@@ -118,6 +117,11 @@ function findPlayableAmong(orm: Database, drawOrder: readonly string[], bar: Pla
     .where(and(sql`${initials.initials} = drawn.value`, mayBeDrawn, isPlayable))
     .limit(limit);
 }
+
+/** How far a count must go to tell whether it is in any of `ranges`: one past the highest maximum, or the highest minimum of a range with none. */
+const countedUpTo = (ranges: readonly WellKnownRange[]): number => Math.max(...ranges.map((range) => (range.max === null ? range.min : range.max + 1)));
+
+const isCountIn = (range: WellKnownRange): SQL => (range.max === null ? sql`n >= ${range.min}` : sql`n BETWEEN ${range.min} AND ${range.max}`);
 
 /**
  * The initials' live aliases of well-known entities, read off entity_aliases_live_match with each one's entity, best

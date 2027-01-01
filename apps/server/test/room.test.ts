@@ -1,5 +1,5 @@
 // The Room Durable Object: what it saves, who it seats, and which messages it takes.
-import { PICKABLE_LETTERS, type RoundsRoom, initialRoundsRoom, toRoundsView } from "@initle/core";
+import { DEFAULT_LEVELS, type RoundsRoom, initialRoundsRoom, toRoundsView } from "@initle/core";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getServerByName } from "partyserver";
@@ -38,19 +38,21 @@ describe("a saved room", () => {
   it("is the room again after the Durable Object restarts", async () => {
     const code = "SAVD";
     await runInDurableObject(roomStub(code), async (_room, state) => {
-      await state.storage.put("rounds-room", { room: { ...initialRoundsRoom(code), created: true, settings: { roundCount: 7, roundMs: 60_000, letters: { min: 1, max: 3 } } } });
+      await state.storage.put("rounds-room", { room: { ...initialRoundsRoom(code), created: true, settings: { roundCount: 7, roundMs: 60_000, levels: ["hard"] } } });
     });
     expect(await (await getServerByName(env.Room, code)).status()).toEqual({ exists: true, phase: "lobby", full: false });
-    await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000, letters: { min: 1, max: 3 } }));
+    await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000, levels: ["hard"] }));
   });
 
-  it("saved before rooms picked letters plays initials of any letters", async () => {
-    const code = "OLDS";
+  it.each([
+    ["letters", "OLDS", { roundCount: 7, roundMs: 60_000, letters: { min: 2, max: 3 } }],
+    ["no letters", "OLDN", { roundCount: 7, roundMs: 60_000 }],
+  ])("saved before rooms picked levels (with %s) plays the default levels, and keeps its other settings", async (_saved, code, settings) => {
     await runInDurableObject(roomStub(code), async (_room, state) => {
-      await state.storage.put("rounds-room", { room: { ...initialRoundsRoom(code), created: true, settings: { roundCount: 7, roundMs: 60_000 } } });
+      await state.storage.put("rounds-room", { room: { ...initialRoundsRoom(code), created: true, settings } });
     });
     expect(await (await getServerByName(env.Room, code)).status()).toEqual({ exists: true, phase: "lobby", full: false });
-    await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000, letters: PICKABLE_LETTERS }));
+    await runInDurableObject(roomStub(code), async (room) => expect((room as unknown as RoomInternals).state.settings).toEqual({ roundCount: 7, roundMs: 60_000, levels: DEFAULT_LEVELS }));
   });
 
   it("with finds saved when entities carried a label still loads, and keeps those finds", async () => {
@@ -165,7 +167,7 @@ describe("Room messages", () => {
       const host = await join(room, "c1", newToken(), "Ada");
       const guest = await join(room, "c2", newToken(), "Bo");
       await room.onMessage(host.conn, JSON.stringify({ type: "settings", roundCount: 8, roundMs: 120_000 }));
-      expect(room.state.settings).toEqual({ roundCount: 8, roundMs: 120_000, letters: PICKABLE_LETTERS });
+      expect(room.state.settings).toEqual({ roundCount: 8, roundMs: 120_000, levels: DEFAULT_LEVELS });
       await room.onMessage(guest.conn, JSON.stringify({ type: "settings", roundCount: 3 }));
       expect(guest.sent.at(-1)).toEqual({ type: "error", code: "NOT_HOST", message: "Only the host can change settings." });
       expect(room.state.settings.roundCount).toBe(8);

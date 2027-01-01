@@ -93,7 +93,7 @@ beforeAll(async () => {
   for (const [rank, label] of NAMES.entries()) entityIds[label] = await addEntity(label, (NAMES.length - rank) * 1000, ALTERNATE_NAMES[label], { className: classOf(label) });
   // BB is the one playable initials, and today's Daily; the days around it have their own, with nothing to name.
   await setSetting("well_known_min_views", 1);
-  await setSetting("daily_easy_min_well_known", 10);
+  await setSetting("level_easy_min_well_known", 10);
   await setDaily(dayDate(TODAY), INITIALS);
   for (const [k, day] of [TODAY - 3, TODAY - 2, TODAY - 1, TODAY + 1, TODAY + 2].entries()) await setDaily(dayDate(day), `QQ${"ABCDE"[k]}`);
 });
@@ -111,8 +111,8 @@ afterEach(async () => {
 describe("before a game", () => {
   it("says the Daily isn't ready, and starts nothing, on a new date while no initials are playable", async () => {
     const { player, as } = await newPlayer();
-    await setSetting("daily_easy_min_well_known", NAMES.length + 1);
-    onTestFinished(() => setSetting("daily_easy_min_well_known", 10));
+    await setSetting("level_easy_min_well_known", NAMES.length + 1);
+    onTestFinished(() => setSetting("level_easy_min_well_known", 10));
     vi.setSystemTime(Date.parse("2027-04-20T10:00:00Z"));
     const notReady = { status: 200, body: { status: "not_ready", day: dateDay("2027-04-20") } };
     expect(await today(as)).toEqual(notReady);

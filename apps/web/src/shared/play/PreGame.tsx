@@ -19,9 +19,9 @@ export function PreGame({ title, boardLabel, children }: { title: string; boardL
 }
 
 /** Start: the screen's fat call to action, a spinner while the game is being started. */
-export function StartButton({ variant, isStarting, disabled, onClick }: { variant: ComponentProps<typeof Button>["variant"]; isStarting: boolean; disabled?: boolean; onClick: () => void }) {
+export function StartButton({ variant, isStarting, onClick }: { variant: ComponentProps<typeof Button>["variant"]; isStarting: boolean; onClick: () => void }) {
   return (
-    <Button size="lg" variant={variant} className="h-20 w-full text-3xl md:h-24 md:text-4xl" onClick={onClick} disabled={isStarting || disabled}>
+    <Button size="lg" variant={variant} className="h-20 w-full text-3xl md:h-24 md:text-4xl" onClick={onClick} disabled={isStarting}>
       {isStarting ? <Spinner /> : "Start"}
     </Button>
   );
