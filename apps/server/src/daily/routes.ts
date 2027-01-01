@@ -9,9 +9,11 @@ import { zoneAfterRequest } from "../players/time-zone-change";
 import { calendarNow } from "../platform/calendar";
 import { requestZone, today } from "../platform/time-zones";
 import { type PlayerEnv, limit, player, resolvePlayer } from "../players/resolve-player";
+import { limitIp } from "../platform/rate-limits";
 import { friendsBoard, globalBoard } from "./boards";
 import { type DailyPlayer, checkDailyEntry, loadDailyGame, loadDailyToday, reportDailyEntry, startDailyGame } from "./daily";
-import { DailyEntryRequest, DailyGamePath, DailyReportRequest } from "./requests";
+import { DailyEntryRequest, DailyGamePath, DailyReportRequest, SharedResultPath } from "./requests";
+import { loadResultImage } from "./result-image";
 
 type DailyRoutesEnv = PlayerEnv & { Variables: ReceivedAtVariables };
 
@@ -38,6 +40,11 @@ export const daily = new Hono<DailyRoutesEnv>()
     const request = parseBody(DailyReportRequest, await readJson(c.req.raw), BAD_REQUEST);
     await reportDailyEntry(c.env, c.var.player, request, c.var.receivedAt);
     return json({ ok: true });
+  })
+  // Fetched by the apps that preview a shared result's link: no player.
+  .get("/api/daily/result-images/:day/:code", limitIp("result-image"), async (c) => {
+    const link = parseBody(SharedResultPath, c.req.param(), BAD_REQUEST);
+    return loadResultImage(c.env, ctxOf(c), link, new URL(c.req.url).origin, c.var.receivedAt);
   })
   .get("/api/friends", player, async (c) => json({ players: await friendsBoard(c.env, c.var.player, playerToday(c.req.raw, c.var.player)) }))
   .get("/api/leaderboard", async (c) => {

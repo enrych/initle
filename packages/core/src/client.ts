@@ -6,6 +6,8 @@ export { pick, randomHex } from "./random";
 export * from "./config";
 export { suggestName } from "./account";
 export * from "./api";
+export * from "./daily-share";
+export { plural } from "./text";
 export * from "./avatar";
 export { ENTRY_MAX_LENGTH } from "./names/entry-length";
 export { matchKey } from "./names/spellings";

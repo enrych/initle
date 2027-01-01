@@ -31,3 +31,9 @@ interface Env {
   /** Tests only: allow http: push endpoints (a local fake push service). Never set in production. */
   PUSH_ALLOW_HTTP?: string;
 }
+
+// Font files bundled with the Worker (wrangler.jsonc rules): their bytes.
+declare module "*.ttf" {
+  const bytes: ArrayBuffer;
+  export default bytes;
+}

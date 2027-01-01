@@ -1,8 +1,6 @@
 // Friends and leaderboards. Friends see each other's public friend code, never the player's token.
-import { MINUTE_MS, type FriendRow, type Leaderboard, type Profile } from "@initle/core/client";
+import { MINUTE_MS, type FriendRow, type Leaderboard, type Profile, friendInvitePath, plural } from "@initle/core/client";
 import { call, callWithBody } from "../../shared/api/http";
-import { friendInvitePath } from "../../shared/routing/routes";
-import { plural } from "../../shared/ui/plural";
 
 const friendPath = (code: string) => `/api/friends/${encodeURIComponent(code)}`;
 

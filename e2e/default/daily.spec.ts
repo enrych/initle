@@ -1,13 +1,13 @@
 // The Daily (#192, #309, #329): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
-// name, a non-name), then the reveal with a report, the names another player found (#321), the share text, and the
-// streak the game kept, and the one-time ask to turn on reminders; another device of the player shows the same result and streak,
-// and how their friends did today (#350). The test Workers' game timers run TIME_SCALE times faster, so the 90 s
+// name, a non-name), then the reveal with a report, the names another player found (#321), the spoiler-free share and
+// its link's preview image (#349), the streak the game kept, and the one-time ask to turn on reminders; another device of
+// the player shows the same result and streak, and how their friends did today (#350). The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
 // server (apps/server/test/daily.test.ts).
-import { dayNumber } from "@initle/core";
+import { dailyResultImagePath, dayNumber, sharedDailyResultPath } from "@initle/core";
 import type { Page } from "@playwright/test";
 import { apiClient, createPlayer, okBody } from "../support/api";
-import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
+import { IPHONE_SAFARI_UA, PHONE, TV } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
 import { newDeviceOf } from "../support/player-device";
@@ -22,6 +22,9 @@ const DAY = dayNumber(Date.parse(TEST_NOW));
 const yourNames = (page: Page) => page.getByRole("region", { name: "Your names" }).getByRole("listitem");
 const shareText = (page: Page) => page.getByTestId("daily-share-text");
 const streakTile = (page: Page) => page.getByText("Streak", { exact: true }).locator("..");
+/** A link preview's size. */
+const PREVIEW = { ...TV, viewport: { width: 1200, height: 630 } };
+const previewImageOf = (html: string) => html.match(/property="og:image" content="([^"]*)"/)?.[1];
 
 test("the Daily: one go on today's initials, the reveal, the share text, and the same result and streak on another device", async ({ baseURL, newContext, shot }) => {
   const aliases = await readPlayableAliases();
@@ -73,8 +76,11 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();
   await expect(didNotCount.getByRole("button", { name: `Reported: ${NOT_A_NAME}` })).toBeDisabled();
-  const result = `Initle #${DAY} · ${spaced} · 1 name`;
+  // Spoiler-free: a blank tile per initial (never the initials), the count with the kind of name found as an emoji, and the streak.
+  const tiles = "⬜".repeat(spaced.split(" ").length);
+  const result = new RegExp(`^Initle #${DAY} ${tiles} · 1 name \\S+ · 🔥 1$`);
   await expect(shareText(page)).toHaveText(result);
+  await expect(shareText(page)).not.toContainText(toFind);
   await expect(streakTile(page)).toHaveText("1Streak");
   await shot(page, "daily-result", 600);
 
@@ -87,6 +93,20 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   okBody(await other.api.post("/api/friends", { code: me.id }), "a friend who played");
   const newcomer = await createPlayer(baseURL!, "Newcomer");
   okBody(await newcomer.api.post("/api/friends", { code: me.id }), "a friend who hasn't played");
+
+  // The shared link is the player's friend link naming the Daily: its preview is an image of this result.
+  const linkPage = await fetch(`${baseURL}${sharedDailyResultPath(me.id, DAY)}`);
+  // Absolute, on the host the link was opened on (wrangler dev answers as the production route's host).
+  const linkHtml = await linkPage.text();
+  expect(new URL(previewImageOf(linkHtml)!).pathname).toBe(dailyResultImagePath(DAY, me.id));
+  expect(linkHtml).toContain(`property="og:title" content="Initle #${DAY}"`);
+  const imageUrl = `${baseURL}${dailyResultImagePath(DAY, me.id)}`;
+  const image = await fetch(imageUrl);
+  expect(image.status).toBe(200);
+  expect(image.headers.get("content-type")).toBe("image/png");
+  const preview = await (await newContext(PREVIEW)).newPage();
+  await preview.goto(imageUrl);
+  await shot(preview, "daily-result-preview");
 
   // Asked once on this phone: Not now is for good.
   const reminderCard = (on: Page) => on.getByRole("heading", { name: "🔔 Keep your streak going" });

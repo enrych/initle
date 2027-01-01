@@ -1,4 +1,4 @@
-import { plural } from "../ui/plural";
+import { plural } from "@initle/core/client";
 import { TimerRing } from "../ui/TimerRing";
 
 type Props = {

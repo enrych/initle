@@ -1,6 +1,7 @@
+import { friendInvitePath } from "@initle/core/client";
 import { describe, expect, it, vi } from "vitest";
 import { createExternalStore } from "../src/shared/storage/external-store";
-import { friendInvitePath, roomPath } from "../src/shared/routing/routes";
+import { roomPath } from "../src/shared/routing/routes";
 
 describe("createExternalStore", () => {
   it("tells subscribers when the value is replaced or notified, until they unsubscribe", () => {

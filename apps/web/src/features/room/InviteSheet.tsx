@@ -1,4 +1,4 @@
-import { CONFIG } from "@initle/core/client";
+import { CONFIG, plural } from "@initle/core/client";
 import { useState } from "react";
 import { inviteToRoom } from "../invites";
 import { useRoom } from "./room";
@@ -9,7 +9,6 @@ import { liveInvites } from "./liveInvites";
 import { NotifyPrompt } from "../notifications";
 import { toast } from "../../shared/ui/Toasts";
 import { RoomAvatar } from "./Players";
-import { plural } from "../../shared/ui/plural";
 import { Button, Modal } from "../../shared/ui/ui";
 
 /**

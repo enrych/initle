@@ -2,6 +2,7 @@ import { ROOM_CODE_RE } from "@initle/core";
 import { Hono } from "hono";
 import { routePartykitRequest } from "partyserver";
 import { AUTH_PRIMARY_ONLY, auth } from "./auth/routes";
+import { findSharedResultLink, serveSharedResultPage } from "./daily/result-page";
 import { daily } from "./daily/routes";
 import { feedback } from "./feedback/routes";
 import { names } from "./names/routes";
@@ -60,9 +61,11 @@ async function routeRoomSocket(req: Request, env: Env, pathname: string): Promis
 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
-    const { pathname } = new URL(req.url);
-    if (pathname.startsWith("/parties/")) return routeRoomSocket(req, env, pathname);
-    if (pathname.startsWith("/api/")) return api.fetch(req, env, ctx);
+    const url = new URL(req.url);
+    if (url.pathname.startsWith("/parties/")) return routeRoomSocket(req, env, url.pathname);
+    if (url.pathname.startsWith("/api/")) return api.fetch(req, env, ctx);
+    const sharedResult = findSharedResultLink(url);
+    if (sharedResult) return serveSharedResultPage(req, env.ASSETS, sharedResult);
     return env.ASSETS.fetch(req);
   },
 
