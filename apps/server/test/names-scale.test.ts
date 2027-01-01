@@ -173,7 +173,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       `SELECT COUNT(*) AS n FROM (SELECT a.initials_id FROM entities e JOIN live_entity_aliases a ON a.entity_id = e.id WHERE e.wikipedia_views >= ?
        GROUP BY a.initials_id HAVING COUNT(DISTINCT a.entity_id) >= ?)`,
       SETTINGS.well_known_min_views,
-      (await loadGameSettings(orm)).level_legendary_min_well_known,
+      (await loadGameSettings(orm)).level_impossible_min_well_known,
     );
     const initials = await first<{ n: number }>("SELECT COUNT(*) AS n FROM initials");
     const smallAliases = await first<{ n: number }>("SELECT COUNT(*) AS n FROM entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE i.initials = ?", NAMESAKE_INITIALS);

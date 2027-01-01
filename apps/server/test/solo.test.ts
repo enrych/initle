@@ -74,10 +74,10 @@ function alterToken(token: string, change: Record<string, unknown>): string {
   return `${b64url(utf8(JSON.stringify({ ...game, ...change })))}.${mac}`;
 }
 
-/** Makes INITIALS the only playable initials, at Legendary: the lowest level asks for as many well-known entities as NAMES has. */
+/** Makes INITIALS the only playable initials, at Impossible: the lowest level asks for as many well-known entities as NAMES has. */
 async function makeInitialsPlayable() {
   await setSetting("well_known_min_views", 1);
-  await setSetting("level_legendary_min_well_known", NAMES.length);
+  await setSetting("level_impossible_min_well_known", NAMES.length);
   await setSetting("level_hard_min_well_known", 15);
   await setSetting("level_hard_max_well_known", 49);
 }
@@ -118,7 +118,7 @@ describe("starting a game", () => {
 
   it("takes one difficulty level or more, each once", async () => {
     const refused = { status: 400, body: { error: "Pick one level or more, each once." } };
-    for (const levels of [undefined, [], ["extreme"], ["easy", "easy"], "legendary", { min: 2, max: 2 }]) {
+    for (const levels of [undefined, [], ["extreme"], ["easy", "easy"], "impossible", { min: 2, max: 2 }]) {
       expect(await post("/api/solo/games", { durationMs: MINUTE, levels }), JSON.stringify(levels)).toEqual(refused);
     }
     expect(await post("/api/solo/games", { durationMs: MINUTE, letters: { min: 2, max: 2 } })).toEqual(refused);
@@ -132,7 +132,7 @@ describe("starting a game", () => {
     onTestFinished(makeInitialsPlayable);
     for (let game = 0; game < 5; game++) {
       expect((await post("/api/solo/games", { durationMs: MINUTE, levels: ["hard"] })).body.initials).toBe("R");
-      expect((await post("/api/solo/games", { durationMs: MINUTE, levels: ["legendary"] })).body.initials).toBe(INITIALS);
+      expect((await post("/api/solo/games", { durationMs: MINUTE, levels: ["impossible"] })).body.initials).toBe(INITIALS);
     }
     expect(await post("/api/solo/games", { durationMs: MINUTE, levels: ["easy", "medium"] })).toEqual({ status: 400, body: { error: TOO_FEW_AT_LEVELS } });
   });
@@ -143,7 +143,7 @@ describe("starting a game", () => {
   });
 
   it("says so, and starts nothing, while no initials are playable", async () => {
-    await setSetting("level_legendary_min_well_known", NAMES.length + 1);
+    await setSetting("level_impossible_min_well_known", NAMES.length + 1);
     onTestFinished(makeInitialsPlayable);
     const started = await post("/api/solo/games", { durationMs: MINUTE, levels: DIFFICULTY_LEVELS });
     expect(started).toEqual({ status: 503, body: { error: NO_INITIALS_YET } });

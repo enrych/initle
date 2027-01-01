@@ -39,6 +39,7 @@ type RoomInternals = {
   create: (code: string) => Promise<boolean>;
   onAlarm: () => Promise<void>;
   onClose: (conn: unknown) => Promise<void>;
+  onStart: () => Promise<void>;
 };
 
 const entityIds: Record<string, number> = {};
@@ -246,7 +247,7 @@ describe("the levels the host picks", () => {
 
   it("start nothing, and say so, when they have too few initials for the rounds", async () => {
     await inRoom(async (room, { ana }) => {
-      await send(room, ana, { type: "settings", levels: ["hard", "legendary"] });
+      await send(room, ana, { type: "settings", levels: ["hard", "impossible"] });
       await send(room, ana, { type: "start" });
       expect(ana.sent.at(-1)).toEqual({ type: "error", code: "TRY_AGAIN", message: TOO_FEW_AT_LEVELS });
       expect(room.state.phase).toBe("lobby");
@@ -258,8 +259,17 @@ describe("the levels the host picks", () => {
       await send(room, ana, { type: "settings", roundCount: 4, levels: ["extreme"] as never });
       expect(ana.sent.at(-1)).toMatchObject({ type: "error", code: "BAD_MESSAGE" });
       expect(room.state.settings).toMatchObject({ roundCount: 3, levels: ["easy", "medium"] });
-      await send(room, ana, { type: "settings", roundCount: 4, levels: ["legendary", "easy"] });
-      expect(room.state.settings).toMatchObject({ roundCount: 4, levels: ["easy", "legendary"] });
+      await send(room, ana, { type: "settings", roundCount: 4, levels: ["impossible", "easy"] });
+      expect(room.state.settings).toMatchObject({ roundCount: 4, levels: ["easy", "impossible"] });
+    });
+  });
+
+  it("read a room saved with the hardest level under its former name, legendary, as impossible", async () => {
+    await inRoom(async (room, _seats, storage) => {
+      const saved = { ...room.state, settings: { ...room.state.settings, levels: ["hard", "legendary"] } };
+      await storage.put("rounds-room", { room: saved });
+      await room.onStart();
+      expect(room.state.settings.levels).toEqual(["hard", "impossible"]);
     });
   });
 });

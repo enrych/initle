@@ -58,7 +58,7 @@ const start = () => act(async () => [...container.querySelectorAll("button")].fi
 describe("Solo's levels picker", () => {
   it("offers every level, Easy and Medium picked before the player's first pick", async () => {
     await openSolo();
-    expect(levelBoxes().map((box) => box.textContent)).toEqual(["Easy", "Medium", "Hard", "Legendary"]);
+    expect(levelBoxes().map((box) => box.textContent)).toEqual(["Easy", "Medium", "Hard", "Impossible"]);
     expect(pickedLevels()).toEqual(["Easy", "Medium"]);
     await start();
     expect(startSoloGame).toHaveBeenCalledWith({ durationMs: 90_000, levels: ["easy", "medium"] });
@@ -66,11 +66,11 @@ describe("Solo's levels picker", () => {
 
   it("starts the game on the levels picked, in their order however they were picked", async () => {
     await openSolo();
-    await toggle("Legendary");
+    await toggle("Impossible");
     await toggle("Easy");
     await toggle("Hard");
     await start();
-    expect(startSoloGame).toHaveBeenCalledWith({ durationMs: 90_000, levels: ["medium", "hard", "legendary"] });
+    expect(startSoloGame).toHaveBeenCalledWith({ durationMs: 90_000, levels: ["medium", "hard", "impossible"] });
   });
 
   it("keeps one level picked at least: the last one can't be unpicked", async () => {
@@ -88,6 +88,12 @@ describe("Solo's levels picker", () => {
     await toggle("Hard");
     await reopenSolo();
     expect(pickedLevels()).toEqual(["Medium", "Hard"]);
+  });
+
+  it("reads a pick this device kept with the hardest level under its former name, legendary, as Impossible", async () => {
+    localStorage.setItem("initle:levels", '["hard","legendary"]');
+    await openSolo();
+    expect(pickedLevels()).toEqual(["Hard", "Impossible"]);
   });
 
   it("starts from the default levels when what this device kept isn't a pick", async () => {
