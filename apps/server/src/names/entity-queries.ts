@@ -4,7 +4,7 @@
 import type { NamedEntity, TypoCandidate } from "@initle/core";
 import { QueryBuilder, type SQL, and, dailies, desc, entities, entityClasses, eq, gte, initials, liveEntities, liveEntityAliases, ne, notExists, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
-import { type PlayableSettings, settingValueSql } from "./game-settings";
+import { type PlayableBar, settingValueSql } from "./game-settings";
 
 /** An entity as an entry names it: the alias it matched. */
 const NAMED_COLUMNS = { aliasId: liveEntityAliases.id, entityId: liveEntityAliases.entity_id, alias: liveEntityAliases.alias };
@@ -44,18 +44,17 @@ export const ENTITY_QUERIES = {
    */
   missedEntities: (orm: Database, initialsText: string, foundEntityIds: readonly number[], pick: MissedPick) =>
     orm.all<MissedAlias>(missedEntitiesSql(initialsIdOf(initialsText), jsonList(foundEntityIds), pick)),
-  /** The highest initials id: initials are numbered from 1, so a draw picks numbers up to it. */
-  highestInitialsId: (orm: Database) => orm.select({ id: sql<number | null>`MAX(${initials.id})` }).from(initials),
   /**
-   * Of the initials in `order`, in that order, the first `limit` that are playable by `settings` and never a Daily.
-   * The order is the draw: json_each is read first (CROSS JOIN), so the reads stop at the limit.
+   * Of the initials texts in `drawOrder`, in that order, the first `limit` that are playable by `bar` and never a Daily.
+   * Each is read off the unique index on its text, and none for a text that isn't one. The order is the draw: json_each
+   * is read first (CROSS JOIN), so the reads stop at the limit.
    */
-  playableNeverDaily: (orm: Database, order: DrawOrder, settings: PlayableSettings, limit: number) => findPlayableAmong(orm, order, settings, limit, notExists(dailiesOfInitials())),
+  playableNeverDaily: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number) => findPlayableAmong(orm, drawOrder, bar, limit, notExists(dailiesOfInitials())),
   /** As playableNeverDaily, but also the initials of Dailies before `dailiesFrom`: Dailies already played. */
-  playableNotDailyFrom: (orm: Database, order: DrawOrder, settings: PlayableSettings, limit: number, dailiesFrom: string) =>
-    findPlayableAmong(orm, order, settings, limit, notExists(dailiesOfInitials(gte(dailies.daily_date, dailiesFrom)))),
+  playableNotDailyFrom: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number, dailiesFrom: string) =>
+    findPlayableAmong(orm, drawOrder, bar, limit, notExists(dailiesOfInitials(gte(dailies.daily_date, dailiesFrom)))),
   /** As playableNeverDaily, whether a Daily before or not. */
-  playable: (orm: Database, order: DrawOrder, settings: PlayableSettings, limit: number) => findPlayableAmong(orm, order, settings, limit),
+  playable: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number) => findPlayableAmong(orm, drawOrder, bar, limit),
   /** The Daily's initials of `date`: a list of 0 or 1. */
   dailyInitialsOf: (orm: Database, date: string) =>
     orm.select({ initials: initials.initials }).from(dailies).innerJoin(initials, eq(initials.id, dailies.initials_id)).where(eq(dailies.daily_date, date)),
@@ -92,14 +91,6 @@ export type MissedPick = { bestKnown: number; sampled: number; sampleSeed: numbe
 /** A spelling a typo may have been meant as, with the label of the entity it would be offered as. */
 export type LabelledTypoCandidate = TypoCandidate & { label: string };
 
-/** The initials a draw reads, in its order: a JSON list of ids or of texts, and the initials column the list holds. */
-export type DrawOrder = { list: string; column: typeof initials.id | typeof initials.initials };
-
-/** Initials by id, in this order: each read by its key. */
-export const initialsByIds = (ids: readonly number[]): DrawOrder => ({ list: JSON.stringify(ids), column: initials.id });
-
-/** Initials by text, in this order: each read off the unique index on its text, and none read for a text that isn't one. */
-export const initialsByTexts = (texts: readonly string[]): DrawOrder => ({ list: JSON.stringify(texts), column: initials.initials });
 
 /** The Dailies of the initials a draw is reading, those matching `andAlso` if given. */
 const dailiesOfInitials = (andAlso?: SQL) =>
@@ -109,17 +100,19 @@ const dailiesOfInitials = (andAlso?: SQL) =>
     .where(and(eq(dailies.initials_id, initials.id), andAlso));
 
 /**
- * Playable initials have at least playable_min_well_known entities with a live alias under them and
- * well_known_min_views or more. The count stops at that many, so initials with many aliases cost no more than that.
+ * Initials playable by `bar`, counting their well-known entities only up to one past what the bar needs, so initials
+ * with many aliases cost no more than that.
  */
-function findPlayableAmong(orm: Database, order: DrawOrder, settings: PlayableSettings, limit: number, mayBeDrawn?: SQL) {
+function findPlayableAmong(orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number, mayBeDrawn?: SQL) {
+  const countUpTo = bar.maxWellKnown === null ? bar.minWellKnown : bar.maxWellKnown + 1;
   const wellKnownUnder = sql`(SELECT COUNT(*) FROM (SELECT DISTINCT a.entity_id FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
-      WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${settings.well_known_min_views} LIMIT ${settings.playable_min_well_known}))`;
+      WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${bar.minViews} LIMIT ${countUpTo}))`;
+  const isPlayable = bar.maxWellKnown === null ? gte(wellKnownUnder, bar.minWellKnown) : sql`${wellKnownUnder} BETWEEN ${bar.minWellKnown} AND ${bar.maxWellKnown}`;
   return orm
     .select({ id: initials.id, initials: initials.initials })
-    .from(sql`json_each(${order.list}) drawn`)
+    .from(sql`json_each(${JSON.stringify(drawOrder)}) drawn`)
     .crossJoin(initials)
-    .where(and(sql`${order.column} = drawn.value`, mayBeDrawn, gte(wellKnownUnder, settings.playable_min_well_known)))
+    .where(and(sql`${initials.initials} = drawn.value`, mayBeDrawn, isPlayable))
     .limit(limit);
 }
 

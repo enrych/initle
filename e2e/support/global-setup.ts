@@ -120,7 +120,7 @@ function datesPlayed({ streak }: SeededPlayer): string[] {
 const streakDates = (players: SeededPlayer[]) => [...new Set(players.flatMap(datesPlayed))];
 
 /**
- * The Daily of `date`, as the Worker's draw would write it: playable initials (enough well-known entities, by the
+ * The Daily of a past `date`, playable initials as a game's draw counts them (enough well-known entities, by the
  * settings) not yet a Daily, the first by id so every run plays the same.
  */
 const dailySeed = (date: string) =>

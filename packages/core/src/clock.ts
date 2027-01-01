@@ -66,6 +66,13 @@ export const latestDayInUse = (now: number) => dayNumber(now) + 1;
 /** The Daily number of the date `date` (YYYY-MM-DD). */
 export const dateDay = (date: string) => dayNumber(Date.parse(`${date}T00:00:00Z`));
 
+/** The days of the week, Sunday first as Date counts them. */
+export const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/** The day of the week of the date `date` (YYYY-MM-DD). */
+export const weekdayOf = (date: string): Weekday => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+
 /**
  * Milliseconds from `now` to the next midnight in `zone` (when that player's Daily changes). Found from the wall
  * clock, then corrected once for a DST change in between, so a 23- or 25-hour day comes out right.
