@@ -29,7 +29,7 @@ const PUSH_PURPOSE = "Friends' invites, and a nudge before your streak ends";
 const PUSH_NOTE: Record<PushState, string> = {
   on: PUSH_PURPOSE,
   off: PUSH_PURPOSE,
-  "needs-install": "Add Initle to your Home Screen to get notifications",
+  "needs-install": "Add Initle to your Home Screen to get reminders",
   blocked: "Blocked on this browser",
   unsupported: "Not available on this browser",
 };
@@ -46,7 +46,7 @@ function providerNames(providers: (keyof typeof PROVIDERS)[]): string {
   return providers.map((p) => PROVIDERS[p].label).join(" and ");
 }
 
-/** Notifications on/off for this browser: friends' invites and streak reminders come with them. */
+/** Reminders on/off for this browser: friends' invites and streak reminders come with them. */
 function NotifyRow() {
   const state = usePushState();
   const [busy, setBusy] = useState(false);
@@ -54,10 +54,10 @@ function NotifyRow() {
     setBusy(true);
     try {
       if (on) {
-        if (!(await enablePush()) && Notification.permission === "granted") toast("Couldn't turn on notifications.", "bad");
+        if (!(await enablePush()) && Notification.permission === "granted") toast("Couldn't turn on reminders.", "bad");
       } else await disablePush();
     } catch (e) {
-      toast(errorMessage(e, "Couldn't turn on notifications."), "bad");
+      toast(errorMessage(e, "Couldn't turn on reminders."), "bad");
     } finally {
       setBusy(false);
     }
@@ -66,7 +66,7 @@ function NotifyRow() {
   if (!pushAvailable()) return null;
   return (
     <div className="border-t-[3px] border-outline/40 pt-2 text-left">
-      <Toggle label="Notifications" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void switchNotifications(on)} />
+      <Toggle label="Reminders" description={PUSH_NOTE[state]} checked={state === "on"} disabled={busy || (state !== "on" && state !== "off")} onChange={(on) => void switchNotifications(on)} />
       {state === "blocked" && <UnblockSteps className="pb-2" />}
     </div>
   );
@@ -213,7 +213,7 @@ function DeleteRow({ signedIn }: { signedIn: boolean }) {
         <li>your nickname, avatar and friend code</li>
         <li>your friends list (you leave your friends' lists too)</li>
         <li>your Daily games with the names you found, your streaks, and your place on the leaderboards</li>
-        <li>your room invites and invite notifications</li>
+        <li>your room invites, and the reminders set up on your devices</li>
         {signedIn && <li>your Google sign-in, on every device</li>}
       </ul>
       <p className="text-sm font-bold">This can't be undone. You'll start again as a new guest.</p>

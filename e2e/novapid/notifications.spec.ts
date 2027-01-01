@@ -3,7 +3,7 @@ import { apiClient, okBody } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { openPushProfile } from "../support/push-browser";
 
-test("no VAPID key: the account sheet has no notifications row", async ({ baseURL, playwright, channel }) => {
+test("no VAPID key: the account sheet has no reminders row", async ({ baseURL, playwright, channel }) => {
   expect(okBody(await apiClient(baseURL!).get("/api/push/key"), "the push key").key).toBeNull();
   const { page, close } = await openPushProfile(playwright.chromium, baseURL!, channel);
   try {
@@ -12,7 +12,7 @@ test("no VAPID key: the account sheet has no notifications row", async ({ baseUR
     await expect(sheet).toBeVisible();
     // The row depends on the push key: once every request has answered, the sheet shows whatever it will.
     await page.waitForLoadState("networkidle");
-    await expect(sheet.getByText("Notifications", { exact: true })).toHaveCount(0);
+    await expect(sheet.getByText("Reminders", { exact: true })).toHaveCount(0);
   } finally {
     await close();
   }

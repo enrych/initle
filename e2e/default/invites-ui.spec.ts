@@ -45,7 +45,7 @@ async function expectPushKey(baseURL: string): Promise<string> {
   return key;
 }
 
-const notificationsSwitch = (page: Page, checked: boolean) => page.getByRole("dialog").getByRole("switch", { name: "Notifications", exact: true, checked });
+const remindersSwitch = (page: Page, checked: boolean) => page.getByRole("dialog").getByRole("switch", { name: "Reminders", exact: true, checked });
 
 test("push: subscribe at the push stand-in, reload, an invite delivered and shown in the page, unsubscribe", async ({ baseURL, playwright, channel, push }) => {
   const vapidKey = await expectPushKey(baseURL!);
@@ -86,12 +86,12 @@ async function expectTokenMirroredToIndexedDb(page: Page) {
 /** From the account sheet: the browser subscribes and the subscription is saved. Its endpoint. */
 async function turnNotificationsOn(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(notificationsSwitch(page, false)).toBeVisible();
+  await expect(remindersSwitch(page, false)).toBeVisible();
   const saved = page.waitForResponse((res) => res.url().endsWith("/api/push") && res.request().method() === "POST");
-  await notificationsSwitch(page, false).click();
+  await remindersSwitch(page, false).click();
   const res = await saved;
   expect(res.status(), await res.text()).toBe(200);
-  await expect(notificationsSwitch(page, true)).toBeVisible();
+  await expect(remindersSwitch(page, true)).toBeVisible();
   return JSON.parse(res.request().postData()!).endpoint;
 }
 
@@ -102,7 +102,7 @@ async function expectStillOnAfterReload(page: Page) {
   await page.reload();
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(notificationsSwitch(page, true)).toBeVisible();
+  await expect(remindersSwitch(page, true)).toBeVisible();
   expect(saves).toBe(0);
 }
 
@@ -143,11 +143,11 @@ async function expectPushPassedToPage(context: import("@playwright/test").Browse
 async function turnNotificationsOff(page: Page, endpoint: string) {
   const removed = page.waitForResponse((res) => res.url().endsWith("/api/push") && res.request().method() === "DELETE");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await notificationsSwitch(page, true).click();
+  await remindersSwitch(page, true).click();
   const res = await removed;
   expect(res.status()).toBe(200);
   expect(JSON.parse(res.request().postData()!).endpoint).toBe(endpoint);
-  await expect(notificationsSwitch(page, false)).toBeVisible();
+  await expect(remindersSwitch(page, false)).toBeVisible();
   expect(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()))).toBeNull();
 }
 
@@ -263,7 +263,7 @@ test("iPhone outside the Home Screen without a VAPID key: no steps, no row, no a
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("dialog").getByText("Notifications", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByText("Reminders", { exact: true })).toHaveCount(0);
 });
 
 /** A phone signed in as `player`; `blocked` makes the browser report notifications as denied. */
@@ -317,7 +317,7 @@ test("the ask screen: first time, then at most twice more, each a week or more a
   const ask = page.getByRole("dialog", { name: "Never miss a challenge" });
   await expect(
     ask.getByText(
-      "Turn on notifications and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.",
+      "Turn on reminders and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.",
     ),
   ).toBeVisible();
   await expect(ask.getByRole("button", { name: "Turn on" })).toBeVisible();

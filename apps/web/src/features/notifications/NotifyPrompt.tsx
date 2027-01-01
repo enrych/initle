@@ -1,20 +1,21 @@
 import { useState } from "react";
 import { enablePush, pushState, usePushState, useNotifyPrompt } from "./push";
+import { InstallSteps } from "../../shared/pwa/InstallSteps";
 import { useInstall } from "../../shared/pwa/pwa";
 import { errorMessage } from "../../shared/ui/errorMessage";
 import { toast } from "../../shared/ui/Toasts";
 import { UnblockSteps } from "./UnblockSteps";
 import { Button, Modal, Spinner } from "../../shared/ui/ui";
 
-/** "Turn on" anywhere: asks the browser, saves the subscription, says how it went. True if notifications are on. */
+/** "Turn on" anywhere: asks the browser, saves the subscription, says how it went. True if reminders are on. */
 export async function turnOnPush(): Promise<boolean> {
   try {
     if (await enablePush()) {
-      toast("Invite notifications on", "good");
+      toast("Reminders on", "good");
       return true;
     }
   } catch (e) {
-    toast(errorMessage(e, "Couldn't turn on notifications."), "bad");
+    toast(errorMessage(e, "Couldn't turn on reminders."), "bad");
   }
   return false;
 }
@@ -38,7 +39,7 @@ export function NotifyPrompt() {
     if (on || pushState() !== "blocked") dismiss();
   };
 
-  const title = state === "needs-install" ? "Invites" : state === "blocked" ? "Notifications blocked" : "Never miss a challenge";
+  const title = state === "needs-install" ? "Invites" : state === "blocked" ? "Reminders blocked" : "Never miss a challenge";
   return (
     <Modal open={show} onClose={dismiss} title={title}>
       <div className="space-y-4 text-center">
@@ -48,20 +49,14 @@ export function NotifyPrompt() {
         {state === "needs-install" ? (
           <>
             <p className="font-extrabold">Add Initle to your Home Screen to get invites</p>
-            <ol className="space-y-1 text-left text-sm text-muted">
-              {steps.map((s, i) => (
-                <li key={s}>
-                  {i + 1}. {s}
-                </li>
-              ))}
-            </ol>
+            <InstallSteps steps={steps} className="text-sm text-muted" />
             <Button variant="secondary" className="w-full" onClick={dismiss}>
               Got it
             </Button>
           </>
         ) : state === "blocked" ? (
           <>
-            <p className="font-extrabold">This browser blocks notifications from Initle.</p>
+            <p className="font-extrabold">This browser blocks reminders from Initle.</p>
             <UnblockSteps open className="text-left" />
             <Button variant="secondary" className="w-full" onClick={dismiss}>
               Got it
@@ -70,7 +65,7 @@ export function NotifyPrompt() {
         ) : (
           <>
             <p className="font-bold text-muted">
-              Turn on notifications and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.
+              Turn on reminders and friends can invite you to a game even when Initle is closed. You'll only hear from us when a friend invites you or joins your room.
             </p>
             <div className="flex gap-3">
               <Button variant="secondary" className="flex-1" disabled={busy} onClick={dismiss}>

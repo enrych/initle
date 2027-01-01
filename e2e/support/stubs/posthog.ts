@@ -6,6 +6,8 @@ import { listen, readBody, stop } from "./http";
 export const POSTHOG_KEY = "test";
 export const BAD_REQUEST_EVENT = "BAD_REQUEST";
 export const GAME_OPENED = "game_opened";
+export const REMINDER_CARD_SHOWN = "reminder_card_shown";
+export const REMINDER_CARD_ANSWERED = "reminder_card_answered";
 /** Every property a game_opened carries: never more. */
 export const COMMON_PROPERTIES = ["$browser", "$device_type", "$geoip_disable", "$ip", "$os", "distinct_id", "is_installed_app", "is_signed_in"];
 
