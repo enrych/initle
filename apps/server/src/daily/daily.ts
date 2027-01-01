@@ -1,7 +1,7 @@
 // The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
 // keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
 // when the server received them until its clock runs out, and its score is the entities it named.
-import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, phaseClock } from "@initle/core";
+import { type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, SECOND_MS, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
@@ -9,6 +9,7 @@ import { type EntryPlace, dailyGame } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
 import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
 import { FAMOUS_MISSED_MAX, famousMissed } from "../names/famous-missed";
+import { dailySecondsOn, loadGameSettings } from "../names/game-settings";
 import { findOrDrawDaily } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -27,6 +28,9 @@ export type DailyPlayer = { player: Player; zone: string | null; today: number }
 /** A game the player started, as the use cases read it: `endsAt` is when its entries stop counting. */
 type StartedGame = { key: GameKey; initials: string; startedAt: number; endsAt: number };
 
+/** A game as daily_games keeps it: when it started, and how many seconds it lasts. */
+type GameStart = { started_at: number; seconds: number };
+
 /**
  * The Daily of the player's today, as it stands for them at `now`. Its initials are drawn if the date has none yet, and
  * their spellings warmed on `background` for its misses.
@@ -37,9 +41,10 @@ export async function loadDailyToday(env: DailyEnv, background: BackgroundWork, 
   const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
   if (initials === null) return { status: "not_ready", day: key.day };
   warmTypoCandidates(env.DB, initials, background);
-  const [game] = await DAILY_GAMES.startedAt(database(env.DB), key);
-  if (!game) return { status: "not_started", day: key.day };
-  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), now);
+  const orm = database(env.DB);
+  const [game] = await DAILY_GAMES.startedAt(orm, key);
+  if (!game) return { status: "not_started", day: key.day, seconds: await loadDailySeconds(orm, key) };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game), now);
 }
 
 /**
@@ -55,11 +60,12 @@ export async function startDailyGame(env: DailyEnv, background: BackgroundWork, 
   const initials = await findOrDrawDaily(env.DB, dayDate(key.day));
   if (initials === null) return { status: "not_ready", day: key.day };
   warmTypoCandidates(env.DB, initials, background);
+  const seconds = await loadDailySeconds(orm, key);
   const startedAt = Date.now();
   const zone = todays.zone ?? UTC_ZONE;
-  const [, , [game]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt), DAILY_GAMES.startedAt(orm, key)]);
-  if (!game) return { status: "not_started", day: key.day };
-  return describeGame(env, secret, startedGameOf(env, key, initials, game.started_at), startedAt);
+  const [, , [game]] = await orm.batch([saveZone(orm, key.playerId, todays.player.time_zone, zone), DAILY_GAMES.start(orm, key, zone, startedAt, seconds), DAILY_GAMES.startedAt(orm, key)]);
+  if (!game) return { status: "not_started", day: key.day, seconds };
+  return describeGame(env, secret, startedGameOf(env, key, initials, game), startedAt);
 }
 
 /**
@@ -92,6 +98,9 @@ export async function reportDailyEntry(env: DailyEnv, player: Player, request: D
 
 const todaysGameKey = ({ player, today }: DailyPlayer): GameKey => ({ playerId: player.id, day: today });
 
+/** How long a game of the key's Daily started now lasts, by the settings as they are now. */
+const loadDailySeconds = async (orm: Database, key: GameKey) => dailySecondsOn(await loadGameSettings(orm), dayDate(key.day));
+
 /** The secret that signs a reveal's receipts: a use case asks for it first, so nothing starts that couldn't be revealed. */
 const requireDailySecret = (env: DailyEnv) => requireSigningSecret(env, "PROGRESS_SECRET", "The Daily");
 
@@ -113,13 +122,13 @@ async function describeGame(env: DailyEnv, secret: string, game: StartedGame, no
 /** The player's game of the key's day, or a 404 when they haven't started it. */
 async function requireGame(env: DailyEnv, orm: Database, key: GameKey): Promise<StartedGame> {
   const [row] = await DAILY_GAMES.withDaily(orm, key);
-  if (!row || row.started_at === null) throw new HttpError(404, "That Daily isn't started.");
-  return startedGameOf(env, key, row.initials, row.started_at);
+  if (!row || row.started_at === null || row.seconds === null) throw new HttpError(404, "That Daily isn't started.");
+  return startedGameOf(env, key, row.initials, { started_at: row.started_at, seconds: row.seconds });
 }
 
-/** The game started at `startedAt`: its clock runs at the Worker's time scale. */
-function startedGameOf(env: DailyEnv, key: GameKey, initials: string, startedAt: number): StartedGame {
-  return { key, initials, startedAt, endsAt: phaseClock(timeScale(env)).after(startedAt, DAILY_LENGTH_MS) };
+/** The game as it started: its own length, on a clock that runs at the Worker's time scale. */
+function startedGameOf(env: DailyEnv, key: GameKey, initials: string, start: GameStart): StartedGame {
+  return { key, initials, startedAt: start.started_at, endsAt: phaseClock(timeScale(env)).after(start.started_at, start.seconds * SECOND_MS) };
 }
 
 /** Credits an entity named by `text` at `at` to the game: it counts once. */

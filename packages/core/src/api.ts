@@ -236,13 +236,14 @@ export type DailyResult = { day: number; initials: string; found: FoundEntity[];
 /**
  * GET /api/daily, and POST /api/daily/games (which starts the game, or answers the one already started): the Daily
  * of the player's today (`day`, the Daily's number) as it stands for them. `not_ready`: it has no initials, and none
- * can be drawn yet. `playing`: until the game's time is up on the server's clock; `serverNow` is that clock as it
+ * can be drawn yet. `not_started`: `seconds` is how long a game started now would last (the owner may change it; a
+ * game keeps the length it started with, which its `endsAt` carries). `playing`: until the game's time is up on the server's clock; `serverNow` is that clock as it
  * answered, for the page's countdown. `ended`: from then on. GET /api/daily/games/:day answers the player's game of
  * that Daily (`playing` or `ended`; 404 when never started), as one that crossed midnight is no longer today's.
  */
 export type DailyToday =
   | { status: "not_ready"; day: number }
-  | { status: "not_started"; day: number }
+  | { status: "not_started"; day: number; seconds: number }
   | { status: "playing"; game: DailyGame; serverNow: number }
   | { status: "ended"; result: DailyResult };
 

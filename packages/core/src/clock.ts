@@ -3,10 +3,7 @@
 // needed, never stored. Real zones run from UTC-12 to UTC+14, so a local date is always within
 // one day of the UTC date: anything else is refused (falls back to the UTC date).
 import { setBounded } from "./collections";
-import { DAY_MS, MINUTE_MS, SECOND_MS } from "./time";
-
-/** How long a player has to play the Daily: one attempt, the same for everyone. */
-export const DAILY_LENGTH_MS = 90 * SECOND_MS;
+import { DAY_MS, MINUTE_MS } from "./time";
 
 /** Day 1 is 2026-11-01 (UTC). */
 export const DAILY_EPOCH = Date.UTC(2026, 10, 1);

@@ -258,6 +258,9 @@ export const entryReviews = sqliteTable(
   ],
 );
 
+/** The fewest and most seconds a Daily game may last (daily_games.seconds, and the settings it is read from). */
+export const DAILY_SECONDS = { min: 30, max: 600 } as const;
+
 /** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. A game counts towards a streak once it starts. */
 export const dailyGames = sqliteTable(
   "daily_games",
@@ -269,8 +272,10 @@ export const dailyGames = sqliteTable(
       .notNull()
       .references(() => dailies.daily_date, { onDelete: "restrict" }),
     started_at: integer().notNull(),
+    /** How long the game lasts: its day's difficulty's length when it started. */
+    seconds: integer().notNull().default(90),
   },
-  (t) => [primaryKey({ columns: [t.player_id, t.daily_date] }), index("daily_games_daily_date").on(t.daily_date, t.player_id)],
+  (t) => [primaryKey({ columns: [t.player_id, t.daily_date] }), index("daily_games_daily_date").on(t.daily_date, t.player_id), check("daily_games_seconds", sql.raw(`seconds BETWEEN ${DAILY_SECONDS.min} AND ${DAILY_SECONDS.max}`))],
 );
 
 /** WITHOUT ROWID in its migration (0031), which Drizzle can't declare. A game's score is its count of rows. */

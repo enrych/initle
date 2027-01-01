@@ -11,6 +11,7 @@ import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { findOfferedLetters } from "../src/names/offered-letters";
+import { forgetGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { addEntity, countingDb, db, explain, loadNamesSeed, orm, setSetting, sqlOf } from "./helpers";
 import { seedSyntheticEntities, seededRandom } from "./synthetic-entities";
@@ -19,8 +20,6 @@ const ENTITIES = 1_000_000;
 const ALIASES_AT_LEAST = 1_500_000;
 /** An index seek reads about an index entry and a row per row it yields, at most this many; a scan reads millions. */
 const READS_PER_ROW = 3;
-/** What reading the settings costs a miss that could be a typo: a seek and a row for the one setting it reads. */
-const SETTINGS_READS = 2;
 /** Made-up entities sharing one label, more than any real one has ("John Smith" has under 200 articles). */
 const NAMESAKES = 250;
 /** The namesakes' initials, few of whose aliases are anyone else's. */
@@ -128,10 +127,11 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     } satisfies Record<string, Entry>;
     const results: Record<string, string> = {};
     const cost: Record<string, Awaited<ReturnType<typeof costOf>>> = {};
-    // A miss's first check under its initials loads their well-known spellings, waiting for them a short while at most
-    // (cold, its cost counted once the load is done); the next reads none of them (warm).
+    // A miss's first check under its initials in a new isolate loads the settings and their well-known spellings,
+    // waiting for them a short while at most (cold, its cost counted once the load is done); the next reads neither (warm).
     for (const [name, entry] of Object.entries(entries)) {
       forgetTypoCandidates();
+      forgetGameSettings();
       cost[`${name}Cold`] = await costOf(async (on) => (await check(on, entry), await settled()));
       results[name] = (await check(db, entry)).result;
       cost[name] = await costOf((on) => check(on, entry));
@@ -156,12 +156,14 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
     // Seeded draws: what a draw reads depends on the order it looks at initials in.
     expect(await drawInitials(db, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
+    forgetGameSettings();
     cost.drawOfTen = await costOf((on) => drawInitials(on, 10, PICKABLE_LETTERS, drawnAt, seededRandom(DRAW_SEED)));
     for (const letters of [1, 2, 3]) {
       const range = { min: letters, max: letters };
       expect(await drawInitials(db, 1, range, drawnAt, seededRandom(DRAW_SEED)), `${letters} letters`).toMatchObject({ result: "drawn" });
       cost[`drawOf${letters}Letters`] = await costOf((on) => drawInitials(on, 1, range, drawnAt, seededRandom(DRAW_SEED)));
     }
+    forgetGameSettings();
     cost.offeredLetters = await costOf((on) => findOfferedLetters(on, seededRandom(DRAW_SEED)));
     expect(await findOrDrawDaily(db, dayDate(20_000), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
     cost.dailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_001), seededRandom(DRAW_SEED)));
@@ -212,21 +214,22 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const MISSES = ["corrected", "correctedAmongNamesakes", "notCountedNothingNear", "notCountedCrowded", "notCountedLongestSearched"];
     for (const name of MISSES) expect(cost[`${name}Cold`], name).toMatchObject({ n: 3 });
     expect(cost.notCountedCrowdedCold!.rowsRead).toBeLessThanOrEqual(READS_PER_ALIAS * crowded.aliases);
-    // Then only the exact check and the settings: the typo is ranked in memory.
-    for (const name of MISSES) expect(cost[name], name).toMatchObject({ n: 2 });
-    for (const name of MISSES) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW + SETTINGS_READS);
+    // Then only the exact check: the settings are held, and the typo is ranked in memory.
+    for (const name of MISSES) expect(cost[name], name).toMatchObject({ n: 1 });
+    for (const name of MISSES) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW);
     // The missed read reads every alias under the initials with its entity, whatever was found, and ranks each missed
     // entity twice (by views, and in the game's draw): never the whole table.
     const READS_PER_MISSED_ALIAS = READS_PER_ALIAS + 2;
     for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * crowded.aliases);
     expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * smallAliases.n);
+    // In a new isolate: one trip for the settings, and one for the draw.
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
     expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
     for (const letters of [1, 2, 3]) expect(cost[`drawOf${letters}Letters`]!.rowsRead, `${letters} letters`).toBeLessThan(fullScan / 100);
     // A Daily's draw counts each initials' well-known entities up to its pool's bar (150 for an easy day, where a game's
     // is 15): more than a game's draw reads, never near a scan.
     for (const name of ["dailyDraw", "hardDailyDraw"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 10);
-    // One trip for the settings, and one for a probe of each length a pick can have.
+    // In a new isolate: one trip for the settings, and one for a probe of each length a pick can have.
     expect(cost.offeredLetters).toMatchObject({ n: 2, statements: 4 });
     expect(cost.offeredLetters!.rowsRead).toBeLessThan(fullScan / 100);
   });

@@ -4,6 +4,7 @@ import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
 import { signInWith } from "../src/auth/sign-in";
+import { forgetGameSettings } from "../src/names/game-settings";
 import type { Player } from "../src/players/player";
 import { signPlayerToken } from "../src/players/player-token";
 import { saveProfile } from "../src/players/players";
@@ -73,9 +74,10 @@ async function entityClassId(name: string): Promise<number> {
   return (await orm.select({ id: entityClasses.id }).from(entityClasses).where(eq(entityClasses.name, name)))[0]!.id;
 }
 
-/** Set the owner's setting `name` (the settings table) to `value`. */
+/** Set the owner's setting `name` (the settings table) to `value`, and drop this isolate's cached settings so it applies now. */
 export async function setSetting(name: string, value: unknown): Promise<void> {
   await db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(name, JSON.stringify(value)).run();
+  forgetGameSettings();
 }
 
 /** Make `initialsText` the Daily of `date` (the initials made if new), as a draw or the owner would. */

@@ -1,12 +1,12 @@
 // The Daily's boards: me and my friends with our games of today's Daily, the day's best games, and the longest streaks.
-import { DAILY_LENGTH_MS, type DailyBoardRow, dayDate, dayNumber, type FriendRow, type Leaderboard, MINUTE_MS, phaseClock } from "@initle/core";
+import { type DailyBoardRow, dayDate, dayNumber, type FriendRow, type Leaderboard, MINUTE_MS } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { calendarNow } from "../platform/calendar";
 import { timeScale } from "../platform/time-scale";
 import { TtlCache } from "../platform/ttl-cache";
 import { onShownPlayerChange } from "../players/events";
 import type { Player } from "../players/player";
-import { BOARD_SIZE, type BoardGameRow, DAILY_BOARDS, type StreakRow } from "./boards-repo";
+import { BOARD_SIZE, type BoardGameRow, type BoardsAt, DAILY_BOARDS, type StreakRow } from "./boards-repo";
 import { streakOnOwnDate, streakRecordOf } from "./streak";
 
 type BoardsEnv = Pick<Env, "DB" | "TEST_TIME_SCALE">;
@@ -35,7 +35,7 @@ onShownPlayerChange(forgetBoards);
 
 /** Me plus my friends, with the scores of our games of the Daily of `today` (the viewer's) and our streaks as of `now`, each on our own date. */
 export async function friendsBoard(env: BoardsEnv, me: Player, today: number, now = calendarNow()): Promise<FriendRow[]> {
-  const rows = await DAILY_BOARDS.friendsWithGames(database(env.DB), me.id, dayDate(today), startedBeforeOver(env, now));
+  const rows = await DAILY_BOARDS.friendsWithGames(database(env.DB), me.id, dayDate(today), boardsAt(env, now));
   return rows.map((r) => {
     const streak = streakRecordOf(r);
     return {
@@ -58,9 +58,9 @@ export async function friendsBoard(env: BoardsEnv, me: Player, today: number, no
 export async function globalBoard(env: BoardsEnv, me: Player | null, today: number, now = calendarNow()): Promise<Leaderboard> {
   const orm = database(env.DB);
   const date = dayDate(today);
-  const startedBefore = startedBeforeOver(env, now);
-  const [shared, candidates] = await Promise.all([readSharedBoard(orm, date, startedBefore), readStreakCandidates(orm, dayNumber(now))]);
-  const myPlace = me ? (placeInTop(shared.top, me) ?? (await readMyPlace(orm, date, startedBefore, me))) : null;
+  const at = boardsAt(env, now);
+  const [shared, candidates] = await Promise.all([readSharedBoard(orm, date, at), readStreakCandidates(orm, dayNumber(now))]);
+  const myPlace = me ? (placeInTop(shared.top, me) ?? (await readMyPlace(orm, date, at, me))) : null;
   return {
     day: today,
     top: shared.top.map((r, i) => toDailyBoardRow(r, i + 1, me)),
@@ -71,15 +71,14 @@ export async function globalBoard(env: BoardsEnv, me: Player | null, today: numb
   };
 }
 
-/** Games started before this are over at `now`: their clock has run out. */
-const startedBeforeOver = (env: BoardsEnv, now: number) => now - phaseClock(timeScale(env)).length(DAILY_LENGTH_MS) + 1;
+const boardsAt = (env: BoardsEnv, now: number): BoardsAt => ({ now, timeScale: timeScale(env) });
 
 const toDailyBoardRow = (r: BoardGameRow, rank: number, me: Player | null): DailyBoardRow => ({ rank, id: r.friend_code, name: r.name, photoUrl: r.photo_url, me: r.friend_code === me?.friend_code, score: r.score });
 
 /** The day's top games and their total, as every viewer sees them: one D1 trip. */
-function readSharedBoard(orm: Database, date: string, startedBefore: number): Promise<SharedBoard> {
+function readSharedBoard(orm: Database, date: string, at: BoardsAt): Promise<SharedBoard> {
   return sharedBoardsByDate.getOrLoad(date, async () => {
-    const [top, [counted]] = await orm.batch([DAILY_BOARDS.top(orm, date, startedBefore), DAILY_BOARDS.total(orm, date, startedBefore)]);
+    const [top, [counted]] = await orm.batch([DAILY_BOARDS.top(orm, date, at), DAILY_BOARDS.total(orm, date, at)]);
     return { top, total: counted!.n };
   });
 }
@@ -107,7 +106,7 @@ function placeInTop(top: BoardGameRow[], me: Player): Leaderboard["me"] {
 }
 
 /** My game of `date` once over, and its place among the date's, read fresh: null until it is over. */
-async function readMyPlace(orm: Database, date: string, startedBefore: number, me: Player): Promise<Leaderboard["me"]> {
-  const [row] = await DAILY_BOARDS.myPlace(orm, date, startedBefore, me.id);
+async function readMyPlace(orm: Database, date: string, at: BoardsAt, me: Player): Promise<Leaderboard["me"]> {
+  const [row] = await DAILY_BOARDS.myPlace(orm, date, at, me.id);
   return row ? { rank: row.place, score: row.score } : null;
 }

@@ -3,7 +3,7 @@
 import { type LettersRange, type RandomSource, cryptoRandom, dayDate, earliestDayInUse, lettersIn } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { ENTITY_QUERIES } from "./entity-queries";
-import { dailyPoolOn, gamePlayableBar, parseGameSettings, readGameSettings } from "./game-settings";
+import { dailyPoolOn, gamePlayableBar, loadGameSettings } from "./game-settings";
 
 /**
  * A draw of playable initials: exactly as many as asked for. `not-ready`: fewer are playable (the names data isn't
@@ -25,7 +25,7 @@ const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
  */
 export async function drawInitials(db: D1Database, count: number, letters: LettersRange, now: number, random: RandomSource = cryptoRandom): Promise<InitialsDraw> {
   const orm = database(db);
-  const bar = gamePlayableBar(parseGameSettings(await readGameSettings(orm)));
+  const bar = gamePlayableBar(await loadGameSettings(orm));
   const drawn = await ENTITY_QUERIES.playableNotDailyFrom(orm, shuffledInitialsOf(letters, random), bar, count, dayDate(earliestDayInUse(now)));
   if (drawn.length < count) return { result: "not-ready" };
   return { result: "drawn", initials: drawn.map((row) => row.initials) };
@@ -67,7 +67,7 @@ export async function findOrDrawDaily(db: D1Database, date: string, random: Rand
  * pool's about 1 in 19 of its 18,252.
  */
 async function drawDailyInitials(orm: Database, date: string, random: RandomSource) {
-  const pool = dailyPoolOn(parseGameSettings(await readGameSettings(orm)), date);
+  const pool = dailyPoolOn(await loadGameSettings(orm), date);
   const drawOrder = shuffledInitialsOf(pool.letters, random);
   const [neverDaily] = await ENTITY_QUERIES.playableNeverDaily(orm, drawOrder, pool.playable, 1);
   if (neverDaily) return neverDaily;
