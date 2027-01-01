@@ -159,5 +159,6 @@ production unless `--local`:
 - `pnpm --filter @initle/import run dailies list`: the Dailies from today (UTC) on.
 - `pnpm --filter @initle/import run dailies set 2027-02-14 RJ [--remote | --local]`: makes RJ the Daily of that date,
   replacing a drawn one. Only a date no player is on yet (from the day after tomorrow, UTC) and without games, and only initials an
-  alias has. Writes the SQL file and prints its path; applies it with `--remote` (production) or `--local` after you
-  type the confirmation, a dry run without either.
+  alias has. Prints its SQL; applies it with `--remote` (production) or `--local` after you type the confirmation, a dry
+  run without either. On production it goes through D1's query API, which doesn't lock the database, so set at any
+  time; it needs the repo root's `.env` (`.env.example`).
