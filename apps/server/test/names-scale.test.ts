@@ -81,7 +81,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
 
     const plans: Record<string, string> = {};
     const queries = {
-      entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift"),
+      entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift", 0),
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
       missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { bestKnown: MISSED_BEST_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, DRAW_ORDER, HARD_DAILY_BAR, 10),

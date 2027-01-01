@@ -3,7 +3,7 @@
 import { MINUTE_MS } from "@initle/core";
 import { database } from "@initle/db/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SETTINGS_TTL_MS, areTypoSuggestionsEnabled, forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
+import { SETTINGS_TTL_MS, forgetGameSettings, loadEntrySettings, loadGameSettings } from "../src/names/game-settings";
 import { countingDb, db, setSetting } from "./helpers";
 
 const NOW = Date.parse("2027-06-01T10:00:00Z");
@@ -23,7 +23,7 @@ describe("the settings", () => {
     const orm = database(counted);
     const first = await loadGameSettings(orm);
     expect(trips.n).toBe(1);
-    expect(await areTypoSuggestionsEnabled(orm)).toBe(first.typo_suggestions_enabled);
+    expect((await loadEntrySettings(orm)).typo_suggestions_enabled).toBe(first.typo_suggestions_enabled);
     expect(await loadGameSettings(orm)).toEqual(first);
     expect(trips.n).toBe(1);
   });

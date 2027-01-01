@@ -7,7 +7,7 @@ import { logFailure } from "../platform/log";
 import { TimeoutError, withTimeout } from "../platform/timeout";
 import { TtlCache } from "../platform/ttl-cache";
 import { ENTITY_QUERIES, type LabelledTypoCandidate } from "./entity-queries";
-import { areTypoSuggestionsEnabled } from "./game-settings";
+import { loadEntrySettings } from "./game-settings";
 
 /**
  * Where work the answer doesn't wait for runs: a request's ExecutionContext, which keeps the Worker alive until it is
@@ -72,7 +72,7 @@ export function forgetTypoCandidates(): void {
 
 async function loadTypoCandidatesIfEnabled(orm: Database, initials: string): Promise<void> {
   try {
-    if (await areTypoSuggestionsEnabled(orm)) await loadTypoCandidates(orm, initials);
+    if ((await loadEntrySettings(orm)).typo_suggestions_enabled) await loadTypoCandidates(orm, initials);
   } catch (e) {
     logFailure("Warming typo candidates failed", e);
   }
