@@ -1,4 +1,4 @@
-import { CONFIG, DAILY_LENGTH_MS, ROUND_COUNT, ROUND_LENGTHS_MS, SECOND_MS } from "@initle/core/client";
+import { CONFIG, ROUND_COUNT, ROUND_LENGTHS_MS, SECOND_MS } from "@initle/core/client";
 import { cn } from "../ui/cn";
 import { WORKED_EXAMPLES, type WorkedEntry } from "./example";
 import { GameExample } from "./GameExample";
@@ -66,7 +66,7 @@ export function HowToPlay() {
 
       <section className="panel-sm space-y-1.5 p-4 text-sm text-muted">
         <p>
-          <b className="text-ink">Daily:</b> the same initials for everyone, one go of {seconds(DAILY_LENGTH_MS)} seconds. Each name scores 1. Playing keeps your streak, even
+          <b className="text-ink">Daily:</b> the same initials for everyone, one timed go. Each name scores 1. Playing keeps your streak, even
           if you find none.
         </p>
         <p>

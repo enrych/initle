@@ -13,18 +13,19 @@ export type AnswerToSave = { entityId: number; aliasId: number; entry: string };
 const isGame = (t: typeof dailyGames | typeof dailyAnswers, { playerId, day }: GameKey) => and(eq(t.player_id, playerId), eq(t.daily_date, dayDate(day)));
 
 export const DAILY_GAMES = {
-  /** When the player started the key's game: a list of 0 rows (not started) or 1. */
-  startedAt: (orm: Database, key: GameKey) => orm.select({ started_at: dailyGames.started_at }).from(dailyGames).where(isGame(dailyGames, key)),
+  /** When the player started the key's game, and how many seconds it lasts: a list of 0 rows (not started) or 1. */
+  startedAt: (orm: Database, key: GameKey) => orm.select({ started_at: dailyGames.started_at, seconds: dailyGames.seconds }).from(dailyGames).where(isGame(dailyGames, key)),
   /**
-   * Starts the game at `at`, unless it was started before (one attempt, and a start again never restarts the clock),
-   * and only while `zone` is the player's stored one: the zone that decided the key's date.
+   * Starts the game at `at`, lasting `seconds`, unless it was started before (one attempt, and a start again never
+   * restarts the clock nor changes its length), and only while `zone` is the player's stored one: the zone that
+   * decided the key's date.
    */
-  start: (orm: Database, key: GameKey, zone: string, at: number) =>
+  start: (orm: Database, key: GameKey, zone: string, at: number, seconds: number) =>
     orm
       .insert(dailyGames)
       .select(
         new QueryBuilder()
-          .select({ player_id: players.id, daily_date: sql`${dayDate(key.day)}`.as("daily_date"), started_at: sql`${at}`.as("started_at") })
+          .select({ player_id: players.id, daily_date: sql`${dayDate(key.day)}`.as("daily_date"), started_at: sql`${at}`.as("started_at"), seconds: sql`${seconds}`.as("seconds") })
           .from(players)
           .where(and(eq(players.id, key.playerId), sql`${players.time_zone} IS ${zone}`)),
       )
@@ -64,10 +65,10 @@ export const DAILY_GAMES = {
    * the date's answers off daily_answers_daily_date, grouped there.
    */
   othersFound: (orm: Database, key: GameKey, max: number) => orm.all<FoundByOthers>(othersFoundSql(key, max)),
-  /** The Daily's initials of the key's day with when the player started it: a list of 0 rows (no Daily yet) or 1. */
+  /** The Daily's initials of the key's day with when the player started it and its length: a list of 0 rows (no Daily yet) or 1. */
   withDaily: (orm: Database, key: GameKey) =>
     orm
-      .select({ initials: initials.initials, started_at: dailyGames.started_at })
+      .select({ initials: initials.initials, started_at: dailyGames.started_at, seconds: dailyGames.seconds })
       .from(dailies)
       .innerJoin(initials, eq(initials.id, dailies.initials_id))
       .leftJoin(dailyGames, and(eq(dailyGames.daily_date, dailies.daily_date), eq(dailyGames.player_id, key.playerId)))

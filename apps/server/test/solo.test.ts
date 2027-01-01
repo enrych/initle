@@ -210,7 +210,8 @@ describe("an entry", () => {
     const { db: counted, trips } = countingDb(db);
     const firstMiss = await post("/api/solo/entries", { token: game.token, text: "Robert Patinson", foundEntityIds: [] }, { env: { ...soloEnv, DB: counted } });
     expect(firstMiss).toEqual({ status: 200, body: { result: "corrected", name: "Robert Pattinson" } });
-    expect(trips.n).toBe(2);
+    // The match alone: the settings are held from the start's draw.
+    expect(trips.n).toBe(1);
     expect(await enter(game, "Robert Pattinson")).toEqual({ status: 200, body: { result: "accepted", ...named("Robert Pattinson"), receipt: expect.any(String) } });
     expect(await reviews()).toEqual([]);
   });

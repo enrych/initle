@@ -317,7 +317,8 @@ describe("an entry", () => {
       room.env = { ...room.env, DB: counted };
       await enter(room, ben, MISSPELT[roundInitials(room)!]!);
       expect(ben.replies()).toEqual([{ result: "corrected", name: nameFor(room, 0) }]);
-      expect(trips.n).toBe(2);
+      // The match alone: the settings are held from the draw.
+      expect(trips.n).toBe(1);
     });
   });
 

@@ -2,7 +2,7 @@
 // live entities, counted per read, so the top reads every game of the date and its answers, off their indexes, never a
 // scan of other dates; the cached board makes that a read every 10 s, not per view. Rows read, not time, is asserted:
 // it is the same on any machine. The plans and costs are printed for the PR.
-import { DAILY_LENGTH_MS, dateDay } from "@initle/core";
+import { SECOND_MS, dateDay } from "@initle/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { forgetBoards, globalBoard } from "../src/daily/boards";
 import { DAILY_BOARDS } from "../src/daily/boards-repo";
@@ -18,9 +18,11 @@ const ENTITIES = 30;
 const DATE = "2027-05-01";
 const TODAY = dateDay(DATE);
 const MIDNIGHT = Date.parse(`${DATE}T00:00:00Z`);
+/** The made-up games' length: the column's default, the length of every game before #322. */
+const GAME_SECONDS = 90;
 /** Late in the day: every game started by midnight plus GAMES ms is over. */
-const NOW = MIDNIGHT + DAILY_LENGTH_MS + GAMES;
-const STARTED_BEFORE = NOW - DAILY_LENGTH_MS + 1;
+const NOW = MIDNIGHT + GAME_SECONDS * SECOND_MS + GAMES;
+const AT = { now: NOW, timeScale: 1 };
 const FRIEND_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** Player ids of the made-up players: above any a test makes. */
 const FIRST_ID = 5_000_000;
@@ -75,9 +77,9 @@ beforeAll(async () => {
 describe(`the Daily's global board at ${GAMES.toLocaleString("en")} games`, () => {
   it("scores the date's games off their indexes: each game and answer of the date read about once", async () => {
     const queries = {
-      top: DAILY_BOARDS.top(orm, DATE, STARTED_BEFORE),
-      total: DAILY_BOARDS.total(orm, DATE, STARTED_BEFORE),
-      placeAt5000: DAILY_BOARDS.myPlace(orm, DATE, STARTED_BEFORE, FIRST_ID + 4_999),
+      top: DAILY_BOARDS.top(orm, DATE, AT),
+      total: DAILY_BOARDS.total(orm, DATE, AT),
+      placeAt5000: DAILY_BOARDS.myPlace(orm, DATE, AT, FIRST_ID + 4_999),
     };
     const costs: Record<string, { rowsRead: number; plan: string }> = {};
     for (const [name, query] of Object.entries(queries)) costs[name] = { rowsRead: await rowsRead(query), plan: (await explain(sqlOf(query))).join("; ") };

@@ -1,4 +1,4 @@
-import { type DailyGame, type DailyToday, DAILY_LENGTH_MS, ENTRY_NOT_CHECKED, SECOND_MS, dayDate, streakAtRiskText } from "@initle/core/client";
+import { type DailyGame, type DailyToday, ENTRY_NOT_CHECKED, dayDate, streakAtRiskText } from "@initle/core/client";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { CountAndClock } from "../../shared/play/CountAndClock";
@@ -20,8 +20,6 @@ import { useStreakStatus } from "./streak";
 
 /** Today's Daily as the server last answered it, and how far the server's clock is ahead of this one. */
 type Loaded = { today: DailyToday; clockOffset: number };
-
-const DAILY_SECONDS = DAILY_LENGTH_MS / SECOND_MS;
 
 /** The Daily: today's initials, the same for everyone; one go against the clock, then the result to share. */
 export function DailyPage() {
@@ -85,7 +83,7 @@ function useDaily() {
 function DailyStage({ loaded, onStart, onTimeUp }: { loaded: Loaded; onStart: () => Promise<void>; onTimeUp: (day: number) => void }) {
   const { today } = loaded;
   if (today.status === "not_ready") return <NotReady />;
-  if (today.status === "not_started") return <DailyIntro onStart={onStart} />;
+  if (today.status === "not_started") return <DailyIntro seconds={today.seconds} onStart={onStart} />;
   if (today.status === "playing") return <DailyGameScreen game={today.game} clockOffset={loaded.clockOffset} onTimeUp={() => onTimeUp(today.game.day)} />;
   return <DailyResultView result={today.result} />;
 }
@@ -126,7 +124,7 @@ function NotReady() {
  * Before the game: today's initials face down, what the game is as chips, the streak at stake, and Start. The initials
  * stay hidden, their length too, until the clock starts.
  */
-function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
+function DailyIntro({ seconds, onStart }: { seconds: number; onStart: () => Promise<void> }) {
   const [isStarting, setIsStarting] = useState(false);
   const streak = useStreakStatus();
   const start = async () => {
@@ -138,7 +136,7 @@ function DailyIntro({ onStart }: { onStart: () => Promise<void> }) {
     <PreGame title="The Daily" boardLabel="Today's initials, hidden until you start">
       <ul className="flex flex-wrap justify-center gap-2" aria-label="The Daily">
         <li>
-          <Chip icon="⏱️">{DAILY_SECONDS} s</Chip>
+          <Chip icon="⏱️">{seconds} s</Chip>
         </li>
         <li>
           <Chip icon="🎯">1 go</Chip>

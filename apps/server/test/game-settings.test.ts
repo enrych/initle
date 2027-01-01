@@ -1,0 +1,53 @@
+// The owner's settings (#322): read through one per-isolate cache, so a game start or an entry costs no settings
+// read while it is fresh, and a change in the D1 console applies within SETTINGS_TTL_MS. A failed read is never kept.
+import { MINUTE_MS } from "@initle/core";
+import { database } from "@initle/db/d1";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SETTINGS_TTL_MS, areTypoSuggestionsEnabled, forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
+import { countingDb, db, setSetting } from "./helpers";
+
+const NOW = Date.parse("2027-06-01T10:00:00Z");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  forgetGameSettings();
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("the settings", () => {
+  it("are read from D1 once a minute: a second read within it makes no query", async () => {
+    expect(SETTINGS_TTL_MS).toBe(MINUTE_MS);
+    const { db: counted, trips } = countingDb(db);
+    const orm = database(counted);
+    const first = await loadGameSettings(orm);
+    expect(trips.n).toBe(1);
+    expect(await areTypoSuggestionsEnabled(orm)).toBe(first.typo_suggestions_enabled);
+    expect(await loadGameSettings(orm)).toEqual(first);
+    expect(trips.n).toBe(1);
+  });
+
+  it("apply a change made in D1 once the minute is up", async () => {
+    const orm = database(db);
+    const before = (await loadGameSettings(orm)).daily_easy_seconds;
+    await db.prepare("UPDATE settings SET value = '75' WHERE name = 'daily_easy_seconds'").run();
+    try {
+      vi.setSystemTime(NOW + SETTINGS_TTL_MS - 1);
+      expect((await loadGameSettings(orm)).daily_easy_seconds).toBe(before);
+      vi.setSystemTime(NOW + SETTINGS_TTL_MS);
+      expect((await loadGameSettings(orm)).daily_easy_seconds).toBe(75);
+    } finally {
+      await setSetting("daily_easy_seconds", before);
+    }
+  });
+
+  it("keep no failed read: the next read goes to D1 again", async () => {
+    const down = () => Promise.reject(new Error("D1 is down"));
+    const failing = { prepare: () => ({ bind: () => ({ all: down, raw: down }), all: down, raw: down }) } as unknown as D1Database;
+    await expect(loadGameSettings(database(failing))).rejects.toThrow();
+    const { db: counted, trips } = countingDb(db);
+    await loadGameSettings(database(counted));
+    expect(trips.n).toBe(1);
+  });
+});

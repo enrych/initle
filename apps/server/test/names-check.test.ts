@@ -3,6 +3,7 @@
 import { ENTRY_MAX_LENGTH, EntryReportKind } from "@initle/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
+import { forgetGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, TYPO_CANDIDATES_TTL_MS, TYPO_CANDIDATES_WAIT_MS, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
 import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { dailyGame, soloGame } from "../src/names/entry-receipt";
@@ -133,8 +134,9 @@ describe("an entry that spells an alias", () => {
 });
 
 describe("a misspelt entry, typo suggestions off", () => {
-  it("is not counted, and the initials' aliases are never read", async () => {
+  it("is not counted, and the initials' aliases are never read: the match and, in a new isolate, the settings", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
+    forgetGameSettings();
     const { db: counted, trips } = countingDb(db);
     expect(await check(counted, "QX", "Quill Xavyer")).toEqual(NOT_COUNTED);
     expect(trips.n).toBe(2);
@@ -250,27 +252,29 @@ describe("a misspelt entry", () => {
     await settled();
     const next = countingDb(db);
     expect(await check(next.db, "QX", "Quil Xavier")).toEqual(corrected("Quill Xavier"));
-    expect(next.trips.n).toBe(2);
+    expect(next.trips.n).toBe(1);
     expect(next.trips.rowsRead).toBeLessThan(20);
   });
 
-  it("takes three D1 trips on the initials' first miss (the match, the settings, their aliases), then two that read no alias", async () => {
+  it("takes three D1 trips on the initials' first miss in a new isolate (the match, the settings, their aliases), then one: the match", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
+    forgetGameSettings();
     const first = countingDb(db);
     expect(await check(first.db, "QX", "Quill Xavyer")).toEqual(corrected("Quill Xavier"));
     expect(first.trips.n).toBe(3);
     const next = countingDb(db);
     expect(await check(next.db, "QX", "Quil Xavier")).toEqual(corrected("Quill Xavier"));
-    expect(next.trips.n).toBe(2);
+    expect(next.trips.n).toBe(1);
     expect(next.trips.rowsRead).toBeLessThan(20);
   });
 
-  it("reads the initials' aliases once for misses that arrive together", async () => {
+  it("reads the settings and the initials' aliases once for misses that arrive together", async () => {
     await addEntity("Quill Xavier", WELL_KNOWN);
+    forgetGameSettings();
     const { db: counted, trips } = countingDb(db);
     const answers = await Promise.all([check(counted, "QX", "Quill Xavyer"), check(counted, "QX", "Quil Xavier")]);
     expect(answers).toEqual([corrected("Quill Xavier"), corrected("Quill Xavier")]);
-    expect(trips.n).toBe(5);
+    expect(trips.n).toBe(4);
   });
 
   it("is never corrected to the spelling of an entity that isn't well known, nor of one added by hand", async () => {

@@ -4,7 +4,7 @@ import { type LettersRange, MINUTE_MS, NO_INITIALS_YET, PICKABLE_LETTERS, type R
 import { type Database, database } from "@initle/db/d1";
 import { TtlCache } from "../platform/ttl-cache";
 import { ENTITY_QUERIES } from "./entity-queries";
-import { type PlayableBar, gamePlayableBar, parseGameSettings, readGameSettings } from "./game-settings";
+import { type PlayableBar, gamePlayableBar, loadGameSettings } from "./game-settings";
 import { shuffledInitialsOf } from "./initials-draw";
 
 /**
@@ -20,7 +20,7 @@ export type LettersRefusal = { reason: "none-playable" | "not-offered"; message:
 /** The letters offered as the settings are now; null while no initials are playable. */
 export async function findOfferedLetters(db: D1Database, random: RandomSource = cryptoRandom): Promise<LettersRange | null> {
   const orm = database(db);
-  const bar = gamePlayableBar(parseGameSettings(await readGameSettings(orm)));
+  const bar = gamePlayableBar(await loadGameSettings(orm));
   return offeredBySettings.getOrLoad(JSON.stringify(bar), () => findLettersWithPlayable(orm, bar, random));
 }
 

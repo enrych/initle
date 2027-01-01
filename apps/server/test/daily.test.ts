@@ -1,7 +1,7 @@
 // The Daily (#192, #272), through its endpoints: one attempt per player per date on the same initials for everyone, a
 // clock the server keeps (entries count by when it received them), each entity once, a streak that counts a date from
 // the game's start, and a score that is the entities named.
-import { DAILY_LENGTH_MS, type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, signJson } from "@initle/core";
+import { type DailyResult, type DailyToday, HOUR_MS, dateDay, dayDate, signJson, weekdayOf } from "@initle/core";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -63,7 +63,10 @@ async function ended(as: Call): Promise<DailyResult> {
   return res.body.result;
 }
 
-const endsAt = (startedAt: number) => startedAt + DAILY_LENGTH_MS;
+/** An easy Daily's length, as the migration seeds daily_easy_seconds: every Daily here is easy unless a test makes its day hard. */
+const EASY_SECONDS = 90;
+const HARD_SECONDS = 120;
+const endsAt = (startedAt: number, seconds = EASY_SECONDS) => startedAt + seconds * SECOND;
 const named = (label: string) => ({ entityId: entityIds[label], alias: label, entityClass: classOf(label) });
 const found = (...labels: string[]) => labels.map((label) => ({ ...named(label), receipt: expect.any(String) }));
 const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT started_at FROM daily_games WHERE player_id = ? AND daily_date = ?").bind(id, date).first();
@@ -125,7 +128,7 @@ describe("before a game", () => {
 
   it("shows today's Daily as not started, without its initials", async () => {
     const { as } = await newPlayer();
-    expect(await today(as)).toEqual({ status: 200, body: { status: "not_started", day: TODAY } });
+    expect(await today(as)).toEqual({ status: 200, body: { status: "not_started", day: TODAY, seconds: EASY_SECONDS } });
   });
 
   it("needs a player token", async () => {
@@ -276,6 +279,63 @@ describe("an entry", () => {
   });
 });
 
+describe("the length", () => {
+  /** The setting at `value` for this test, then back to what the migration seeds. */
+  async function setForTest(name: string, value: unknown, seeded: unknown) {
+    await setSetting(name, value);
+    onTestFinished(() => setSetting(name, seeded));
+  }
+
+  it("is a hard day's daily_hard_seconds: entries count until then, and the game is over from then", async () => {
+    const startedAt = await freshDaily();
+    await setForTest("daily_hard_weekdays", [weekdayOf(dayDate(lastDay))], []);
+    await setSetting("daily_hard_seconds", HARD_SECONDS);
+    const { as } = await newPlayer();
+    expect((await today(as)).body).toEqual({ status: "not_started", day: lastDay, seconds: HARD_SECONDS });
+    expect((await started(as)).game).toMatchObject({ startedAt, endsAt: endsAt(startedAt, HARD_SECONDS) });
+    vi.setSystemTime(endsAt(startedAt, HARD_SECONDS) - 1);
+    expect((await enter(as, "Big Ben", lastDay)).body.result).toBe("accepted");
+    vi.setSystemTime(endsAt(startedAt, HARD_SECONDS));
+    expect((await enter(as, "Bad Bunny", lastDay)).body).toEqual({ result: "too_late" });
+    expect((await today(as)).body.status).toBe("ended");
+  });
+
+  it("is read when a game starts: a change applies to the next game started that day, not to one under way", async () => {
+    const startedAt = await freshDaily();
+    const underWay = await newPlayer();
+    await started(underWay.as);
+    await setForTest("daily_easy_seconds", 60, EASY_SECONDS);
+    const { as } = await newPlayer();
+    expect((await today(as)).body).toEqual({ status: "not_started", day: lastDay, seconds: 60 });
+    expect((await started(as)).game).toMatchObject({ endsAt: endsAt(startedAt, 60) });
+    vi.setSystemTime(endsAt(startedAt, 60));
+    expect((await today(as)).body.status).toBe("ended");
+    expect((await today(underWay.as)).body).toMatchObject({ status: "playing", game: { endsAt: endsAt(startedAt) } });
+    expect((await enter(underWay.as, "Big Ben", lastDay)).body.result).toBe("accepted");
+  });
+
+  it("puts a game on the boards once its own length is over", async () => {
+    const startedAt = await freshDaily();
+    await setForTest("daily_hard_weekdays", [weekdayOf(dayDate(lastDay))], []);
+    await setSetting("daily_hard_seconds", HARD_SECONDS);
+    const { as } = await newPlayer("Hal");
+    await started(as);
+    await enter(as, "Big Ben", lastDay);
+    const myScore = async () => (await call("GET", "/api/friends", as)).body.players.find((row: { name: string }) => row.name === "Hal").score;
+    vi.setSystemTime(endsAt(startedAt) + SECOND);
+    expect(await myScore()).toBeNull();
+    vi.setSystemTime(endsAt(startedAt, HARD_SECONDS));
+    expect(await myScore()).toBe(1);
+  });
+
+  it("is refused out of its limits, as every setting is", async () => {
+    await freshDaily();
+    await setForTest("daily_easy_seconds", 5, EASY_SECONDS);
+    const { as } = await newPlayer();
+    expect((await start(as)).status).toBe(500);
+  });
+});
+
 describe("the end", () => {
   it("comes on the server's clock only: a moment before it the game is still played, and nothing is revealed", async () => {
     const { as } = await newPlayer();
@@ -413,7 +473,7 @@ describe("dates", () => {
     vi.setSystemTime(beforeMidnight);
     expect((await started(as_)).game).toMatchObject({ day: TODAY, startedAt: beforeMidnight });
     vi.setSystemTime(beforeMidnight + 40 * SECOND);
-    expect((await today(as_)).body).toEqual({ status: "not_started", day: TODAY + 1 });
+    expect((await today(as_)).body).toEqual({ status: "not_started", day: TODAY + 1, seconds: EASY_SECONDS });
     expect((await enter(as_, "Big Ben")).body.result).toBe("accepted");
     expect(await meOf(as_)).toMatchObject({ streak: 1, lastDailyDay: TODAY });
     vi.setSystemTime(endsAt(beforeMidnight));
@@ -428,8 +488,8 @@ describe("dates", () => {
 
   it("ahead of UTC, the next date's Daily is today's", async () => {
     const { as } = await newPlayer();
-    expect((await today({ ...as, zone: "Pacific/Kiritimati" })).body).toEqual({ status: "not_started", day: TODAY + 1 });
-    expect((await today({ ...as, zone: "Pacific/Honolulu" })).body).toEqual({ status: "not_started", day: TODAY });
+    expect((await today({ ...as, zone: "Pacific/Kiritimati" })).body).toEqual({ status: "not_started", day: TODAY + 1, seconds: EASY_SECONDS });
+    expect((await today({ ...as, zone: "Pacific/Honolulu" })).body).toEqual({ status: "not_started", day: TODAY, seconds: EASY_SECONDS });
   });
 
   it("follow the player's stored zone: a zone sent after a game can't open yesterday's or tomorrow's Daily that day", async () => {
