@@ -1,11 +1,12 @@
 // The Daily (#192, #309, #329): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
 // name, a non-name), then the reveal with a report, the names another player found (#321), the share text, and the
-// streak the game kept, and the one-time ask to turn on reminders; another device of the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
+// streak the game kept, and the one-time ask to turn on reminders; another device of the player shows the same result and streak,
+// and how their friends did today (#350). The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
 // server (apps/server/test/daily.test.ts).
 import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
-import { createPlayer, okBody } from "../support/api";
+import { apiClient, createPlayer, okBody } from "../support/api";
 import { IPHONE_SAFARI_UA, PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
@@ -77,6 +78,16 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await expect(streakTile(page)).toHaveText("1Streak");
   await shot(page, "daily-result", 600);
 
+  // Without friends, the reveal says so in one line. Then two friends (friends are both ways): one who played today's
+  // Daily, one who hasn't.
+  await page.getByText("No friends yet.").scrollIntoViewIfNeeded();
+  await expect(page.getByText("No friends yet.")).toBeVisible();
+  await shot(page, "daily-no-friends", 300);
+  const me = okBody(await apiClient(baseURL!, { token: await storedToken(page) }).get("/api/me"), "the player");
+  okBody(await other.api.post("/api/friends", { code: me.id }), "a friend who played");
+  const newcomer = await createPlayer(baseURL!, "Newcomer");
+  okBody(await newcomer.api.post("/api/friends", { code: me.id }), "a friend who hasn't played");
+
   // Asked once on this phone: Not now is for good.
   const reminderCard = (on: Page) => on.getByRole("heading", { name: "🔔 Keep your streak going" });
   await reminderCard(page).scrollIntoViewIfNeeded();
@@ -103,6 +114,14 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await shot(secondPhone, "daily-reminder-card-iphone", 300);
   await expect(yourNames(secondPhone)).toHaveText([toFind]);
   await expect(streakTile(secondPhone)).toHaveText("1Streak");
+  // Me among my friends, and the friend who hasn't played last, as not yet. (The order by count is tested in
+  // apps/web/test/friends-today-card.test.tsx: here every game reads as not over, #357.)
+  const friendRows = secondPhone.getByRole("list", { name: "Today with friends" }).getByRole("listitem");
+  await expect(friendRows).toHaveCount(3);
+  await expect(friendRows.filter({ hasText: "(you)" })).toHaveCount(1);
+  await expect(friendRows.last()).toHaveText(/Newcomer.*Not yet$/);
+  await friendRows.last().scrollIntoViewIfNeeded();
+  await shot(secondPhone, "daily-friends-today", 300);
   await expect(secondPhone.getByRole("button", { name: "Start" })).toHaveCount(0);
   await secondPhone.goto(`${baseURL}/`);
   await expect(secondPhone.getByText(/^🔥 \d+$/)).toHaveText("🔥 1");
