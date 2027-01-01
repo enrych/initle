@@ -70,6 +70,17 @@ const gameRow = async (id: number, date = dayDate(TODAY)) => db.prepare("SELECT 
 const answersOf = (id: number) => count("daily_answers", "player_id = ?", id);
 const meOf = async (as: Call) => (await call("GET", "/api/me", as)).body;
 
+/** Days of their own, far from the other tests' days: a Daily of BB no other player has an answer in yet. */
+let lastDay = TODAY + 100;
+
+/** Moves the clock to 10:00 UTC of a new date whose Daily is BB, and answers that time. */
+async function freshDaily() {
+  lastDay += 1;
+  await setDaily(dayDate(lastDay), INITIALS);
+  vi.setSystemTime(Date.parse(`${dayDate(lastDay)}T10:00:00Z`));
+  return Date.now();
+}
+
 async function newPlayer(name = "Daily player") {
   const { player, token } = await makePlayer(name);
   return { player, as: { token } };
@@ -275,14 +286,15 @@ describe("the end", () => {
   });
 
   it("reveals the entities named, the best-known ones missed, and the streak", async () => {
+    const startedAt = await freshDaily();
     const { as } = await newPlayer();
     await started(as);
-    await enter(as, "Bugs Bunny");
-    vi.setSystemTime(START + SECOND);
-    await enter(as, "Breaking Bad");
-    vi.setSystemTime(endsAt(START));
+    await enter(as, "Bugs Bunny", lastDay);
+    vi.setSystemTime(startedAt + SECOND);
+    await enter(as, "Breaking Bad", lastDay);
+    vi.setSystemTime(endsAt(startedAt));
     const missed = NAMES.filter((label) => label !== "Bugs Bunny" && label !== "Breaking Bad").slice(0, 10).map(named);
-    expect(await ended(as)).toEqual({ day: TODAY, initials: INITIALS, found: found("Bugs Bunny", "Breaking Bad"), missed, streak: 1, best: 1 });
+    expect(await ended(as)).toEqual({ day: lastDay, initials: INITIALS, found: found("Bugs Bunny", "Breaking Bad"), othersFound: [], missed, streak: 1, best: 1 });
   });
 
   it("keeps the streak with nothing named, and carries an existing streak on", async () => {
@@ -304,6 +316,64 @@ describe("the end", () => {
     const secondDevice = await tokenOf(player);
     expect((await today({ token: secondDevice })).body).toEqual({ status: "ended", result });
     expect(await meOf({ token: secondDevice })).toMatchObject({ streak: 1, lastDailyDay: TODAY });
+  });
+});
+
+describe("names other players found", () => {
+  const MY_FINDS = ["Breaking Bad", "Bad Bunny"];
+
+  async function playedBy(...entries: string[]) {
+    const { as } = await newPlayer("Other player");
+    await started(as);
+    for (const text of entries) expect((await enter(as, text, lastDay)).body).toMatchObject({ result: "accepted" });
+  }
+
+  /** My game of the fresh Daily, with MY_FINDS, once over. */
+  async function myResult(startedAt: number) {
+    const { as } = await newPlayer();
+    await started(as);
+    for (const text of MY_FINDS) await enter(as, text, lastDay);
+    vi.setSystemTime(endsAt(startedAt));
+    return ended(as);
+  }
+
+  const foundBy = (label: string, count: number, alias = label) => ({ ...named(label), alias, foundBy: count });
+  const wellKnownBesides = (...labels: string[]) => NAMES.filter((label) => !labels.includes(label)).map(named);
+
+  it("lists them first, most found first with how many found each, then well-known ones to 10 in all, none twice", async () => {
+    const startedAt = await freshDaily();
+    await playedBy("Big Ben", "Bugs Bunny");
+    await playedBy("Big Ben");
+    await playedBy("Big Ben", "Bugs Bunny", "Blue Bell");
+    const result = await myResult(startedAt);
+    expect(result.othersFound).toEqual([foundBy("Big Ben", 3), foundBy("Bugs Bunny", 2), foundBy("Blue Bell", 1)]);
+    expect(result.missed).toEqual(wellKnownBesides(...MY_FINDS, "Big Ben", "Bugs Bunny", "Blue Bell"));
+    expect(result.othersFound.length + result.missed.length).toBe(10);
+  });
+
+  it("never lists a name the player found", async () => {
+    const startedAt = await freshDaily();
+    await playedBy("Breaking Bad", "Bugs Bunny");
+    await playedBy("Bad Bunny");
+    const result = await myResult(startedAt);
+    expect(result.othersFound).toEqual([foundBy("Bugs Bunny", 1)]);
+    expect(result.missed).toEqual(wellKnownBesides(...MY_FINDS, "Bugs Bunny").slice(0, 9));
+  });
+
+  it("shows each by the alias most of its finders typed", async () => {
+    const startedAt = await freshDaily();
+    await playedBy("Bob Banner");
+    await playedBy("Bruce Banner");
+    await playedBy("Bob Banner");
+    expect((await myResult(startedAt)).othersFound).toEqual([foundBy("Bruce Banner", 3, "Bob Banner")]);
+  });
+
+  it("is the well-known list alone while no other player has found a name", async () => {
+    const startedAt = await freshDaily();
+    await playedBy();
+    const result = await myResult(startedAt);
+    expect(result.othersFound).toEqual([]);
+    expect(result.missed).toEqual(wellKnownBesides(...MY_FINDS));
   });
 });
 
@@ -536,7 +606,7 @@ describe("the rate limit", { retry: 1 }, () => {
 });
 
 describe("the write budget", () => {
-  it("is a few rows per game: a start, and one per entity named", async () => {
+  it("is a few rows per game: a start, and two per entity named", async () => {
     const { db: counted, trips } = countingDb(db);
     const { player, as } = await newPlayer();
     // A zone stored already, as a player who has opened the app has: storing a first zone writes rows once.
@@ -556,7 +626,8 @@ describe("the write budget", () => {
         await today(as_);
       }),
     };
-    // The start: the game's row and its place in daily_games_daily_date. Nothing is written when the game is over.
-    expect(cost).toEqual({ start: 2, named: 1, namedAgain: 0, over: 0 });
+    // The start: the game's row and its place in daily_games_daily_date; a name: its row and its place in
+    // daily_answers_daily_date. Nothing is written when the game is over.
+    expect(cost).toEqual({ start: 2, named: 2, namedAgain: 0, over: 0 });
   });
 });

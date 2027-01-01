@@ -1,14 +1,14 @@
 // The Daily: a date's initials, the same for everyone, and one attempt per player per date against a clock the server
 // keeps. A player's game is a daily_games row: it counts for their streak from the moment it starts, entries count by
 // when the server received them until its clock runs out, and its score is the entities it named.
-import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundEntity, type NamedEntity, phaseClock } from "@initle/core";
+import { DAILY_LENGTH_MS, type DailyEntryRequest, type DailyGame, type DailyReportRequest, type DailyResult, type DailyToday, dayDate, type EntryResult, type FoundByOthers, type FoundEntity, type NamedEntity, phaseClock } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { type CreditAnswer, TOO_LATE, answerEntry, signNamedReceipt } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
 import { type EntryPlace, dailyGame } from "../names/entry-receipt";
 import { reportEntry } from "../names/entry-reports";
 import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
-import { famousMissed } from "../names/famous-missed";
+import { FAMOUS_MISSED_MAX, famousMissed } from "../names/famous-missed";
 import { findOrDrawDaily } from "../names/initials-draw";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
@@ -136,11 +136,19 @@ async function buildPlayingGame(secret: string, game: StartedGame, answers: Save
 }
 
 async function buildResult(db: D1Database, secret: string, game: StartedGame, answers: SavedAnswer[], streak: Pick<DailyResult, "streak" | "best">): Promise<DailyResult> {
-  const [found, missed] = await Promise.all([
+  const [found, othersFound, famous] = await Promise.all([
     withReceipts(secret, game, answers),
+    DAILY_GAMES.othersFound(database(db), game.key, FAMOUS_MISSED_MAX),
     famousMissed(db, placeOf(game), answers.map((answer) => answer.entityId)),
   ]);
-  return { day: game.key.day, initials: game.initials, found, missed, ...streak };
+  return { day: game.key.day, initials: game.initials, found, othersFound, missed: famousBesides(famous, othersFound), ...streak };
+}
+
+/** The famous missed names not already listed as found by others, so both lists together are FAMOUS_MISSED_MAX at most. */
+function famousBesides(famous: NamedEntity[], othersFound: FoundByOthers[]): NamedEntity[] {
+  const listed = new Set(othersFound.map((name) => name.entityId));
+  const unlisted = famous.filter((name) => !listed.has(name.entityId));
+  return unlisted.slice(0, FAMOUS_MISSED_MAX - othersFound.length);
 }
 
 /** Each entity named with the receipt that reports it as one that shouldn't count, for the text the player typed. */
