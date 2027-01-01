@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, v
 import { type EntryCheck, checkEntry } from "../src/names/entry-check";
 import { forgetGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, TYPO_CANDIDATES_TTL_MS, TYPO_CANDIDATES_WAIT_MS, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
-import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
+import { FAMOUS_MISSED_MAX, MISSED_KNOWN, MISSED_MOST_PLAYED_MAX, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { dailyGame, soloGame } from "../src/names/entry-receipt";
 import { recordReport } from "../src/names/review-queue";
 import { addAlias, addEntity, aliasIdOf, countingDb, db, setSetting } from "./helpers";
@@ -435,16 +435,16 @@ describe("famous ones you missed", () => {
       for (const game of [GAME, dailyGame(20_000, 2), soloGame("a")]) {
         const missed = await missedIds(found, game);
         expect(missed).toHaveLength(FAMOUS_MISSED_MAX);
-        expect(missed.slice(0, MISSED_BEST_KNOWN)).toEqual(notFound.slice(0, MISSED_BEST_KNOWN));
-        const sampled = missed.slice(MISSED_BEST_KNOWN);
+        expect(missed.slice(0, MISSED_KNOWN)).toEqual(notFound.slice(0, MISSED_KNOWN));
+        const sampled = missed.slice(MISSED_KNOWN);
         expect(sampled).toHaveLength(MISSED_SAMPLED);
-        for (const id of sampled) expect(notFound.slice(MISSED_BEST_KNOWN)).toContain(id);
+        for (const id of sampled) expect(notFound.slice(MISSED_KNOWN)).toContain(id);
       }
     });
 
     it("are drawn per game: another player's Daily or another Solo game shows others, a game read again the same", async () => {
       await addManyUnderQx();
-      const sampledIn = async (game = GAME) => [...(await missedIds([], game)).slice(MISSED_BEST_KNOWN)].sort();
+      const sampledIn = async (game = GAME) => [...(await missedIds([], game)).slice(MISSED_KNOWN)].sort();
       expect(await sampledIn()).toEqual(await sampledIn());
       const draws = new Set<string>();
       for (const game of [GAME, dailyGame(20_000, 2), dailyGame(20_001, 1), soloGame("a"), soloGame("b")]) draws.add(JSON.stringify(await sampledIn(game)));
@@ -453,11 +453,65 @@ describe("famous ones you missed", () => {
 
     it("are fewer when fewer are well known, and never an obscure one", async () => {
       const wellKnown: number[] = [];
-      for (let k = 0; k < MISSED_BEST_KNOWN + 2; k++) wellKnown.push(await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN - 100 * k));
+      for (let k = 0; k < MISSED_KNOWN + 2; k++) wellKnown.push(await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN - 100 * k));
       for (let k = 0; k < 5; k++) await addEntity(`Quor${"o".repeat(k + 1)} Xell`, OBSCURE);
       const missed = await missedIds([]);
-      expect(missed.slice(0, MISSED_BEST_KNOWN)).toEqual(wellKnown.slice(0, MISSED_BEST_KNOWN));
-      expect([...missed.slice(MISSED_BEST_KNOWN)].sort()).toEqual([...wellKnown.slice(MISSED_BEST_KNOWN)].sort());
+      expect(missed.slice(0, MISSED_KNOWN)).toEqual(wellKnown.slice(0, MISSED_KNOWN));
+      expect([...missed.slice(MISSED_KNOWN)].sort()).toEqual([...wellKnown.slice(MISSED_KNOWN)].sort());
+    });
+  });
+
+  describe("first the ones players find most, then the best known, then the drawn", () => {
+    /** Well-known entities under QX, each less viewed than the one before, past what a reveal lists. */
+    async function addManyUnderQx() {
+      const wellKnown: number[] = [];
+      for (let k = 0; k < 20; k++) wellKnown.push(await addEntity(`Quil${"a".repeat(k + 1)} Xant`, WELL_KNOWN - 100 * k));
+      return wellKnown;
+    }
+    /** Sets how many games found `entityId` by its alias `alias` under `initials`. */
+    async function setPlayCount(entityId: number, alias: string, initials: string, playCount: number) {
+      await db.prepare("UPDATE entity_aliases SET play_count = ? WHERE id = ?").bind(playCount, await aliasIdOf(entityId, alias, initials)).run();
+    }
+    const missedIds = async (found: number[] = []) => (await famousMissed(db, placeAt("QX"), found)).map((entity) => entity.entityId);
+
+    it("list the best known then the drawn when players found none", async () => {
+      const wellKnown = await addManyUnderQx();
+      const missed = await missedIds();
+      expect(missed.slice(0, MISSED_KNOWN)).toEqual(wellKnown.slice(0, MISSED_KNOWN));
+      expect(missed.slice(MISSED_KNOWN)).toHaveLength(MISSED_SAMPLED);
+    });
+
+    it("list the most played first, most first, then the best known to fill, then the drawn", async () => {
+      const wellKnown = await addManyUnderQx();
+      const played = wellKnown.slice(10, 10 + MISSED_MOST_PLAYED_MAX + 2);
+      for (const [k, id] of played.entries()) await setPlayCount(id, `Quil${"a".repeat(11 + k)} Xant`, "QX", 100 - k);
+      const missed = await missedIds();
+      expect(missed).toHaveLength(FAMOUS_MISSED_MAX);
+      expect(missed.slice(0, MISSED_MOST_PLAYED_MAX)).toEqual(played.slice(0, MISSED_MOST_PLAYED_MAX));
+      expect(missed.slice(MISSED_MOST_PLAYED_MAX, MISSED_KNOWN)).toEqual(wellKnown.slice(0, MISSED_KNOWN - MISSED_MOST_PLAYED_MAX));
+      const drawn = missed.slice(MISSED_KNOWN);
+      expect(drawn).toHaveLength(MISSED_SAMPLED);
+      for (const id of drawn) expect(missed.slice(0, MISSED_KNOWN)).not.toContain(id);
+    });
+
+    it("fill with the best known when fewer were played, leaving out the played ones found", async () => {
+      const wellKnown = await addManyUnderQx();
+      await setPlayCount(wellKnown[15]!, `Quil${"a".repeat(16)} Xant`, "QX", 3);
+      await setPlayCount(wellKnown[12]!, `Quil${"a".repeat(13)} Xant`, "QX", 9);
+      expect((await missedIds()).slice(0, MISSED_KNOWN)).toEqual([wellKnown[12], wellKnown[15], ...wellKnown.slice(0, MISSED_KNOWN - 2)]);
+      expect((await missedIds([wellKnown[12]!])).slice(0, MISSED_KNOWN)).toEqual([wellKnown[15], ...wellKnown.slice(0, MISSED_KNOWN - 1)]);
+    });
+
+    it("rank by the plays of the entity's aliases under the initials, summed, and none elsewhere", async () => {
+      const lessViewed = await addEntity("Quorin Xell", OBSCURE, ["Quorry Xell"]);
+      const moreViewed = await addEntity("Quest Ximmer", WELL_KNOWN, ["Questa Xim"]);
+      await setPlayCount(lessViewed, "Quorin Xell", "QX", 2);
+      await setPlayCount(lessViewed, "Quorry Xell", "QX", 2);
+      await setPlayCount(moreViewed, "Quest Ximmer", "QX", 3);
+      await setPlayCount(moreViewed, "Questa Xim", "QX", 0);
+      await addAlias(moreViewed, "Ximmer", "X");
+      await setPlayCount(moreViewed, "Ximmer", "X", 50);
+      expect(await missedIds()).toEqual([lessViewed, moreViewed]);
     });
   });
 

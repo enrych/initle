@@ -10,7 +10,7 @@ import { TOO_FAST } from "../src/platform/rate-limits";
 import { ENTRY_CHECK_TIMEOUT_MS, ENTRY_WINDOW_MS, PLAYER_ENTRY_LIMIT, ROOM_ENTRY_LIMIT } from "../src/rooms/round-entries";
 import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { MISSES_TIMEOUT_MS } from "../src/rooms/round-misses";
-import { addEntity, countingDb, db, newToken, setDaily, setSetting } from "./helpers";
+import { addEntity, countingDb, db, newToken, playCountOf, setDaily, setSetting } from "./helpers";
 
 const START = Date.parse("2026-12-28T10:00:00.000Z");
 const ROUND_MS = 60_000;
@@ -275,6 +275,20 @@ describe("an entry", () => {
       expect(ben.replies()).toEqual([{ result: "accepted", receipt: RECEIPT, ...found }, { result: "already_found", ...found }]);
       expect(room.state.phase === "round" && room.state.round.finds).toEqual({ [ben.seatId()]: [found] });
       for (const other of [ana, cy]) expect(JSON.stringify(other.sent)).not.toContain(name);
+    });
+  });
+
+  it("that is a name counts a find by its alias once per player in the round: each player who finds it counts", async () => {
+    await inRoom(async (room, { ana, ben, cy }) => {
+      await startGame(room, ana);
+      const name = nameFor(room, 1);
+      const plays = () => playCountOf(entityIds[name]!, name, roundInitials(room)!);
+      const before = await plays();
+      await enter(room, ben, name);
+      await enter(room, ben, name.toLowerCase());
+      await enter(room, cy, name);
+      await settled();
+      expect(await plays()).toBe(before + 2);
     });
   });
 

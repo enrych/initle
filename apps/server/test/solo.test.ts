@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished,
 import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import worker from "../src/index";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { addEntity, countingDb, db, makePlayer, setDaily, setSetting } from "./helpers";
+import { addEntity, countingDb, db, makePlayer, playCountOf, setDaily, setSetting } from "./helpers";
 
 const SECRET = "test-solo-secret";
 const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -179,6 +179,18 @@ describe("an entry", () => {
     const game = await startGame();
     const again = await enter(game, "robert plant", [entityIds["Robert Pattinson"]!, entityIds["Robert Plant"]!]);
     expect(again).toEqual({ status: 200, body: { result: "already_found", ...named("Robert Plant") } });
+  });
+
+  it("counts a find by the alias it matched once per game: not again once the browser lists it as found", async () => {
+    const plantPlays = () => playCountOf(entityIds["Robert Plant"]!, "Robert Plant", INITIALS);
+    const before = await plantPlays();
+    const game = await startGame();
+    await enter(game, "Robert Plant");
+    await enter(game, "robert plant", [entityIds["Robert Plant"]!]);
+    await enter(game, "Red Panda", [entityIds["Robert Plant"]!]);
+    expect(await plantPlays()).toBe(before + 1);
+    await enter(await startGame(), "Robert Plant");
+    expect(await plantPlays()).toBe(before + 2);
   });
 
   it("that is misspelt is offered its correction, the start having loaded the spellings, credited only when the label is sent", async () => {

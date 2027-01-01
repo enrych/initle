@@ -8,7 +8,7 @@ import { type Entry, checkEntry } from "../src/names/entry-check";
 import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
 import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { dailyGame } from "../src/names/entry-receipt";
-import { FAMOUS_MISSED_MAX, MISSED_BEST_KNOWN, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
+import { FAMOUS_MISSED_MAX, MISSED_KNOWN, MISSED_MOST_PLAYED_MAX, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
 import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
@@ -82,12 +82,14 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const queries = {
       entityNamed: ENTITY_QUERIES.entityNamed(orm, "TS", "taylorswift", 0),
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
-      missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { bestKnown: MISSED_BEST_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
+      missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { mostPlayed: MISSED_MOST_PLAYED_MAX, bestKnown: MISSED_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
       playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, DRAW_ORDER, HARD_DAILY_BAR, 10),
       playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, DRAW_ORDER, GAME_BAR, 10, "2027-01-01"),
       playable: ENTITY_QUERIES.playable(orm, DRAW_ORDER, GAME_BAR, 10),
       dailyInitialsOf: ENTITY_QUERIES.dailyInitialsOf(orm, "2027-01-01"),
       addDaily: ENTITY_QUERIES.addDaily(orm, 1, "2027-01-01"),
+      addFind: ENTITY_QUERIES.addFind(orm, 1),
+      addFindIfRecorded: ENTITY_QUERIES.addFindIfRecorded(orm, 1),
       entityAbout: ENTITY_QUERIES.entityAbout(orm, taylorSwift.id),
       otherAliasesOf: ENTITY_QUERIES.otherAliasesOf(orm, taylorSwift.id, OTHER_ALIASES_MAX),
     } satisfies Record<keyof typeof ENTITY_QUERIES, unknown>;
@@ -111,6 +113,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     expect(plans.playableNeverDaily).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\?\)/);
     expect(plans.playableNotDailyFrom).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\? AND daily_date>\?\)/);
     expect(plans.dailyInitialsOf).toMatch(/SEARCH dailies USING PRIMARY KEY \(daily_date=\?\)/);
+    for (const name of ["addFind", "addFindIfRecorded"]) expect(plans[name], name).toMatch(/SEARCH entity_aliases USING INTEGER PRIMARY KEY \(rowid=\?\)/);
     expect(plans.otherAliasesOf).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_entity_spelling \(entity_id=\?\)/);
 
     // Whole checks, as a game makes them. Each is checked for what it answers, then for what it cost.
@@ -213,9 +216,10 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // Then only the exact check: the settings are held, and the typo is ranked in memory.
     for (const name of MISSES) expect(cost[name], name).toMatchObject({ n: 1 });
     for (const name of MISSES) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW);
-    // The missed read reads every alias under the initials with its entity, whatever was found, and ranks each missed
-    // entity twice (by views, and in the game's draw): never the whole table.
-    const READS_PER_MISSED_ALIAS = READS_PER_ALIAS + 2;
+    // The missed read reads every alias under the initials with its entity, whatever was found, sums each entity's
+    // play counts, and ranks each missed entity three times (by views, by play count, and in the game's draw): never
+    // the whole table.
+    const READS_PER_MISSED_ALIAS = READS_PER_ALIAS + 4;
     for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * crowded.aliases);
     expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * smallAliases.n);
     // In a new isolate: one trip for the settings, and one for the draw.

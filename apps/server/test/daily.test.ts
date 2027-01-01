@@ -11,7 +11,7 @@ import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import { BUDGETS } from "../src/platform/rate-limits";
 import { validZone } from "../src/platform/time-zones";
 import worker from "../src/index";
-import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, setDaily, setSetting, tokenOf } from "./helpers";
+import { addDailyGame, addEntity, aliasIdOf, count, countingDb, db, makePlayer, newToken, playCountOf, setDaily, setSetting, tokenOf } from "./helpers";
 
 const SECRET = "test-daily-secret";
 const dailyEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -106,6 +106,8 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   await db.prepare("DELETE FROM entry_reviews").run();
+  // The tests share the names: each reveal ranks by what players found in that test alone.
+  await db.prepare("UPDATE entity_aliases SET play_count = 0 WHERE play_count > 0").run();
 });
 
 describe("before a game", () => {
@@ -213,6 +215,20 @@ describe("an entry", () => {
     expect((await enter(as, "Bruce Banner")).body).toMatchObject({ result: "already_found", alias: "Bruce Banner" });
     const answer = await db.prepare("SELECT entity_id, alias_id, entry FROM daily_answers WHERE player_id = ?").bind(player.id).first();
     expect(answer).toEqual({ entity_id: entityIds["Bruce Banner"], alias_id: await aliasIdOf(entityIds["Bruce Banner"]!, "Bob Banner", INITIALS), entry: "Bob Banner" });
+  });
+
+  it("counts a find by the alias it matched, once per game: another player's game counts it again", async () => {
+    const bruceBanner = entityIds["Bruce Banner"]!;
+    const playCounts = async () => [await playCountOf(bruceBanner, "Bob Banner", INITIALS), await playCountOf(bruceBanner, "Bruce Banner", INITIALS)];
+    const [bobBefore, bruceBefore] = await playCounts();
+    const first = await newPlayer();
+    await started(first.as);
+    for (const text of ["Bob Banner", "bob banner", "Bruce Banner"]) await enter(first.as, text);
+    expect(await playCounts()).toEqual([bobBefore! + 1, bruceBefore]);
+    const second = await newPlayer();
+    await started(second.as);
+    await enter(second.as, "Bob Banner");
+    expect(await playCounts()).toEqual([bobBefore! + 2, bruceBefore]);
   });
 
   it("that is misspelt is offered its correction, the start having loaded the spellings, and credited when the label is sent", async () => {
@@ -666,7 +682,7 @@ describe("the rate limit", { retry: 1 }, () => {
 });
 
 describe("the write budget", () => {
-  it("is a few rows per game: a start, and two per entity named", async () => {
+  it("is a few rows per game: a start, and three per entity named", async () => {
     const { db: counted, trips } = countingDb(db);
     const { player, as } = await newPlayer();
     // A zone stored already, as a player who has opened the app has: storing a first zone writes rows once.
@@ -686,8 +702,8 @@ describe("the write budget", () => {
         await today(as_);
       }),
     };
-    // The start: the game's row and its place in daily_games_daily_date; a name: its row and its place in
-    // daily_answers_daily_date. Nothing is written when the game is over.
-    expect(cost).toEqual({ start: 2, named: 2, namedAgain: 0, over: 0 });
+    // The start: the game's row and its place in daily_games_daily_date; a name: its row, its place in
+    // daily_answers_daily_date, and its alias's play count. Nothing is written when the game is over.
+    expect(cost).toEqual({ start: 2, named: 3, namedAgain: 0, over: 0 });
   });
 });

@@ -53,8 +53,10 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   await expect(yourNames.getByRole("listitem")).toHaveText([toFind], { timeout: GAME_OVER_TIMEOUT_MS });
   await expect(page.getByText("1 name", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "What you named" })).toHaveText(classCountLabel(toFindClass, 1));
-  const firstMissed = page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first();
-  await expect(firstMissed).toHaveText(bestKnownOther);
+  // Names other games here found come first (#343), and other tests may have played these initials: the best known
+  // is listed, not always first.
+  const bestKnownMissed = page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").filter({ hasText: bestKnownOther });
+  await expect(bestKnownMissed).toHaveText(bestKnownOther);
   // The count and the missed names fit a phone's screen, with no scrolling.
   await expect(page.getByText("1 name", { exact: true })).toBeInViewport();
   await expect(page.getByRole("heading", { name: "Famous ones you missed" })).toBeInViewport();
@@ -63,9 +65,9 @@ test("Solo: a timed game on random initials, then the reveal and a report from i
   await yourNames.getByRole("button", { name: `Details: ${toFind}`, exact: true }).click();
   await expect(yourNames.getByRole("button", { name: `Shouldn't count: ${toFind}` })).toBeEnabled();
   // Its details open from the server when tapped: the dev seed knows only its name and its Wikidata item so far.
-  await firstMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true }).click();
-  await expect(firstMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true })).toHaveAttribute("aria-expanded", "true");
-  await expect(firstMissed.getByRole("link", { name: "Read on Wikipedia" })).toHaveAttribute("href", /^https:\/\/www\.wikidata\.org\/wiki\/Special:GoToLinkedPage\/enwiki\/Q\d+$/);
+  await bestKnownMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true }).click();
+  await expect(bestKnownMissed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(bestKnownMissed.getByRole("link", { name: "Read on Wikipedia" })).toHaveAttribute("href", /^https:\/\/www\.wikidata\.org\/wiki\/Special:GoToLinkedPage\/enwiki\/Q\d+$/);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
   await expect(didNotCount.getByRole("listitem")).toHaveText([NOT_A_NAME]);
   await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
