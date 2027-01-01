@@ -290,6 +290,7 @@ export const dailyAnswers = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.player_id, t.daily_date, t.entity_id] }),
     check("daily_answers_entry", sql`length(entry) BETWEEN 1 AND 80`),
+    index("daily_answers_daily_date").on(t.daily_date, t.entity_id, t.alias_id),
     foreignKey({ columns: [t.player_id, t.daily_date], foreignColumns: [dailyGames.player_id, dailyGames.daily_date] }).onDelete("cascade"),
     foreignKey({ columns: [t.alias_id, t.entity_id], foreignColumns: [entityAliases.id, entityAliases.entity_id] }).onDelete("restrict"),
   ],

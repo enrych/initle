@@ -1,4 +1,4 @@
-// The Daily's global board at 10,000 games of one date (#192, #272): a game's score is its count of daily_answers of
+// The Daily's global board, and the names others found (#321), at 10,000 games of one date (#192, #272): a game's score is its count of daily_answers of
 // live entities, counted per read, so the top reads every game of the date and its answers, off their indexes, never a
 // scan of other dates; the cached board makes that a read every 10 s, not per view. Rows read, not time, is asserted:
 // it is the same on any machine. The plans and costs are printed for the PR.
@@ -6,8 +6,11 @@ import { DAILY_LENGTH_MS, dateDay } from "@initle/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { forgetBoards, globalBoard } from "../src/daily/boards";
 import { DAILY_BOARDS } from "../src/daily/boards-repo";
+import { DAILY_GAMES } from "../src/daily/games-repo";
+import { FAMOUS_MISSED_MAX } from "../src/names/famous-missed";
 import type { Player } from "../src/players/player";
 import { addEntity, aliasIdOf, countingDb, db, explain, orm, rowsRead, sqlOf } from "./helpers";
+import { database } from "@initle/db/d1";
 
 const GAMES = 10_000;
 /** Entities under the Daily's initials: the best game names them all. */
@@ -28,6 +31,12 @@ const READS_PER_ROW = 3;
  * off their indexes: a little over two rows per answer.
  */
 const READS_PER_SCORED_ROW = 2.5;
+
+/**
+ * The names others found read each answer of the date once, then a few rows per name found that date: its counts by
+ * alias, their ranks, its entity, alias and class.
+ */
+const READS_PER_NAME_FOUND = 15;
 
 /** The k-th game's score: falls with k, while its start rises, so the k-th game is k+1st on the board. */
 const scoreOf = (k: number) => ENTITIES - Math.floor((k * ENTITIES) / GAMES);
@@ -110,5 +119,24 @@ describe(`the Daily's global board at ${GAMES.toLocaleString("en")} games`, () =
     console.log(`Daily board views at ${GAMES} games: cold (place 5000) ${cold.rowsRead} rows read; a place in the top 0; the top again after 10 s ${refresh}`);
     expect(refresh).toBeLessThanOrEqual(READS_PER_SCORED_ROW * (GAMES + answers) + GAMES + READS_PER_ROW);
     vi.useRealTimers();
+  });
+});
+
+describe(`the names others found at ${GAMES.toLocaleString("en")} games`, () => {
+  it("reads the date's answers off their index, each once, in one trip", async () => {
+    const statements: string[] = [];
+    const recording = { prepare: (query: string) => (statements.push(query), db.prepare(query)), batch: db.batch.bind(db) } as unknown as D1Database;
+    const { db: counted, trips } = countingDb(recording);
+    const listed = await DAILY_GAMES.othersFound(database(counted), { playerId: FIRST_ID + GAMES - 1, day: TODAY }, FAMOUS_MISSED_MAX);
+    const plan = (await explain(statements[0]!)).join("; ");
+    console.log(`Names others found at ${GAMES} games, ${answers} answers: ${trips.rowsRead} rows read; ${plan}`);
+
+    expect(listed).toHaveLength(FAMOUS_MISSED_MAX);
+    const counts = listed.map((name) => name.foundBy);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+    expect(trips.n).toBe(1);
+    expect(plan).toMatch(/USING COVERING INDEX daily_answers_daily_date \(daily_date=\?\)/);
+    expect(plan).not.toMatch(/SCAN daily_answers\b/);
+    expect(trips.rowsRead).toBeLessThanOrEqual(answers + READS_PER_NAME_FOUND * ENTITIES);
   });
 });

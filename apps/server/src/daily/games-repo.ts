@@ -1,5 +1,5 @@
 // Players' games of the Daily and the entities named in them (daily_games, daily_answers).
-import { dayDate } from "@initle/core";
+import { type FoundByOthers, dayDate } from "@initle/core";
 import { QueryBuilder, and, dailies, dailyAnswers, dailyGames, entityAliases, entityClasses, eq, initials, liveEntities, players, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { ENTITY_CLASS_COLUMN } from "../names/entity-queries";
@@ -58,6 +58,12 @@ export const DAILY_GAMES = {
       .innerJoin(entityClasses, eq(entityClasses.id, liveEntities.class_id))
       .where(isGame(dailyAnswers, key))
       .orderBy(dailyAnswers.created_at, dailyAnswers.entity_id),
+  /**
+   * The live entities other players named in the key's Daily and its player didn't, at most `max`: most found first
+   * (then best known), each by the alias most of its finders' entries matched, with how many found it. One read of
+   * the date's answers off daily_answers_daily_date, grouped there.
+   */
+  othersFound: (orm: Database, key: GameKey, max: number) => orm.all<FoundByOthers>(othersFoundSql(key, max)),
   /** The Daily's initials of the key's day with when the player started it: a list of 0 rows (no Daily yet) or 1. */
   withDaily: (orm: Database, key: GameKey) =>
     orm
@@ -67,3 +73,21 @@ export const DAILY_GAMES = {
       .leftJoin(dailyGames, and(eq(dailyGames.daily_date, dailies.daily_date), eq(dailyGames.player_id, key.playerId)))
       .where(eq(dailies.daily_date, dayDate(key.day))),
 };
+
+/** The player's own names are left out after the grouping: left out before it, each of the date's answers is probed, doubling the rows read. */
+function othersFoundSql(key: GameKey, max: number) {
+  const date = dayDate(key.day);
+  return sql`WITH typed AS (
+      SELECT entity_id, alias_id, COUNT(*) AS typed_by FROM ${dailyAnswers} WHERE daily_date = ${date} GROUP BY entity_id, alias_id
+    ),
+    counted AS (
+      SELECT entity_id, alias_id, SUM(typed_by) OVER (PARTITION BY entity_id) AS found_by,
+        ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY typed_by DESC, alias_id) AS place
+      FROM typed
+    )
+    SELECT counted.entity_id AS entityId, a.alias, c.name AS entityClass, counted.found_by AS foundBy
+    FROM counted JOIN ${liveEntities} e ON e.id = counted.entity_id JOIN ${entityAliases} a ON a.id = counted.alias_id JOIN ${entityClasses} c ON c.id = e.class_id
+    WHERE counted.place = 1 AND counted.entity_id NOT IN (SELECT entity_id FROM ${dailyAnswers} WHERE player_id = ${key.playerId} AND daily_date = ${date})
+    ORDER BY counted.found_by DESC, e.wikipedia_views DESC, e.id
+    LIMIT ${max}`;
+}

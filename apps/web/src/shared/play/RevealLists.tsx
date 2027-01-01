@@ -1,4 +1,4 @@
-import type { FoundEntity, NamedEntity } from "@initle/core/client";
+import type { FoundByOthers, FoundEntity, NamedEntity } from "@initle/core/client";
 import { type ReactNode, useState } from "react";
 import { cn } from "../ui/cn";
 import { ClassSummary } from "./ClassSummary";
@@ -26,6 +26,8 @@ export function RevealColumns({ result, names }: { result: ReactNode; names: Rea
 type Props = {
   found: FoundEntity[];
   notCounted: NotCountedEntry[];
+  /** The names other players of the same game found and this one didn't: the Daily's only. */
+  othersFound?: FoundByOthers[];
   /** The best-known names the player didn't find. */
   missed: NamedEntity[];
   /** Sends the report an entry's receipt names to the game's review queue; rejects when it wasn't queued. */
@@ -34,10 +36,11 @@ type Props = {
 
 /**
  * A finished game's lists, as chips so a typical game fits a phone's screen: what kinds of things the player named,
- * their names, the famous names they missed, and their entries that didn't count. Reports are made here and nowhere
+ * their names, the names others found and how many of them did, the famous names they missed, and their entries that
+ * didn't count. Reports are made here and nowhere
  * else, from a chip's details: "Shouldn't count" on a name, "Should count" on an entry.
  */
-export function RevealLists({ found, notCounted, missed, onReport }: Props) {
+export function RevealLists({ found, notCounted, othersFound = [], missed, onReport }: Props) {
   return (
     <div className="space-y-4">
       <ClassSummary names={found} />
@@ -49,6 +52,13 @@ export function RevealLists({ found, notCounted, missed, onReport }: Props) {
           </RevealNameChip>
         ))}
       </RevealList>
+      {othersFound.length > 0 && (
+        <RevealList title="Others found">
+          {othersFound.map((name) => (
+            <RevealNameChip key={name.entityId} name={name} badge={<span className="shrink-0 pr-2.5 text-xs font-bold text-muted tabular-nums">found by {name.foundBy}</span>} />
+          ))}
+        </RevealList>
+      )}
       {missed.length > 0 && (
         <RevealList title="Famous ones you missed">
           {missed.map((name) => (

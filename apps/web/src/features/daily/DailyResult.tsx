@@ -64,7 +64,7 @@ export function DailyResultView({ result }: { result: DailyResult }) {
         }
         names={
           <>
-            <RevealLists found={result.found} notCounted={notCounted} missed={result.missed} onReport={(receipt) => reportDailyEntry({ day: result.day, receipt })} />
+            <RevealLists found={result.found} notCounted={notCounted} othersFound={result.othersFound} missed={result.missed} onReport={(receipt) => reportDailyEntry({ day: result.day, receipt })} />
             <NextDaily />
           </>
         }

@@ -1,10 +1,11 @@
 // The Daily (#192, #309): today's initials from the dev seed, one go against the clock (a correction accepted with Enter, a
-// name, a non-name), then the reveal with a report, the share text, and the streak the game kept; another device of
-// the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
+// name, a non-name), then the reveal with a report, the names another player found (#321), the share text, and the
+// streak the game kept; another device of the player shows the same result and streak. The test Workers' game timers run TIME_SCALE times faster, so the 90 s
 // game lasts 18. What the server enforces (one attempt, the window, each name once, the streak once) is tested on the
 // server (apps/server/test/daily.test.ts).
 import { dayNumber } from "@initle/core";
 import type { Page } from "@playwright/test";
+import { createPlayer, okBody } from "../support/api";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { NOT_A_NAME, pickNames, readPlayableAliases } from "../support/seeded-names";
@@ -35,6 +36,10 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   const spaced = (await board.getAttribute("aria-label"))!;
   const { toFind, misspelt, bestKnownOther } = pickNames(aliases, spaced.replaceAll(" ", ""));
   const input = page.getByRole("textbox", { name: `A name that fits ${spaced}` });
+  // Another player's game of today, with the best-known name the player won't find.
+  const other = await createPlayer(baseURL!, "Other player");
+  okBody(await other.api.post("/api/daily/games"), "starting another player's Daily");
+  expect(okBody(await other.api.post("/api/daily/entries", { day: DAY, text: bestKnownOther }), "another player's entry")).toMatchObject({ result: "accepted" });
   const newestEntry = page.getByRole("list", { name: "Your entries" }).getByRole("listitem").first();
 
   // One letter too many: a slip the server corrects, and Enter again accepts.
@@ -52,7 +57,12 @@ test("the Daily: one go on today's initials, the reveal, the share text, and the
   await shot(page, "daily-play", 300);
 
   await expect(yourNames(page)).toHaveText([toFind], { timeout: GAME_OVER_TIMEOUT_MS });
-  await expect(page.getByRole("region", { name: "Famous ones you missed" }).getByRole("listitem").first()).toHaveText(bestKnownOther);
+  // What others found comes first, with how many found it, and isn't listed again as missed.
+  const othersFound = page.getByRole("region", { name: "Others found" }).getByRole("listitem");
+  await expect(othersFound).toHaveText([`${bestKnownOther}found by 1`]);
+  const missed = page.getByRole("region", { name: "Famous ones you missed" });
+  await expect(missed.getByRole("listitem").first()).toBeVisible();
+  await expect(missed.getByRole("button", { name: `Details: ${bestKnownOther}`, exact: true })).toHaveCount(0);
   const didNotCount = page.getByRole("region", { name: "Didn't count" });
   await didNotCount.getByRole("button", { name: `Details: ${NOT_A_NAME}` }).click();
   await didNotCount.getByRole("button", { name: `Should count: ${NOT_A_NAME}` }).click();

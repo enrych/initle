@@ -223,11 +223,15 @@ export type FoundEntity = NamedEntity & { receipt: string };
  */
 export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[] };
 
+/** A name other players found in a Daily: `foundBy`, how many of them. Never who. */
+export type FoundByOthers = NamedEntity & { foundBy: number };
+
 /**
- * A Daily once it is over: the names found (oldest first), the well-known ones missed (most famous first), and the
- * player's streak and best streak after it.
+ * A Daily once it is over: the names found (oldest first), the names other players found that this one didn't (most
+ * found first, by the alias most of them typed), the well-known ones missed besides (most famous first), and the
+ * player's streak and best streak after it. `othersFound` and `missed` together list at most 10 names, none twice.
  */
-export type DailyResult = { day: number; initials: string; found: FoundEntity[]; missed: NamedEntity[]; streak: number; best: number };
+export type DailyResult = { day: number; initials: string; found: FoundEntity[]; othersFound: FoundByOthers[]; missed: NamedEntity[]; streak: number; best: number };
 
 /**
  * GET /api/daily, and POST /api/daily/games (which starts the game, or answers the one already started): the Daily
