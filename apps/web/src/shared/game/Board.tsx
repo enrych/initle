@@ -4,7 +4,7 @@ import { spacedInitials } from "./initials";
 
 type Size = "sm" | "md" | "lg" | "xl";
 
-const MAX_CELL_REM: Record<Size, number> = { sm: 1.5, md: 2.5, lg: 6.5, xl: 8 };
+const MAX_CELL_REM: Record<Size, number> = { sm: 1.5, md: 2.5, lg: 6.5, xl: 6.5 };
 const GAP_PX: Record<Size, number> = { sm: 6, md: 8, lg: 16, xl: 16 };
 /** The hero board (xl) stops short of a phone's full width, so the tiles never crowd the screen's edges. */
 const BOARD_WIDTH: Record<Size, string> = { sm: "", md: "", lg: "", xl: "mx-auto max-w-72 md:max-w-none" };

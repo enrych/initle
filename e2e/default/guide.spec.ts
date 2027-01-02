@@ -2,7 +2,7 @@
 // Daily and the other games) over the Daily's and Solo's start screens and a room's lobby, once per device, closable
 // at any slide, never touching the Daily unless its own Start is pressed; watched again from How to play.
 import type { Page } from "@playwright/test";
-import { GAME_EXAMPLE, GAME_RULE, NAME_KINDS } from "../../apps/web/src/shared/game/example";
+import { GAME_EXAMPLE, GAME_RULE_IN_FULL, NAME_KINDS } from "../../apps/web/src/shared/game/example";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { openPlayWithFriends } from "../support/home";
@@ -24,7 +24,7 @@ async function readSlides(page: Page, shot: (page: Page, name: string, settleMs?
   await shot(page, `${name}-1-how-to-play-playing`, 600);
   await expect(demoLine(notCounted.text)).toHaveText(`${notCounted.text}✗${notCounted.why}`);
   await expect(guide(page).getByRole("figure")).toHaveAccessibleName(new RegExp(`${notCounted.text}: not counted, ${notCounted.why}`));
-  await expect(guide(page)).toContainText(GAME_RULE);
+  await expect(guide(page)).toContainText(GAME_RULE_IN_FULL);
   await shot(page, `${name}-1-how-to-play`, 300);
   await guide(page).getByRole("button", { name: "Next" }).focus();
   await page.keyboard.press("Enter");

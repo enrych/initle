@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "../ui/cn";
-import { Button, Chip, Modal } from "../ui/ui";
-import { GAME_RULE, NAME_KINDS } from "./example";
+import { Button, Modal } from "../ui/ui";
+import { GAME_RULE_IN_FULL } from "./example";
 import { GameDemo } from "./GameDemo";
+import { NameKindChips } from "./NameKindChips";
 
 type Props = {
   open: boolean;
@@ -73,7 +74,7 @@ function PlaySlide() {
   return (
     <div className="space-y-4">
       <GameDemo />
-      <p className="text-center text-lg font-bold text-balance">{GAME_RULE}</p>
+      <p className="text-center text-lg font-bold text-balance">{GAME_RULE_IN_FULL}</p>
     </div>
   );
 }
@@ -94,17 +95,6 @@ function WhatCountsSlide() {
   );
 }
 
-function NameKindChips() {
-  return (
-    <ul className="flex flex-wrap justify-center gap-2" aria-label="Names that count">
-      {Object.values(NAME_KINDS).map(({ emoji, label }) => (
-        <li key={label}>
-          <Chip icon={emoji}>{label}</Chip>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function EveryDaySlide({ loadDailySeconds }: SlideProps) {
   const dailySeconds = useDailySeconds(loadDailySeconds);

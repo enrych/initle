@@ -40,9 +40,15 @@ export function Button({
 export const CTA_WIDTH = "mx-auto w-full max-w-80 md:max-w-md";
 
 /** A small rounded label: a fact about a game, or a name that counts. `icon` leads it, hidden from screen readers. */
-export function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+/** A labelled pill. `size` "sm": a compact one, for a row of many. */
+export function Chip({ icon, size, children }: { icon: ReactNode; size?: "sm"; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-outline bg-surface-2 px-3 py-1 text-sm font-extrabold md:text-base">
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full border-2 border-outline bg-surface-2 font-extrabold",
+        size === "sm" ? "gap-1 px-2 py-0.5 text-xs" : "gap-1.5 px-3 py-1 text-sm md:text-base",
+      )}
+    >
       <span aria-hidden>{icon}</span>
       {children}
     </span>

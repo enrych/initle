@@ -1,5 +1,7 @@
-/** The game in one line, as Home and the guide state it. */
-export const GAME_RULE = "Name anything with a name that fits the initials: famous people, films, songs, shows, places, brands…";
+/** The game in one line, as Home's headline states it. */
+export const GAME_RULE = "Name anything with a name that fits the initials";
+/** The game's rule with the kinds of names that count, as the guide states it. */
+export const GAME_RULE_IN_FULL = `${GAME_RULE}: famous people, films, songs, shows, places, brands…`;
 
 /** The kinds of names that count, as the guide shows them: each its mark and its label. */
 export const NAME_KINDS = {

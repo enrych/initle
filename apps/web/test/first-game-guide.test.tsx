@@ -9,7 +9,7 @@ import { RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDailySeconds, loadDailyToday, startDailyGame } from "../src/features/daily/daily-api";
 import { DailyPage } from "../src/features/daily/Daily";
-import { GAME_RULE, NAME_KINDS } from "../src/shared/game/example";
+import { GAME_RULE_IN_FULL, NAME_KINDS } from "../src/shared/game/example";
 import { DEMO_ENTRIES, DEMO_LENGTH_MS, GameDemo, demoFrameAt } from "../src/shared/game/GameDemo";
 
 vi.mock("../src/features/daily/daily-api", () => ({
@@ -61,7 +61,7 @@ describe("the guide on the Daily's start screen", () => {
 
   it("states the game's rule under the game playing itself, then leads what counts with the kinds of names", async () => {
     await openDaily();
-    expect(guide()?.textContent).toContain(GAME_RULE);
+    expect(guide()?.textContent).toContain(GAME_RULE_IN_FULL);
     await click("Next");
     const kinds = [...guide()!.querySelectorAll('ul[aria-label="Names that count"] li')].map((chip) => chip.textContent);
     expect(kinds).toEqual(Object.values(NAME_KINDS).map(({ emoji, label }) => `${emoji}${label}`));
