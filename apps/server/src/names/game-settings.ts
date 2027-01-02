@@ -62,8 +62,8 @@ const GameSettings = GameSettingValues.superRefine((values, ctx) => {
 /** Initials with `min` to `max` well-known entities under them, both included; max null: no maximum. */
 export type WellKnownRange = { min: number; max: number | null };
 
-/** Initials are playable with a count of entities of `minViews` views or more with a live alias under them in any of `ranges`. */
-export type PlayableBar = { minViews: number; ranges: WellKnownRange[] };
+/** Initials are playable with their well_known_count (the entities of well_known_min_views views or more with a live alias under them) in any of `ranges`. */
+export type PlayableBar = { ranges: WellKnownRange[] };
 
 const SETTING_NAMES = GameSettingValues.keyof().options;
 
@@ -86,7 +86,6 @@ export const settingValueSql = (name: keyof GameSettings) => sql`(SELECT ${setti
 
 /** What makes initials playable at any of `levels`: a room's or Solo's pick, or a Daily's. */
 export const levelsPlayableBar = (values: GameSettings, levels: readonly DifficultyLevel[]): PlayableBar => ({
-  minViews: values.well_known_min_views,
   ranges: levels.map((level) => wellKnownRangeOf(values, level)),
 });
 

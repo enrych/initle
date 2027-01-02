@@ -61,7 +61,7 @@ describe("the settings", () => {
       vi.setSystemTime(NOW + SETTINGS_TTL_MS - 1);
       expect(levelsPlayableBar(await loadGameSettings(orm), ["impossible"])).toEqual(before);
       vi.setSystemTime(NOW + SETTINGS_TTL_MS);
-      expect(levelsPlayableBar(await loadGameSettings(orm), ["impossible"])).toEqual({ minViews: before.minViews, ranges: [{ min: 8, max: 14 }] });
+      expect(levelsPlayableBar(await loadGameSettings(orm), ["impossible"])).toEqual({ ranges: [{ min: 8, max: 14 }] });
     } finally {
       await setSetting("level_impossible_min_well_known", before.ranges[0]!.min);
     }

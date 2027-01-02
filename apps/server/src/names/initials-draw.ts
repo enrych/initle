@@ -1,6 +1,6 @@
 // A game's initials, drawn at random from the playable ones (game-settings.ts) as they are at the draw: a Daily's at
 // its day's levels, and a room's rounds' and Solo's at the levels picked.
-import { DIFFICULTY_LEVELS, type DifficultyLevel, NO_INITIALS_YET, type RandomSource, TOO_FEW_AT_LEVELS, cryptoRandom, dayDate, earliestDayInUse } from "@initle/core";
+import { DIFFICULTY_LEVELS, type DifficultyLevel, NO_INITIALS_YET, type RandomSource, TOO_FEW_AT_LEVELS, cryptoRandom, dayDate, earliestDayInUse, pick, pickDifferent } from "@initle/core";
 import { type Database, database } from "@initle/db/d1";
 import { ENTITY_QUERIES } from "./entity-queries";
 import { dailyPlayableBarOn, levelsPlayableBar, loadGameSettings } from "./game-settings";
@@ -16,13 +16,9 @@ type NotDrawnReason = "not-ready" | "too-few-at-levels";
 /** What a player is told for a draw that found too few. */
 export const NOT_DRAWN_MESSAGES: Record<NotDrawnReason, string> = { "not-ready": NO_INITIALS_YET, "too-few-at-levels": TOO_FEW_AT_LEVELS };
 
-/** The letters initials are written with (core's initialsReadings()). */
-const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
-
 /**
- * The most letters drawn initials have: a draw reads every string up to it, 18,278 up to three letters and 475,254 up
- * to four. In production (January 2027) 130 initials of four letters or more have 5 well-known entities or more, all
- * but one fewer than 15; none is drawn.
+ * The most letters drawn initials have. In production (January 2027) 130 initials of four letters or more have 5
+ * well-known entities or more, all but one fewer than 15; none is drawn.
  */
 export const MAX_DRAWN_LETTERS = 3;
 
@@ -31,32 +27,15 @@ export const MAX_DRAWN_LETTERS = 3;
  * likely. Never a Daily's initials from the earliest date in use on: a game's reveal would show that Daily's entities
  * before it is played.
  *
- * The draw looks at every string up to MAX_DRAWN_LETTERS in a random order, each looked up by its text: in production
- * 1 in 4 is playable at some level and 1 in 86 is easy, where 1 in 147 initials ids is playable, and one-letter
- * initials are 26 of 664k ids.
+ * The draw reads every initials playable at the levels, off their stored counts: in production about 4,500 at every
+ * level, 212 easy.
  */
 export async function drawInitials(db: D1Database, count: number, levels: readonly DifficultyLevel[], now: number, random: RandomSource = cryptoRandom): Promise<InitialsDraw> {
   const orm = database(db);
   const bar = levelsPlayableBar(await loadGameSettings(orm), levels);
-  const drawn = await ENTITY_QUERIES.playableNotDailyFrom(orm, shuffledInitials(random), bar, count, dayDate(earliestDayInUse(now)));
-  if (drawn.length === count) return { result: "drawn", initials: drawn.map((row) => row.initials) };
-  return levels.length === DIFFICULTY_LEVELS.length ? { result: "not-ready" } : { result: "too-few-at-levels" };
-}
-
-/** Every string of capital letters up to MAX_DRAWN_LETTERS, in a random order (a Fisher–Yates shuffle). */
-function shuffledInitials(random: RandomSource): string[] {
-  const texts = Array.from({ length: MAX_DRAWN_LETTERS }, (_, k) => stringsOfLength(k + 1)).flat();
-  for (let place = texts.length - 1; place > 0; place--) {
-    const pick = Math.floor(random() * (place + 1));
-    [texts[place], texts[pick]] = [texts[pick]!, texts[place]!];
-  }
-  return texts;
-}
-
-function stringsOfLength(length: number): string[] {
-  let strings = [""];
-  for (let letter = 0; letter < length; letter++) strings = strings.flatMap((start) => ALPHABET.map((next) => start + next));
-  return strings;
+  const playable = await ENTITY_QUERIES.playableNotDailyFrom(orm, bar, MAX_DRAWN_LETTERS, dayDate(earliestDayInUse(now)));
+  if (playable.length < count) return levels.length === DIFFICULTY_LEVELS.length ? { result: "not-ready" } : { result: "too-few-at-levels" };
+  return { result: "drawn", initials: pickDifferent(playable, count, random).map((row) => row.initials) };
 }
 
 /**
@@ -74,14 +53,13 @@ export async function findOrDrawDaily(db: D1Database, date: string, random: Rand
 }
 
 /**
- * Initials of the date's levels never a Daily, or once every one has been, any of them. The strings are read as a
- * game's draw reads them: in production the easy day's are 1 in 86 of them, a hard day's (medium and hard) 1 in 19.
+ * Initials of the date's levels never a Daily, or once every one has been, any of them. Each read as a game's draw
+ * reads them: in production the easy day's are 212, a hard day's (medium and hard) about 1,000.
  */
 async function drawDailyInitials(orm: Database, date: string, random: RandomSource) {
   const bar = dailyPlayableBarOn(await loadGameSettings(orm), date);
-  const drawOrder = shuffledInitials(random);
-  const [neverDaily] = await ENTITY_QUERIES.playableNeverDaily(orm, drawOrder, bar, 1);
-  if (neverDaily) return neverDaily;
-  const [any] = await ENTITY_QUERIES.playable(orm, drawOrder, bar, 1);
-  return any ?? null;
+  const neverDaily = await ENTITY_QUERIES.playableNeverDaily(orm, bar, MAX_DRAWN_LETTERS);
+  if (neverDaily.length > 0) return pick(neverDaily, random);
+  const any = await ENTITY_QUERIES.playable(orm, bar, MAX_DRAWN_LETTERS);
+  return any.length > 0 ? pick(any, random) : null;
 }

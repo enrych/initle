@@ -15,6 +15,7 @@ import {
   hmacVerify,
   parseJson,
   pick,
+  pickDifferent,
   randomBytes,
   randomHex,
   randomString,
@@ -126,6 +127,15 @@ describe("random", () => {
     expect(pick(["a", "b", "c"], () => 0)).toBe("a");
     expect(pick(["a", "b", "c"], () => 0.5)).toBe("b");
     expect(pick(["a", "b", "c"], () => 0.999)).toBe("c");
+  });
+
+  it("pickDifferent draws different elements from the source it's given, at most the whole list, leaving the list as it was", () => {
+    const list = ["a", "b", "c", "d"];
+    expect(pickDifferent(list, 2, () => 0)).toEqual(["a", "d"]);
+    expect(pickDifferent(list, 3, () => 0.999)).toEqual(["d", "c", "b"]);
+    expect(pickDifferent(list, 9, () => 0.5).sort()).toEqual(list);
+    expect(pickDifferent(list, 0, () => 0)).toEqual([]);
+    expect(list).toEqual(["a", "b", "c", "d"]);
   });
 });
 

@@ -104,6 +104,14 @@ describe("a game's draw", () => {
     expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toMatchObject({ result: "drawn", initials: expect.arrayContaining(["MP"]) });
   });
 
+  it("draws by the initials' stored count alone, never counting their aliases", async () => {
+    await db.prepare("INSERT INTO initials (initials, well_known_count) VALUES ('NO', ?)").bind(MIN_WELL_KNOWN).run();
+    await db.prepare("UPDATE initials SET well_known_count = 0 WHERE initials = 'AB'").run();
+    const drawnEver = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) for (const one of await drawn(PLAYABLE.length, seededRandom(seed))) drawnEver.add(one);
+    expect([...drawnEver].sort()).toEqual(["CD", "EF", "GH", "NO"]);
+  });
+
   it("follows the settings as they are at the draw", async () => {
     await addEntitiesFitting("IJ", MIN_WELL_KNOWN, OBSCURE);
     expect(await drawInitials(db, PLAYABLE.length + 1, DIFFICULTY_LEVELS, NOW)).toEqual({ result: "not-ready" });

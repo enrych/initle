@@ -3,6 +3,8 @@
 // never applied to production, which the full import fills.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { recountWellKnownSql, sql } from "@initle/db";
+import { statement } from "../sql-literals";
 import { type BuiltName, readBuiltNames } from "./build";
 import { entitiesSql } from "./entities-sql";
 import { ALLOWED_WIKIDATA_CLASSES } from "./name-wikidata-classes";
@@ -35,5 +37,6 @@ function seedSql(names: readonly BuiltName[]): string {
     // apps/server/scripts/seed-names.mjs reads this line: a dev database with more entities holds a full import.
     `-- Entities: ${names.length}`,
   ];
-  return [...header, ...entitiesSql(names)].join("\n") + "\n";
+  // The seed's entities are all there is in a dev or test database: every initials is recounted.
+  return [...header, ...entitiesSql(names), statement(recountWellKnownSql(sql`true`))].join("\n") + "\n";
 }

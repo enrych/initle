@@ -2,7 +2,7 @@
 // are read only through live_entity_aliases, the one definition of an alias that counts. test/names-scale.test.ts
 // checks the plans.
 import type { NamedEntity, TypoCandidate } from "@initle/core";
-import { QueryBuilder, type SQL, and, dailies, desc, entities, entityAliases, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, ne, notExists, or, sql } from "@initle/db";
+import { QueryBuilder, type SQL, and, between, dailies, desc, entities, entityAliases, entityClasses, eq, gte, initials, isNull, liveEntities, liveEntityAliases, lte, ne, notExists, or, sql } from "@initle/db";
 import type { Database } from "@initle/db/d1";
 import { type PlayableBar, type WellKnownRange, settingValueSql } from "./game-settings";
 
@@ -56,16 +56,15 @@ export const ENTITY_QUERIES = {
    */
   bestAnswerClasses: (orm: Database, initialsText: string, pick: BestAnswerPick) => orm.all<{ entityClass: string }>(bestAnswerClassesSql(initialsIdOf(initialsText), pick)),
   /**
-   * Of the initials texts in `drawOrder`, in that order, the first `limit` that are playable by `bar` and never a Daily.
-   * Each is read off the unique index on its text, and none for a text that isn't one. The order is the draw: json_each
-   * is read first (CROSS JOIN), so the reads stop at the limit.
+   * Every initials of up to `maxLetters` letters playable by `bar` and never a Daily, read off initials_well_known_count
+   * (one range of it per range of the bar): no alias is read.
    */
-  playableNeverDaily: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number) => findPlayableAmong(orm, drawOrder, bar, limit, notExists(dailiesOfInitials())),
+  playableNeverDaily: (orm: Database, bar: PlayableBar, maxLetters: number) => findPlayable(orm, bar, maxLetters, notExists(dailiesOfInitials())),
   /** As playableNeverDaily, but also the initials of Dailies before `dailiesFrom`: Dailies already played. */
-  playableNotDailyFrom: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number, dailiesFrom: string) =>
-    findPlayableAmong(orm, drawOrder, bar, limit, notExists(dailiesOfInitials(gte(dailies.daily_date, dailiesFrom)))),
+  playableNotDailyFrom: (orm: Database, bar: PlayableBar, maxLetters: number, dailiesFrom: string) =>
+    findPlayable(orm, bar, maxLetters, notExists(dailiesOfInitials(gte(dailies.daily_date, dailiesFrom)))),
   /** As playableNeverDaily, whether a Daily before or not. */
-  playable: (orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number) => findPlayableAmong(orm, drawOrder, bar, limit),
+  playable: (orm: Database, bar: PlayableBar, maxLetters: number) => findPlayable(orm, bar, maxLetters),
   /** The Daily's initials of `date`: a list of 0 or 1. */
   dailyInitialsOf: (orm: Database, date: string) =>
     orm.select({ initials: initials.initials }).from(dailies).innerJoin(initials, eq(initials.id, dailies.initials_id)).where(eq(dailies.daily_date, date)),
@@ -125,26 +124,16 @@ const dailiesOfInitials = (andAlso?: SQL) =>
     .from(dailies)
     .where(and(eq(dailies.initials_id, initials.id), andAlso));
 
-/**
- * Initials playable by `bar`, counting their well-known entities only up to one past what its widest range needs, so
- * initials with many aliases cost no more than that. The count is read once, whatever the number of ranges.
- */
-function findPlayableAmong(orm: Database, drawOrder: readonly string[], bar: PlayableBar, limit: number, mayBeDrawn?: SQL) {
-  const wellKnownUnder = sql`(SELECT COUNT(*) AS n FROM (SELECT DISTINCT a.entity_id FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
-      WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${bar.minViews} LIMIT ${countedUpTo(bar.ranges)}))`;
-  const isPlayable = sql`(SELECT ${sql.join(bar.ranges.map(isCountIn), sql` OR `)} FROM ${wellKnownUnder})`;
+/** Initials playable by `bar` of up to `maxLetters` letters that `mayBeDrawn`, if given. */
+function findPlayable(orm: Database, bar: PlayableBar, maxLetters: number, mayBeDrawn?: SQL) {
   return orm
     .select({ id: initials.id, initials: initials.initials })
-    .from(sql`json_each(${JSON.stringify(drawOrder)}) drawn`)
-    .crossJoin(initials)
-    .where(and(sql`${initials.initials} = drawn.value`, mayBeDrawn, isPlayable))
-    .limit(limit);
+    .from(initials)
+    .where(and(or(...bar.ranges.map(isCountIn)), lte(sql`length(${initials.initials})`, maxLetters), mayBeDrawn));
 }
 
-/** How far a count must go to tell whether it is in any of `ranges`: one past the highest maximum, or the highest minimum of a range with none. */
-const countedUpTo = (ranges: readonly WellKnownRange[]): number => Math.max(...ranges.map((range) => (range.max === null ? range.min : range.max + 1)));
-
-const isCountIn = (range: WellKnownRange): SQL => (range.max === null ? sql`n >= ${range.min}` : sql`n BETWEEN ${range.min} AND ${range.max}`);
+const isCountIn = (range: WellKnownRange): SQL =>
+  range.max === null ? gte(initials.well_known_count, range.min) : between(initials.well_known_count, range.min, range.max);
 
 /**
  * The initials' live aliases of well-known entities, read off entity_aliases_live_match with each one's entity, best
