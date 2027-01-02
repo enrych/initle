@@ -1,12 +1,31 @@
-/** The game in one line, as Home states it. */
-export const GAME_RULE = "Name real things that fit the initials.";
+/** The game in one line, as Home and the guide state it. */
+export const GAME_RULE = "Name anything with a name that fits the initials: famous people, films, songs, shows, places, brands…";
+
+/** The kinds of names that count, as the guide shows them: each its mark and its label. */
+export const NAME_KINDS = {
+  people: { emoji: "👤", label: "People" },
+  films: { emoji: "🎬", label: "Films" },
+  songs: { emoji: "🎵", label: "Songs" },
+  shows: { emoji: "📺", label: "Shows" },
+  places: { emoji: "📍", label: "Places" },
+  brands: { emoji: "🏷️", label: "Brands" },
+  games: { emoji: "🎮", label: "Games" },
+} as const;
+export type NameKind = keyof typeof NAME_KINDS;
 
 /**
- * The initials the game is explained with, on Home and in How to play, names that count for them, and an entry that
- * fits them but doesn't count (an ordinary thing, not a name). Owner's call (#339): with only 5–14 well-known names
+ * The initials the game is explained with, on Home and in How to play, names that count for them with their kind, and an
+ * entry that fits them but doesn't count (an ordinary thing, not a name), with why. Owner's call (#339): with only 5–14 well-known names
  * they may be dealt at Impossible, one set in thousands, and that's accepted.
  */
-export const GAME_EXAMPLE = { initials: "GOT", names: ["Game of Thrones", "Ghost of Tsushima"], notCounted: "Glass of tea" } as const;
+export const GAME_EXAMPLE = {
+  initials: "GOT",
+  names: [
+    { text: "Game of Thrones", kind: "shows" },
+    { text: "Ghost of Tsushima", kind: "games" },
+  ],
+  notCounted: { text: "Glass of tea", why: "not a name" },
+} as const satisfies { initials: string; names: readonly { text: string; kind: NameKind }[]; notCounted: { text: string; why: string } };
 
 /** One entry typed for a set of initials: whether it counts, and the rule that decides it. */
 export type WorkedEntry = { text: string; counts: boolean; why: string };

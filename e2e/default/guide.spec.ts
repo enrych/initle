@@ -2,7 +2,7 @@
 // Daily and the other games) over the Daily's and Solo's start screens and a room's lobby, once per device, closable
 // at any slide, never touching the Daily unless its own Start is pressed; watched again from How to play.
 import type { Page } from "@playwright/test";
-import { GAME_EXAMPLE } from "../../apps/web/src/shared/game/example";
+import { GAME_EXAMPLE, GAME_RULE, NAME_KINDS } from "../../apps/web/src/shared/game/example";
 import { PHONE } from "../support/devices";
 import { expect, test } from "../support/fixtures";
 import { openPlayWithFriends } from "../support/home";
@@ -16,16 +16,22 @@ const guide = (page: Page) => page.getByRole("dialog");
 /** Goes through the three slides with the keyboard, a screenshot of each as `<name>-<slide>`. */
 async function readSlides(page: Page, shot: (page: Page, name: string, settleMs?: number) => Promise<void>, name: string) {
   await expect(guide(page)).toHaveAccessibleName("How to play");
-  // The game playing itself: each name listed as it counts, the entry that doesn't count last.
+  // The game playing itself: each name listed with its kind as it counts, the entry that doesn't count last with why.
   const demoLine = (text: string) => guide(page).locator("li", { hasText: text });
-  await expect(demoLine(GAME_EXAMPLE.names[0])).toHaveText(`${GAME_EXAMPLE.names[0]}✓`);
+  const [firstName] = GAME_EXAMPLE.names;
+  const { notCounted } = GAME_EXAMPLE;
+  await expect(demoLine(firstName.text)).toHaveText(`${firstName.text}${NAME_KINDS[firstName.kind].emoji}✓`);
   await shot(page, `${name}-1-how-to-play-playing`, 600);
-  await expect(demoLine(GAME_EXAMPLE.notCounted)).toHaveText(`${GAME_EXAMPLE.notCounted}not counted`);
-  await expect(guide(page).getByRole("figure")).toHaveAccessibleName(/Glass of tea: not counted/);
+  await expect(demoLine(notCounted.text)).toHaveText(`${notCounted.text}✗${notCounted.why}`);
+  await expect(guide(page).getByRole("figure")).toHaveAccessibleName(new RegExp(`${notCounted.text}: not counted, ${notCounted.why}`));
+  await expect(guide(page)).toContainText(GAME_RULE);
   await shot(page, `${name}-1-how-to-play`, 300);
   await guide(page).getByRole("button", { name: "Next" }).focus();
   await page.keyboard.press("Enter");
   await expect(guide(page)).toHaveAccessibleName("What counts");
+  // What counts leads with the kinds of names, each a chip a screen reader reads by its label.
+  const kinds = guide(page).getByRole("list", { name: "Names that count" }).getByRole("listitem");
+  await expect(kinds).toHaveText(Object.values(NAME_KINDS).map(({ label }) => new RegExp(label)));
   await shot(page, `${name}-2-what-counts`, 300);
   await page.keyboard.press("Enter");
   await expect(guide(page)).toHaveAccessibleName("Every day");

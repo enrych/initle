@@ -98,7 +98,7 @@ describe("Home's ways in", () => {
     showHome("Ana Lima");
     expect(container.querySelector("h1")!.textContent).toBe(GAME_RULE);
     const names = [...container.querySelectorAll("figure li")].map(readText);
-    expect(names).toEqual(GAME_EXAMPLE.names);
+    expect(names).toEqual(GAME_EXAMPLE.names.map(({ text }) => text));
   });
 
   it("shows when the next Daily's initials come, under the Daily", () => {

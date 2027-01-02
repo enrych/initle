@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { GameDemo } from "../src/shared/game/GameDemo";
 
-it("shows every entry at once, each as the play screen marks it, the newest first", async () => {
+it("shows every entry at once, the names marked with their kind and the entry that doesn't count with why, the newest first", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   MotionGlobalConfig.skipAnimations = true;
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduced-motion"), addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
@@ -15,6 +15,6 @@ it("shows every entry at once, each as the play screen marks it, the newest firs
   const root = createRoot(container);
   await act(async () => root.render(<GameDemo />));
   const lines = [...container.querySelectorAll("ol li")].map((line) => line.textContent);
-  expect(lines).toEqual(["Glass of teanot counted", "Ghost of Tsushima✓", "Game of Thrones✓"]);
+  expect(lines).toEqual(["Glass of tea✗not a name", "Ghost of Tsushima🎮✓", "Game of Thrones📺✓"]);
   act(() => root.unmount());
 });

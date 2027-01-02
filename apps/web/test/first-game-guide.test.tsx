@@ -9,6 +9,7 @@ import { RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDailySeconds, loadDailyToday, startDailyGame } from "../src/features/daily/daily-api";
 import { DailyPage } from "../src/features/daily/Daily";
+import { GAME_RULE, NAME_KINDS } from "../src/shared/game/example";
 import { DEMO_ENTRIES, DEMO_LENGTH_MS, GameDemo, demoFrameAt } from "../src/shared/game/GameDemo";
 
 vi.mock("../src/features/daily/daily-api", () => ({
@@ -58,6 +59,14 @@ describe("the guide on the Daily's start screen", () => {
     expect(startDailyGame).not.toHaveBeenCalled();
   });
 
+  it("states the game's rule under the game playing itself, then leads what counts with the kinds of names", async () => {
+    await openDaily();
+    expect(guide()?.textContent).toContain(GAME_RULE);
+    await click("Next");
+    const kinds = [...guide()!.querySelectorAll('ul[aria-label="Names that count"] li')].map((chip) => chip.textContent);
+    expect(kinds).toEqual(Object.values(NAME_KINDS).map(({ emoji, label }) => `${emoji}${label}`));
+  });
+
   it("closes at any slide with ✕, starts nothing, and isn't shown again on this device", async () => {
     await openDaily();
     await click("Next");
@@ -96,7 +105,7 @@ describe("the game playing itself", () => {
   it("tells a screen reader the whole example at once", async () => {
     await act(async () => root.render(<GameDemo />));
     expect(container.querySelector("figcaption")?.textContent).toBe(
-      "Example: the initials G O T. Game of Thrones: found. Ghost of Tsushima: found. Glass of tea: not counted.",
+      "Example: the initials G O T. Game of Thrones (Shows): found. Ghost of Tsushima (Games): found. Glass of tea: not counted, not a name.",
     );
   });
 });
