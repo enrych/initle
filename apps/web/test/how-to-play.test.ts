@@ -16,10 +16,10 @@ describe("How to play's worked examples", () => {
 
 describe("the game's example", () => {
   it("fits its initials with the entry that doesn't count: it's turned down for being no name, not for the letters", () => {
-    expect(initialsReadings(GAME_EXAMPLE.notCounted)).toContain(GAME_EXAMPLE.initials);
+    expect(initialsReadings(GAME_EXAMPLE.notCounted.text)).toContain(GAME_EXAMPLE.initials);
   });
 
-  it.each(GAME_EXAMPLE.names)("%s counts for the example's initials by the names rules", (name) => {
-    expect(initialsReadings(name)).toContain(GAME_EXAMPLE.initials);
+  it.each(GAME_EXAMPLE.names)("$text counts for the example's initials by the names rules", ({ text }) => {
+    expect(initialsReadings(text)).toContain(GAME_EXAMPLE.initials);
   });
 });

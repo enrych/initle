@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { api } from "../../shared/api/api";
 import { GAME_RULE } from "../../shared/game/example";
 import { GameExample } from "../../shared/game/GameExample";
+import { NameKindChips } from "../../shared/game/NameKindChips";
 import { cachedMe } from "../../shared/player/player";
 import { ROUTES, roomPath } from "../../shared/routing/routes";
 import { useMidnight } from "../../shared/time/time";
@@ -33,12 +34,13 @@ export function Home() {
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 px-4 pt-3 safe-bottom md:max-w-5xl md:px-8 md:pt-6">
       <TopBar />
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 md:max-w-xl md:gap-8">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 md:max-w-xl md:justify-center md:gap-8">
         {lastRoom && <RejoinCard code={lastRoom} />}
         {invites.length > 0 && <InvitesStrip invites={invites} onDecline={forgetInvite} />}
-        <div className="space-y-4 md:space-y-5">
-          <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:text-4xl">{GAME_RULE}</h1>
-          <GameExample size="xl" />
+        <div className="flex flex-col items-center gap-4">
+          <h1 className="text-center font-display text-2xl leading-tight text-balance text-shadow-hard md:w-3xl md:text-4xl">{GAME_RULE}</h1>
+          <GameExample size="xl" className="w-full" />
+          <NameKindChips size="sm" className="-mt-1.5 w-full md:-mt-2" />
         </div>
         <div className={cn("space-y-2", CTA_WIDTH)}>
           <DailyButton />

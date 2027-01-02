@@ -137,19 +137,27 @@ function EntryRow({ entry }: { entry: PlayEntry }) {
   return <EntryLine text={entry.result === "not_counted" ? entry.text : entry.alias} result={entry.result} />;
 }
 
-/** An entry as the play screen lists it: the name found with ✓, or the text sent with what became of it. */
-export function EntryLine({ text, result }: { text: string; result: PlayEntry["result"] }) {
+/**
+ * An entry as the play screen lists it: the name found with ✓, or the text sent with what became of it. `mark`, when
+ * given, is shown in place of that mark.
+ */
+export function EntryLine({ text, result, mark }: { text: string; result: PlayEntry["result"]; mark?: ReactNode }) {
   const isFound = result === "accepted";
   return (
     <motion.li initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between gap-3 rounded-xl bg-bg-deep px-3 py-1.5 text-sm">
       <span className={cn("truncate font-bold", !isFound && "text-muted")}>{text}</span>
-      {isFound ? (
-        <span className="shrink-0 font-extrabold text-good" aria-hidden>
-          ✓
-        </span>
-      ) : (
-        <span className="shrink-0 text-xs font-bold text-muted">{ANSWER_LABELS[result]}</span>
-      )}
+      {mark ?? <ResultMark result={result} />}
     </motion.li>
   );
+}
+
+function ResultMark({ result }: { result: PlayEntry["result"] }) {
+  if (result === "accepted") {
+    return (
+      <span className="shrink-0 font-extrabold text-good" aria-hidden>
+        ✓
+      </span>
+    );
+  }
+  return <span className="shrink-0 text-xs font-bold text-muted">{ANSWER_LABELS[result]}</span>;
 }

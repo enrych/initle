@@ -1,6 +1,6 @@
-// Home at a glance (#300, #307): the rule and an example of what counts, the top bar (logo; the leaderboards and the
+// Home at a glance (#300, #307, #367): the rule, an example of what counts and the kinds of names that do, the top bar (logo; the leaderboards and the
 // player's avatar, which opens their name and signing in), the Daily with the time to new initials, then Solo and rooms.
-import { GAME_EXAMPLE, GAME_RULE, WORKED_EXAMPLES } from "../../apps/web/src/shared/game/example";
+import { GAME_EXAMPLE, GAME_RULE, NAME_KINDS, WORKED_EXAMPLES } from "../../apps/web/src/shared/game/example";
 import { spacedInitials } from "../../apps/web/src/shared/game/initials";
 import { initialsOf } from "../../apps/web/src/shared/ui/initials";
 import { PHONE } from "../support/devices";
@@ -14,12 +14,15 @@ const RESET_LINE = /^New initials at midnight · in (\d+ h )?\d+ m$|under a minu
 /** Any initials board: its label spells the initials out. */
 const INITIALS_BOARD = /^[A-Z]( [A-Z])*$/;
 
-test("a first visit: the rule, the example, the Daily's countdown, and no other initials", async ({ baseURL, newContext, shot }) => {
+test("a first visit: the rule, the example, the kinds of names, the Daily's countdown, and no other initials", async ({ baseURL, newContext, shot }) => {
   const page = await (await newContext(PHONE)).newPage();
   await page.goto(`${baseURL}/`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(GAME_RULE);
   const example = page.getByRole("figure", { name: "Example" });
-  await expect(example.getByRole("listitem")).toContainText(GAME_EXAMPLE.names);
+  await expect(example.getByRole("listitem")).toContainText(GAME_EXAMPLE.names.map(({ text }) => text));
+  const kinds = page.getByRole("list", { name: "Names that count" }).getByRole("listitem");
+  await expect(kinds).toHaveText(Object.values(NAME_KINDS).map(({ label }) => new RegExp(label)));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scroll").toBe(0);
   await expect(page.getByRole("img", { name: INITIALS_BOARD }), "the example's are the only initials on Home").toHaveAccessibleName(spacedInitials(GAME_EXAMPLE.initials));
   await expect(page.getByTestId("daily-reset")).toHaveText(RESET_LINE);
   await expect(page.getByText(/rarer finds/i)).toHaveCount(0);

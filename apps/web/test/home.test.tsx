@@ -8,7 +8,7 @@ import { RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Home } from "../src/features/home/Home";
 import { api } from "../src/shared/api/api";
-import { GAME_EXAMPLE, GAME_RULE } from "../src/shared/game/example";
+import { GAME_EXAMPLE, GAME_RULE, NAME_KINDS } from "../src/shared/game/example";
 import { IDENTITY_KEY, getIdentity } from "../src/shared/player/identity";
 import { toast } from "../src/shared/ui/Toasts";
 
@@ -98,7 +98,13 @@ describe("Home's ways in", () => {
     showHome("Ana Lima");
     expect(container.querySelector("h1")!.textContent).toBe(GAME_RULE);
     const names = [...container.querySelectorAll("figure li")].map(readText);
-    expect(names).toEqual(GAME_EXAMPLE.names);
+    expect(names).toEqual(GAME_EXAMPLE.names.map(({ text }) => text));
+  });
+
+  it("shows the kinds of names that count under the example", () => {
+    showHome("Ana Lima");
+    const kinds = [...container.querySelectorAll('ul[aria-label="Names that count"] li')].map(readText);
+    expect(kinds).toEqual(Object.values(NAME_KINDS).map(({ label }) => label));
   });
 
   it("shows when the next Daily's initials come, under the Daily", () => {

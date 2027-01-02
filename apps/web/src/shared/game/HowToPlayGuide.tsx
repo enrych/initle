@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "../ui/cn";
 import { Button, Modal } from "../ui/ui";
+import { GAME_RULE_IN_FULL } from "./example";
 import { GameDemo } from "./GameDemo";
+import { NameKindChips } from "./NameKindChips";
 
-/** The first slide's line under the game playing itself. */
-const PLAY_CAPTION = "Name real things that fit the initials, then press Enter.";
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -74,26 +74,27 @@ function PlaySlide() {
   return (
     <div className="space-y-4">
       <GameDemo />
-      <p className="text-center text-lg font-bold">{PLAY_CAPTION}</p>
+      <p className="text-center text-lg font-bold text-balance">{GAME_RULE_IN_FULL}</p>
     </div>
   );
 }
 
 function WhatCountsSlide() {
   return (
-    <ul className="space-y-3 text-lg">
-      <GuideLine mark="✓" markClass="text-good">
-        <b>Names of real things:</b> people, films, places, brands, games, songs…
-      </GuideLine>
-      <GuideLine mark="✗" markClass="text-bad">
-        <b>Not ordinary words</b> (a glass of tea), and not first names alone.
-      </GuideLine>
-      <GuideLine mark="✎" markClass="text-primary">
-        <b>Typos are fine:</b> we'll ask “did you mean…?”
-      </GuideLine>
-    </ul>
+    <div className="space-y-5">
+      <NameKindChips />
+      <ul className="space-y-3 text-lg">
+        <GuideLine mark="✗" markClass="text-bad">
+          <b>Not ordinary words</b> (a glass of tea), and not first names alone.
+        </GuideLine>
+        <GuideLine mark="✎" markClass="text-primary">
+          <b>Typos are fine:</b> we'll ask “did you mean…?”
+        </GuideLine>
+      </ul>
+    </div>
   );
 }
+
 
 function EveryDaySlide({ loadDailySeconds }: SlideProps) {
   const dailySeconds = useDailySeconds(loadDailySeconds);

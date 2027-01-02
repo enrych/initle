@@ -10,9 +10,9 @@ export function GameExample({ size = "sm", className }: { size?: "sm" | "xl"; cl
       <Board initials={GAME_EXAMPLE.initials} size={size} />
       <figcaption>
         <ul className="flex flex-wrap justify-center gap-2">
-          {GAME_EXAMPLE.names.map((name) => (
-            <li key={name}>
-              <Chip icon={<span className="text-good">✓</span>}>{name}</Chip>
+          {GAME_EXAMPLE.names.map(({ text }) => (
+            <li key={text}>
+              <Chip icon={<span className="text-good">✓</span>}>{text}</Chip>
             </li>
           ))}
         </ul>

@@ -4,7 +4,7 @@ import { ANSWER_LABELS, EntryLine } from "../play/PlayScreen";
 import type { PlayEntry } from "../play/play-session";
 import { Button } from "../ui/ui";
 import { Board } from "./Board";
-import { GAME_EXAMPLE } from "./example";
+import { GAME_EXAMPLE, NAME_KINDS, type NameKind } from "./example";
 import { spacedInitials } from "./initials";
 
 /** The demo's pace: a letter typed, the pause before Enter, the pause before the next entry, the tiles' turn first. */
@@ -15,12 +15,13 @@ const TILES_TURN_MS = 900;
 /** How often the demo moves on: a letter's time. */
 const TICK_MS = TYPE_LETTER_MS;
 
-type DemoEntry = { text: string; result: PlayEntry["result"] };
+/** An entry the demo types: a name that counts, marked with its kind, or the entry that doesn't, with why. */
+type DemoEntry = { text: string; result: "accepted"; kind: NameKind } | { text: string; result: "not_counted"; why: string };
 
 /** What the demo types, in order: the example's names, which count, then the entry that doesn't. */
 export const DEMO_ENTRIES: DemoEntry[] = [
-  ...GAME_EXAMPLE.names.map((text): DemoEntry => ({ text, result: "accepted" })),
-  { text: GAME_EXAMPLE.notCounted, result: "not_counted" },
+  ...GAME_EXAMPLE.names.map(({ text, kind }): DemoEntry => ({ text, result: "accepted", kind })),
+  { text: GAME_EXAMPLE.notCounted.text, result: "not_counted", why: GAME_EXAMPLE.notCounted.why },
 ];
 
 /** The demo at a moment: what is in the input, and how many of DEMO_ENTRIES are listed. */
@@ -67,7 +68,7 @@ export function GameDemo() {
           <DemoInput typed={frame.typed} />
           <ol className="min-h-[6.75rem] space-y-1">
             {listed.map((entry) => (
-              <EntryLine key={entry.text} text={entry.text} result={entry.result} />
+              <EntryLine key={entry.text} text={entry.text} result={entry.result} mark={<DemoMark entry={entry} />} />
             ))}
           </ol>
         </div>
@@ -77,8 +78,31 @@ export function GameDemo() {
 }
 
 function describeDemo(): string {
-  const entries = DEMO_ENTRIES.map((entry) => `${entry.text}: ${ANSWER_LABELS[entry.result]}`).join(". ");
+  const entries = DEMO_ENTRIES.map(describeEntry).join(". ");
   return `Example: the initials ${spacedInitials(GAME_EXAMPLE.initials)}. ${entries}.`;
+}
+
+function describeEntry(entry: DemoEntry): string {
+  if (entry.result === "accepted") return `${entry.text} (${NAME_KINDS[entry.kind].label}): ${ANSWER_LABELS[entry.result]}`;
+  return `${entry.text}: ${ANSWER_LABELS[entry.result]}, ${entry.why}`;
+}
+
+/** What the demo marks an entry with: a name's kind and ✓, or ✗ and why the entry doesn't count. */
+function DemoMark({ entry }: { entry: DemoEntry }) {
+  if (entry.result === "accepted") {
+    return (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <span>{NAME_KINDS[entry.kind].emoji}</span>
+        <span className="font-extrabold text-good">✓</span>
+      </span>
+    );
+  }
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs font-bold text-muted">
+      <span className="text-sm font-extrabold text-bad">✗</span>
+      {entry.why}
+    </span>
+  );
 }
 
 /** The play screen's input and Enter as the demo types into them: nothing here takes a tap or the focus. */
