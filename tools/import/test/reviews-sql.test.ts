@@ -1,7 +1,9 @@
 import { ENTRY_REVIEW_NOTE_MAX } from "@initle/db";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { type EntryReview, type NewEntity, acceptedAsNewEntitySql, acceptedSql, decisionNoteOf, entityClassOf, rejectedSql } from "../src/reviews/reviews-sql";
+import type { NewEntity } from "../src/entities/manual-entity-sql";
+import { type EntryReview, acceptedAsNewEntitySql, acceptedSql, decisionNoteOf, rejectedSql } from "../src/reviews/reviews-sql";
+import { addEntity, apply, applyAsOne, liveAliases } from "./entity-rows";
 import { migrated } from "./migrated-db";
 
 const AT = 1_800_000_000_000;
@@ -128,6 +130,16 @@ describe("accepting a report as a new entity", () => {
     expect(decisionOf(db, review.id).decision).toBeNull();
   });
 
+  it("as a name that already counts, adds nothing: the report stays undecided", () => {
+    const db = migrated();
+    db.exec("INSERT INTO entity_classes (name) VALUES ('brand')");
+    const campusId = addEntity(db, "Campus") + 1;
+    const review = addReview(db, { initials: "C", entry: "campus", reason: "should_count", entity_id: null });
+    apply(db, acceptedAsNewEntitySql(review, { id: campusId, ...CAMPUS }, DECIDED));
+    expect(db.prepare("SELECT COUNT(*) AS n FROM entities WHERE id = ?").get(campusId)).toEqual({ n: 0 });
+    expect(decisionOf(db, review.id).decision).toBeNull();
+  });
+
   it("refuses a label that isn't the entry, or a should_not_count", () => {
     const review: EntryReview = { id: 1, initials: "C", entry: "campus", reason: "should_count", entity_id: null };
     expect(() => acceptedAsNewEntitySql(review, { id: 1, ...CAMPUS, label: "Campus Shoes" }, DECIDED)).toThrow(/isn't the entry/);
@@ -135,60 +147,12 @@ describe("accepting a report as a new entity", () => {
   });
 });
 
-describe("a new entity's class (--class)", () => {
-  it("is one of the entity classes, or refused", () => {
-    expect(entityClassOf("tv series")).toBe("tv series");
-    expect(() => entityClassOf("footwear")).toThrow(/--class: one of person/);
-    expect(() => entityClassOf(undefined)).toThrow(/--class/);
-  });
-});
-
-const apply = (db: DatabaseSync, statements: readonly string[]) => statements.forEach((statement) => db.exec(statement));
-
-/** As wrangler applies a file: every statement or none. */
-function applyAsOne(db: DatabaseSync, statements: readonly string[]): void {
-  db.exec("BEGIN");
-  try {
-    apply(db, statements);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-let wikidataIds = 0;
-
-/** An entity with its label and `aliases`, each under its plain initials. */
-function addEntity(db: DatabaseSync, label: string, aliases: string[] = []): number {
-  const { id } = db.prepare("INSERT INTO entities (source, wikidata_id, label, class_id, wikipedia_views) VALUES ('wikidata', ?, ?, 1, 1000) RETURNING id").get(++wikidataIds, label) as {
-    id: number;
-  };
-  for (const alias of [label, ...aliases]) {
-    const initials = alias.split(" ").map((word) => word[0]!.toUpperCase()).join("");
-    db.prepare("INSERT INTO initials (initials) VALUES (?) ON CONFLICT DO NOTHING").run(initials);
-    db.prepare("INSERT INTO entity_aliases (entity_id, alias, initials_id, match_key, source) SELECT ?, ?, id, ?, 'wikidata' FROM initials WHERE initials = ?").run(
-      id,
-      alias,
-      alias.toLowerCase().replace(/[^a-z]/g, ""),
-      initials,
-    );
-  }
-  return id;
-}
-
 function addReview(db: DatabaseSync, review: Omit<EntryReview, "id">): EntryReview {
   const { id } = db
     .prepare("INSERT INTO entry_reviews (initials, entry, reason, entity_id, occurrences) VALUES (?, ?, ?, ?, 1) RETURNING id")
     .get(review.initials, review.entry, review.reason, review.entity_id) as { id: number };
   return { id, ...review };
 }
-
-const liveAliases = (db: DatabaseSync, initials: string) =>
-  db
-    .prepare("SELECT a.entity_id, a.alias, a.match_key, a.source FROM live_entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE i.initials = ? ORDER BY a.id")
-    .all(initials)
-    .map((row) => ({ ...row }));
 
 const decisionOf = (db: DatabaseSync, id: number) => ({ ...(db.prepare("SELECT decision, reviewed_at, decision_note FROM entry_reviews WHERE id = ?").get(id) as { decision: string | null; reviewed_at: number | null; decision_note: string | null }) });
 

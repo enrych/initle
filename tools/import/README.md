@@ -85,7 +85,7 @@ command, not `tsx` alone. On a 16 GB Mac it swaps, and takes about an hour.
   stays the same across yearly imports. An import alias a new build no longer makes is removed (`deleted_at`), and so
   are the import aliases of an entity production has that the batch hasn't (`removed-entities.sql`); rows are never
   deleted, as answers refer to them.
-- **What the import never touches**: rows of source `manual` (entities and aliases the review tool adds), and anything
+- **What the import never touches**: rows of source `manual` (entities and aliases the review and entities tools add), and anything
   removed: an alias with `deleted_at` is never revived or rewritten, and a removed entity gets no alias and stays
   removed.
 
@@ -135,10 +135,9 @@ write after a typed confirmation:
   in other capitals or punctuation).
 - `pnpm --filter @initle/import run reviews accept <id> --new-entity --label "CaratLane" --class brand [--description "Indian jewellery brand"]`:
   a should_count of something the index hasn't (the import left it out, or never had it) becomes a live `manual`
-  entity, the label its one alias under the report's initials (the entry as it should be written). `--class` is one
-  of `src/names/entity-classes.ts`'s. It has no Wikidata item or views, so the reveal shows no Wikipedia link, and it
-  counts whatever the answer bar. The import never touches it. Check first that the index hasn't it under another
-  spelling: if it has, accept onto that entity with `--entity` instead.
+  entity, as `entities add` makes one (below), its label the entry as it should be written and fitting the report's
+  initials. Check first that the index hasn't it under another spelling: if it has, accept onto that entity with
+  `--entity` instead. To add the real name behind a misspelled report, use `entities add` and reject the report.
 - `pnpm --filter @initle/import run reviews accept <id>`: a should_not_count removes the alias its entry counted by
   (`deleted_at`); another entity with that alias, if any, counts instead.
 - `pnpm --filter @initle/import run reviews reject <id>`: nothing changes but the decision.
@@ -149,6 +148,23 @@ write after a typed confirmation:
 The change and the decision are applied all or none, each statement guarded by the report being undecided: applied
 twice, the second does nothing. On production they go as one batch through D1's query API, which doesn't lock the
 database, so decide at any time; it needs the repo root's `.env` (`.env.example`).
+
+## Entities added by hand
+
+An entity the index hasn't (the import left it out, or never had it), added without a player's report, production
+unless `--local`:
+
+- `pnpm --filter @initle/import run entities add --label "Nestasia" --class brand [--description "Indian home-decor brand"]`:
+  a live `manual` entity, its label its one alias under each of the label's initials readings (core's `spellingsOf`:
+  "Spider-Man" counts for S and SM). `--class` is one of `src/names/entity-classes.ts`'s. It has no Wikidata item or
+  views, so the reveal shows no Wikipedia link, and it counts whatever the answer bar. The import never touches it.
+- Refused: a label that already counts under its initials (it says as which entity), a class that isn't an entity
+  class, and a label with no initials (digits or another script).
+
+It prints its SQL and applies it after you type "decide"; anything else applies nothing. The entity and its aliases
+go all or none, the entity only while no live alias has its label and its id still free, so applied twice the second
+does nothing. On production they go as one batch through D1's query API, which doesn't lock the database; it needs the
+repo root's `.env` (`.env.example`).
 
 ## Dailies
 
