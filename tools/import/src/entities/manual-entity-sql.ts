@@ -2,6 +2,7 @@
 // The import never touches a manual row.
 import { type NameSpelling, matchKey, spellingsOf } from "@initle/core";
 import { EntitySource, type SQL, sql } from "@initle/db";
+import { recountInitialsSql } from "../initials/recount-sql";
 import { ENTITY_CLASSES, type EntityClass } from "../names/entity-classes";
 import { statement } from "../sql-literals";
 
@@ -12,9 +13,9 @@ export type NewEntity = { id: number; label: string; entityClass: EntityClass; d
 export type ManualAlias = { entityId: number; alias: string; initials: string };
 
 /**
- * A live manual entity whose label is its one alias, under each of the label's initials readings. Added only when no
- * live alias is the label under those initials and every one of `conditions` holds; an id taken since it was read
- * fails them all, so an alias never lands on another entity.
+ * A live manual entity whose label is its one alias, under each of the label's initials readings, and those initials
+ * recounted. Added only when no live alias is the label under those initials and every one of `conditions` holds; an
+ * id taken since it was read fails them all, so an alias never lands on another entity.
  */
 export function manualEntitySql(newEntity: NewEntity, conditions: readonly SQL[] = []): string[] {
   const spellings = requireSpellings(newEntity.label);
@@ -23,7 +24,7 @@ export function manualEntitySql(newEntity: NewEntity, conditions: readonly SQL[]
   const aliasRows = spellings.flatMap(({ initials }) =>
     addedAliasSql({ entityId: newEntity.id, alias: newEntity.label, initials }, allOf([isAdded(newEntity), ...conditions])),
   );
-  return [entityRow, ...aliasRows];
+  return [entityRow, ...aliasRows, recountInitialsSql(spellings.map(({ initials }) => initials))];
 }
 
 /**

@@ -5,6 +5,8 @@ the game before 2.0 (packs, hints, the TMDB adapter, puzzle batches) is gone.
 
 - `src/names/`: the names rules applied to Wikidata and Wikipedia, and its own command (below).
 - `src/reviews/`: the owner's decisions on players' reports (`entry_reviews`), and its own command (below).
+- `src/initials/` and `src/settings/`: the initials' stored counts of well-known entities, and the setting that changes
+  them, each with its own command (below, "Well-known counts").
 - `src/d1.ts`: D1 through wrangler in `apps/server` (its `wrangler.jsonc` names the database). Reads are single
   SELECTs built with Drizzle; a failed read is retried after a pause that grows. Two writes: `applySql` applies a SQL
   file through D1's import path, which **locks production D1 while it runs** (players' requests fail with "Currently
@@ -39,7 +41,7 @@ command, not `tsx` alone. On a 16 GB Mac it swaps, and takes about an hour.
 | 2. build | `names build` | Writes `tools/import/batches/names-<dump>/`: `names-001.sql`, `names-002.sql`, … (100,000 entities each), `names.jsonl.gz` (every entity, for the seed) and `review.md` (counts per Wikidata class, the best known of each, 200 entities at random). |
 | 2b. sql | `names sql batches/names-<dump>` | Only after a change to how names are written (a schema change): writes the SQL files again from the build's `names.jsonl.gz`, in minutes instead of a build's hour, and forgets what was applied. |
 | 3. seed | `names seed batches/names-<dump>` | Writes `apps/server/seeds/names.sql`, the dev and e2e seed: the 200 best-known entities of each Wikidata class. Commit it. |
-| 4. publish | `names publish batches/names-<dump> [--remote]` | Without `--remote`, a dry run: the counts, a few entities, and about how many D1 rows a first publish writes. With it, applies every file in order after you type the confirmation, recording each in `applied-remote.txt`; run again after a failure and it carries on from the first file not applied. |
+| 4. publish | `names publish batches/names-<dump> [--remote]` | Without `--remote`, a dry run: the counts, a few entities, and about how many D1 rows a first publish writes. With it, applies every file in order after you type the confirmation, recording each in `applied-remote.txt`; run again after a failure and it carries on from the first file not applied. Once the last file is applied, it recounts every initials' well-known entities (`initials recount`, below); if it stops there, run `initials recount`. |
 
 - **Which names**: `src/names/name-wikidata-classes.ts` lists the allowed Wikidata classes (an item counts if it is an
   instance of one, or of any subclass) and the denied ones. An item that is itself a class (it has a "subclass of") is
@@ -146,7 +148,7 @@ write after a typed confirmation:
   first: read it before deciding a report like one already decided.
 
 The change and the decision are applied all or none, each statement guarded by the report being undecided: applied
-twice, the second does nothing. On production they go as one batch through D1's query API, which doesn't lock the
+twice, the second does nothing. An accept also recounts the report's initials' well-known entities in the same batch. On production they go as one batch through D1's query API, which doesn't lock the
 database, so decide at any time; it needs the repo root's `.env` (`.env.example`).
 
 ## Entities added by hand
@@ -162,9 +164,25 @@ unless `--local`:
   class, and a label with no initials (digits or another script).
 
 It prints its SQL and applies it after you type "decide"; anything else applies nothing. The entity and its aliases
-go all or none, the entity only while no live alias has its label and its id still free, so applied twice the second
+go all or none, with a recount of their initials' well-known entities, the entity only while no live alias has its label and its id still free, so applied twice the second
 does nothing. On production they go as one batch through D1's query API, which doesn't lock the database; it needs the
 repo root's `.env` (`.env.example`).
+
+## Well-known counts
+
+Each initials stores how many well-known entities it has (`initials.well_known_count`, #359): live entities of at least
+`well_known_min_views` views with a live alias under it, each once. `@initle/db`'s `well-known-count.ts` is the one
+definition. Every write that changes it recounts: `names publish` every initials at its end, `reviews accept` and
+`entities add` the initials they touch, in their batch. Production unless `--local`, after you type "decide":
+
+- `pnpm --filter @initle/import run initials recount`: every initials, in slices of consecutive ids of about 100,000
+  live aliases each (`src/initials/recount.ts`), one statement a batch: one statement over all 7.65M aliases would
+  risk D1's 30 s query limit. It writes only the counts that changed (D1 counts a changed row twice: the row and the
+  `initials_well_known_count` index). On production each slice goes through D1's query API, which doesn't lock the
+  database, so run it at any time; stopped partway, run it again. It needs the repo root's `.env` (`.env.example`).
+- `pnpm --filter @initle/import run settings set-well-known-min-views 200000`: **the only way to change
+  `well_known_min_views`.** It writes the setting, then runs the recount; until it ends, initials not yet recounted
+  keep their count by the old value. An `UPDATE settings` alone leaves every count stale.
 
 ## Dailies
 

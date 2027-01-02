@@ -3,6 +3,7 @@
 import { EntryReportKind, matchKey, spellingsOf } from "@initle/core";
 import { ENTRY_REVIEW_NOTE_MAX, type EntryReviewDecision, type EntryReviewReason, type SQL, sql } from "@initle/db";
 import { type NewEntity, addedAliasSql, isEntityLive, manualEntitySql } from "../entities/manual-entity-sql";
+import { recountInitialsSql } from "../initials/recount-sql";
 import { statement } from "../sql-literals";
 
 /** A report as the queue holds it. `entity_id`: the entity a should_not_count's entry was credited as. */
@@ -16,16 +17,16 @@ export type NewAlias = { entityId: number; alias: string };
 
 /**
  * Accept a report: a should_count becomes a manual alias of `newAlias.entityId` under the report's initials; a
- * should_not_count removes the alias its entry was credited by.
+ * should_not_count removes the alias its entry was credited by. Either way the initials are recounted.
  */
 export function acceptedSql(review: EntryReview, newAlias: NewAlias | null, decided: Decided): string[] {
   if (review.reason === EntryReportKind.SHOULD_COUNT) {
     const alias = requireNewAlias(review, newAlias);
     // Only as a live entity: as a removed one, nothing changes and the report stays undecided.
     const isAcceptable = isUndecidedAs(review, alias.entityId);
-    return [...addedAliasSql({ ...alias, initials: review.initials }, isAcceptable), decisionSql(review, "accepted", decided, isAcceptable)];
+    return [...addedAliasSql({ ...alias, initials: review.initials }, isAcceptable), recountInitialsSql([review.initials]), decisionSql(review, "accepted", decided, isAcceptable)];
   }
-  return [removedAliasSql(review, decided.at), decisionSql(review, "accepted", decided, isUndecided(review))];
+  return [removedAliasSql(review, decided.at), recountInitialsSql([review.initials]), decisionSql(review, "accepted", decided, isUndecided(review))];
 }
 
 /**

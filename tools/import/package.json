@@ -7,6 +7,8 @@
     "reviews": "node --import tsx src/reviews/cli.ts",
     "dailies": "node --import tsx src/dailies/cli.ts",
     "entities": "node --import tsx src/entities/cli.ts",
+    "initials": "node --import tsx src/initials/cli.ts",
+    "settings": "node --import tsx src/settings/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc"
   },

@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { NewEntity } from "../src/entities/manual-entity-sql";
 import { type EntryReview, acceptedAsNewEntitySql, acceptedSql, decisionNoteOf, rejectedSql } from "../src/reviews/reviews-sql";
-import { addEntity, apply, applyAsOne, liveAliases } from "./entity-rows";
+import { IMPORTED_VIEWS, addEntity, apply, applyAsOne, liveAliases, setWellKnownMinViews, wellKnownCount } from "./entity-rows";
 import { migrated } from "./migrated-db";
 
 const AT = 1_800_000_000_000;
@@ -27,6 +27,16 @@ describe("deciding a report", () => {
     expect(liveAliases(db, "BP")).toEqual([]);
     expect(liveAliases(db, "RP").map((row) => row.alias)).toEqual(["Robert Plant"]);
     expect(decisionOf(db, review.id)).toEqual({ decision: "accepted", reviewed_at: AT, decision_note: null });
+  });
+
+  it("accepting recounts the report's initials in the same batch: up for an alias added, down for one removed", () => {
+    const db = migrated();
+    setWellKnownMinViews(db, IMPORTED_VIEWS);
+    const pandaId = addEntity(db, "Ailurus fulgens");
+    apply(db, acceptedSql(addReview(db, { initials: "RP", entry: "red panda", reason: "should_count", entity_id: null }), { entityId: pandaId, alias: "Red Panda" }, DECIDED));
+    expect(wellKnownCount(db, "RP")).toBe(1);
+    apply(db, acceptedSql(addReview(db, { initials: "RP", entry: "red panda", reason: "should_not_count", entity_id: pandaId }), null, DECIDED));
+    expect(wellKnownCount(db, "RP")).toBe(0);
   });
 
   it("rejecting changes no alias", () => {
