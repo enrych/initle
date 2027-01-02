@@ -83,8 +83,9 @@ async function makeInitialsPlayable() {
   await setSetting("level_hard_max_well_known", 49);
 }
 
-/** The stuck hint's read (ENTITY_QUERIES.bestAnswerClasses), by its SQL. */
+/** The stuck hint's read (ENTITY_QUERIES.bestAnswerClasses), and the typo candidates' (typoCandidates), by their SQL. */
 const HINT_QUERY = /WITH under AS/;
+const TYPO_CANDIDATES_QUERY = /PARTITION BY a\.match_key/;
 
 const clearDailies = () => db.prepare("DELETE FROM dailies").run();
 /** Make INITIALS the Daily of `date`, and no other date's. */
@@ -120,6 +121,19 @@ describe("starting a game", () => {
     const game = await startGame(90_000, { env: { ...soloEnv, DB: failing } });
     expect(game.stuckHintShownWithMsLeft).toBe(60_000);
     expect(attempts.n).toBe(0);
+  });
+
+  it("starts when warming its spellings fails: the failure is logged, and the game goes on (#359)", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    onTestFinished(() => setSetting("typo_suggestions_enabled", false));
+    forgetTypoCandidates();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db: failing, attempts } = failingDb(db, TYPO_CANDIDATES_QUERY);
+    const game = await startGame(MINUTE, { env: { ...soloEnv, DB: failing } });
+    expect(game.initials).toBe(INITIALS);
+    expect(attempts.n).toBe(1);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it("takes a length on offer and nothing else", async () => {
