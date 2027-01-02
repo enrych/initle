@@ -1,10 +1,9 @@
 // The owner's Dailies: `pnpm --filter @initle/import run dailies <step>`. README.md, "Dailies", has the steps.
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { dayDate, dayNumber } from "@initle/core";
 import { QueryBuilder, dailies, eq, gte, initials, sql } from "@initle/db";
 import { confirmed } from "../confirm";
-import { type Database, PRODUCTION, announceReads, applyStatements, nameOf, readRows } from "../d1";
+import { type Database, PRODUCTION, announceReads, applyStatements, databaseOf, nameOf, readRows } from "../d1";
 import { type ChoiceInDatabase, type DailyChoice, parseDailyChoice, requireSettable, setDailySql } from "./dailies-sql";
 
 const USAGE = `Usage: pnpm --filter @initle/import run dailies <step> [--remote | --local [--persist-to DIR]]
@@ -19,7 +18,7 @@ const { positionals, values: flags } = parseArgs({
 });
 const [step, dateText, initialsText] = positionals;
 /** D1 is read from production unless --local; it's only ever written by set, after confirmation. */
-const db: Database = flags.local ? { where: "local", persistTo: flags["persist-to"] ? resolve(flags["persist-to"]) : null } : PRODUCTION;
+const db: Database = databaseOf(flags);
 
 async function main(): Promise<void> {
   switch (step) {

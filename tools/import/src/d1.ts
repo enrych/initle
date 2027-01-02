@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { SQL } from "@initle/db";
 import { runBatch } from "./d1-query-api";
 import { pause } from "./pause";
@@ -27,6 +27,10 @@ export type Database = { where: "remote" } | { where: "local"; persistTo: string
 
 export const PRODUCTION: Database = { where: "remote" };
 export const DEV_DATABASE: Database = { where: "local", persistTo: null };
+
+/** The database a command's --local and --persist-to flags name: production without --local. */
+export const databaseOf = (flags: { local?: boolean; "persist-to"?: string }): Database =>
+  flags.local ? { where: "local", persistTo: flags["persist-to"] ? resolve(flags["persist-to"]) : null } : PRODUCTION;
 
 /** The database as people read it: "REMOTE", "LOCAL", or "LOCAL (<state directory>)". */
 export const nameOf = (db: Database) => (db.where === "remote" ? "REMOTE" : db.persistTo ? `LOCAL (${db.persistTo})` : "LOCAL");

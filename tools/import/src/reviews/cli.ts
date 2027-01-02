@@ -1,20 +1,10 @@
 // The review queue's command: `pnpm --filter @initle/import run reviews <step>`. README.md, "Review queue", has the steps.
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { QueryBuilder, and, desc, entities, entryReviews, eq, isNotNull, isNull, liveEntities } from "@initle/db";
-import { confirmed } from "../confirm";
-import { type Database, PRODUCTION, announceReads, applyStatements, nameOf, readRows } from "../d1";
-import {
-  type Decided,
-  type EntryReview,
-  type NewAlias,
-  type NewEntity,
-  acceptedAsNewEntitySql,
-  acceptedSql,
-  decisionNoteOf,
-  entityClassOf,
-  rejectedSql,
-} from "./reviews-sql";
+import { applyWhenConfirmed } from "../confirm";
+import { type Database, announceReads, databaseOf, readRows } from "../d1";
+import { readNewEntity } from "../entities/new-entity";
+import { type Decided, type EntryReview, type NewAlias, acceptedAsNewEntitySql, acceptedSql, decisionNoteOf, rejectedSql } from "./reviews-sql";
 
 const USAGE = `Usage: pnpm --filter @initle/import run reviews <step> [--local [--persist-to DIR]]
   list                                         the undecided reports, the commonest first
@@ -43,7 +33,7 @@ const { positionals, values: flags } = parseArgs({
 });
 const [step, id] = positionals;
 /** Production unless --local; written only after a typed confirmation. */
-const db: Database = flags.local ? { where: "local", persistTo: flags["persist-to"] ? resolve(flags["persist-to"]) : null } : PRODUCTION;
+const db: Database = databaseOf(flags);
 
 async function main(): Promise<void> {
   switch (step) {
@@ -113,23 +103,13 @@ async function requireLiveEntity(alias: NewAlias | null): Promise<NewAlias | nul
   return alias;
 }
 
-/** The entity a should_count is accepted as when the index hasn't it, with the id after the last entity's. */
-async function newEntity(): Promise<NewEntity> {
-  const label = flags.label?.trim();
-  if (!label || flags.entity !== undefined || flags.alias !== undefined) throw new Error(USAGE);
-  const [last] = await readRows<{ id: number }>(new QueryBuilder().select({ id: entities.id }).from(entities).orderBy(desc(entities.id)).limit(1), db);
-  return { id: (last?.id ?? 0) + 1, label, entityClass: entityClassOf(flags.class), description: flags.description?.trim() || null };
+/** The entity a should_count is accepted as when the index hasn't it. */
+async function newEntity() {
+  if (flags.entity !== undefined || flags.alias !== undefined) throw new Error(USAGE);
+  return readNewEntity({ label: flags.label, class: flags.class, description: flags.description }, db);
 }
 
-async function decide(statements: string[]): Promise<void> {
-  console.log(statements.join("\n"));
-  if (!(await confirmed("decide", `Apply this to the ${nameOf(db)} database?`))) {
-    console.log("Not confirmed; nothing applied.");
-    return;
-  }
-  await applyStatements(statements, db);
-  console.log("Applied.");
-}
+const decide = (statements: string[]) => applyWhenConfirmed(statements, "decide", db);
 
 function reviewId(): number {
   const parsed = Number(id);
