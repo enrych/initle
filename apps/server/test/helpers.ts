@@ -1,5 +1,5 @@
 import { dayDate, matchKey, spellingsOf } from "@initle/core";
-import { SQLiteSyncDialect, type SQL, entities, entityAliases, entityClasses, eq, identities, initials } from "@initle/db";
+import { SQLiteSyncDialect, type SQL, WELL_KNOWN_MIN_VIEWS_SETTING, entities, entityAliases, entityClasses, eq, identities, initials, recountWellKnownSql, sql } from "@initle/db";
 import { database } from "@initle/db/d1";
 import { env } from "cloudflare:workers";
 import { saveIdentityProfile } from "../src/auth/identity-profile";
@@ -50,12 +50,16 @@ export async function addEntity(label: string, wikipediaViews: number | null, al
   return row!.id;
 }
 
-/** Add `alias` of the entity under `initialsText`, as written. Returns its id. */
+/** Add `alias` of the entity under `initialsText`, as written, and recount the initials as the import does. Returns its id. */
 export async function addAlias(entityId: number, alias: string, initialsText: string, source: "wikidata" | "manual" = "wikidata"): Promise<number> {
   const values = { entity_id: entityId, alias, initials_id: await initialsIdOf(initialsText), match_key: matchKey(alias), source };
   const [row] = await orm.insert(entityAliases).values(values).onConflictDoNothing().returning({ id: entityAliases.id });
+  await orm.run(recountWellKnownSql(eq(initials.initials, initialsText)));
   return row?.id ?? (await aliasIdOf(entityId, alias, initialsText));
 }
+
+/** Recount every initials' well-known entities, as the import does after a change it made other than by addAlias. */
+export const recountAllInitials = () => orm.run(recountWellKnownSql(sql`true`));
 
 /** The id of the entity's alias spelt `alias` under `initialsText`. */
 export async function aliasIdOf(entityId: number, alias: string, initialsText: string): Promise<number> {
@@ -80,9 +84,13 @@ async function entityClassId(name: string): Promise<number> {
   return (await orm.select({ id: entityClasses.id }).from(entityClasses).where(eq(entityClasses.name, name)))[0]!.id;
 }
 
-/** Set the owner's setting `name` (the settings table) to `value`, and drop this isolate's cached settings so it applies now. */
+/**
+ * Set the owner's setting `name` (the settings table) to `value`, and drop this isolate's cached settings so it applies
+ * now. well_known_min_views recounts every initials, as the import's settings command does.
+ */
 export async function setSetting(name: string, value: unknown): Promise<void> {
   await db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(name, JSON.stringify(value)).run();
+  if (name === WELL_KNOWN_MIN_VIEWS_SETTING) await recountAllInitials();
   forgetGameSettings();
 }
 

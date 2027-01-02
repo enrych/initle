@@ -9,7 +9,7 @@ import { OTHER_ALIASES_MAX } from "../src/names/entity-details";
 import { ENTITY_QUERIES } from "../src/names/entity-queries";
 import { dailyGame } from "../src/names/entry-receipt";
 import { FAMOUS_MISSED_MAX, MISSED_KNOWN, MISSED_MOST_PLAYED_MAX, MISSED_SAMPLED, famousMissed } from "../src/names/famous-missed";
-import { drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
+import { MAX_DRAWN_LETTERS, drawInitials, findOrDrawDaily } from "../src/names/initials-draw";
 import { STUCK_HINT_BEST_ANSWERS, STUCK_HINT_CLASSES } from "../src/names/stuck-hint";
 import { forgetGameSettings, loadGameSettings } from "../src/names/game-settings";
 import { type BackgroundWork, forgetTypoCandidates, warmTypoCandidates } from "../src/names/typo-candidates";
@@ -30,10 +30,9 @@ const WELL_KNOWN = 500_000;
 /** The settings the scale data is drawn with: its made-up views are spread thinner than real ones. */
 const SETTINGS = { well_known_min_views: 20_000 };
 const DRAW_SEED = 7;
-const DRAW_ORDER = ["A", "AB", "ABC"];
 /** A room's default levels (easy and medium), and a hard day's (medium and hard), as the migration sets them. */
-const GAME_BAR = { minViews: 100_000, ranges: [{ min: 150, max: null }, { min: 50, max: 149 }] };
-const HARD_DAILY_BAR = { minViews: 100_000, ranges: [{ min: 50, max: 149 }, { min: 15, max: 49 }] };
+const GAME_BAR = { ranges: [{ min: 150, max: null }, { min: 50, max: 149 }] };
+const HARD_DAILY_BAR = { ranges: [{ min: 50, max: 149 }, { min: 15, max: 49 }] };
 const placeAt = (initials: string) => ({ game: dailyGame(20_000, 1), initials });
 
 /** What checks left running after they answered, as a request's ExecutionContext holds it. */
@@ -85,9 +84,9 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
       typoCandidates: ENTITY_QUERIES.typoCandidates(orm, crowded.initials),
       missedEntities: ENTITY_QUERIES.missedEntities(orm, crowded.initials, found, { mostPlayed: MISSED_MOST_PLAYED_MAX, bestKnown: MISSED_KNOWN, sampled: MISSED_SAMPLED, sampleSeed: 1 }),
       bestAnswerClasses: ENTITY_QUERIES.bestAnswerClasses(orm, crowded.initials, { bestAnswers: STUCK_HINT_BEST_ANSWERS, classes: STUCK_HINT_CLASSES }),
-      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, DRAW_ORDER, HARD_DAILY_BAR, 10),
-      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, DRAW_ORDER, GAME_BAR, 10, "2027-01-01"),
-      playable: ENTITY_QUERIES.playable(orm, DRAW_ORDER, GAME_BAR, 10),
+      playableNeverDaily: ENTITY_QUERIES.playableNeverDaily(orm, HARD_DAILY_BAR, MAX_DRAWN_LETTERS),
+      playableNotDailyFrom: ENTITY_QUERIES.playableNotDailyFrom(orm, GAME_BAR, MAX_DRAWN_LETTERS, "2027-01-01"),
+      playable: ENTITY_QUERIES.playable(orm, GAME_BAR, MAX_DRAWN_LETTERS),
       dailyInitialsOf: ENTITY_QUERIES.dailyInitialsOf(orm, "2027-01-01"),
       addDaily: ENTITY_QUERIES.addDaily(orm, 1, "2027-01-01"),
       addFind: ENTITY_QUERIES.addFind(orm, 1),
@@ -110,11 +109,11 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     // A stuck hint's classes, as the missed read: the initials' aliases off their index once, each one's entity by its id.
     expect(plans.bestAnswerClasses).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
     expect(plans.bestAnswerClasses).toMatch(/SEARCH e USING INTEGER PRIMARY KEY \(rowid=\?\)/);
-    // A draw reads the initials it was given by text, in the order given, and counts each one's well-known entities off
-    // its aliases: a Daily's with a maximum as a game's without.
-    expect(plans.playableNeverDaily).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
-    expect(plans.playableNotDailyFrom).toMatch(/SCAN drawn VIRTUAL TABLE INDEX \d+:; SEARCH initials USING COVERING INDEX sqlite_autoindex_initials_1 \(initials=\?\)/);
-    expect(plans.playableNeverDaily).toMatch(/SEARCH entity_aliases USING INDEX entity_aliases_live_match \(initials_id=\?\)/);
+    // A draw reads the initials in each range of its levels off their stored counts, a Daily's with a maximum as a
+    // game's without, and no alias or entity.
+    expect(plans.playableNeverDaily).toMatch(/MULTI-INDEX OR; INDEX 1; SEARCH initials USING COVERING INDEX initials_well_known_count \(well_known_count>\? AND well_known_count<\?\); INDEX 2; SEARCH initials USING COVERING INDEX initials_well_known_count \(well_known_count>\? AND well_known_count<\?\)/);
+    expect(plans.playable).toMatch(/INDEX 1; SEARCH initials USING COVERING INDEX initials_well_known_count \(well_known_count>\?\); INDEX 2; SEARCH initials USING COVERING INDEX initials_well_known_count \(well_known_count>\? AND well_known_count<\?\)/);
+    for (const name of ["playableNeverDaily", "playableNotDailyFrom", "playable"]) expect(plans[name], name).not.toMatch(/entity_aliases|entities/);
     expect(plans.playableNeverDaily).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\?\)/);
     expect(plans.playableNotDailyFrom).toMatch(/SEARCH dailies USING COVERING INDEX dailies_initials_id \(initials_id=\? AND daily_date>\?\)/);
     expect(plans.dailyInitialsOf).toMatch(/SEARCH dailies USING PRIMARY KEY \(daily_date=\?\)/);
@@ -161,7 +160,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     cost.famousMissedNoneFound = await costOf((on) => famousMissed(on, placeAt(crowded.initials), []));
     cost.famousMissedSmall = await costOf((on) => famousMissed(on, placeAt(NAMESAKE_INITIALS), []));
     const drawnAt = Date.parse("2027-01-01T12:00:00Z");
-    // Seeded draws: what a draw reads depends on the order it looks at initials in.
+    // Seeded draws, so a run can be repeated.
     expect(await drawInitials(db, 10, DIFFICULTY_LEVELS, drawnAt, seededRandom(DRAW_SEED))).toMatchObject({ result: "drawn" });
     forgetGameSettings();
     cost.drawOfTen = await costOf((on) => drawInitials(on, 10, DIFFICULTY_LEVELS, drawnAt, seededRandom(DRAW_SEED)));
@@ -174,11 +173,17 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     await setSetting("daily_hard_weekdays", WEEKDAYS);
     expect(await findOrDrawDaily(db, dayDate(20_002), seededRandom(DRAW_SEED))).toEqual(expect.any(String));
     cost.hardDailyDraw = await costOf((on) => findOrDrawDaily(on, dayDate(20_003), seededRandom(DRAW_SEED)));
+    const impossibleMin = (await loadGameSettings(orm)).level_impossible_min_well_known;
     const playable = await first<{ n: number }>(
       `SELECT COUNT(*) AS n FROM (SELECT a.initials_id FROM entities e JOIN live_entity_aliases a ON a.entity_id = e.id WHERE e.wikipedia_views >= ?
        GROUP BY a.initials_id HAVING COUNT(DISTINCT a.entity_id) >= ?)`,
       SETTINGS.well_known_min_views,
-      (await loadGameSettings(orm)).level_impossible_min_well_known,
+      impossibleMin,
+    );
+    const stored = await first<{ playable: number; drawable: number }>(
+      "SELECT COUNT(*) AS playable, SUM(length(initials) <= ?) AS drawable FROM initials WHERE well_known_count >= ?",
+      MAX_DRAWN_LETTERS,
+      impossibleMin,
     );
     const initials = await first<{ n: number }>("SELECT COUNT(*) AS n FROM initials");
     const smallAliases = await first<{ n: number }>("SELECT COUNT(*) AS n FROM entity_aliases a JOIN initials i ON i.id = a.initials_id WHERE i.initials = ?", NAMESAKE_INITIALS);
@@ -204,7 +209,7 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
 
     // Printed for the PR: the plans, what each read cost and the timings (local D1, so mostly the per-query overhead).
     const crowdedSpellings = { count: crowdedCandidates.length, chars: crowdedCandidates.reduce((sum, c) => sum + c.matchKey.length + c.label.length, 0) };
-    console.info(JSON.stringify({ entities: ENTITIES, aliases, initials: initials.n, playable: playable.n, seedMs: Math.round(seedMs), crowded, crowdedSpellings, plans, cost, fullScan, avgMs: ms }, null, 2));
+    console.info(JSON.stringify({ entities: ENTITIES, aliases, initials: initials.n, playable: playable.n, drawable: stored.drawable, seedMs: Math.round(seedMs), crowded, crowdedSpellings, plans, cost, fullScan, avgMs: ms }, null, 2));
 
     // Three rows per alias: its entity twice (once by the live filter, once for its label and views), and its class.
     const READS_PER_ALIAS = 3 * READS_PER_ROW;
@@ -227,12 +232,15 @@ describe(`the names data at ${ENTITIES.toLocaleString("en")} entities`, () => {
     const READS_PER_MISSED_ALIAS = READS_PER_ALIAS + 4;
     for (const name of ["famousMissed", "famousMissedNoneFound"]) expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * crowded.aliases);
     expect(cost.famousMissedSmall!.rowsRead).toBeLessThanOrEqual(READS_PER_MISSED_ALIAS * smallAliases.n);
+    // The stored counts are the live ones.
+    expect(stored.playable).toBe(playable.n);
     // In a new isolate: one trip for the settings, and one for the draw.
     expect(cost.drawOfTen).toMatchObject({ n: 2 });
-    expect(cost.drawOfTen!.rowsRead).toBeLessThan(fullScan / 100);
-    // A draw at one level counts each initials' well-known entities up to its bar (150 for easy): more than a draw at
-    // every level reads, as fewer initials are drawable, never near a scan. As a Daily's draw.
-    for (const level of DIFFICULTY_LEVELS) expect(cost[`drawOf${level}`]!.rowsRead, level).toBeLessThan(fullScan / 10);
-    for (const name of ["dailyDraw", "hardDailyDraw"]) expect(cost[name]!.rowsRead, name).toBeLessThan(fullScan / 10);
+    // A draw reads the initials at its levels off their counts, whatever the letters, and each one's Dailies, never an
+    // alias: at every level (the most) a few rows per initials playable at some level, 1,634 here and about 4,600 in
+    // production (January 2027), however many aliases there are. As a Daily's draw.
+    for (const name of ["drawOfTen", ...DIFFICULTY_LEVELS.map((level) => `drawOf${level}`), "dailyDraw", "hardDailyDraw"]) {
+      expect(cost[name]!.rowsRead, name).toBeLessThanOrEqual(READS_PER_ROW * stored.playable);
+    }
   });
 });

@@ -13,9 +13,16 @@ export const WELL_KNOWN_MIN_VIEWS_SETTING = "well_known_min_views";
  */
 export function recountWellKnownSql(initialsWhere: SQL): SQL {
   const minViews = sql`(SELECT ${settings.value} ->> '$' FROM ${settings} WHERE ${settings.name} = ${WELL_KNOWN_MIN_VIEWS_SETTING})`;
-  const wellKnownUnder = sql`(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id
-    WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${minViews})`;
+  const wellKnownUnder = words(
+    sql`(SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN ${entities} e ON e.id = a.entity_id`,
+    sql`WHERE a.initials_id = ${initials.id} AND e.wikipedia_views >= ${minViews})`,
+  );
   // MATERIALIZED: inlined, SQLite would count each initials twice, once for the SET and once for the comparison.
-  return sql`WITH counted AS MATERIALIZED (SELECT ${initials.id} AS id, ${wellKnownUnder} AS n FROM ${initials} WHERE ${initialsWhere})
-    UPDATE ${initials} SET well_known_count = counted.n FROM counted WHERE ${initials.id} = counted.id AND ${initials.well_known_count} <> counted.n`;
+  return words(
+    sql`WITH counted AS MATERIALIZED (SELECT ${initials.id} AS id, ${wellKnownUnder} AS n FROM ${initials} WHERE ${initialsWhere})`,
+    sql`UPDATE ${initials} SET well_known_count = counted.n FROM counted WHERE ${initials.id} = counted.id AND ${initials.well_known_count} <> counted.n`,
+  );
 }
+
+/** Parts of one statement, a space between: it stays on one line, as a seed file loaded line by line needs. */
+const words = (...parts: SQL[]) => sql.join(parts, sql.raw(" "));

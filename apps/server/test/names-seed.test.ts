@@ -1,7 +1,7 @@
 import { spellingsOf } from "@initle/core";
 import { entities, entityAliases, eq, initials } from "@initle/db";
 import { beforeAll, describe, expect, it } from "vitest";
-import { loadNamesSeed, orm } from "./helpers";
+import { db, loadNamesSeed, orm } from "./helpers";
 
 // The committed seed (seeds/names.sql) must stay what the rules make: this fails when core's rules change and the seed
 // isn't written again (`pnpm --filter @initle/import run names seed <batch>`).
@@ -34,6 +34,18 @@ describe("the names seed", () => {
     const rows = await orm.select({ alias: entityAliases.alias, initials: initials.initials, match_key: entityAliases.match_key }).from(entityAliases).innerJoin(initials, eq(initials.id, entityAliases.initials_id));
     const unmade = rows.filter((row) => !spellingsOf(row.alias).some((s) => s.initials === row.initials && s.matchKey === row.match_key));
     expect(unmade).toEqual([]);
+  });
+
+  it("ends with every initials' well-known count recounted, so a dev database's draw finds playable initials", async () => {
+    const counts = await db
+      .prepare(
+        `SELECT COUNT(*) AS wrong, (SELECT COUNT(*) FROM initials WHERE well_known_count > 0) AS counted FROM initials i
+         WHERE i.well_known_count <> (SELECT COUNT(DISTINCT a.entity_id) FROM live_entity_aliases a JOIN entities e ON e.id = a.entity_id
+           WHERE a.initials_id = i.id AND e.wikipedia_views >= (SELECT value ->> '$' FROM settings WHERE name = 'well_known_min_views'))`,
+      )
+      .first<{ wrong: number; counted: number }>();
+    expect(counts).toEqual({ wrong: 0, counted: expect.any(Number) });
+    expect(counts!.counted).toBeGreaterThan(0);
   });
 
   it("is all the import's, live", async () => {
