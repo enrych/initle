@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type NewEntity, entityClassOf, manualEntitySql } from "../src/entities/manual-entity-sql";
 import { requireNewName } from "../src/entities/new-entity";
-import { addEntity, apply, applyAsOne, liveAliases } from "./entity-rows";
+import { IMPORTED_VIEWS, addEntity, apply, applyAsOne, liveAliases, setWellKnownMinViews, wellKnownCount } from "./entity-rows";
 import { migrated } from "./migrated-db";
 
 const NESTASIA: Omit<NewEntity, "id"> = { label: "Nestasia", entityClass: "brand", description: "Indian home-decor brand" };
@@ -68,6 +68,15 @@ describe("adding an entity by hand", () => {
     const takenId = addEntity(db, "Nairobi");
     expect(() => applyAsOne(db, manualEntitySql({ id: takenId, ...NESTASIA }))).toThrow(/UNIQUE constraint failed: entities.id/);
     expect(liveAliases(db, "N").map((row) => row.alias)).toEqual(["Nairobi"]);
+  });
+
+  it("recounts the initials it adds to, in the same batch", () => {
+    const db = withBrandClass();
+    setWellKnownMinViews(db, IMPORTED_VIEWS);
+    const nairobiId = addEntity(db, "Nairobi");
+    apply(db, manualEntitySql({ id: nairobiId + 1, ...NESTASIA }));
+    // Nairobi was never counted; the entity added by hand, with no views, never is.
+    expect(wellKnownCount(db, "N")).toBe(1);
   });
 
   it("refuses a label with no initials", () => {

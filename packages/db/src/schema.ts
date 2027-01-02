@@ -130,10 +130,17 @@ export const initials = sqliteTable(
     initials: text().notNull().unique(),
     /** Empty and unused: a date's Daily is a row of dailies. Left by 0030 until #156 drops it; nothing reads or writes it. */
     daily_date: text().unique(),
+    /**
+     * How many live entities of at least well_known_min_views views have a live alias under it: kept by
+     * recountWellKnownSql (well-known-count.ts) whenever aliases, entities' views or the setting change.
+     */
+    well_known_count: integer().notNull().default(0),
   },
-  () => [
+  (t) => [
     check("initials_initials", sql`length(initials) >= 1 AND initials NOT GLOB '*[^A-Z]*'`),
     check("initials_daily_date", sql.raw(`daily_date IS NULL OR daily_date GLOB ${DATE_GLOB}`)),
+    check("initials_well_known_count", sql`well_known_count >= 0`),
+    index("initials_well_known_count").on(t.well_known_count, t.initials),
   ],
 );
 

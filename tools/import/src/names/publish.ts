@@ -1,13 +1,15 @@
 // Publish: a names batch written to D1, its SQL files in order, after a typed confirmation. Each file upserts its
 // entities by Wikidata item (an entity keeps its id across imports) and brings their aliases up to date, so every file
 // can be applied again; the files applied are recorded in the batch, and a run stopped partway (a lost connection, a daily
-// limit) carries on from the first file not applied. Without a target it is a dry run: the plan only.
+// limit) carries on from the first file not applied, and every initials' well_known_count is recounted once the last
+// file is. Without a target it is a dry run: the plan only.
 import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { and, asc, entities, entityAliases, getTableConfig, gt, isNotNull, QueryBuilder } from "@initle/db";
 import { createHash } from "node:crypto";
 import { confirmed } from "../confirm";
 import { applySql, type Database, nameOf, readRows } from "../d1";
+import { recountAllInitials } from "../initials/recount";
 import { type BuiltName, readBuiltNames } from "./build";
 import { removedEntitiesSql } from "./entities-sql";
 
@@ -34,7 +36,7 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
   const applied = await appliedFiles(dir, target);
   const toApply = plan.files.filter((file) => !applied.has(file));
   if (!toApply.length) {
-    console.log(`Every file is already applied to ${nameOf(target)} (${progressFile(target)}); delete it to publish again.`);
+    console.log(`Every file is already applied to ${nameOf(target)} (${progressFile(target)}); delete it to publish again, or run \`initials recount\` if the recount after it stopped.`);
     return;
   }
   if (!(await confirmed(`publish ${toApply.length}`, `Apply ${toApply.length} of ${plan.files.length} files to the ${nameOf(target)} database?`))) {
@@ -46,6 +48,7 @@ export async function publishStep(dir: string, { db, target }: { db: Database; t
     await appendFile(join(dir, progressFile(target)), `${file}\n`);
     console.log(`Applied ${file}.`);
   }
+  await recountAllInitials(target);
 }
 
 /** The Wikidata items D1 has an entity for that the batch hasn't. */
