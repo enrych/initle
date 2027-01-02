@@ -24,6 +24,6 @@ export function RoundScreen({ play }: { play: Play }) {
     </div>
   );
   // The room's count, not this screen's entries: a player who reloads mid-round keeps their finds.
-  const hint = <StuckHintLine hint={round.stuckHint} deadline={view.deadline} clockOffset={offset} found={round.myFinds.length} />;
+  const hint = <StuckHintLine initials={round.initials} shownWithMsLeft={round.stuckHintShownWithMsLeft} deadline={view.deadline} clockOffset={offset} found={round.myFinds.length} />;
   return <PlayScreen initials={round.initials} header={header} hint={hint} play={play} onType={play.type} onSubmit={submit} />;
 }

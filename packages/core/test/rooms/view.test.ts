@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type NamedEntity } from "../../src";
-import { NAMES, RoundsSim, lobby, playing, stuckHintOf } from "./harness";
+import { NAMES, RoundsSim, STUCK_HINT_SHOWN_WITH_MS_LEFT, lobby, playing } from "./harness";
 
 /** Whether a serialised view gives the name away, by its alias or its id. */
 const shows = (view: unknown, found: NamedEntity) => {
@@ -36,14 +36,13 @@ function expectAnswersHidden(sim: RoundsSim) {
 }
 
 describe("a round's stuck hint (#351)", () => {
-  it("is the one the server made for the round's own initials, round after round", () => {
+  it("is due when the server said at the start, round after round; the page asks for it then (#359)", () => {
     const sim = playing();
-    expect(sim.view("p1").round!.stuckHint).toEqual(stuckHintOf("B B"));
+    expect(sim.view("p1").round).toMatchObject({ stuckHintShownWithMsLeft: STUCK_HINT_SHOWN_WITH_MS_LEFT, stuckHint: null });
     sim.toDeadline();
     sim.endRound();
     sim.act({ type: "next", playerId: "p1" });
-    expect(sim.view("p1").round!.initials).toBe("S M");
-    expect(sim.view("p1").round!.stuckHint).toEqual(stuckHintOf("S M"));
+    expect(sim.view("p1").round).toMatchObject({ initials: "S M", stuckHintShownWithMsLeft: STUCK_HINT_SHOWN_WITH_MS_LEFT, stuckHint: null });
   });
 });
 
@@ -55,7 +54,7 @@ describe("answers stay hidden until the round ends", () => {
   it("the stage screen never shows an answer during a round", () => {
     const stage = midRound().view(null);
     expect(stage.me).toBeNull();
-    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHint: stuckHintOf("B B") });
+    expect(stage.round).toEqual({ index: 0, total: 5, initials: "B B", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHintShownWithMsLeft: STUCK_HINT_SHOWN_WITH_MS_LEFT, stuckHint: null });
     for (const found of Object.values(NAMES)) expect(shows(stage, found)).toBe(false);
   });
 
@@ -137,7 +136,7 @@ describe("the reveal shows everything, to everyone", () => {
     for (const viewer of ["p1", null]) {
       const view = sim.view(viewer);
       expect(view.reveal).toBeNull();
-      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHint: stuckHintOf("S M") });
+      expect(view.round).toEqual({ index: 1, total: 5, initials: "S M", playerIds: ["p1", "p2", "p3"], myFinds: [], stuckHintShownWithMsLeft: STUCK_HINT_SHOWN_WITH_MS_LEFT, stuckHint: null });
       expect(view.players.map((player) => player.foundCount)).toEqual([0, 0, 0]);
       for (const found of Object.values(NAMES)) expect(shows(view, found)).toBe(false);
     }

@@ -4,10 +4,11 @@ import { DIFFICULTY_LEVELS, ENTRY_MAX_LENGTH, HOUR_MS, NO_INITIALS_YET, type New
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { forgetStuckHints } from "../src/names/stuck-hint";
 import { forgetTypoCandidates } from "../src/names/typo-candidates";
 import worker from "../src/index";
 import { BUDGETS } from "../src/platform/rate-limits";
-import { addEntity, countingDb, db, makePlayer, playCountOf, setDaily, setSetting } from "./helpers";
+import { addEntity, countingDb, db, failingDb, makePlayer, playCountOf, setDaily, setSetting } from "./helpers";
 
 const SECRET = "test-solo-secret";
 const soloEnv = { ...env, PROGRESS_SECRET: SECRET } as Env;
@@ -82,6 +83,10 @@ async function makeInitialsPlayable() {
   await setSetting("level_hard_max_well_known", 49);
 }
 
+/** The stuck hint's read (ENTITY_QUERIES.bestAnswerClasses), and the typo candidates' (typoCandidates), by their SQL. */
+const HINT_QUERY = /WITH under AS/;
+const TYPO_CANDIDATES_QUERY = /PARTITION BY a\.match_key/;
+
 const clearDailies = () => db.prepare("DELETE FROM dailies").run();
 /** Make INITIALS the Daily of `date`, and no other date's. */
 async function setOnlyDaily(date: string) {
@@ -107,13 +112,28 @@ afterEach(async () => {
 describe("starting a game", () => {
   it("draws playable initials and runs for the length picked, from now", async () => {
     const game = await startGame(90_000);
-    expect(game).toEqual({ token: expect.any(String), initials: INITIALS, startedAt: START, endsAt: START + 90_000, stuckHint: expect.any(Object) });
+    expect(game).toEqual({ token: expect.any(String), initials: INITIALS, startedAt: START, endsAt: START + 90_000, stuckHintShownWithMsLeft: 60_000, stuckHint: null });
   });
 
-  it("comes with its stuck hint: the classes of its best answers, shown 30 s in (#351)", async () => {
-    const game = await startGame(90_000);
-    // The 10 most viewed of NAMES: 9 people and a place.
-    expect(game.stuckHint).toEqual({ entityClasses: ["person", "place"], shownWithMsLeft: 60_000 });
+  it("says when its stuck hint is due, 30 s in, and never reads the hint itself: the page asks for it then (#351, #359)", async () => {
+    forgetStuckHints();
+    const { db: failing, attempts } = failingDb(db, HINT_QUERY);
+    const game = await startGame(90_000, { env: { ...soloEnv, DB: failing } });
+    expect(game.stuckHintShownWithMsLeft).toBe(60_000);
+    expect(attempts.n).toBe(0);
+  });
+
+  it("starts when warming its spellings fails: the failure is logged, and the game goes on (#359)", async () => {
+    await setSetting("typo_suggestions_enabled", true);
+    onTestFinished(() => setSetting("typo_suggestions_enabled", false));
+    forgetTypoCandidates();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db: failing, attempts } = failingDb(db, TYPO_CANDIDATES_QUERY);
+    const game = await startGame(MINUTE, { env: { ...soloEnv, DB: failing } });
+    expect(game.initials).toBe(INITIALS);
+    expect(attempts.n).toBe(1);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it("takes a length on offer and nothing else", async () => {
@@ -302,7 +322,7 @@ describe("ending a game early", () => {
   });
 
   it("leaves a game whose time has already run out as it ended", async () => {
-    const { stuckHint, ...game } = await startGame();
+    const { stuckHintShownWithMsLeft, stuckHint, ...game } = await startGame();
     vi.setSystemTime(game.endsAt + 5_000);
     expect((await endEarly(game)).body).toEqual(game);
   });

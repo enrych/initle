@@ -40,7 +40,7 @@ export const BUDGETS: Record<LimiterBinding, { limit: number; period: 60 }> = {
  * remove), profile (POST /api/me), delete-account (DELETE /api/me), push (subscribe, unsubscribe), reminder-card (POST /api/reminder-card), auth (Google start,
  * sign out), feedback and feedback-ip (POST /api/feedback, per account and per IP), room-lookup (GET /api/rooms/:code,
  * POST /api/rooms/:code/invites, and a room socket's connect), player-lookup (GET /api/players/:code), entity-lookup
- * (GET /api/entities/:entityId), result-image (GET /api/daily/result-images/:day/:code, fetched by link previews).
+ * (GET /api/entities/:entityId), stuck-hint (GET /api/stuck-hints/:initials), result-image (GET /api/daily/result-images/:day/:code, fetched by link previews).
  */
 export const LIMITS = {
   account: { key: "ip", binding: "IP_LIMITER" },
@@ -69,6 +69,7 @@ export const LIMITS = {
   "room-lookup": { key: "ip", binding: "IP_LIMITER" },
   "player-lookup": { key: "ip", binding: "IP_LIMITER" },
   "entity-lookup": { key: "ip", binding: "IP_LIMITER" },
+  "stuck-hint": { key: "ip", binding: "IP_LIMITER" },
   "result-image": { key: "ip", binding: "IP_LIMITER" },
 } as const satisfies Record<string, { key: "ip" | "account"; binding: LimiterBinding }>;
 

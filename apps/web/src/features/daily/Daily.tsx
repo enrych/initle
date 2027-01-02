@@ -177,7 +177,7 @@ function DailyGameScreen({ game, clockOffset, onTimeUp }: { game: DailyGame; clo
   const submit = () => void play.submit().catch((e: unknown) => toast(errorMessage(e, ENTRY_NOT_CHECKED), "bad"));
   const found = foundEntries(play.entries).length;
   const header = <CountAndClock found={found} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
-  const hint = <StuckHintLine hint={game.stuckHint} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
+  const hint = <StuckHintLine initials={game.initials} shownWithMsLeft={game.stuckHintShownWithMsLeft} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
   return <PlayScreen initials={game.initials} header={header} hint={hint} play={play} onType={play.type} onSubmit={submit} />;
 }
 

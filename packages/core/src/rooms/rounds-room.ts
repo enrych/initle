@@ -14,10 +14,19 @@ export type EntityId = number;
 export type NamedEntity = { entityId: EntityId; alias: string; entityClass: string };
 
 /**
- * What a player with nothing counted is told fits a round: the entity classes most common among its best answers
- * (`entityClasses`, commonest first), never a name. Shown once the round's clock has `shownWithMsLeft` or less left.
+ * What a player with nothing counted is told fits a round, as GET /api/stuck-hints/:initials answers: the entity
+ * classes most common among its best answers (`entityClasses`, commonest first), never a name. A round's start says
+ * only when it is due (its `stuckHintShownWithMsLeft`: once the round's clock has that or less left); the page asks
+ * for it then, so no start waits on it.
  */
-export type StuckHint = { entityClasses: string[]; shownWithMsLeft: number };
+export type StuckHint = { entityClasses: string[] };
+
+/**
+ * Where a start carried the whole hint before pages asked for it (#359): null, which a page still open from before
+ * shows as no hint instead of failing on. Goes once those pages have reloaded.
+ */
+export type RetiredStuckHint = { stuckHint: null };
+export const RETIRED_STUCK_HINT: RetiredStuckHint = { stuckHint: null };
 
 /** An entity named in a round: who named it, and what it scored for each of them. */
 export type ScoredEntity = NamedEntity & { finderIds: string[]; points: number };
@@ -41,10 +50,10 @@ export type RevealedRound = Omit<OpenRound, "finds"> & {
 };
 
 /**
- * A game is on. `initials`: its draws, one per round, as the server made them when it started; `stuckHintsByInitials`:
- * each draw's hint.
+ * A game is on. `initials`: its draws, one per round, as the server made them when it started;
+ * `stuckHintShownWithMsLeft`: when each round's stuck hint is due, null in a game started before rounds said so.
  */
-type GameOn<P extends string, R> = { phase: P; initials: string[]; stuckHintsByInitials: Record<string, StuckHint>; round: R };
+type GameOn<P extends string, R> = { phase: P; initials: string[]; stuckHintShownWithMsLeft: number | null; round: R };
 
 /** What a rounds room keeps in every phase. */
 export type RoundsRoomBase = RoomBase & { settings: RoundsSettings };
@@ -57,8 +66,8 @@ export type RoundsRoomIn<P extends RoomPhase> = Extract<RoundsRoom, { phase: P }
 export type RoundsAction =
   | RoomAction
   | ({ type: "settings"; playerId: string } & Partial<RoundsSettings>)
-  /** `initials`: the server's draw for this game, one per round, none twice; `stuckHintsByInitials`: each one's hint. */
-  | { type: "start"; playerId: string; initials: string[]; stuckHintsByInitials: Record<string, StuckHint> }
+  /** `initials`: the server's draw for this game, one per round, none twice; `stuckHintShownWithMsLeft`: when a round's hint is due. */
+  | { type: "start"; playerId: string; initials: string[]; stuckHintShownWithMsLeft: number }
   /**
    * Server-only: the player's entry, already checked against the names data. `receivedAt`: when the server got the
    * entry, stamped before that lookup.

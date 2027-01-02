@@ -27,7 +27,7 @@ import { checkSoloEntry, endSoloGame, loadSoloReveal, reportSoloEntry, startSolo
 /**
  * A game on this device: as the server started it, how far the server's clock is ahead of this one (the clock the
  * player sees), and the least it can be ahead (when the game has surely ended on the server too). Being played, it is
- * the game as started, with its stuck hint.
+ * the game as started, with when its stuck hint is due.
  */
 type RunningGame<Game extends SoloGame = SoloGame> = { game: Game; clockOffset: number; leastClockOffset: number };
 
@@ -164,7 +164,7 @@ function SoloGameScreen({ game, clockOffset, onEnded }: SoloGameScreenProps) {
   const endGame = async () => onEnded(entries.current, await endSoloGame({ token: game.token }));
   const found = foundEntries(play.entries).length;
   const header = <CountAndClock found={found} deadline={game.endsAt} clockOffset={clockOffset} durationMs={game.endsAt - game.startedAt} />;
-  const hint = <StuckHintLine hint={game.stuckHint} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
+  const hint = <StuckHintLine initials={game.initials} shownWithMsLeft={game.stuckHintShownWithMsLeft} deadline={game.endsAt} clockOffset={clockOffset} found={found} />;
   return (
     <div className="flex flex-1 flex-col gap-3">
       <EndGameButton onEnd={endGame} disabled={play.isChecking} />

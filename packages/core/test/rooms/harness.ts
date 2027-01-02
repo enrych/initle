@@ -1,4 +1,4 @@
-import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings, type StuckHint } from "../../src";
+import { initialRoundsRoom, reduceRounds, toRoundsView, type FindOutcome, type NamedEntity, type RoundsAction, type RoundsRoom, type RoundsSettings } from "../../src";
 
 /** An entity as the names data gives it: named by, or shown as, `alias` (its label unless given). */
 export const name = (entityId: number, label: string, alias = label): NamedEntity => ({ entityId, alias, entityClass: "film" });
@@ -76,15 +76,15 @@ export function lobby(settings: Partial<RoundsSettings> = {}) {
   return sim;
 }
 
-/** The stuck hint the server makes for `initials` in these tests. */
-export const stuckHintOf = (initials: string): StuckHint => ({ entityClasses: [`class of ${initials}`], shownWithMsLeft: 30_000 });
+/** When the server says a round's stuck hint is due in these tests: with 30 s left. */
+export const STUCK_HINT_SHOWN_WITH_MS_LEFT = 30_000;
 
-/** The host `playerId` starts a game on `initials`, as the server would with its draw and their hints. */
+/** The host `playerId` starts a game on `initials`, as the server would with its draw and when their hints are due. */
 export const startAction = (playerId: string, initials: string[]): RoundsAction => ({
   type: "start",
   playerId,
   initials,
-  stuckHintsByInitials: Object.fromEntries(initials.map((text) => [text, stuckHintOf(text)])),
+  stuckHintShownWithMsLeft: STUCK_HINT_SHOWN_WITH_MS_LEFT,
 });
 
 /** The lobby's game, started: its first round is being played. */

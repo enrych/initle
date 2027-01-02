@@ -207,15 +207,13 @@ describe("starting a game", () => {
     });
   });
 
-  it("gives every round the stuck hint of its own initials, with the view each player is sent (#351)", async () => {
+  it("says when every round's stuck hint is due, 30 s in, with the view each player is sent; the page asks for it then (#351, #359)", async () => {
     await inRoom(async (room, { ana }) => {
       await startGame(room, ana);
       if (room.state.phase !== "round") throw new Error("not started");
-      const hint = { entityClasses: [ENTITY_CLASS], shownWithMsLeft: ROUND_MS - 30_000 };
-      expect(Object.keys(room.state.stuckHintsByInitials).sort()).toEqual(GAME_INITIALS);
-      for (const initials of GAME_INITIALS) expect(room.state.stuckHintsByInitials[initials]).toEqual(hint);
+      expect(room.state.stuckHintShownWithMsLeft).toBe(ROUND_MS - 30_000);
       const view = ana.sent.findLast((message) => message.type === "view");
-      expect(view).toMatchObject({ view: { round: { initials: room.state.round.initials, stuckHint: hint } } });
+      expect(view).toMatchObject({ view: { round: { initials: room.state.round.initials, stuckHintShownWithMsLeft: ROUND_MS - 30_000, stuckHint: null } } });
     });
   });
 
