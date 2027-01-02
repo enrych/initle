@@ -26,7 +26,7 @@ export { naturalAlias, recognisableAlias } from "./names/natural-alias";
 export { canBeTypo, correctionOf, editsBetween, maxTypoEdits, type TypoCandidate } from "./names/typo";
 export { reduceRounds } from "./rooms/reducer";
 export { ROUNDS_NOT_SET_UP } from "./rooms/lobby";
-export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type NamedEntity, type EntityId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsResult, type RoundsRoom, type ScoredEntity, type StuckHint } from "./rooms/rounds-room";
+export { initialRoundsRoom, type FindOutcome, type FindResultEvent, type NamedEntity, type EntityId, type OpenRound, type RevealedRound, type RoundsAction, type RoundsEvent, type RoundsResult, type RoundsRoom, type ScoredEntity, type StuckHint, RETIRED_STUCK_HINT } from "./rooms/rounds-room";
 export { ROUND_REVEAL_MS } from "./rooms/round";
 export * from "./rooms/settings";
 export * from "./rooms/protocol";

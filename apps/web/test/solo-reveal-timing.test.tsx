@@ -16,6 +16,8 @@ vi.mock("../src/features/solo/solo-api", () => ({
   loadSoloReveal: vi.fn(),
   reportSoloEntry: vi.fn(),
 }));
+// The games here run past their stuck hint's time; what it says is stuck-hint.test.tsx's.
+vi.mock("../src/shared/api/api", () => ({ api: { stuckHint: vi.fn(() => new Promise(() => {})) } }));
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
 const SENT_AT = Date.parse("2026-12-27T10:00:00.000Z");
@@ -46,7 +48,7 @@ afterEach(() => {
 /** Starts a game whose server shares this clock and stamped its start when it answered, ROUND_TRIP_MS after the ask. */
 async function startGame(): Promise<SoloGame> {
   const startedAt = SENT_AT + ROUND_TRIP_MS;
-  const game: NewSoloGame = { token: "game-token", initials: "RP", startedAt, endsAt: startedAt + GAME_MS, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
+  const game: NewSoloGame = { token: "game-token", initials: "RP", startedAt, endsAt: startedAt + GAME_MS, stuckHintShownWithMsLeft: 30_000, stuckHint: null };
   vi.mocked(startSoloGame).mockImplementation(async () => {
     vi.setSystemTime(startedAt);
     return game;

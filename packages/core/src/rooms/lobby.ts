@@ -26,7 +26,7 @@ export const changeSettings: RoundsHandler<"settings"> = ({ prev, room, action }
 };
 
 /**
- * The host starts a game with `initials`, the server's draw: one per round, each with its stuck hint. The draw is made for the round count the
+ * The host starts a game with `initials`, the server's draw: one per round, and when their stuck hints are due. The draw is made for the round count the
  * server read, and the host can change that count while the server draws: a draw of another size is turned away.
  */
 export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clock }) => {
@@ -35,7 +35,7 @@ export const startGame: RoundsHandler<"start"> = ({ prev, room, action, now, clo
   if (!hasEnoughPlayers(room)) return notEnoughPlayers(prev, action.playerId);
   if (action.initials.length !== room.settings.roundCount) return rejected(prev, action.playerId, "TRY_AGAIN", ROUNDS_NOT_SET_UP);
   resetSeatsForNewGame(room);
-  return changed(beginRoundOrFinish({ ...room, initials: [...action.initials], stuckHintsByInitials: { ...action.stuckHintsByInitials } }, 0, now, clock));
+  return changed(beginRoundOrFinish({ ...room, initials: [...action.initials], stuckHintShownWithMsLeft: action.stuckHintShownWithMsLeft }, 0, now, clock));
 };
 
 export const playAgain: RoundsHandler<"again"> = ({ prev, room, action }) => {

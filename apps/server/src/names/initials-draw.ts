@@ -24,7 +24,7 @@ const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
  * to four. In production (January 2027) 130 initials of four letters or more have 5 well-known entities or more, all
  * but one fewer than 15; none is drawn.
  */
-const MAX_DRAWN_LETTERS = 3;
+export const MAX_DRAWN_LETTERS = 3;
 
 /**
  * `count` different playable initials at any of `levels` for a game started at `now`, in the order drawn, each equally

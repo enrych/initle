@@ -13,7 +13,7 @@ import { startSoloGame } from "../src/features/solo/solo-api";
 vi.mock("../src/features/solo/solo-api", () => ({ startSoloGame: vi.fn(), checkSoloEntry: vi.fn(), loadSoloReveal: vi.fn(), reportSoloEntry: vi.fn() }));
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
-const GAME: NewSoloGame = { token: "game-token", initials: "R", startedAt: 0, endsAt: 60_000, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
+const GAME: NewSoloGame = { token: "game-token", initials: "R", startedAt: 0, endsAt: 60_000, stuckHintShownWithMsLeft: 30_000, stuckHint: null };
 
 let container: HTMLElement;
 let root: Root;

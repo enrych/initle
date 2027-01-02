@@ -2,7 +2,7 @@
 // socket's close codes, the push messages and the response bodies. Both sides deploy together (one Worker serves the
 // app and the API), so a change here changes both in one release.
 import type { RoomPhase } from "./rooms/types";
-import type { NamedEntity, EntityId, StuckHint } from "./rooms/rounds-room";
+import type { NamedEntity, EntityId, RetiredStuckHint } from "./rooms/rounds-room";
 import type { DifficultyLevel } from "./names/levels";
 import type { RoundLengthMs } from "./rooms/settings";
 
@@ -172,8 +172,8 @@ export type SoloStartRequest = { durationMs: RoundLengthMs; levels: DifficultyLe
  */
 export type SoloGame = { token: string; initials: string; startedAt: number; endsAt: number };
 
-/** A Solo game as POST /api/solo/games starts it: with its stuck hint. */
-export type NewSoloGame = SoloGame & { stuckHint: StuckHint };
+/** A Solo game as POST /api/solo/games starts it: with when its stuck hint is due (StuckHint). */
+export type NewSoloGame = SoloGame & { stuckHintShownWithMsLeft: number } & RetiredStuckHint;
 
 /**
  * POST /api/solo/endings: the player ends the game early. Answered with the game ended at the request (a SoloGame
@@ -224,7 +224,7 @@ export type FoundEntity = NamedEntity & { receipt: string };
  * A Daily being played, on the server's clock: entries count until `endsAt`. `found`: the names found so far, oldest
  * first, so a reload or another device picks the game up where it stands.
  */
-export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[]; stuckHint: StuckHint };
+export type DailyGame = { day: number; initials: string; startedAt: number; endsAt: number; found: FoundEntity[]; stuckHintShownWithMsLeft: number } & RetiredStuckHint;
 
 /** A name other players found in a Daily: `foundBy`, how many of them. Never who. */
 export type FoundByOthers = NamedEntity & { foundBy: number };

@@ -187,6 +187,26 @@ export function countingDb(real: D1Database) {
   return { db, trips };
 }
 
+/**
+ * `real`, but every statement whose SQL matches `failing` fails as an overloaded D1 does: for work a request must
+ * survive without. `attempts`: how many such statements were run.
+ */
+export function failingDb(real: D1Database, failing: RegExp) {
+  const attempts = { n: 0 };
+  const overloaded = async (): Promise<never> => {
+    attempts.n++;
+    throw new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+  };
+  const failingStatement = (): D1PreparedStatement => ({ bind: failingStatement, first: overloaded, all: overloaded, run: overloaded, raw: overloaded }) as unknown as D1PreparedStatement;
+  const db = {
+    prepare: (q: string) => (failing.test(q) ? failingStatement() : real.prepare(q)),
+    batch: (stmts: D1PreparedStatement[]) => real.batch(stmts),
+    withSession: () => db,
+    getBookmark: () => null,
+  } as unknown as D1Database;
+  return { db, attempts };
+}
+
 const FAILED_QUERY_PROFILE = { email: "ada@example.com", name: "Ada Lovelace", picture_url: "https://lh3.googleusercontent.com/a/ada" };
 const FAILED_QUERY_SUBJECT = "sub-failed-query";
 /** What `failQuery`'s statement was given: a log of its failure must carry none of it. */

@@ -1,6 +1,6 @@
 // Solo practice: random initials, a clock the player picked, and nothing kept. The game itself is a signed token the
 // browser holds (game-token.ts), so every use case here starts by reading it back.
-import { type EntryResult, type DifficultyLevel, type NewSoloGame, type SoloEndRequest, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
+import { type EntryResult, type DifficultyLevel, type NewSoloGame, RETIRED_STUCK_HINT, type SoloEndRequest, type SoloEntryRequest, type SoloGame, type SoloReportRequest, type SoloReveal, type SoloRevealRequest, type SoloStartRequest, phaseClock } from "@initle/core";
 import { database } from "@initle/db/d1";
 import { TOO_LATE, answerEntry } from "../names/entry-answer";
 import { checkEntry } from "../names/entry-check";
@@ -10,7 +10,7 @@ import { countFindLater } from "../names/alias-finds";
 import { famousMissed } from "../names/famous-missed";
 import { NOT_DRAWN_MESSAGES, drawInitials } from "../names/initials-draw";
 import { type BackgroundWork, warmTypoCandidates } from "../names/typo-candidates";
-import { loadStuckHint } from "../names/stuck-hint";
+import { loadStuckHintShownWithMsLeft } from "../names/stuck-hint";
 import { HttpError } from "../platform/errors";
 import { requireSigningSecret } from "../platform/signing-secret";
 import { timeScale } from "../platform/time-scale";
@@ -20,18 +20,18 @@ type SoloEnv = Pick<Env, "DB" | "PROGRESS_SECRET" | "TEST_TIME_SCALE">;
 
 /**
  * A new game of the length picked, asked for at `receivedAt`, on initials drawn at random from the playable ones at
- * the levels picked, with its stuck hint; their spellings are warmed on `background` for its misses.
+ * the levels picked, with when its stuck hint is due; their spellings are warmed on `background` for its misses.
  */
 export async function startSoloGame(env: SoloEnv, background: BackgroundWork, request: SoloStartRequest, receivedAt: number): Promise<NewSoloGame> {
   const secret = requireSoloSecret(env);
   const initials = await drawGameInitials(env.DB, request.levels, receivedAt);
   warmTypoCandidates(env.DB, initials, background);
   const clock = phaseClock(timeScale(env));
-  const stuckHint = await loadStuckHint(database(env.DB), initials, clock.length(request.durationMs), clock);
+  const stuckHintShownWithMsLeft = await loadStuckHintShownWithMsLeft(database(env.DB), clock.length(request.durationMs), clock);
   // The clock starts once the initials are drawn, as the Daily's once it is read: the server's reads aren't the player's time.
   const startedAt = Date.now();
   const game: StartedGame = { id: crypto.randomUUID(), initials, startedAt, endsAt: clock.after(startedAt, request.durationMs) };
-  return { ...answeredGame(await signGame(secret, game), game), stuckHint };
+  return { ...answeredGame(await signGame(secret, game), game), stuckHintShownWithMsLeft, ...RETIRED_STUCK_HINT };
 }
 
 /** What became of one entry, received at `receivedAt`: it is checked only while the game's clock runs. */

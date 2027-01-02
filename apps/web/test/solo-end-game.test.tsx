@@ -20,7 +20,7 @@ vi.mock("../src/features/solo/solo-api", () => ({
 vi.mock("../src/shared/effects/sound", () => ({ sfx: new Proxy({}, { get: () => () => {} }) }));
 
 const NOW = Date.parse("2026-12-27T10:00:00.000Z");
-const GAME: NewSoloGame = { token: "game-token", initials: "RP", startedAt: NOW, endsAt: NOW + 60_000, stuckHint: { entityClasses: ["person"], shownWithMsLeft: 30_000 } };
+const GAME: NewSoloGame = { token: "game-token", initials: "RP", startedAt: NOW, endsAt: NOW + 60_000, stuckHintShownWithMsLeft: 30_000, stuckHint: null };
 /** The game as the server ended it, 10 s in. */
 const ENDED: SoloGame = { token: "ended-token", initials: GAME.initials, startedAt: NOW, endsAt: NOW + 10_000 };
 
